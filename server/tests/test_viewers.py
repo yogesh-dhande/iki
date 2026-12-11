@@ -33,6 +33,7 @@ def test_a_type_lists_the_viewers_it_configures(world: World) -> None:
             "topology": None,
             "features": None,
             "tracks": [{"field": "hydropathy", "label": "Hydropathy", "min": -4.5, "max": 4.5}],
+            "overlays": [],
         }
     ]
     assert types["acme/dna.DNASequence"]["viewers"] == []

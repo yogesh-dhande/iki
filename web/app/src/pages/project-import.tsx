@@ -6,11 +6,11 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 
-import { iki, problemOf, useApiMutation, type Project } from "../api";
+import { iki, problemOf, queryClient, useApiMutation, type Project } from "../api";
 import { useRefreshWhenDone } from "../refreshed-when";
-import { formatSize } from "../entities";
+import { formatDateTime, formatSize } from "../entities";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import {
@@ -34,6 +34,8 @@ import {
   type Action,
   type Import,
 } from "./project-imports";
+
+type Person = Schemas["ImportPersonOut"];
 import { BUNDLE_IMPORT_STATE } from "../status-words";
 
 const ACTIONS: Record<Action, string> = {
@@ -46,10 +48,33 @@ const ACTIONS: Record<Action, string> = {
 const WHY_OUTSIDE: Record<Schemas["OutsideRef"]["why"], string> = {
   "another-project": "in another project there",
   history: "named only by earlier revisions",
+  ledger:
+    "in another project there, named only by a ledger: its rows are completed when that project is imported here",
   purged: "its plugin was purged there",
   run: "only a run read it: the run’s record keeps it",
+  unfinished: "a run that hadn’t finished there, so it stays there",
   unreadable: "the exporter couldn’t read it",
 };
+
+/** What a line of the plan's outside list calls what it names. */
+function OutsideName({ item }: { item: Schemas["OutsideRef"] }) {
+  const shown = item.kind === "file" ? item.name : item.hrid;
+  const named = shown ?? <code>{item.id}</code>;
+  if (item.kind === "file") return <>File {named}</>;
+  if (item.kind === "run") return <>Run {named}</>;
+  return (
+    <>
+      {named}
+      {item.type ? (
+        <>
+          {" "}
+          <code>{item.type}</code>
+        </>
+      ) : null}
+      {item.revision ? `, revision ${String(item.revision)}` : ""}
+    </>
+  );
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -229,7 +254,11 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
               ? done
                 ? `: ${plural(c.placeholders, "was", "were")} nobody here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
                 : `: ${plural(c.placeholders, "is", "are")} nobody here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
-              : ", each matched by email to someone here"}
+              : ", each someone here"}
+            {c.mapped ? `; ${plural(c.mapped, "is", "are")} named by the mapping` : ""}
+            {!done && c.suggested
+              ? `; ${plural(c.suggested, "has", "have")} an address someone here has, unverified: name them in the mapping if it’s them`
+              : ""}
           </li>
         </ul>
       </section>
@@ -241,6 +270,13 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
       ) : null}
       <Types plan={plan} />
       {plan.outside.count ? <Outside plan={plan} /> : null}
+      {plan.waiting?.count ? <Waiting waiting={plan.waiting} done={done} /> : null}
+      {plan.completes?.count || plan.completes?.conflicts ? (
+        <Completes completes={plan.completes} done={done} />
+      ) : null}
+      {Object.keys(plan.not_carried ?? {}).length ? (
+        <NotCarried notCarried={plan.not_carried ?? {}} />
+      ) : null}
       {plan.signing_keys.length ? <SigningKeys made={made} plan={plan} /> : null}
     </>
   );
@@ -326,16 +362,27 @@ function Entities({ made }: { made: Import }) {
   );
 }
 
+const MATCHED_BY: Record<NonNullable<Person["matched_by"]>, string> = {
+  here: "The same account",
+  imported: "From an earlier import",
+  external_id: "Their ID at their identity provider",
+  user_name: "Their sign-in name",
+  email: "A verified email address",
+  address: "The same service account",
+  mapping: "The mapping",
+};
+
 function People({ made }: { made: Import }) {
   const list = useInfiniteQuery(peopleQuery(made));
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const done = made.state === "applied";
   return (
     <section className="card">
       <h3 className="section-title">People</h3>
       <p className="muted">
-        Their records keep who made each change. Someone with the same email address here is them;
-        anyone else becomes a placeholder who can’t sign in, until someone with their email address
-        joins.
+        Their records keep who made each change, as it was recorded. Someone here is them when their
+        identity provider gave them the same ID, or verified the same email address there and here;
+        anyone else becomes a placeholder who can’t sign in, until the person it stands for does.
       </p>
       <PageState list={list} />
       {rows.length ? (
@@ -354,15 +401,29 @@ function People({ made }: { made: Import }) {
                   {p.name}
                   {p.kind === "service" ? <span className="muted"> (service account)</span> : null}
                 </td>
-                <td>{p.email}</td>
+                <td>
+                  {p.email}
+                  {p.kind === "person" ? (
+                    <>
+                      <br />
+                      <span className="muted">
+                        {p.email_verified
+                          ? "Verified where it’s from"
+                          : p.email_typed
+                            ? "Typed on a personal install, not verified"
+                            : "Not verified where it’s from"}
+                      </span>
+                    </>
+                  ) : null}
+                </td>
                 <td>
                   {p.user && !p.placeholder ? (
                     p.user.name
                   ) : (
-                    <span className="muted">
-                      {made.state === "applied" ? "Their placeholder" : "A placeholder"}
-                    </span>
+                    <span className="muted">{done ? "Their placeholder" : "A placeholder"}</span>
                   )}
+                  {p.matched_by ? <Badge muted>{MATCHED_BY[p.matched_by]}</Badge> : null}
+                  {p.why ? <p className="muted">{p.why}</p> : null}
                 </td>
               </tr>
             ))}
@@ -380,7 +441,111 @@ function People({ made }: { made: Import }) {
           </Button>
         </div>
       ) : null}
+      <PeopleMapping made={made} />
     </section>
+  );
+}
+
+/** The reviewed email mapping (ADR 0379): who people are here when no identity provider
+ * vouched for it, such as a personal install's owner. Changing it plans the import again. */
+function PeopleMapping({ made }: { made: Import }) {
+  const id = useId();
+  const { say } = useMessages();
+  const [error, setError] = useState("");
+  const mapping = made.people_mapping;
+  const editable = made.state === "planned" || made.state === "failed";
+  const send = useApiMutation(async (file: File | null) => {
+    const planning = file
+      ? unwrap(
+          await iki.PUT("/api/v1/imports/{import_id}/people-mapping", {
+            params: { path: { import_id: made.id } },
+            body: { csv: await file.text(), name: file.name },
+          }),
+        )
+      : unwrap(
+          await iki.DELETE("/api/v1/imports/{import_id}/people-mapping", {
+            params: { path: { import_id: made.id } },
+          }),
+        );
+    // Planning again: the old plan's pages go, and the new plan's are read once it's planned.
+    queryClient.setQueryData(importQuery(made.id).queryKey, planning);
+    return planning;
+  });
+  function change(file: File | null) {
+    setError("");
+    send.mutate(file, {
+      onSuccess: () => {
+        say(
+          file
+            ? `Planning the import again with ${file.name}.`
+            : "Planning the import again without a mapping.",
+        );
+      },
+      onError: (failed) => {
+        const problem = problemOf(failed);
+        const details = (problem.errors ?? []).map((e) => e.detail).join(" ");
+        setError(details ? details : problem.detail);
+      },
+    });
+  }
+  if (!mapping && !editable) return null;
+  return (
+    <div className="stack">
+      <h4>Email mapping</h4>
+      {mapping ? (
+        <p>
+          {mapping.name || "A mapping"}: {plural(mapping.entries.length, "line", "lines")}, given{" "}
+          <RelativeTime value={mapping.at} />.
+        </p>
+      ) : null}
+      {editable ? (
+        <>
+          <div className={error ? "field field-invalid" : "field"}>
+            <label htmlFor={`${id}-mapping`}>
+              {mapping ? "Replace the mapping" : "Upload a mapping"}
+            </label>
+            <input
+              id={`${id}-mapping`}
+              type="file"
+              accept=".csv,text/csv"
+              disabled={send.isPending}
+              aria-invalid={error ? "true" : undefined}
+              aria-describedby={error ? `${id}-error` : `${id}-help`}
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                event.target.value = "";
+                if (chosen) change(chosen);
+              }}
+            />
+            {error ? (
+              <p className="field-error" id={`${id}-error`}>
+                {error}
+              </p>
+            ) : (
+              <p className="field-help" id={`${id}-help`}>
+                A CSV file whose first line is <code>source,target</code>: each source is an email
+                address or person ID from the bundle, and each target their email address here. Use
+                it when someone’s address wasn’t verified on both sides, such as a personal
+                install’s owner. Iki plans the import again with it.
+              </p>
+            )}
+          </div>
+          {mapping ? (
+            <div className="actions">
+              <Button
+                busy={send.isPending}
+                busyText="Removing…"
+                onClick={() => {
+                  change(null);
+                }}
+              >
+                Remove the mapping
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -435,21 +600,16 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
     <section className="card">
       <h3 className="section-title">What it refers to, outside it</h3>
       <p className="muted">
-        Its values refer to {plural(o.count, "entity", "entities")} it doesn’t carry.{" "}
+        It refers to {plural(o.count, "record, file or run", "records, files and runs")} it doesn’t
+        carry: records its values name, and records, files and runs its notebooks name.{" "}
         {plural(o.here, "is", "are")} here; references to the others point to nothing here until
-        they’re imported too.
+        they’re imported too. A file or run only a notebook names doesn’t hold the import up: the
+        notebook shows it once it’s here.
       </p>
       <ul className="plain-list">
         {o.first.map((item) => (
           <li key={item.id}>
-            {item.hrid ?? <code>{item.id}</code>}
-            {item.type ? (
-              <>
-                {" "}
-                <code>{item.type}</code>
-              </>
-            ) : null}
-            : {WHY_OUTSIDE[item.why]}
+            <OutsideName item={item} />: {WHY_OUTSIDE[item.why]}
             {item.here ? ", and here" : ", not here"}
           </li>
         ))}
@@ -457,6 +617,119 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
       {o.count > o.first.length ? (
         <p className="muted">And {(o.count - o.first.length).toLocaleString()} more.</p>
       ) : null}
+    </section>
+  );
+}
+
+/** What joins its records to another project's (ADR 0378), such as a request sent to a
+ * core, that waits for that project: written once it's imported here too, whatever order the
+ * projects come in. Once applied, each row says whether that has happened. */
+function Waiting({ waiting: w, done }: { waiting: Schemas["ImportWaiting"]; done: boolean }) {
+  const completed = w.completed;
+  return (
+    <section className="card">
+      <h3 className="section-title">Waiting for other projects</h3>
+      <p className="muted">
+        {plural(w.count, "row joins", "rows join")} its records to another project’s.{" "}
+        {done
+          ? completed === w.count
+            ? "Each was added once the project it waited for was imported here too."
+            : `${completed ? `${plural(completed, "was", "were")} added since, once the project it waited for was imported here too; the rest are` : "They weren’t added yet: each is"} added when the project it waits for is imported here, in any order.`
+          : "They aren’t added yet: each is added when the project it waits for is imported here too, in any order."}{" "}
+        Nothing is lost meanwhile, and {done ? "it didn’t" : "it doesn’t"} stop the import.
+      </p>
+      <ul className="plain-list">
+        {w.first.map((row) => (
+          <li key={`${row.member}:${row.label}`}>
+            {row.label}:{" "}
+            {row.state === "completed" ? (
+              <>added{row.ended_at ? ` ${formatDateTime(row.ended_at)}` : ""}</>
+            ) : row.state === "abandoned" ? (
+              "a later import of it waits instead"
+            ) : (
+              <>
+                waits for{" "}
+                {row.project ? (
+                  <>
+                    {row.project.name} (<code>{row.project.slug}</code>)
+                  </>
+                ) : (
+                  row.records.join(", ")
+                )}
+                {row.why ? <span className="muted">. {row.why}</span> : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {w.count > w.first.length ? (
+        <p className="muted">And {(w.count - w.first.length).toLocaleString()} more.</p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What earlier imports left waiting for this one's project or records (ADR 0378), which
+ * importing it adds, and any that would still wait because what's here differs. */
+function Completes({
+  completes: c,
+  done,
+}: {
+  completes: Schemas["ImportCompletes"];
+  done: boolean;
+}) {
+  return (
+    <section className="card">
+      <h3 className="section-title">What earlier imports left waiting</h3>
+      <p className="muted">
+        {c.count
+          ? `${done ? "Importing it added" : "Importing it adds"} ${plural(c.count, "row", "rows")} earlier imports left waiting for what it brings.`
+          : null}{" "}
+        {c.conflicts
+          ? `${plural(c.conflicts, "row", "rows")} ${done ? "still waits" : "would still wait"}: what’s here differs from ${c.conflicts === 1 ? "it" : "them"}, and Iki doesn’t merge. That doesn’t stop the import.`
+          : null}
+      </p>
+      <ul className="plain-list">
+        {c.first.map((row) => (
+          <li key={`${row.import_id}:${row.member}:${row.label}`}>
+            {row.label}
+            {row.completes ? null : <span className="muted">: still waits. {row.why}</span>}
+          </li>
+        ))}
+      </ul>
+      {c.count + c.conflicts > c.first.length ? (
+        <p className="muted">
+          And {(c.count + c.conflicts - c.first.length).toLocaleString()} more.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What the project had where it's from that its bundle doesn't carry, so nobody takes the
+ * move for more than it was (ADR 0378): rows its own imports there left waiting for other
+ * projects, and any table no bundle carries yet. */
+function NotCarried({ notCarried }: { notCarried: Record<string, number> }) {
+  return (
+    <section className="card">
+      <h3 className="section-title">What stays where it’s from</h3>
+      <p className="muted">The project had these there, and its bundle doesn’t carry them.</p>
+      <ul className="plain-list">
+        {Object.entries(notCarried).map(([table, count]) => (
+          <li key={table}>
+            {table === "iki_bundles.WaitingRow" ? (
+              <>
+                {plural(count, "row", "rows")} its imports there left waiting for other projects,
+                not completed there yet
+              </>
+            ) : (
+              <>
+                {count.toLocaleString()} of <code>{table}</code>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

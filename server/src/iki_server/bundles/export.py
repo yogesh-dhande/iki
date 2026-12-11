@@ -120,8 +120,19 @@ class _Found:
     #: What optional members' lines will name (ADR 0378), such as a movement's
     #: counterpart: as a current value's, each must be in the bundle or where it's imported.
     member_refs: set[uuid.UUID] = field(default_factory=set)
+    #: What ledgers' rows name (ADR 0378), such as what a draw was used in or the box a tube
+    #: was put in: the project's go, and another's needn't be where it's imported, since the
+    #: rows wait for it.
+    ledger_refs: set[uuid.UUID] = field(default_factory=set)
     #: The runs notebook documents name (ADR 0378): the project's finished ones go.
     named_runs: set[uuid.UUID] = field(default_factory=set)
+    #: What else notebook documents and members' lines name, besides records (ADR 0378):
+    #: the files and runs that don't go are listed as outside (:func:`_files_and_runs`).
+    named_other: set[uuid.UUID] = field(default_factory=set)
+    #: Of those, what the documents name as they are now; the rest only earlier ones name.
+    named_now: set[uuid.UUID] = field(default_factory=set)
+    #: The files and runs named that don't go: each one's kind (``file`` or ``run``) and why.
+    outside_other: dict[uuid.UUID, tuple[str, str]] = field(default_factory=dict)
 
 
 def write(
@@ -230,11 +241,17 @@ def _collect(
         picked = list(
             Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
         )
-    found = _find(project, picked)
+    named = (
+        {i for m in members.registered() if m.names is not None for i in m.names(project)}
+        if whole
+        else set()
+    )
+    found = _find(project, picked, named)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
-    # A whole project goes even with no records yet (ADR 0380): its folders, comments and
-    # audit trail are its history too, and a move leaves no project behind.
+    # Only a selection needs records. A whole project goes even with none yet: its setup,
+    # saved searches and collection rules are its lab's work too (ADR 0378), and a move
+    # leaves no project behind (ADR 0380).
     if not found.entities and not whole:
         raise ExportError("There's nothing to export: pick at least one entity.")
     listed: list[dict[str, Any]] = []
@@ -337,7 +354,7 @@ def _collect(
         by_entity.setdefault(r.entity_id, []).append(r)
     signature_lines = [_signature(s) for s in signed]
     lines = {
-        "people.ndjson": (_person(u) for u in User.objects.filter(pk__in=people).order_by("pk")),
+        "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
         "entries.ndjson": (
@@ -355,9 +372,7 @@ def _collect(
             }
             for e in sorted(found.entities.values(), key=lambda e: e.pk)
         ),
-        "outside.ndjson": (
-            _outside(i, why, by) for i, why in sorted(found.outside.items(), key=str)
-        ),
+        "outside.ndjson": iter(_outside_lines(found, by)),
         "runs.ndjson": iter(runs),
         "signatures.ndjson": iter(signature_lines),
     }
@@ -410,7 +425,7 @@ def _collect(
             "entries": len(found.entries),
             "revisions": len(revisions),
             "files": len(files),
-            "outside": len(found.outside),
+            "outside": len(found.outside) + len(found.outside_other),
             "runs": len(runs),
             "signatures": len(signed),
             **{m.name: count for m, _, count in optional},
@@ -426,7 +441,9 @@ def _collect(
 # --- What goes ----------------------------------------------------------------------------------
 
 
-def _find(project: Project, picked: list[Entity]) -> _Found:
+def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Found:
+    """What goes: ``picked``, what they refer to, and what the optional members' lines
+    ``named`` for a whole project (:attr:`members.Member.names`)."""
     from iki_plugin_iki__core.models import NotebookEntry_amendment
 
     found = _Found()
@@ -439,8 +456,14 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             raise ExportError(f"{entity.hrid}'s plugin was purged: only its tombstone is left.")
     queue = [e.pk for e in picked]
     found.value_refs |= set(queue)
+    if named:
+        records = _documents_named(project, found, named)
+        queue.extend(records)
+        found.member_refs |= records
     referred: set[uuid.UUID] = set()
-    following = [m.follow for m in members.registered() if m.follow is not None]
+    following = [
+        (m.follow, m.waits_for_follow) for m in members.registered() if m.follow is not None
+    ]
     while queue or (queue := _runs(project, found)):
         batch = [
             i
@@ -520,13 +543,20 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             records = _documents_named(project, found, written)
             queue.extend(writing & records)
             found.value_refs |= writing & records
+            found.named_now |= writing - records
             referred |= records
-        # What the optional members' lines about them will name (ADR 0378).
+        # What the optional members' lines about them will name (ADR 0378): records, as
+        # references are, and the project's files and runs, as a notebook document's.
         going = [i for i in batch if i in found.entities]
-        for follow in following:
+        for follow, waits in following:
             if going and (named := set(follow(going))):
-                queue.extend(named)
-                found.member_refs |= named
+                records = _documents_named(project, found, named)
+                found.named_now |= named - records
+                queue.extend(records)
+                if waits:
+                    found.ledger_refs |= records
+                else:
+                    found.member_refs |= records
         missing = set(batch) - set(found.entities) - set(found.outside) - set(found.entries)
         for gone in missing:
             found.outside[gone] = "unreadable"
@@ -540,6 +570,14 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
         ):
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
+        elif (
+            target in found.ledger_refs
+            and target not in found.value_refs | found.member_refs
+            and why == "another-project"
+        ):
+            # Only a ledger's rows name it: they wait for it where it's imported (ADR 0378).
+            found.outside[target] = "ledger"
+    _files_and_runs(project, found)
     return found
 
 
@@ -556,8 +594,8 @@ def _in_document(part: Part, row: dict[str, Any]) -> set[uuid.UUID]:
 def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> set[uuid.UUID]:
     """Of what notebook documents name, the records, to follow as references are. The
     project's own files they name go, as a file field's do, and its finished runs, as the
-    runs that made what goes do; another project's stay there, where its readers see them
-    as they can."""
+    runs that made what goes do. Another project's stay there, and are listed as outside
+    (:func:`_files_and_runs`)."""
     records = set(Entity.objects.filter(pk__in=ids).values_list("pk", flat=True))
     rest = ids - records
     if rest:
@@ -567,7 +605,30 @@ def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> se
         found.named_runs |= set(
             ActionRun.objects.filter(pk__in=rest, project=project).values_list("pk", flat=True)
         )
+        found.named_other |= rest
     return records
+
+
+def _files_and_runs(project: Project, found: _Found) -> None:
+    """The files and runs named that don't go, each with why (ADR 0378): another project's,
+    a run of this one that hadn't finished, or one only earlier revisions name. They're
+    listed as outside, as a record is, so the gap shows where the bundle is imported; their
+    readers there show them only once they're there and readable."""
+    left = found.named_other - found.files - found.runs.keys()
+    if not left:
+        return
+    for file_id in File.objects.filter(pk__in=left).values_list("pk", flat=True):
+        why = "another-project" if file_id in found.named_now else "history"
+        found.outside_other[file_id] = ("file", why)
+    runs = ActionRun.objects.filter(pk__in=left - found.outside_other.keys())
+    for run_id, project_id in runs.values_list("pk", "project_id"):
+        if run_id not in found.named_now:
+            why = "history"
+        elif project_id == project.pk:
+            why = "unfinished"
+        else:
+            why = "another-project"
+        found.outside_other[run_id] = ("run", why)
 
 
 def _entry_values(entry: Entity) -> dict[str, Any]:
@@ -749,6 +810,30 @@ def _json(value: Any) -> Any:  # noqa: ANN401 - a column's value
     return value
 
 
+def _people(people: Iterable[uuid.UUID]) -> Iterator[dict[str, Any]]:
+    """Each person, and how this deployment knows them (ADR 0379): what its identity
+    provider vouched for, so where they're imported can tell who they are there."""
+    from allauth.socialaccount.models import SocialAccount
+
+    from iki_server.accounts.models import IdentityProvider
+    from iki_server.setup.models import PersonalPasskey
+
+    users = list(
+        User.objects.filter(pk__in=people).select_related("email_verified_by").order_by("pk")
+    )
+    pks = [u.pk for u in users]
+    providers = {p.provider_id: p for p in IdentityProvider.objects.all()}
+    enabled = next((p for p in providers.values() if p.is_enabled), None)
+    accounts: dict[uuid.UUID, list[SocialAccount]] = {}
+    for account in SocialAccount.objects.filter(user_id__in=pks).order_by("pk"):
+        accounts.setdefault(account.user_id, []).append(account)
+    owners = set(
+        PersonalPasskey.objects.filter(owner_id__in=pks).values_list("owner_id", flat=True)
+    )
+    for user in users:
+        yield _identified(user, accounts.get(user.pk, []), providers, enabled, user.pk in owners)
+
+
 def _person(user: User) -> dict[str, Any]:
     return {
         "id": str(user.pk),
@@ -756,6 +841,66 @@ def _person(user: User) -> dict[str, Any]:
         "email": user.email,
         "name": user.name,
     }
+
+
+def _identified(
+    user: User,
+    accounts: list[Any],
+    providers: dict[str, Any],
+    enabled: Any,  # noqa: ANN401 - the enabled IdentityProvider, or None
+    passkey_owner: bool,
+) -> dict[str, Any]:
+    """A person's line, with what vouches for who they are (ADR 0379)."""
+    line = _person(user)
+    if user.kind == Kind.SERVICE:
+        return line
+    if user.is_placeholder:
+        # Who its source knew them as, passed on as that source vouched for it.
+        known = user.imported_identity
+        line["email"] = known.get("email") or user.email
+        for key in ("email_verified_by", "email_typed", "identities"):
+            if known.get(key):
+                line[key] = known[key]
+        return line
+    if user.email_verified_by is not None:
+        line["email_verified_by"] = {
+            "issuer": user.email_verified_by.issuer,
+            "protocol": user.email_verified_by.protocol,
+        }
+    elif passkey_owner:
+        line["email_typed"] = True
+    identities: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def at(issuer: str, protocol: str) -> dict[str, Any]:
+        return identities.setdefault(
+            (issuer, protocol), {"issuer": issuer, "protocol": protocol, "ids": []}
+        )
+
+    from iki_server.accounts import linking
+
+    for account in accounts:
+        provider = providers.get(account.provider)
+        if provider is None or not account.uid:
+            continue
+        found = at(provider.issuer, provider.protocol)
+        ids = {str(account.uid)}
+        if not provider.is_saml:
+            data = account.extra_data or {}
+            claims = {**data.get("id_token", {}), **data.get("userinfo", {}), "sub": account.uid}
+            ids |= linking.from_oidc(claims, provider).ids
+        found["ids"] = sorted({*found["ids"], *ids})
+    if enabled is not None and (user.scim_external_id or user.scim_user_name):
+        found = at(enabled.issuer, "scim")
+        if user.scim_external_id:
+            found["ids"] = sorted({*found["ids"], user.scim_external_id})
+        if user.scim_user_name:
+            found["user_name"] = user.scim_user_name
+    kept = [
+        {**i, "ids": i["ids"][:10]} for i in identities.values() if i["ids"] or i.get("user_name")
+    ]
+    if kept:
+        line["identities"] = kept[:20]
+    return line
 
 
 def _agent(agent: Agent) -> dict[str, Any]:
@@ -1269,14 +1414,46 @@ def _run_agents(runs: list[dict[str, Any]]) -> set[uuid.UUID]:
     return {uuid.UUID(a) for a in found if a}
 
 
+def _outside_lines(found: _Found, by: User) -> list[dict[str, Any]]:
+    """``outside.ndjson``: the records, files and runs named that don't go, by ID."""
+    lines = [_outside(i, why, by) for i, why in found.outside.items()]
+    files = {i for i, (kind, _) in found.outside_other.items() if kind == "file"}
+    readable_files = dict(access.readable_files(by).filter(pk__in=files).values_list("pk", "name"))
+    from iki_server.runs.services import visible_runs
+
+    run_ids = found.outside_other.keys() - files
+    readable_runs = dict(visible_runs(by).filter(pk__in=run_ids).values_list("pk", "hrid"))
+    for i, (kind, why) in found.outside_other.items():
+        shown = (readable_files if kind == "file" else readable_runs).get(i)
+        if shown is None and why == "another-project":
+            why = "unreadable"
+        lines.append(
+            {
+                "id": str(i),
+                "kind": kind,
+                # A file goes by its name, a run by its HRID: only if the exporter reads it.
+                "hrid": shown if kind == "run" else None,
+                "name": shown if kind == "file" else None,
+                "type": None,
+                "revision": None,
+                "why": why,
+            }
+        )
+    return sorted(lines, key=lambda line: line["id"])
+
+
 def _outside(entity_id: uuid.UUID, why: str, by: User) -> dict[str, Any]:
-    entity = access.visible(by).filter(pk=entity_id).only("hrid", "type").first()
+    entity = access.visible(by).filter(pk=entity_id).only("hrid", "type", "revision").first()
     if entity is None and why == "another-project":
         why = "unreadable"
     return {
         "id": str(entity_id),
+        "kind": "record",
         "hrid": entity.hrid if entity else None,
+        "name": None,
         "type": entity.type if entity else None,
+        # The revision it was at as the bundle was made, which a reader here can compare.
+        "revision": entity.revision if entity else None,
         "why": why,
     }
 

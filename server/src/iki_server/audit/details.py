@@ -39,6 +39,7 @@ LABELS = {
     "media_type": "Media type",
     "self": "Their own",
     "previous_team": "Team before",
+    "matched_by": "Matched by",
 }
 
 #: What a lone ``before``/``after`` or ``from``/``to`` pair is, by action.
@@ -46,6 +47,7 @@ SUBJECTS = {
     "slurm_account.changed": "Slurm account",
     "notifications.watch_changed": "Watching",
     "user.placeholder_claimed": "From",
+    "user.placeholder_claimable": "Taken over by the verified owner of",
     "worker_fleet.limit_changed": "Most approved self-hosted workers",
 }
 
@@ -66,6 +68,11 @@ VALUES: dict[str, dict[Any, str]] = {
     # A registry role's (ADR 0292); a project role's are named already.
     "role": {"registrar": "Registrar", "list_curator": "List curator"},
     "list": {None: "The whole registry"},
+    # The rule that linked someone to a placeholder (ADR 0379).
+    "matched_by": {
+        "external_id": "Their ID at their identity provider",
+        "email": "A verified email address",
+    },
 }
 
 

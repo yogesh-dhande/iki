@@ -61,6 +61,9 @@ class ReviewedPlan:
             "name",
             "email",
             "user_id",
+            "matched_by",
+            "claimable_by",
+            "suggested_id",
         )
         return cls(
             made.plan,
@@ -157,6 +160,8 @@ class ReviewedPlan:
                 yield f"The bundle would no longer import the person {key}."
             elif after_person["user_id"] is None:
                 yield f"{after_person['email']} would now need a placeholder."
+            elif before_person and before_person["user_id"] == after_person["user_id"]:
+                yield f"Who {after_person['email']} is here was decided differently."
             else:
                 yield f"{after_person['email']} would now match a local account."
         old_members = self.summary.get("members", {})

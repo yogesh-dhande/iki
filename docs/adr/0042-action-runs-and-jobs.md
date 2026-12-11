@@ -44,6 +44,9 @@ that can't be committed:
 - the caller can edit every entity the action updates. A run in your
   project can't change entities you can only read.
 - each param fits its type and limits, and required params are given
+- an action's named CEL `checks` hold over the inputs at their launch revisions and over
+  the validated params, including defaults. Each check can have a `when` condition and
+  connects its message to a param. The server returns that message as a field error.
 - every declared output type that takes its review procedure from project setup
   can use the project's choice, an ancestor type's choice, or a deployment
   default (ADR 0302). A refusal names each output type that needs a choice

@@ -121,7 +121,12 @@ class CollectionRuleOut(Schema):
     started_at: datetime | None
     preview_at: datetime | None
     effective_from: datetime | None
-    status: Literal["starting", "online", "unresponsive", "folder_not_found", "stopped"]
+    paused: str = Field(
+        description="Why it can't collect here until an Admin edits it, such as a rule "
+        "imported from another deployment whose collector or location isn't here; empty "
+        "when it can."
+    )
+    status: Literal["starting", "online", "unresponsive", "folder_not_found", "stopped", "paused"]
 
     @staticmethod
     def resolve_status(rule: CollectionRule) -> str:
@@ -189,7 +194,10 @@ class CollectedFileOut(Schema):
     rule_id: UUID = Field(alias="source.rule_id")
     rule_version: int = Field(alias="edition.version")
     instrument: str
-    worker_id: UUID
+    worker_id: UUID | None = Field(
+        description="The worker that observed it; null when that was another deployment's."
+    )
+    worker_name: str = Field(description="That worker's name, as it was then.")
     sha256: str
     size: int
     source_created_at: datetime | None
@@ -263,7 +271,10 @@ class CollectionFlagOut(Schema):
     relative_path: str = Field(alias="source.relative_path")
     folder: str = Field(alias="source.folder")
     rule_version: int = Field(alias="edition.version")
-    worker_id: UUID
+    worker_id: UUID | None = Field(
+        description="The worker that observed it; null when that was another deployment's."
+    )
+    worker_name: str = Field(description="That worker's name, as it was then.")
     kind: Literal["changed", "missing"]
     previous_sha256: str
     observed_sha256: str | None
@@ -370,7 +381,13 @@ def list_rules_to_approve(request: HttpRequest, params: Query[PageParams]) -> di
     found = page(
         _rules()
         .select_related("project")
-        .filter(approved_at__isnull=True, version__gte=1, project__archived_at__isnull=True),
+        .filter(
+            approved_at__isnull=True,
+            version__gte=1,
+            project__archived_at__isnull=True,
+            # A paused rule waits for its project's Admin to edit it first.
+            paused="",
+        ),
         params,
     )
     found["items"] = _with_editions(found["items"])

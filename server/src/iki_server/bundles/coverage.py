@@ -60,8 +60,7 @@ CARRIED: dict[str, str] = {
     "iki_signatures.Withdrawal": "signatures.ndjson: a signature taken back, with it",
     "iki_signatures.ForeignSigningKey": "bundle.json's signing_keys: the keys its signatures "
     "were signed with, by deployment",
-    # The members below land in 62am part 3a (ADR 0378); until then a bundle doesn't hold
-    # them, so a move waits for them.
+    # The members of 62am part 3 (ADR 0378): a whole project's bundle carries them.
     "iki_audit.AuditEvent": "audit.ndjson: the events about what goes, or all of a whole project's",
     "iki_entities.CommentThread": "comments.ndjson: each thread, its pin and its anchor",
     "iki_entities.CommentMessage": "comments.ndjson: each message of a thread",
@@ -77,6 +76,45 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    # Requests join two projects: both projects' bundles carry them (ADR 0378).
+    "iki_entities.Request": "requests.ndjson: each request the project sent or was sent",
+    "iki_entities.RequestLine": "requests.ndjson: each sample a request sent, and its state",
+    "iki_entities.RequestLineEvent": "requests.ndjson: every change to a line's state",
+    "iki_entities.RequestLineResult": "requests.ndjson: the released results on each line",
+    "iki_storage.Receipt": "requests.ndjson: each receipt of a request's material",
+    "iki_storage.ReceiptLine": "requests.ndjson: what each receipt expected or found",
+    "iki_storage.ObservationEvent": "requests.ndjson: every observation of a receipt; "
+    "reconciliations.ndjson: every observation of a count",
+    "iki_entities.Intake": "intakes.ndjson: what the project takes as a service",
+    "iki_entities.IntakeSource": "intakes.ndjson: the projects a service takes requests from",
+    "iki_entities.NotebookCapture": "captures.ndjson: each result table an entry submitted",
+    "iki_entities.NotebookCaptureRow": "captures.ndjson: each row, with the record it made",
+    "iki_entities.NotebookStepWork": "steps.ndjson: the work done from an entry's steps, "
+    "with the bundle of each project holding one of its ends",
+    # A whole project's own setup (ADR 0378): what its lab configured.
+    "iki_searches.SavedSearch": "searches.ndjson: a whole project's saved searches, each its "
+    "owner's",
+    "iki_entities.ProjectDashboard": "dashboard.ndjson: the app a whole project's page opens with",
+    "iki_runs.ProjectCalculation": "calculations.ndjson: the calculations a whole project's Admin "
+    "turned off, or on again (ADR 0310)",
+    "iki_runs.ProjectTrigger": "triggers.ndjson: a whole project's triggers, on or off (ADR 0080)",
+    "iki_runs.TriggerFiring": "triggers.ndjson: each trigger's settled firings; one pending, or "
+    "whose run hasn't finished, is still at work and stays with its run",
+    "iki_spreadsheets.SavedMapping": "mappings.ndjson: a whole project's saved spreadsheet "
+    "mappings",
+    "iki_spreadsheets.SpreadsheetImport": "spreadsheets.ndjson: each committed import whose run "
+    "goes; a draft, or one that failed or was discarded, wrote nothing and stays (ADR 0178)",
+    "iki_files.CollectionRule": "collections.ndjson: a whole project's instrument collection rules",
+    "iki_files.CollectionRuleVersion": "collections.ndjson: every edition of a rule, who saved it",
+    "iki_files.CollectionSource": "collections.ndjson: each path a rule watched, as last seen",
+    "iki_files.Collection": "collections.ndjson: each file a rule collected, from where and when",
+    "iki_files.CollectionAcquisition": "collections.ndjson: what a rule's files are grouped in",
+    "iki_files.CollectionFlag": "collections.ndjson: each collected file that changed or went",
+    "iki_files.CollectionLink": "collections.ndjson: what a collected file is linked to",
+    "iki_storage.Reconciliation": "reconciliations.ndjson: each count of a container, as it "
+    "stands, with every observation (ADR 0180)",
+    "iki_storage.ReconciliationLine": "reconciliations.ndjson: what each count found and decided",
+    "iki_reviews.Assignment": "assignments.ndjson: who is to sign each review stage, by when",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -87,7 +125,8 @@ UNKEYED: dict[str, str] = {
 }
 
 REBUILT: dict[str, str] = {
-    "iki_entities.ProjectLink": "applying links each record into the project it imports to",
+    "iki_entities.ProjectLink": "applying links each record into the project it imports to; "
+    "requests.ndjson carries the links a request made (ADR 0132)",
     "iki_files.FileUse": "recorded again as applying writes the revisions that name each file",
     "iki_files.BlobScan": "each file's bytes are scanned here before an import stores them",
     "iki_entities.UniqueValue": "kept by the type tables' triggers as records are written",
@@ -117,7 +156,11 @@ DEPLOYMENT: dict[str, str] = {
     "iki_webhooks.Webhook": "where this deployment sends events",
     "iki_webhooks.Delivery": "what this deployment sent",
     "iki_files.Upload": "a file on its way in here",
+    "iki_entities.AppDraft": "a preview for one person, for a day, never a record (ADR 0090): "
+    "the app saved from it goes",
     "iki_files.ScanRelease": "an operator's exception to a finding here (ADR 0217)",
+    "iki_files.CollectionPreviewEntry": "a dry run's listing of a folder as a worker here saw it; "
+    "approving an imported rule here runs a new one",
     "iki_entities.Tombstone": "a purge here: a purged record doesn't go, and a reference to it "
     "is listed as outside the bundle",
     "iki_runs.CostRecord": "what machines and calls cost here (ADR 0070)",
@@ -146,42 +189,14 @@ DEPLOYMENT: dict[str, str] = {
     "iki_bundles.ImportPerson": "with its import",
     "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "
     "bundle of the records carries them in audit.ndjson, naming where they happened",
+    "iki_bundles.WaitingRow": "with its import: a row it left waiting for another project, "
+    "which a bundle carrying it again brings again (ADR 0378)",
+    "iki_signatures.Signing": "a sign-in at this deployment's identity provider, bound to a "
+    "browser session here (ADR 0124): a finished one's signature goes in signatures.ndjson, and "
+    "the audit log says what happened to the rest",
 }
 
-NOT_YET: dict[str, str] = {
-    "iki_entities.Request": "service requests (ADR 0132)",
-    "iki_entities.Intake": "with service requests: what the project takes as a service",
-    "iki_entities.IntakeSource": "with service requests: the projects it takes them from",
-    "iki_entities.RequestLine": "with service requests: each thing a request asks for",
-    "iki_entities.RequestLineEvent": "with its request line",
-    "iki_entities.RequestLineResult": "with its request line",
-    "iki_storage.Receipt": "receipts",
-    "iki_storage.ReceiptLine": "with its receipt",
-    "iki_storage.ObservationEvent": "with its receipt",
-    "iki_storage.Reconciliation": "reconciliations",
-    "iki_storage.ReconciliationLine": "with its reconciliation",
-    "iki_entities.NotebookCapture": "notebook captures",
-    "iki_entities.NotebookCaptureRow": "with its capture",
-    "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
-    "iki_signatures.Signing": "a signing in progress (ADR 0124)",
-    "iki_reviews.Assignment": "review assignments in progress",
-    "iki_searches.SavedSearch": "saved searches",
-    "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
-    "iki_entities.AppDraft": "app drafts (ADR 0090)",
-    "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
-    "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
-    "iki_runs.TriggerFiring": "with project triggers",
-    "iki_files.CollectionRule": "collection rules",
-    "iki_files.CollectionRuleVersion": "with its collection rule",
-    "iki_files.CollectionSource": "with its collection rule",
-    "iki_files.Collection": "with its collection rule",
-    "iki_files.CollectionAcquisition": "with its collection rule",
-    "iki_files.CollectionFlag": "with its collection rule",
-    "iki_files.CollectionPreviewEntry": "with its collection rule",
-    "iki_files.CollectionLink": "collection links",
-    "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
-    "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
-}
+NOT_YET: dict[str, str] = {}
 
 CLASSES = {
     "carried": CARRIED,
@@ -189,6 +204,11 @@ CLASSES = {
     "deployment": DEPLOYMENT,
     "not yet": NOT_YET,
 }
+
+
+def unclassified() -> list[str]:
+    """The tables that hold a project's work and aren't classified yet."""
+    return sorted(set(tracked()) - set(classified()))
 
 
 def classified() -> dict[str, str]:
@@ -243,10 +263,20 @@ _OWNER = {
 
 def not_carried(project: models.Model) -> dict[str, int]:
     """How many rows of each table no bundle carries yet (:data:`NOT_YET`) belong to
-    ``project``, by label, leaving out those with none: a whole project's bundle lists
-    them, so nobody takes a move for more than it was."""
+    ``project``, by label, leaving out those with none, and how many rows its imports left
+    waiting still wait: a whole project's bundle lists them, so nobody takes a move for more
+    than it was."""
+    from iki_server.bundles.models import WaitingRow, WaitingState
+
     paths = tracked()
     found = {}
+    # What its imports left waiting for other projects is here only as those rows: listed
+    # too, as staying behind, until they're completed (ADR 0378).
+    waiting = WaitingRow.objects.filter(
+        bundle_import__project_id=project.pk, state=WaitingState.WAITING
+    ).count()
+    if waiting:
+        found[WaitingRow._meta.label] = waiting
     for label in sorted(NOT_YET):
         steps = [step.split(" -> ") for step in paths[label]]
         names = [name for name, _ in steps]

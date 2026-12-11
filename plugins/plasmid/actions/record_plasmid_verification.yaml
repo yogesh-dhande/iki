@@ -43,6 +43,18 @@ params:
     type: text
     max_length: 10000
     description: Scope of the comparison and observations that explain the outcome.
+checks:
+  evidence:
+    check: size(inputs.alignment) > 0 || params.report != null
+    param: report
+    message: Select an alignment or an externally reviewed report for this prep.
+  override_verdict:
+    when: >-
+      params.outcome == "match" && size(inputs.alignment) > 0 &&
+      inputs.alignment[0].values.verdict in ["differs", "incomplete"]
+    check: params.override_reason != null && size(params.override_reason.trim()) > 0
+    param: override_reason
+    message: Give a reason to record a match over differing or incomplete evidence.
 effects:
   creates: [{ type: PlasmidVerification, cardinality: one, derived_from: [prep, alignment] }]
 runs_on: { tier: backend, environment: plasmid-tools }

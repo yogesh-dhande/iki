@@ -1,7 +1,8 @@
 /**
  * One of Iki's own viewers, showing an entity or what a saved view kept of one: the
- * sequence viewer, the structure viewer or the alignment viewer. Apart from the pages that
- * show one, which load it when they draw it: the viewers are most of what they weigh.
+ * sequence viewer, the structure viewer, the alignment viewer or the virtual gel. Apart from
+ * the pages that show one, which load it when they draw it: the viewers are most of what
+ * they weigh.
  */
 
 import { createElement, useCallback, useMemo } from "react";
@@ -11,10 +12,12 @@ import type {
   SequenceViewerElement,
   SequenceData,
   SequenceFeature,
+  SequenceOverlay,
 } from "@ikisci/science/sequence-viewer";
 import type { Entity, EntityType } from "../entities";
 import type { Camera, Capture, FeatureRef, TargetState } from "../views";
 import { AlignmentViewer } from "./alignment-viewer";
+import { GelViewer } from "./entity-gel";
 import { StructureViewer } from "./structure-viewer";
 
 type AnyViewer = EntityType["viewers"][number];
@@ -27,14 +30,6 @@ export interface Source {
   refs: Entity["refs"];
   /** The project to run actions in on what the viewer picks, if there's one. */
   owner_project?: Entity["owner_project"] | undefined;
-}
-
-/** The DNA plugin's action writes library hits to a separate field on the record. */
-export function hasFeatureLibrary(
-  type: EntityType,
-  viewer: Extract<AnyViewer, { viewer: "sequence" }>,
-): boolean {
-  return viewer.alphabet === "dna" && type.fields.some((f) => f.name === "library_features");
 }
 
 /** A sequence viewer's features being edited by its reader: what they ask for goes to
@@ -66,6 +61,9 @@ export function ViewerBody({
   /** A tab's, for a reader who may change its features. */
   editing?: FeatureEditing | undefined;
 }) {
+  if (viewer.viewer === "gel") {
+    return <GelViewer source={source} type={type} viewer={viewer} />;
+  }
   if (viewer.viewer === "alignment") {
     return (
       <AlignmentViewer
@@ -120,20 +118,24 @@ function SequenceViewer({
     const label = type.fields.find((field) => field.name === viewer.sequence)?.label;
     // The package validates each JSON feature, coordinate and numeric track before drawing.
     const features = viewer.features ? source.values[viewer.features] : undefined;
-    const foundInLibrary = source.values["library_features"];
-    const libraryVersion = source.values["library_annotated_with"];
+    // Read-only layers the type declares beside its own features, each with where its
+    // intervals came from when it names a field that says.
+    const overlays = (viewer.overlays ?? []).map((overlay): SequenceOverlay => {
+      const found = source.values[overlay.field];
+      const from = overlay.source ? source.values[overlay.source] : undefined;
+      const fromLabel = type.fields.find((f) => f.name === overlay.source)?.label;
+      return {
+        id: overlay.field,
+        label: overlay.label,
+        features: Array.isArray(found) ? (found as SequenceFeature[]) : null,
+        ...(typeof from === "string" && from.trim()
+          ? { source: { label: fromLabel ?? "Source", value: from } }
+          : {}),
+      };
+    });
     return {
       title: source.title,
-      ...(hasFeatureLibrary(type, viewer)
-        ? {
-            library: {
-              ...(Array.isArray(foundInLibrary)
-                ? { features: foundInLibrary as SequenceFeature[] }
-                : {}),
-              ...(typeof libraryVersion === "string" ? { version: libraryVersion } : {}),
-            },
-          }
-        : {}),
+      ...(overlays.length ? { overlays } : {}),
       alphabet: viewer.alphabet,
       sequence: typeof value === "string" ? value : "",
       ...(label ? { label } : {}),

@@ -14,7 +14,7 @@ import iki_server.core.ids
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_audit", "0006_via_calculation"),
-        ("iki_bundles", "0011_imported_events"),
+        ("iki_bundles", "0013_people_mapping"),
         ("iki_files", "0016_scan_decision_history"),
         ("iki_org", "0010_project_calendar"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

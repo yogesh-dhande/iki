@@ -34,6 +34,15 @@ checks that each field exists and is the kind its viewer shows. Subtypes
 show their nearest parent's viewers unless they declare their own, as with
 the display title.
 
+A sequence viewer can also declare `overlays` in display order. Each names
+a JSON interval field, with the same coordinate checks as `features`.
+It can name its own `label` and a text field for its `source` label. These
+intervals are read-only in the viewer. The record header's Run action menu
+lists actions that take the record.
+
+A `gel` viewer names a `fragments` field as described in
+[ADR 0202](0202-virtual-gels-draw-recorded-fragments.md).
+
 **Each viewer is a tab, drawn by the web app.** It's part of Iki, so it
 runs in the page with Iki's own policy and reads what the page already has:
 the entity, as the person may read it. The sequence viewer draws residues in

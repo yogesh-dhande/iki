@@ -2374,9 +2374,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1     | `0001_iki_0_1`         | iki__core `0018_notebookentry_history_amendment_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0012_moves`, iki_core `0011_backup_copy_health`, iki_entities `0056_imported_comment_versions`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0004_review_imports`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0011_people_across_providers`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0014_moves`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0004_review_imports`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -2556,6 +2556,15 @@ on it. The validator checks that:
   the deployment's secrets from, or limit, a machine its team looks after
 - only the self-hosted, container and vm tiers ask for GPUs
 - files the command names with `./` are in the plugin, and aren't symbolic links
+
+An action can declare named `checks`, with a CEL `check`, an optional `when`,
+a text `message` and the `param` that the error belongs to. The server checks
+each launch before it queues a run or reuses results, including each member of
+a batch. An optional input is an empty list when absent, and each item has
+`id`, `hrid` and the input's readable `values` at its pinned revision. For
+example, `inputs.measurement[0].values.state` reads the first selected
+measurement's state. `params` has the validated values and defaults, with
+null for absent params. A `message` may use CEL between double braces.
 
 An input made from another's entity says so with `derived_from`: `{ input, edges,
 depth }`, the input of one entity it was made from, the lineage edges that count
@@ -3213,6 +3222,12 @@ display:
 | `sequence`  | `sequence`: a string with format `dna_sequence`, `rna_sequence` or `protein_sequence`. `features` (optional): a json field of regions, each with `type`, `start`, `end`, `name`, `strand`. `tracks` (optional): json fields of one number per residue, each with an optional `label`. |
 | `structure` | `structure` names a file field accepting formats that use the `structure-pdb` or `structure-mmcif` viewer.                                                                                                                                                                            |
 | `alignment` | `alignment` names a file field accepting formats that use the `alignment` viewer, including FASTA and plain text. Optional `rows` lists references to the sequences headed by their HRIDs. Optional `reference` names the row pinned at the top.                                      |
+| `gel`       | `fragments` names a list of rows with a string `part` for the lane and an integer `length` in base pairs.                                                                                                                                                                             |
+
+The sequence viewer also accepts `overlays`, a list of additional read-only
+interval layers in display order. Each names a JSON `field` of regions like
+`features`, an optional `label`, and an optional string or text field
+`source` naming the regions' provenance.
 
 The sequence viewer shows the residues in rows of 60, in groups of 10, as
 they're stored (an RNA's U stays U), with its length in bp for DNA, nt for RNA
@@ -4533,12 +4548,12 @@ Its selection may be the whole project
 It's a `.tar.gz`:
 
 ```text
-people.ndjson      # each person a record names, matched by email where it's imported
+people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0379)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
 entities.ndjson    # each entity: its revisions, and each table's values at each
-outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
+outside.ndjson     # the records, files and runs it refers to that aren't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
@@ -4556,14 +4571,36 @@ audit.ndjson       # the source's audit events about what goes, or all of a whol
 comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
+reconciliations.ndjson # each count of its containers: what was recorded, scanned and decided, with every observation
 procedures.ndjson  # the review procedure versions its records are pinned to, app-composed ones whole, with the project's choices
+assignments.ndjson # who is to sign each review stage of its records, by whom they were named, by when, and where it stands
 folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
+requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
+intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
+captures.ndjson    # the result tables its notebook entries submitted, each row with the record it made
+steps.ndjson       # the bench work done from its entries' steps, or by drawing from its records for another project's
+searches.ndjson    # a whole project's saved searches, each its owner's
+dashboard.ndjson   # the app a whole project's page opens with, one of its records
+calculations.ndjson # the calculations a whole project's Admin turned off, or on again
+triggers.ndjson    # a whole project's triggers, on or off, each with its settled firings
+mappings.ndjson    # a whole project's saved spreadsheet mappings
+spreadsheets.ndjson # a whole project's committed spreadsheet imports, each naming its workbook and run
+collections.ndjson # a whole project's instrument collection rules: each with its editions, then what it collected, watched and flagged
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
+
+A person's line says how the source knew them
+([ADR 0379](../docs/adr/0379-people-move-by-what-their-identity-provider-vouched-for.md)):
+the provider that verified their address (`email_verified_by`), whether a
+personal install's owner typed it (`email_typed`), and the IDs providers gave
+them (`identities`). The importing deployment matches them by an ID the same
+provider gave them, then by an address verified on both sides; anyone else by
+the email mapping its admin reviews, or as a placeholder. A line from before
+these fields counts as unverified.
 
 ## YAML
 

@@ -2418,9 +2418,16 @@ export interface paths {
          *     0127). For a record of a registry entry, its entry's revisions follow, as you're told
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
-         *     Organization events in readable projects follow the revisions with a blank revision number.
-         *     Discussion events follow them, each with the revision its thread is pinned to and, in
-         *     After, the thread, anchor and message text of that version (ADR 0362).
+         *     What happened to it before an import brought it here (ADR 0378) follows the revisions,
+         *     oldest first: the source deployment's audit events about it and its registry entry, as
+         *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+         *     the deployment that recorded it in Source deployment, its ID there in Source event, the
+         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     recorded, as recorded, in After. Then what happened here: organization events in
+         *     readable projects, with a blank revision number, and discussion events, each with the
+         *     revision its thread is pinned to and, in After, the thread, anchor and message text of
+         *     that version (ADR 0362). Source deployment and Source event are blank for what happened
+         *     here.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -3312,12 +3319,40 @@ export interface paths {
         };
         /**
          * Who the bundle's people are here
-         * @description Matched by email to someone here, or a placeholder who can't sign in.
+         * @description Each matched to someone here by what their identity provider vouched for, or by the
+         *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0379).
          */
         get: operations["iki_server_api_bundles_import_people"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{import_id}/people-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who an import's people are here
+         * @description Gives a planned import a reviewed email mapping (ADR 0379), replacing any it had, and
+         *     plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
+         *     bundle's people to an account here, or names the address that takes over their
+         *     placeholder; the plan says what each line does, and what keeps it from being applied.
+         */
+        put: operations["iki_server_api_bundles_set_people_mapping"];
+        post?: never;
+        /**
+         * Take away an import's email mapping
+         * @description Plans it again without one (202).
+         */
+        delete: operations["iki_server_api_bundles_remove_people_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10864,9 +10899,14 @@ export interface components {
             source_modified_at: string;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectedFilters */
         CollectedFilters: {
@@ -10943,9 +10983,14 @@ export interface components {
             rule_version: number;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectionGrouping */
         CollectionGrouping: {
@@ -11152,6 +11197,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             /**
@@ -11167,7 +11217,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -11211,6 +11261,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             project: components["schemas"]["ProjectRef"];
@@ -11227,7 +11282,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -13784,7 +13839,7 @@ export interface components {
              * Viewers
              * @description Iki's own viewers on its entities' pages, each a tab: its own, or its nearest parent's.
              */
-            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"])[];
+            viewers: (components["schemas"]["SequenceViewerOut"] | components["schemas"]["StructureViewerOut"] | components["schemas"]["AlignmentViewerOut"] | components["schemas"]["GelViewerOut"])[];
         };
         /** EntryCan */
         EntryCan: {
@@ -14186,7 +14241,7 @@ export interface components {
             files: number;
             /**
              * Outside
-             * @description Entities its values or runs refer to that aren't in it.
+             * @description Records, files and runs it refers to that aren't in it (ADR 0378).
              */
             outside: number;
             /** Revisions */
@@ -15577,6 +15632,24 @@ export interface components {
              */
             reason: string;
         };
+        /** GelViewerOut */
+        GelViewerOut: {
+            /**
+             * Fragments
+             * @description The field holding fragment rows, with part and length.
+             */
+            fragments: string;
+            /**
+             * Label
+             * @description What its tab is called.
+             */
+            label: string;
+            /**
+             * @description `gel`: recorded fragment sizes on a virtual gel. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            viewer: "gel";
+        };
         /** GivenOut */
         GivenOut: {
             /** Unit */
@@ -16552,6 +16625,53 @@ export interface components {
              */
             kind: "image";
         };
+        /** ImportCompletes */
+        ImportCompletes: {
+            /**
+             * Conflicts
+             * @description Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.
+             */
+            conflicts: number;
+            /**
+             * Count
+             * @description The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportCompletesRow"][];
+        };
+        /** ImportCompletesRow */
+        ImportCompletesRow: {
+            /**
+             * Completes
+             * @description Whether importing this completes it; if not, it waits on, saying why.
+             */
+            completes: boolean;
+            /**
+             * Import Id
+             * Format: uuid
+             * @description The earlier import that left it waiting.
+             */
+            import_id: string;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose row it is.
+             */
+            member: string;
+            /**
+             * Why
+             * @description Why it would still wait: what here differs from it.
+             */
+            why: string;
+        };
         /** ImportCounts */
         ImportCounts: {
             /** Conflict */
@@ -16560,13 +16680,19 @@ export interface components {
             entities: number;
             /** Files */
             files: number;
+            /**
+             * Mapped
+             * @description People the reviewed email mapping says who they are.
+             * @default 0
+             */
+            mapped: number;
             /** New */
             new: number;
             /** People */
             people: number;
             /**
              * Placeholders
-             * @description People nobody here matches by email.
+             * @description People nobody here is: a placeholder is made for each (ADR 0379).
              */
             placeholders: number;
             /**
@@ -16602,6 +16728,12 @@ export interface components {
              * @description Here already: nothing changes.
              */
             skip: number;
+            /**
+             * Suggested
+             * @description People someone here has the address of, whom no rule matched: the admin confirms it's them by naming them in the mapping.
+             * @default 0
+             */
+            suggested: number;
             /**
              * Update
              * @description Here from an earlier import: their newer revisions are added.
@@ -16752,6 +16884,8 @@ export interface components {
              * @description The archive's file name, as uploaded.
              */
             name: string;
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -16803,7 +16937,7 @@ export interface components {
             arriving: number;
             /**
              * Count
-             * @description The entities its values refer to that aren't in it.
+             * @description The records, files and runs it refers to that aren't in it (ADR 0378).
              */
             count: number;
             /**
@@ -16819,8 +16953,26 @@ export interface components {
         };
         /** ImportPersonOut */
         ImportPersonOut: {
-            /** Email */
+            /**
+             * Claimable By
+             * @description For a placeholder: the address whose verified owner takes it over when they first sign in or are provisioned. Empty: only their ID at their provider does.
+             */
+            claimable_by: string;
+            /**
+             * Email
+             * @description Their address where the bundle is from.
+             */
             email: string;
+            /**
+             * Email Typed
+             * @description Their address was typed on a personal install, and nobody verified it.
+             */
+            email_typed: boolean;
+            /**
+             * Email Verified
+             * @description Whether the identity provider where they're from verified their address.
+             */
+            email_verified: boolean;
             /**
              * Id
              * Format: uuid
@@ -16832,15 +16984,27 @@ export interface components {
              * @enum {string}
              */
             kind: "person" | "service";
+            /**
+             * Matched By
+             * @description The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.
+             */
+            matched_by: ("here" | "imported" | "external_id" | "user_name" | "email" | "address" | "mapping") | null;
             /** Name */
             name: string;
             /**
              * Placeholder
-             * @description Nobody here is them: a placeholder who can't sign in stands for them, until someone with their email does.
+             * @description Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0379).
              */
             placeholder: boolean;
-            /** @description Who they are here: someone matched by email, or, once it's applied, their placeholder. */
+            /** @description Someone here with their address, whom no rule matched: name them in the mapping if it's them. */
+            suggested: components["schemas"]["PersonRef"] | null;
+            /** @description Who they are here, or, once it's applied, their placeholder. */
             user: components["schemas"]["PersonRef"] | null;
+            /**
+             * Why
+             * @description Why, in words.
+             */
+            why: string;
         };
         /** ImportPlan */
         ImportPlan: {
@@ -16849,6 +17013,7 @@ export interface components {
              * @description Whether it can be applied as planned.
              */
             applicable: boolean;
+            completes?: components["schemas"]["ImportCompletes"];
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
             /**
@@ -16880,6 +17045,7 @@ export interface components {
             signing_keys: components["schemas"]["ImportSigningKey"][];
             /** Types */
             types: components["schemas"]["ImportType"][];
+            waiting?: components["schemas"]["ImportWaiting"];
             /**
              * Warnings
              * @description What to know before applying it, which doesn't keep it from being applied.
@@ -17005,6 +17171,8 @@ export interface components {
              * @description Every part of the archive, with where to send it.
              */
             parts: components["schemas"]["PartOut"][];
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0379), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -17062,6 +17230,63 @@ export interface components {
             schema_version: number;
             /** Type */
             type: string;
+        };
+        /** ImportWaiting */
+        ImportWaiting: {
+            /**
+             * Completed
+             * @description Of them, once it's applied, how many have since been completed, by the import that brought what they join.
+             * @default 0
+             */
+            completed: number;
+            /**
+             * Count
+             * @description The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportWaitingRow"][];
+        };
+        /** ImportWaitingRow */
+        ImportWaitingRow: {
+            /**
+             * Ended At
+             * @description When it was completed or replaced.
+             */
+            ended_at?: string | null;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose rows they are.
+             */
+            member: string;
+            /** @description The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here. */
+            project: components["schemas"]["WaitingProject"] | null;
+            /**
+             * Records
+             * @description Or the records it waits for, by HRID, when it's records it names.
+             */
+            records: string[];
+            /**
+             * State
+             * @description Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.
+             * @default waiting
+             * @enum {string}
+             */
+            state: "waiting" | "completed" | "abandoned";
+            /**
+             * Why
+             * @description Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.
+             * @default
+             */
+            why: string;
         };
         /** ImportedApprovalOut */
         ImportedApprovalOut: {
@@ -18395,6 +18620,24 @@ export interface components {
              */
             status?: ("planned" | "pending" | "needs_reassignment" | "completed")[];
         };
+        /** MappingEntry */
+        MappingEntry: {
+            /**
+             * Line
+             * @description Its line in the CSV, from 1 for the header.
+             */
+            line: number;
+            /**
+             * Source
+             * @description An email address or a person's ID, as the bundle has it.
+             */
+            source: string;
+            /**
+             * Target
+             * @description Their email address here.
+             */
+            target: string;
+        };
         /** MappingFilters */
         MappingFilters: {
             /**
@@ -18530,7 +18773,7 @@ export interface components {
             delegation: components["schemas"]["MeDelegationOut"] | null;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
              */
             email: string;
             /**
@@ -18540,7 +18783,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
              */
             imported_from: string;
             /**
@@ -21871,12 +22114,12 @@ export interface components {
             arriving: boolean;
             /**
              * Here
-             * @description Whether an entity with its ID is here.
+             * @description Whether a record, file or run with its ID is here.
              */
             here: boolean;
             /**
              * Hrid
-             * @description Given when the exporter could read it.
+             * @description A record's or run's HRID, given when the exporter could read it.
              */
             hrid: string | null;
             /**
@@ -21884,13 +22127,33 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Type */
+            /**
+             * Kind
+             * @description A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
+             * @enum {string}
+             */
+            kind: "record" | "file" | "run";
+            /**
+             * Name
+             * @description A file's name, given when the exporter could read it.
+             */
+            name: string | null;
+            /**
+             * Revision
+             * @description The revision a record was at when the bundle was made, if it says.
+             */
+            revision: number | null;
+            /**
+             * Type
+             * @description A record's type.
+             */
             type: string | null;
             /**
              * Why
+             * @description Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.
              * @enum {string}
              */
-            why: "another-project" | "history" | "purged" | "run" | "unreadable";
+            why: "another-project" | "history" | "ledger" | "purged" | "run" | "unfinished" | "unreadable";
         };
         /** OverlapOut */
         OverlapOut: {
@@ -21914,6 +22177,24 @@ export interface components {
              * @description Ranges don't clash with the same values of these (ADR 0327): two pulls of one tube from the same storage may overlap.
              */
             unless_same: string[];
+        };
+        /** OverlayOut */
+        OverlayOut: {
+            /**
+             * Field
+             * @description The json field holding regions along the sequence.
+             */
+            field: string;
+            /**
+             * Label
+             * @description What the overlay is called.
+             */
+            label: string;
+            /**
+             * Source
+             * @description The field naming the source of the regions, if any.
+             */
+            source: string | null;
         };
         /** OverviewOut */
         OverviewOut: {
@@ -23450,6 +23731,27 @@ export interface components {
              * Name
              * @description The file's name, to show with it.
              * @default
+             */
+            name: string;
+        };
+        /** PeopleMappingOut */
+        PeopleMappingOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * By
+             * Format: uuid
+             * @description Who gave it.
+             */
+            by: string;
+            /** Entries */
+            entries: components["schemas"]["MappingEntry"][];
+            /**
+             * Name
+             * @description The file's name, as uploaded.
              */
             name: string;
         };
@@ -29524,6 +29826,11 @@ export interface components {
              */
             label: string;
             /**
+             * Overlays
+             * @description Read-only overlays along the same sequence.
+             */
+            overlays?: components["schemas"]["OverlayOut"][];
+            /**
              * Sequence
              * @description The field holding the sequence.
              */
@@ -29573,7 +29880,7 @@ export interface components {
             description: string;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
              */
             email: string;
             /**
@@ -29583,7 +29890,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
              */
             imported_from: string;
             /**
@@ -32026,6 +32333,11 @@ export interface components {
             /** Action */
             action: string;
             /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
+            /**
              * Hrid
              * @description Such as BAT-000123.
              */
@@ -32153,6 +32465,11 @@ export interface components {
         StepWorkRunOut: {
             /** Action */
             action: string;
+            /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
             /**
              * Hrid
              * @description Such as RUN-000123.
@@ -33498,7 +33815,7 @@ export interface components {
             active: boolean;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0379).
              */
             email: string;
             /**
@@ -33508,7 +33825,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0379).
              */
             imported_from: string;
             /**
@@ -33645,6 +33962,19 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+        };
+        /** WaitingProject */
+        WaitingProject: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Its ID where the bundle is from.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** WalkFileOut */
         WalkFileOut: {
@@ -48879,6 +49209,176 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_bundles_set_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_bundles_remove_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

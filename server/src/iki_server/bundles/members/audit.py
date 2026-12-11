@@ -2,7 +2,8 @@
 provenance, never as part of its own audit log.
 
 Which events go: every event about one of the bundle's entities, registry entries, runs or
-folders (a comment's events are about its record), and for a whole project, every event recorded
+folders (a comment's events are about its record), or about a count of its containers, and
+for a whole project, every event recorded
 in it. That includes the export's own request (``bundle.export_requested``), which is part
 of the project's history there like any other. Events recorded at deployment level, with no
 project and about nothing that goes, don't. Each line keeps the event as it was recorded,
@@ -33,6 +34,7 @@ from iki_server.audit.models import AuditEvent
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import ImportedEvent
 from iki_server.entities import folders
+from iki_server.storage.models import Reconciliation
 
 NAME = "audit"
 PATH = f"{NAME}.ndjson"
@@ -68,6 +70,14 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
     if not context.whole_project:
         # The folders that go with them, whose events no record's are (``folders.ndjson``).
         about.extend(str(pk) for pk in folders.holding(context.project, list(context.entities)))
+        # Its containers' counts, whose observations' events are the count's
+        # (``reconciliations.ndjson``).
+        about.extend(
+            str(pk)
+            for pk in Reconciliation.objects.filter(
+                container_id__in=list(context.entities)
+            ).values_list("pk", flat=True)
+        )
     own = Q(target_id__in=about)
     imported = Q(target_id__in=about)
     if context.whole_project:

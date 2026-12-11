@@ -27,7 +27,7 @@ from test_bundle_imports import world as world  # a fixture
 from test_requests import Lab
 from test_requests import lab as lab
 from test_requests import signed_result as signed_result
-from test_signatures import lot, ready, signed, standing
+from test_signatures import lot, provider, ready, signed, standing
 from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_cli import bundle as cli
@@ -371,6 +371,8 @@ def test_a_signature_row_must_name_its_signed_deployment(
 
 
 def test_an_import_brings_signatures_that_still_verify(world: World, tmp_path: Path) -> None:
+    # Its signers sign in here through the same provider, by the same IDs (ADR 0379).
+    ready(world)
     path = bundle_of(world, tmp_path, lambda: signed_lot(world), source=SOURCE)
     assert not Signature.objects.exists() and not SigningKey.objects.exists()
     api = Api(world.browser("admin"))
@@ -552,9 +554,15 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     from iki_server.org.models import Project, ProjectRole
 
     admin = world.users["admin"]
+    # Both deployments' provider verified Ada's address (ADR 0379); Rosalind's, nobody did.
+    vouching = provider()
+    # The world's people sign in here and there through it, by the same IDs.
+    ready(world, vouching)
 
     def made() -> list[Any]:
-        maker = User.objects.create_user("ada@lab-a.example", "Ada Lovelace")
+        maker = User.objects.create_user(
+            "ada@lab-a.example", "Ada Lovelace", email_verified_by=vouching
+        )
         helper = User.objects.create_user("rosalind@lab-a.example", "Rosalind Franklin")
         for person in (maker, helper):
             world.project.memberships.create(user=person, role=ProjectRole.EDITOR)
@@ -566,7 +574,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     path = bundle_of(world, tmp_path, made, source=SOURCE)
     # Here, Ada has an account of her own, Rosalind none, and the peptide is registered
     # already, by another project.
-    ada = User.objects.create_user("ada@lab-a.example", "Ada Lovelace")
+    ada = User.objects.create_user("ada@lab-a.example", "Ada Lovelace", email_verified_by=vouching)
     elsewhere = Project.objects.create(team=world.team, name="Elsewhere")
     elsewhere.memberships.create(user=admin, role=ProjectRole.ADMIN)
     registered = Entity.objects.get(
@@ -580,7 +588,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     here = next(e for e in entities_of(api, done) if e["type"] == "acme/protein.Lot")
     entity = Entity.objects.get(hrid=here["hrid_here"])
     values = api.get(f"/entities/{entity.pk}").json()["values"]
-    rosalind = User.objects.get(email="rosalind@lab-a.example")
+    rosalind = User.objects.get(imported_identity__email="rosalind@lab-a.example")
     assert values["made_by"] == str(ada.pk)
     assert values["protein"] == str(registered.entry_id)
     assert [(r["protein"], r["by"]) for r in values["inputs"]] == [

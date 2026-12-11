@@ -1,6 +1,7 @@
 # 0151. A first sign-in links by what the identity provider vouches for
 
-- Status: Accepted
+- Status: Accepted (placeholders claimed by the same ladder:
+  [0379](0379-people-move-by-what-their-identity-provider-vouched-for.md))
 - Date: 2026-11-19
 - Amends: [0026](0026-saml-and-scim-provisioning.md)
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
