@@ -445,3 +445,15 @@ output "publisher_ca_bundle" {
   description = "Pinned RDS CA bundle for preparing the subscriber's publisher trust."
   value       = local.publisher_ca_bundle
 }
+
+resource "aws_secretsmanager_secret" "publisher" {
+  name        = "${local.name}/publisher"
+  description = "Recovery-owned SCRAM publisher credentials"
+  kms_key_id  = var.kms_key_arn
+  tags        = var.tags
+}
+
+output "publisher_secret" {
+  description = "Recovery-only secret ARN for the publisher credential."
+  value       = aws_secretsmanager_secret.publisher.arn
+}

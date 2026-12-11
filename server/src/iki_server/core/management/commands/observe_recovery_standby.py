@@ -1,5 +1,6 @@
 """Publish lag and slot observations from the recovery side."""
 
+import sys
 import time
 from argparse import ArgumentParser
 from collections import deque
@@ -11,6 +12,7 @@ from django.db.utils import DatabaseError
 from django.utils import timezone
 
 from iki_server.core import recovery_authority as journal
+from iki_server.core import standby_credentials, standby_transport
 from iki_server.core.backup_health import LockedReading, recovery_standby_backups
 from iki_server.core.standby_metrics import apply_stalled, observe_growth, sample
 
@@ -25,6 +27,9 @@ class Command(BaseCommand):
         parser.add_argument("--region")
         parser.add_argument("--standby", choices=connections, required=True)
         parser.add_argument("--slot", required=True)
+        parser.add_argument("--publisher-secret", required=True)
+        parser.add_argument("--publisher-secret-version", required=True)
+        parser.add_argument("--publisher-ca-sha256", required=True)
         parser.add_argument("--database")
         parser.add_argument("--vault")
         parser.add_argument("--database-arn")
@@ -42,6 +47,9 @@ class Command(BaseCommand):
         region: str | None,
         standby: str,
         slot: str,
+        publisher_secret: str,
+        publisher_secret_version: str,
+        publisher_ca_sha256: str,
         database: str | None,
         vault: str | None,
         database_arn: str | None,
@@ -53,6 +61,14 @@ class Command(BaseCommand):
     ) -> None:
         if standby == DEFAULT_DB_ALIAS or (provider == "aws" and not region):
             raise CommandError("Configure independent database connections and the bucket Region.")
+        try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
+            standby_transport.require_operator(standby)
+            conninfo = standby_credentials.connection_string(
+                sys.stdin.read().strip(), provider, publisher_secret, publisher_secret_version
+            )
+        except ValueError as error:
+            raise CommandError(str(error)) from error
         config = {"provider": provider, "bucket": bucket, "key": key, "region": region}
         if (database or vault) and not (
             database and vault and (database_arn if provider == "aws" else project and backup_plan)
@@ -78,6 +94,14 @@ class Command(BaseCommand):
                     reading = sample(DEFAULT_DB_ALIAS, standby, slot)
                 except DatabaseError:
                     reading = journal.StandbyReading(observed_at=timezone.now())
+                try:
+                    standby_transport.check_publisher(
+                        conninfo, ca_sha256=publisher_ca_sha256, provider=provider
+                    )
+                except ValueError:
+                    reading.publisher_auth_ok = False
+                else:
+                    reading.publisher_auth_ok = True
                 if current.state == "migrating":
                     window.clear()
                 else:

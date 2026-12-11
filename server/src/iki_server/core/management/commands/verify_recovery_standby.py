@@ -3,10 +3,10 @@
 from argparse import ArgumentParser
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connections
+from django.db import DEFAULT_DB_ALIAS, connections
 
 from iki_server.core import recovery_authority as journal
-from iki_server.core import standby_verify
+from iki_server.core import standby_transport, standby_verify
 
 
 class Command(BaseCommand):
@@ -40,6 +40,8 @@ class Command(BaseCommand):
         config = {"provider": provider, "bucket": bucket, "key": key, "region": region}
         generation = point = None
         try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
+            standby_transport.require_operator(standby)
             if provider:
                 if not bucket or not key or (provider == "aws" and not region):
                     raise ValueError("Supply the recovery authority bucket, key and Region.")

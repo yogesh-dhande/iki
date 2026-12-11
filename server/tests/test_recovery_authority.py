@@ -112,6 +112,8 @@ def test_source_reports_current_verification_and_locked_protection(
         ({"apply_stalled": True}, "standby_apply_stalled", "failing"),
         ({"apply_errors": 1, "subscription_enabled": False}, "standby_apply_stalled", "failing"),
         ({"relation_missing": True}, "standby_relation_missing", "failing"),
+        ({"publisher_auth_ok": True}, None, "good"),
+        ({"publisher_auth_ok": False}, None, "good"),
         ({"slot": "lost"}, "standby_slot_lost", "failing"),
         ({"slot": "disconnected"}, "standby_disconnected", "warning"),
         ({"slot": "disconnected", "lag": 1801}, "standby_disconnected", "failing"),
@@ -152,6 +154,11 @@ def test_standby_reports_the_specific_live_condition(
     assert checks["standby_recovery_window"].state == "unknown"
     assert "locked_backup" not in checks
     assert "recovery_window" not in checks
+    if fields.get("publisher_auth_ok") is True:
+        assert checks["standby_publisher_auth"].state == "good"
+    if fields.get("publisher_auth_ok") is False:
+        assert checks["standby_publisher_auth"].state == "failing"
+        assert "standby_publisher_auth" in {signal.code for signal in health.alerts}
     if alert == "standby_disconnected":
         signal = next(signal for signal in health.alerts if signal.code == alert)
         assert signal.severity == ("warning" if state == "warning" else "critical")

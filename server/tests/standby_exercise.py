@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 from datetime import timedelta
@@ -10,6 +11,8 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import django
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from iki_server.core.recovery_standby import format_lsn
 
@@ -41,6 +44,34 @@ def main() -> None:
             "acme__lab_sample, acme__lab_sample__history, iki_recovery_seed_marker"
         )
     first = _seed("recovery", "iki_test_initial", inputs["publisher"])
+    rotated = secrets.token_urlsafe(32)
+    with connection.cursor() as source:
+        source.execute(
+            sql.SQL("CREATE ROLE iki_test_publisher_rotated LOGIN REPLICATION PASSWORD {}").format(
+                sql.Literal(rotated)
+            )
+        )
+        source.execute(
+            "GRANT SELECT ON acme__lab_sample, acme__lab_sample__history, iki_recovery_seed_marker "
+            "TO iki_test_publisher_rotated"
+        )
+    assert (
+        standby_subscription.rotate_publisher(
+            "iki_test_initial",
+            slot="iki_test_initial",
+            publication=PUBLICATION,
+            conninfo=make_conninfo(
+                inputs["publisher"], user="iki_test_publisher_rotated", password=rotated
+            ),
+            ca_sha256=os.environ["IKI_DB_SSLROOTCERT_SHA256"],
+            worker_ca="/tls/tls.crt",
+            worker_addr="",
+            worker_port="5432",
+            using="recovery",
+        )
+        == "verify-full"
+    )
+    assert not _compare("recovery")
     old = journal.RecoveryPoint(
         generation="initial",
         marker=str(first),
@@ -150,7 +181,15 @@ def _seed(database: str, name: str, publisher: str) -> UUID:
             "INSERT INTO iki_recovery_seed_marker VALUES (%s, %s, %s, %s)", source.fetchone()
         )
     standby_subscription.create_seed(
-        name, slot=name, publication=PUBLICATION, conninfo=publisher, using=database
+        name,
+        slot=name,
+        publication=PUBLICATION,
+        conninfo=publisher,
+        ca_sha256=os.environ["IKI_DB_SSLROOTCERT_SHA256"],
+        worker_ca="/tls/tls.crt",
+        worker_addr="",
+        worker_port="5432",
+        using=database,
     )
     standby_subscription.start_seed(
         name,

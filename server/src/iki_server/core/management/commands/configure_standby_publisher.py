@@ -4,7 +4,9 @@ from argparse import ArgumentParser
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DEFAULT_DB_ALIAS
 
+from iki_server.core import standby_transport
 from iki_server.core.standby_publisher import configure_publication
 
 
@@ -17,6 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django options
         try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
             names = configure_publication(options["publication"], options["reader"])
         except ValueError as error:
             raise CommandError(str(error)) from error

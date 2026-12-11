@@ -202,6 +202,9 @@ locals {
     { name = "rds.logical_replication", value = "1", apply_method = "pending-reboot" },
     { name = "max_slot_wal_keep_size", value = tostring(var.standby_wal_keep_mib), apply_method = "immediate" },
     { name = "password_encryption", value = "scram-sha-256", apply_method = "immediate" },
+    { name = "rds.accepted_password_auth_method", value = "scram", apply_method = "immediate" },
+    { name = "log_parameter_max_length", value = "0", apply_method = "immediate" },
+    { name = "log_parameter_max_length_on_error", value = "0", apply_method = "immediate" },
   ])
 }
 

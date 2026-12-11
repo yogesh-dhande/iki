@@ -1,14 +1,21 @@
 """Seed or detach the native subscription under recovery database credentials."""
 
+import secrets
 import time
+from collections.abc import Callable
 from pathlib import PurePosixPath
 from uuid import UUID
 
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from psycopg import Cursor, Error, sql
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import make_conninfo
 
+from iki_server.core import standby_transport
 from iki_server.core.recovery_standby import pg_lsn
+
+# The private cross-Region probes proved the managed CA cannot verify the publisher.
+_MANAGED_WITHOUT_CA = {"aws", "gcp"}
+_CA_UNAVAILABLE = "IK001"
 
 
 def create_seed(
@@ -17,25 +24,122 @@ def create_seed(
     slot: str,
     publication: str,
     conninfo: str,
+    ca_sha256: str,
+    provider: str | None = None,
+    worker_ca: str | None = None,
+    worker_addr: str | None = None,
+    worker_port: str | None = None,
     using: str = DEFAULT_DB_ALIAS,
-) -> None:
-    """Create a disabled subscription without slot creation or table copies."""
-    try:
-        options = conninfo_to_dict(conninfo)
-    except Error:
-        raise ValueError("Supply a valid publisher connection string on stdin.") from None
-    rootcert = options.get("sslrootcert")
-    if (
-        options.get("sslmode") != "verify-full"
-        or options.get("channel_binding") != "require"
-        or not isinstance(rootcert, str)
-        or not PurePosixPath(rootcert).is_absolute()
-        or not options.get("password")
-    ):
-        raise ValueError(
-            "The publisher connection needs hostname verification, a CA file on the standby, "
-            "required channel binding and a password."
+) -> str:
+    """Create the disabled subscription after proving publisher authentication."""
+    return _select_transport(
+        conninfo,
+        ca_sha256,
+        provider,
+        worker_ca,
+        worker_addr,
+        worker_port,
+        using,
+        lambda selected: _install(subscription, slot, publication, selected, using),
+    )
+
+
+def rotate_publisher(
+    subscription: str,
+    *,
+    slot: str,
+    publication: str,
+    conninfo: str,
+    ca_sha256: str,
+    provider: str | None = None,
+    worker_ca: str | None = None,
+    worker_addr: str | None = None,
+    worker_port: str | None = None,
+    using: str = DEFAULT_DB_ALIAS,
+) -> str:
+    """Prove the replacement login before changing the existing subscriber's connection."""
+    probe = f"iki_publisher_probe_{secrets.token_hex(8)}"
+
+    def update(selected: str) -> None:
+        with transaction.atomic(using=using):
+            _install(probe, slot, publication, selected, using)
+            with connections[using].cursor() as cursor:
+                cursor.execute(
+                    sql.SQL("ALTER SUBSCRIPTION {} SET (slot_name = NONE)").format(
+                        sql.Identifier(probe)
+                    )
+                )
+                cursor.execute(sql.SQL("DROP SUBSCRIPTION {}").format(sql.Identifier(probe)))
+            with Cursor(connections[using].connection) as cursor:
+                _suppress_conninfo_logging(cursor)
+                cursor.execute(
+                    "SELECT set_config('iki.recovery_seed_name', %s, true)", [subscription]
+                )
+                cursor.execute(
+                    "SELECT set_config('iki.recovery_seed_conninfo', %s, true)", [selected]
+                )
+                cursor.execute("""
+                    DO $rotate$
+                    BEGIN
+                        EXECUTE format('ALTER SUBSCRIPTION %I CONNECTION %L',
+                            current_setting('iki.recovery_seed_name'),
+                            current_setting('iki.recovery_seed_conninfo'));
+                    EXCEPTION WHEN OTHERS THEN
+                        RAISE EXCEPTION 'Could not rotate the standby connection.'
+                            USING ERRCODE = SQLSTATE;
+                    END $rotate$
+                    """)
+
+    return _select_transport(
+        conninfo, ca_sha256, provider, worker_ca, worker_addr, worker_port, using, update
+    )
+
+
+def _select_transport(
+    conninfo: str,
+    ca_sha256: str,
+    provider: str | None,
+    worker_ca: str | None,
+    worker_addr: str | None,
+    worker_port: str | None,
+    using: str,
+    install: Callable[[str], None],
+) -> str:
+    """Prefer verified native TLS and fall back only for a confirmed managed CA failure."""
+    standby_transport.check_publisher(conninfo, ca_sha256=ca_sha256, provider=provider)
+    options = standby_transport.publisher_options(conninfo)
+    may_use_managed_tls = worker_ca is None and provider in _MANAGED_WITHOUT_CA
+    if worker_ca is None:
+        with connections[using].cursor() as cursor:
+            cursor.execute("SHOW ssl_ca_file")
+            worker_ca = cursor.fetchone()[0]
+    if worker_addr is not None:
+        options["hostaddr"] = worker_addr
+    if worker_port is not None:
+        options["port"] = worker_port
+    if provider:
+        standby_transport.private_publisher(
+            str(options.get("host") or ""), str(options.get("hostaddr") or "")
         )
+    options.update(connect_timeout=5, gssencmode="disable")
+    if worker_ca and PurePosixPath(worker_ca).is_absolute():
+        options["sslrootcert"] = worker_ca
+        try:
+            install(make_conninfo("", **options))
+        except Error as error:
+            if error.sqlstate != _CA_UNAVAILABLE or not may_use_managed_tls:
+                raise
+        else:
+            return "verify-full"
+    elif not may_use_managed_tls:
+        raise ValueError("The standby worker needs an absolute publisher CA path.")
+    options.pop("sslrootcert")
+    options["sslmode"] = "require"
+    install(make_conninfo("", **options))
+    return "require"
+
+
+def _install(subscription: str, slot: str, publication: str, conninfo: str, using: str) -> None:
     database = connections[using]
     with transaction.atomic(using=using):
         database.ensure_connection()
@@ -60,6 +164,14 @@ def create_seed(
                         current_setting('iki.recovery_seed_slot')
                     );
                 EXCEPTION WHEN OTHERS THEN
+                    IF SQLSTATE = '08006' AND (
+                        SQLERRM ILIKE '%certificate_verify_failed%'
+                        OR SQLERRM ILIKE '%certificate verify failed%'
+                        OR SQLERRM ILIKE '%root certificate file%'
+                    ) THEN
+                        RAISE EXCEPTION 'The standby worker cannot verify the publisher CA.'
+                            USING ERRCODE = 'IK001';
+                    END IF;
                     RAISE EXCEPTION 'The recovery subscription could not be created.'
                         USING ERRCODE = SQLSTATE;
                 END $seed$

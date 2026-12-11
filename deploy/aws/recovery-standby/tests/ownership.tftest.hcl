@@ -70,6 +70,27 @@ run "private_recovery_owned_copy" {
     error_message = "The publisher can read only its recovery authority object."
   }
 }
+run "publisher_secret_and_egress_are_recovery_owned" {
+  command = plan
+  variables {
+    database = {
+      major             = "18"
+      class             = "db.r7g.large"
+      snapshot          = "arn:aws:rds:us-west-2:222222222222:snapshot:example-seed"
+      storage_limit_gib = 1024
+      publisher_egress  = true
+    }
+  }
+  assert {
+    condition = (
+      aws_secretsmanager_secret.publisher.kms_key_id == var.kms_key_arn &&
+      toset(keys(aws_vpc_security_group_egress_rule.publisher)) == toset(var.publisher.database_cidrs) &&
+      alltrue([for rule in aws_vpc_security_group_egress_rule.publisher : rule.from_port == 5432 && rule.to_port == 5432])
+    )
+    error_message = "The recovery key must encrypt the publisher secret and egress must reach only the approved publisher subnets over PostgreSQL."
+  }
+}
+
 run "reject_the_publishers_snapshot" {
   command = plan
   variables {

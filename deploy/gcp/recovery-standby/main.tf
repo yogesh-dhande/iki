@@ -410,3 +410,26 @@ output "standby" {
     vault             = google_backup_dr_backup_vault.standby.id
   }
 }
+
+resource "google_project_service" "secret_manager" {
+  project            = var.project_id
+  service            = "secretmanager.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_secret_manager_secret" "publisher" {
+  project   = var.project_id
+  secret_id = "${local.name}-publisher"
+  labels    = var.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.secret_manager]
+}
+
+output "publisher_secret" {
+  description = "Recovery-only Secret Manager resource for the publisher credential."
+  value       = google_secret_manager_secret.publisher.id
+}

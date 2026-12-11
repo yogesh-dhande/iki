@@ -200,6 +200,7 @@ const STANDBY_KEYS = new Set([
   "recovery_standby",
   "standby_wal",
   "standby_apply",
+  "standby_publisher_auth",
   "recovery_authority",
 ]);
 const STANDBY_HISTORY = new Set(["standby_recovery_window", "standby_locked_backup"]);
@@ -233,6 +234,10 @@ const RESEED = "rebuild it from a fresh copy of this database (a reseed)";
  * usually to ask the recovery administrators who can.
  */
 const STANDBY_REASON: Record<string, Explain> = {
+  standby_publisher_auth: () => ({
+    says: "The recovery observer couldn’t verify the standby’s private SCRAM login.",
+    next: "Ask your recovery administrators to check the publisher login and secret version.",
+  }),
   standby_observer_stale: (home) => ({
     says: `The ${home} hasn’t reported on the standby recently, so how current it is isn’t known.`,
     next: `Ask your recovery administrators to check that the standby’s monitor in the ${home} is running.`,

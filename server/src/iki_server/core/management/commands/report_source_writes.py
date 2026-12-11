@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError
 
 from iki_server.audit.models import AuditEvent
 from iki_server.core.snapshots import snapshot
+from iki_server.core.standby_transport import require_operator
 
 
 class Receipt(BaseModel):
@@ -63,6 +64,9 @@ class Command(BaseCommand):
             raise CommandError("Supply distinct database aliases and an aware start timestamp.")
         report = 0
         try:
+            require_operator(recovered)
+            if not receipts:
+                require_operator(DEFAULT_DB_ALIAS)
             with snapshot(recovered):
                 if receipts:
                     report = self._emit_receipts(
@@ -82,6 +86,8 @@ class Command(BaseCommand):
                         )
         except ValidationError as error:
             raise CommandError("A receipt is missing its ID, timestamp or action.") from error
+        except ValueError as error:
+            raise CommandError(str(error)) from error
         if receipts:
             self.stderr.write(json.dumps({"missing": report, "evidence": "external_receipts_only"}))
         else:

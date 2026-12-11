@@ -12,6 +12,7 @@ from django.utils import timezone
 from pydantic import BaseModel
 
 from iki_server.core import recovery_authority as journal
+from iki_server.core import standby_transport
 from iki_server.core.standby_metrics import applied_marker
 
 
@@ -91,6 +92,7 @@ class Command(BaseCommand):
         if action == "applied":
             if not subscription or change.point is None:
                 raise ValueError("Identify the subscriber and its applied marker.")
+            standby_transport.require_operator(subscriber)
             at = applied_marker(subscriber, subscription, UUID(change.point.marker))
             target = timedelta(minutes=30 if config["provider"] == "aws" else 5)
             if at is None or timezone.now() - at > target or at != change.point.cutoff_at:

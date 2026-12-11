@@ -569,7 +569,7 @@ class BackupCheckOut(TypedDict):
     alert: str | None
     #: The reading's time, or the verified standby cutoff during a fence.
     at: str | None
-    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_locked_backup and standby_recovery_window.
+    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.
     key: str
     label: str
     #: The reading in its unit, such as lag or the share of reserved WAL held.

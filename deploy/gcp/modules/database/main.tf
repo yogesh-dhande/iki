@@ -26,9 +26,13 @@ locals {
     "pgaudit.log"             = "ddl,role"
     "pgaudit.log_parameter"   = "off"
     }, var.standby == null ? {} : {
-    "cloudsql.logical_decoding" = "on"
-    "max_slot_wal_keep_size"    = tostring(var.standby.wal_keep_mib)
-    "password_encryption"       = "scram-sha-256"
+    "cloudsql.logical_decoding"                     = "on"
+    "max_slot_wal_keep_size"                        = tostring(var.standby.wal_keep_mib)
+    "password_encryption"                           = "scram-sha-256"
+    "cloudsql.allow_passwordless_local_connections" = "off"
+    "log_parameter_max_length"                      = "0"
+    "log_parameter_max_length_on_error"             = "0"
+    "cloudsql.pgaudit_mask_literals"                = "on"
   })
 }
 

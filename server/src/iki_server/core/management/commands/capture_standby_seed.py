@@ -6,8 +6,9 @@ from datetime import timedelta
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DEFAULT_DB_ALIAS
 
-from iki_server.core import recovery_standby, standby_seed
+from iki_server.core import recovery_standby, standby_seed, standby_transport
 
 
 class Command(BaseCommand):
@@ -20,6 +21,7 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django options
         try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
             boundary = standby_seed.capture(
                 options["slot"],
                 options["publication"],

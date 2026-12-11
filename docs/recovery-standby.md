@@ -76,17 +76,21 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    update. When using hostname-verified TLS on Cloud SQL, preserve the final
    dot in the provider's DNS name so it matches the certificate.
    Confirm that the candidate contains the before marker and excludes the
-   after marker. Open the replication route. With both bind-parameter logging
-   limits set to zero under recovery ownership, feed the publisher connection
-   string from a recovery secret to
-   `standby_subscription create-seed` on stdin. The command creates a
-   disabled subscription with `copy_data=false` and `run_as_owner=false`.
-   The connection uses `sslmode=verify-full`, `channel_binding=require`, the
-   publisher's dedicated SCRAM password and an absolute `sslrootcert` path
-   readable by the PostgreSQL apply worker. Prepare the RDS bundle using the
-   SHA-256 in the recovery root's `publisher_ca_bundle` output. On Cloud SQL,
-   prepare the source instance's server CA. Prove the CA and hostname from
-   the worker before starting a managed seed.
+   after marker. Open the private replication route. Run
+   `standby_subscription issue-publisher` against the source under recovery
+   control to generate the password in the recovery root's `publisher_secret`
+   and install only its SCRAM verifier on the dedicated publisher login.
+   Use the reported version, with `--secret`, `--secret-version` and
+   `--ca-sha256`, when running `standby_subscription create-seed` on the
+   recovery database. Feed the password-free publisher connection string on
+   stdin with `sslmode=verify-full`, `sslrootcert` referencing its pinned CA,
+   `require_auth=scram-sha-256`, and `channel_binding=require`. The command
+   proves that exact login and creates the disabled subscription with
+   `copy_data=false` and `run_as_owner=false`. Supply `--worker-ca` whenever a
+   pinned CA file has been installed in the apply worker. Otherwise the
+   bootstrap probes its managed trust path and uses the approved SCRAM-PLUS
+   exception only after a CA failure. The source RDS bundle's pin is in
+   `publisher_ca_bundle`. On Cloud SQL prepare the source instance's server CA.
    Run `standby_subscription start-seed` with the boundary's before and
    after marker IDs, original slot and `origin_lsn`. Verify that the slot
    has not advanced past the recorded origin. Keep subscriber commit flushing
@@ -166,8 +170,22 @@ a concurrent promotion.
 
 ## Monitor and rehearse
 
-Run `observe_recovery_standby` as a recovery identity. It reports the last
-applied heartbeat, publisher-slot retention and apply errors. A growing
+For Iki-run database connections use `IKI_DB_SSLMODE=verify-full`,
+`IKI_DB_CHANNEL_BINDING=require`, the CA path in `IKI_DB_SSLROOTCERT`, and
+its digest in `IKI_DB_SSLROOTCERT_SHA256`. Use the corresponding
+`IKI_RECOVERY_DB_SSLROOTCERT` and `IKI_RECOVERY_DB_SSLROOTCERT_SHA256`
+when the standby uses a different CA. Dedicated PostgreSQL management
+logins use SCRAM over these connections.
+
+Run `observe_recovery_standby` as a recovery identity with the publisher
+connection string on stdin and its pinned CA digest and secret version
+in the `--publisher-*` options. The observer checks the publisher login
+without reading PostgreSQL's password catalog. At each scheduled rotation
+issue a version for the replacement login, run `standby_subscription
+rotate-publisher` with the same inputs as `create-seed`, and use
+`seal_standby_marker` to prove replay on the same slot before revoking
+the old login. Update the observer to test the replacement version. It also
+reports the last applied heartbeat, publisher-slot retention and apply errors. A growing
 two-minute backlog calls for checking CPU, memory and I/O and then resizing
 from the capacity plan. A resize can interrupt apply briefly. Keep serving
 on the source, make sure the slot has headroom, then check catch-up on the
@@ -176,7 +194,8 @@ pages when lag exceeds 30 minutes on AWS or 5 minutes on Google Cloud.
 Check locked backup freshness and file replication independently.
 
 Use `deploy/dev/recovery-standby-test.sh kind-iki` for the two-PostgreSQL
-release and recovery exercise. It creates its own namespace and databases.
+release and recovery exercise on a local kind node whose address the host
+can reach. It creates its own namespace and databases.
 The AWS and Google Cloud ownership policies are exercised by `tofu test`
 in each recovery root. Exact managed PITR timing, origin privileges, TLS,
 source-loss promotion and locked backup restores require the approved

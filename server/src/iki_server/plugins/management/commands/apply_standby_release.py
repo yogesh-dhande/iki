@@ -7,11 +7,11 @@ from functools import partial
 from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, connections
+from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from pydantic import BaseModel
 
-from iki_server.core import read_only, recovery_mode
+from iki_server.core import read_only, recovery_mode, standby_transport
 from iki_server.core import recovery_authority as journal
 from iki_server.core.standby_publisher import configure_publication
 from iki_server.plugins import deploy, standby_release
@@ -52,12 +52,16 @@ class Command(BaseCommand):
     ) -> None:
         if provider == "aws" and not region:
             raise CommandError("Supply the AWS Region of the recovery authority bucket.")
-        if read_only.reason() in ("", read_only.DEPOSED_REASON) or not recovery_mode.reason():
-            raise CommandError("Enable maintenance and pause dispatch before applying the release.")
         if apply_timeout <= 0:
             raise CommandError("The apply timeout must be positive.")
         config = {"provider": provider, "bucket": bucket, "key": key, "region": region}
         try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
+            standby_transport.require_operator(standby)
+            if read_only.reason() in ("", read_only.DEPOSED_REASON) or not recovery_mode.reason():
+                raise CommandError(
+                    "Enable maintenance and pause dispatch before applying the release."
+                )
             approval = Approval.model_validate_json(sys.stdin.read())
             executor = MigrationExecutor(connection)
             plan = executor.migration_plan(executor.loader.graph.leaf_nodes())

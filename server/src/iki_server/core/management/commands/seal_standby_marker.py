@@ -7,6 +7,7 @@ from uuid import uuid4
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, connections
 
+from iki_server.core import standby_transport
 from iki_server.core.standby_metrics import applied_marker
 from iki_server.core.standby_seed import write_marker
 from iki_server.core.standby_verify import wait_for_marker
@@ -25,6 +26,8 @@ class Command(BaseCommand):
             raise CommandError("Supply an independent subscriber and a positive timeout.")
         marker = uuid4()
         try:
+            standby_transport.require_operator(DEFAULT_DB_ALIAS)
+            standby_transport.require_operator(standby)
             write_marker(marker)
             wait_for_marker(marker, using=standby, timeout=timeout)
         except (ValueError, TimeoutError) as error:

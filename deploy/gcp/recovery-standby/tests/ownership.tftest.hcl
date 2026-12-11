@@ -66,6 +66,27 @@ run "private_recovery_owned_copy" {
     error_message = "The publisher can read only its recovery authority object."
   }
 }
+run "publisher_secret_is_recovery_owned" {
+  command = plan
+  variables {
+    database = {
+      major            = "18"
+      tier             = "db-perf-optimized-N-2"
+      disk_gib         = 100
+      disk_limit_gib   = 1024
+      publisher_egress = true
+    }
+  }
+  assert {
+    condition = (
+      google_secret_manager_secret.publisher.project == var.project_id &&
+      var.project_id != var.publisher.project_id &&
+      one(google_compute_forwarding_rule.publisher).target == var.publisher.service_attachment
+    )
+    error_message = "The publisher secret must be in the recovery project and the recovery PSC endpoint must target only the publisher."
+  }
+}
+
 run "reject_publishers_encryption_key" {
   command = plan
   variables {

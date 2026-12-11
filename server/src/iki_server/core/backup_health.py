@@ -75,6 +75,10 @@ REPLICA_BROKEN = frozenset(
 TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
 ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
+    "standby_publisher_auth": (
+        "critical",
+        "The recovery observer could not verify publisher SCRAM authentication.",
+    ),
     "standby_observer_stale": ("warning", "The standby observer has not reported recently."),
     "standby_heartbeat_missing": ("warning", "The recovery standby has no recent heartbeat."),
     "standby_apply_stalled": ("critical", "The recovery standby has stopped applying changes."),
@@ -1428,6 +1432,17 @@ def _standby_checks(generation: str, now: datetime, goals: Targets, provider: st
                 code,
                 unit="percent",
                 measured=report.retained_bytes * 100 // report.reserve_bytes,
+            )
+        )
+    if report and report.publisher_auth_ok is not None:
+        code = "standby_publisher_auth" if not report.publisher_auth_ok else None
+        checks.append(
+            _check(
+                "standby_publisher_auth",
+                "Publisher authentication",
+                "failing" if code else "good",
+                _message(code, goals) if code else "Verified a private, channel-bound SCRAM login.",
+                code,
             )
         )
     if report and report.falling_behind:

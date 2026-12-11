@@ -57,6 +57,7 @@ class StandbyReading(BaseModel):
     relation_missing: bool = False
     apply_stalled: bool = False
     apply_errors: int = Field(default=0, ge=0)
+    publisher_auth_ok: bool | None = None
     locked_at: datetime | None = None
     locked_window_days: int | None = Field(default=None, ge=1)
     lock_target_days: int | None = Field(default=None, ge=1)
