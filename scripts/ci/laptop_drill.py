@@ -304,6 +304,34 @@ class Drill:
         if not samples:
             raise Failed("The drill could not read memory usage from the running Iki guest.")
 
+    def diagnose_wsl_memory(self) -> None:
+        """Keep guest and web container evidence before a failed drill removes them."""
+        if not WINDOWS or "Iki" not in self.wsl_output("--list", "--running", "--quiet").split():
+            return
+        diagnostics = self.wsl_output(
+            "-d",
+            "Iki",
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            r"""printf 'WSL allocation\n'
+grep -E '^Mem(Total|Available):' /proc/meminfo
+printf 'Kernel memory events\n'
+timeout 2s journalctl -k -b --utc --no-pager --grep 'oom|[Oo]ut of memory|[Kk]illed process' || true
+printf 'Iki pod states\n'
+statuses='.status.containerStatuses[*]'
+columns='NAME:.metadata.name,PHASE:.status.phase'
+columns="$columns,RESTARTS:$statuses.restartCount,LAST_EXIT:$statuses.lastState.terminated.reason"
+timeout 2s k3s kubectl -n iki get pods -o "custom-columns=$columns" 2>&1 || true
+printf 'Web container limit, usage and memory events\n'
+prefix=/sys/fs/cgroup/memory
+timeout 3s k3s kubectl -n iki exec deploy/iki-web -c web -- \
+    cat "$prefix.max" "$prefix.current" "$prefix.events" 2>&1 || true""",
+        )
+        self.report["wsl_failure_diagnostics"] = {"captured_at": now(), "output": diagnostics}
+
     def kubectl(self, *argv: str, stdin: bytes | None = None, check: bool = True) -> str:
         return self.guest(
             "/usr/local/bin/k3s",
@@ -628,7 +656,10 @@ class Drill:
             self.iki("restore-test")
             self.iki("backup", "status")
 
-        with self.step("Owner reset: a new link replaces the passkey"):
+        with (
+            self.step("Owner reset: a new link replaces the passkey") as record,
+            self.wsl_memory(record),
+        ):
             reset = self.work / "reset.link"
             self.iki("owner-reset", "--invitation-out", str(reset))
             self.browser("replace", str(reset), str(self.state))
@@ -834,6 +865,8 @@ class Drill:
         except BaseException as error:
             self.report["passed"] = False
             self.report["failure"] = str(error)[-3000:]
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                self.diagnose_wsl_memory()
             with contextlib.suppress(BaseException):
                 self.iki("status", check=False)
             with contextlib.suppress(BaseException):
