@@ -26,12 +26,12 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.common import caller
-from iki_server.api.entities import RefOut, RunRefOut, _find, _lookup
+from iki_server.api.entities import RefOut, RunRefOut
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import ProjectRef
 from iki_server.audit import log
-from iki_server.entities import access, registry, search
+from iki_server.entities import access, registry, resolve, search
 from iki_server.entities.models import Entity
 from iki_server.graph import queries
 from iki_server.org import permissions
@@ -150,7 +150,7 @@ class WalkOut(Schema):
 
 
 def _walk(me: User, ref: str, params: WalkParams, direction: str) -> tuple[Entity, queries.Query]:
-    root = _find(me, ref, params.project)
+    root = resolve.find(me, ref, params.project)
     unknown = [t for t in params.type if t not in registry.types()]
     if unknown:
         raise Problem(
@@ -197,7 +197,7 @@ class _Out:
     def load(self, ids: set[Any], runs: set[Any], files: set[Any]) -> None:
         ids -= set(self.entities)
         if ids:
-            refs, _ = _lookup(self.me, {"ref": ids, "file": set()})
+            refs, _ = resolve.lookup(self.me, {"ref": ids, "file": set()})
             rows = list(
                 Entity.objects.filter(pk__in=refs).values_list(
                     "pk", "registry_id", "owner_project_id", "archived_at"
@@ -488,7 +488,7 @@ def get_graph(request: HttpRequest, ref: str, params: Query[GraphParams]) -> dic
     for a picture. A record and its registry entry are drawn as one, unless more than one
     project's record of it is in the picture: then the entry joins them."""
     me = caller(request)
-    return record_graph(me, _find(me, ref, params.project), params)
+    return record_graph(me, resolve.find(me, ref, params.project), params)
 
 
 def record_graph(me: User, root: Entity, params: GraphParams) -> dict[str, Any]:

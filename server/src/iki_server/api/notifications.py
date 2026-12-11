@@ -326,11 +326,11 @@ def change_notification_settings(request: HttpRequest, body: SettingsIn) -> dict
 
 
 def _record(request: HttpRequest, ref: str, project: UUID | None) -> Any:  # noqa: ANN401 - an Entity
-    from iki_server.api.entities import _find
+    from iki_server.entities import resolve
 
     user = caller(request)
     require_scope(user, "read")
-    entity = _find(user, ref, project)
+    entity = resolve.find(user, ref, project)
     if entity.registry_id is not None:
         raise Problem(409, "A registry entry isn't watched: its projects' records are.")
     return entity

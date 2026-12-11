@@ -14,17 +14,10 @@ from ninja import Field, Router, Schema, Status
 
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import (
-    Condition,
-    CreatedOut,
-    EntityOut,
-    _find,
-    _one,
-    _searching,
-)
+from iki_server.api.entities import Condition, CreatedOut, EntityOut, _one, _searching
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.entities import collections, services
+from iki_server.entities import collections, resolve, services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
@@ -129,7 +122,7 @@ def freeze_collection(
     """Replace its search with the members it finds for you now, in its order, as one
     revision: a fixed list a run or a paper can cite. Send its ETag as If-Match."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     owner = services.owner_of(entity)
     require(me, Action.PROJECT_EDIT, owner)
     expected = preconditions.expected(if_match)
@@ -148,4 +141,4 @@ def freeze_collection(
         ) from None
     except Invalid as error:
         raise _invalid(error) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)

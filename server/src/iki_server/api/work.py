@@ -16,13 +16,13 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
-from iki_server.api.entities import EntityOut, _find, _invalid, _one, _out
+from iki_server.api.entities import EntityOut, _invalid, _one, _out
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.core.postgresql.patterns import contains_text, starts_with_text
-from iki_server.entities import assignments, people, registry, services
+from iki_server.entities import assignments, people, registry, resolve, services
 from iki_server.entities.values import Invalid, shape
 from iki_server.org import lab_roles
 from iki_server.org.permissions import Action
@@ -234,7 +234,7 @@ def take(
     while it names nobody who can be named: open work, as `can.take` lists it. A revision,
     like any edit. Send If-Match with the ETag you read."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     expected = preconditions.expected(if_match)
     try:
         assignments.take(
@@ -250,7 +250,7 @@ def take(
         ) from None
     except Invalid as error:
         raise _invalid(error) from None
-    return _one(me, _find(me, str(entity.pk)), response)
+    return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
 class AssignIn(Schema):

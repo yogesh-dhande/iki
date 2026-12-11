@@ -37,12 +37,12 @@ from iki_server.accounts.models import User
 from iki_server.amounts import services as amounts
 from iki_server.api import preconditions
 from iki_server.api.common import caller
-from iki_server.api.entities import AmountOut, RefOut, _amount, _find, _invalid, _lookup
+from iki_server.api.entities import AmountOut, RefOut, _amount, _invalid
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
-from iki_server.entities import access
+from iki_server.entities import access, resolve
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
@@ -178,7 +178,7 @@ def _refs(me: User, ids: Iterable[Any]) -> dict[Any, dict[str, Any]]:
     wanted = {i for i in ids if i is not None}
     if not wanted:
         return {}
-    found, _ = _lookup(me, {"ref": wanted, "file": set()})
+    found, _ = resolve.lookup(me, {"ref": wanted, "file": set()})
     return found
 
 
@@ -236,7 +236,7 @@ def _location(me: User, entity: Entity) -> dict[str, Any]:
 
 
 def _container(me: User, ref: str) -> Entity:
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     if not storage.is_container(entity.type):
         raise Problem(404, f"{entity.hrid} is a {entity.type}, which holds nothing.")
     return entity
@@ -257,7 +257,7 @@ def _destination(
     # Older API callers pass a record UUID. Keep row-level plan errors for a
     # readable record that holds nothing, after checking all eligible box labels.
     if mode == "label" and choice is None and (record_id := scan_identity.direct_uuid(raw)):
-        return _find(index.user, str(record_id))
+        return resolve.find(index.user, str(record_id))
     raise Problem(404, "No such container, or you can’t read it.")
 
 
@@ -377,7 +377,7 @@ def get_location(request: HttpRequest, ref: str) -> dict[str, Any]:
     """Its path, outermost first, its position, and who has it. 404 for a type that isn't
     kept anywhere."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     if storage.spec(entity.type) is None:
         raise Problem(404, f"{entity.hrid} is a {entity.type}, which isn't kept anywhere.")
     return _location(me, entity)
@@ -442,7 +442,7 @@ def list_events(request: HttpRequest, ref: str, params: Query[PageParams]) -> di
     """Newest first: each time it was put away, moved, taken out, checked out or in, handed
     over or received, who did it, how, when and why."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     events = Event.objects.filter(entity=entity).select_related(
         "user", "agent", "custodian", "from_custodian"
     )
@@ -545,7 +545,7 @@ class MovesOut(Schema):
 def _records(me: User, refs: Sequence[str]) -> list[Entity]:
     """The records named, each one the caller reads: 404 for any that isn't, as a record
     they can't read doesn't exist for them."""
-    return [_find(me, ref) for ref in refs]
+    return [resolve.find(me, ref) for ref in refs]
 
 
 def _wanted(me: User, items: Sequence[MoveItemIn | CheckInItemIn]) -> list[storage.Wanted]:
@@ -1152,7 +1152,7 @@ def _receiving(call: Any) -> Any:  # noqa: ANN401 - what it answers
 def list_receipts(request: HttpRequest, ref: str) -> dict[str, Any]:
     """Newest first, for whoever can read the request: what each received, and how."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     if receipts.receives(entity) is None:
         raise Problem(404, f"{entity.hrid} is a {entity.type}, whose material isn't received.")
     refused = receipts.why_not_receiver(me, entity)
@@ -1176,7 +1176,7 @@ def start_receipt(request: HttpRequest, ref: str) -> Status[dict[str, Any]]:
     """Its open receipt, or a new one listing what it expects that no receipt received.
     Needs Editor in the service it's sent to, and the lab roles its type names."""
     me = caller(request)
-    entity = _find(me, ref)
+    entity = resolve.find(me, ref)
     if receipts.receives(entity) is None:
         raise Problem(404, f"{entity.hrid} is a {entity.type}, whose material isn't received.")
     with transaction.atomic():

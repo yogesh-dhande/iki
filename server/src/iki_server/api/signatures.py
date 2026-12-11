@@ -24,11 +24,10 @@ from iki_server.accounts.models import SigningAssurance, User
 from iki_server.accounts.signing import requires_second_factor
 from iki_server.api import preconditions
 from iki_server.api.common import caller, person, require
-from iki_server.api.entities import _find
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import DateRuleOut, PersonRef
-from iki_server.entities import access
+from iki_server.entities import access, resolve
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
@@ -471,7 +470,7 @@ def list_signatures(
     where it stands; with `verify=true`, each checked again. `missing` lists any the
     record's states were set with that are gone."""
     me = caller(request)
-    return record_signatures(me, _find(me, ref, project), verify=params.verify)
+    return record_signatures(me, resolve.find(me, ref, project), verify=params.verify)
 
 
 def record_signatures(me: User, entity: Entity, *, verify: bool = False) -> dict[str, Any]:
@@ -492,7 +491,7 @@ def _signature(me: User, signature_id: UUID) -> Signature:
     if found is None:
         raise Problem(404)
     try:
-        _find(me, str(found.entity_id))
+        resolve.find(me, str(found.entity_id))
     except Problem:
         # The same answer as for an ID that names nothing: its ID alone grants nothing.
         raise Problem(404) from None
@@ -579,7 +578,7 @@ def start_signing(
     and finishes. The identity provider's answer comes back to `return_to`. Tokens,
     apps and AI agents are refused with 403."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
     session_key = "" if "HTTP_AUTHORIZATION" in request.META else request.session.session_key
     try:

@@ -23,7 +23,6 @@ from pydantic import AwareDatetime, ConfigDict
 
 from iki_server.accounts.models import User
 from iki_server.api import common, preconditions
-from iki_server.api.entities import _find
 from iki_server.api.files import titles_of
 from iki_server.api.pagination import PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
@@ -31,7 +30,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, agent_out
 from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql.patterns import contains_text
-from iki_server.entities import access
+from iki_server.entities import access, resolve
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.org import lab_roles, permissions
@@ -539,7 +538,7 @@ def get_review_assignments(
     request: HttpRequest, ref: str, project: UUID | None = None
 ) -> dict[str, Any]:
     me = common.caller(request)
-    return review_assignments(me, _find(me, ref, project))
+    return review_assignments(me, resolve.find(me, ref, project))
 
 
 @router.get(
@@ -555,7 +554,7 @@ def list_eligible_reviewers(
     project: UUID | None = None,
 ) -> dict[str, Any]:
     me = common.caller(request)
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     plan = assignments.plan_of(entity)
     if plan is None or stage not in plan.stages:
         raise Problem(404, "This record's pinned procedure has no such review stage.")
@@ -603,7 +602,7 @@ def put_review_assignment(
     Substituting a reviewer or changing a due date requires a reason."""
     me = common.caller(request)
     common.require_scope(me, "write")
-    entity = _find(me, ref, project)
+    entity = resolve.find(me, ref, project)
     try:
         row = assignments.assign(
             me,
