@@ -356,7 +356,7 @@ class ViewTargetIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entity: Ref
-    viewer: Literal["sequence", "structure", "alignment"] = Field(
+    viewer: Literal["sequence", "structure", "alignment", "gel"] = Field(
         description="Which of Iki's viewers shows it: one its type has."
     )
     revision: int | None = Field(

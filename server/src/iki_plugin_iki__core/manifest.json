@@ -946,7 +946,8 @@
                       "enum": [
                         "sequence",
                         "structure",
-                        "alignment"
+                        "alignment",
+                        "gel"
                       ]
                     }
                   }
@@ -11763,7 +11764,8 @@
             "values": [
               "sequence",
               "structure",
-              "alignment"
+              "alignment",
+              "gel"
             ],
             "unit": null,
             "display_unit": null,
@@ -12047,7 +12049,8 @@
               "values": [
                 "sequence",
                 "structure",
-                "alignment"
+                "alignment",
+                "gel"
               ],
               "unit": null,
               "display_unit": null,
@@ -17582,7 +17585,8 @@
                     "enum": [
                       "sequence",
                       "structure",
-                      "alignment"
+                      "alignment",
+                      "gel"
                     ]
                   }
                 }
@@ -28249,7 +28253,8 @@
           "values": [
             "sequence",
             "structure",
-            "alignment"
+            "alignment",
+            "gel"
           ],
           "unit": null,
           "display_unit": null,
@@ -28533,7 +28538,8 @@
             "values": [
               "sequence",
               "structure",
-              "alignment"
+              "alignment",
+              "gel"
             ],
             "unit": null,
             "display_unit": null,

@@ -2557,6 +2557,15 @@ on it. The validator checks that:
 - only the self-hosted, container and vm tiers ask for GPUs
 - files the command names with `./` are in the plugin, and aren't symbolic links
 
+An action can declare named `checks`, with a CEL `check`, an optional `when`,
+a text `message` and the `param` that the error belongs to. The server checks
+each launch before it queues a run or reuses results, including each member of
+a batch. An optional input is an empty list when absent, and each item has
+`id`, `hrid` and the input's readable `values` at its pinned revision. For
+example, `inputs.measurement[0].values.state` reads the first selected
+measurement's state. `params` has the validated values and defaults, with
+null for absent params. A `message` may use CEL between double braces.
+
 An input made from another's entity says so with `derived_from`: `{ input, edges,
 depth }`, the input of one entity it was made from, the lineage edges that count
 (`aliquot`, `transfer`, `used`, `run`, `reference` or `file`; all of them when left out)
@@ -3213,6 +3222,12 @@ display:
 | `sequence`  | `sequence`: a string with format `dna_sequence`, `rna_sequence` or `protein_sequence`. `features` (optional): a json field of regions, each with `type`, `start`, `end`, `name`, `strand`. `tracks` (optional): json fields of one number per residue, each with an optional `label`. |
 | `structure` | `structure` names a file field accepting formats that use the `structure-pdb` or `structure-mmcif` viewer.                                                                                                                                                                            |
 | `alignment` | `alignment` names a file field accepting formats that use the `alignment` viewer, including FASTA and plain text. Optional `rows` lists references to the sequences headed by their HRIDs. Optional `reference` names the row pinned at the top.                                      |
+| `gel`       | `fragments` names a list of rows with a string `part` for the lane and an integer `length` in base pairs.                                                                                                                                                                             |
+
+The sequence viewer also accepts `overlays`, a list of additional read-only
+interval layers in display order. Each names a JSON `field` of regions like
+`features`, an optional `label`, and an optional string or text field
+`source` naming the regions' provenance.
 
 The sequence viewer shows the residues in rows of 60, in groups of 10, as
 they're stored (an RNA's U stays U), with its length in bp for DNA, nt for RNA

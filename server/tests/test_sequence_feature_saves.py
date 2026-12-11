@@ -11,6 +11,7 @@ from test_api_entities import api_as, create, patch, world
 from iki_server.entities import registry
 from iki_server.entities.models import Entity
 from iki_server.entities.values import shape
+from iki_spec.model import Overlay
 
 __all__ = ["world"]
 
@@ -91,7 +92,14 @@ def test_shortening_checks_retained_features_and_can_save_a_correction_with_it(
             **declared.fields,
             "description": replace(declared.fields["description"], format="dna_sequence"),
         },
-        viewers=(replace(declared.viewers[0], sequence="description"),),
+        viewers=(
+            replace(
+                declared.viewers[0],
+                sequence="description",
+                features="",
+                overlays=(Overlay("features", label="Extra sites"),),
+            ),
+        ),
         exports=(),
     )
     monkeypatch.setattr(
