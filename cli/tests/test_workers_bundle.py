@@ -490,9 +490,8 @@ def test_a_first_party_plugins_module_travels_from_iki_spec_into_its_bundle(
     # As `iki deploy build` does: the plugin's other first-party resources -- the plasmid
     # plugin's annotation module, the DNA plugin's measurement -- are staged first, and
     # then the bundle places this one.
-    auxiliary = "oligo-measurement" if plugin == "dna" else "dna-annotation.wasm"
-    aux_name = "oligo-measurement.wasm" if plugin == "dna" else auxiliary
-    aux_pin = (exported / "data" / f"{auxiliary}.sha256").read_text().strip()
+    aux_name = "oligo-measurement.wasm" if plugin == "dna" else "dna-annotation.wasm"
+    aux_pin = (exported / "data" / f"{aux_name}.sha256").read_text().strip()
     native_matches = (
         hashlib.sha256(carried.read_bytes()).hexdigest() == want
         and hashlib.sha256(files("iki_spec").joinpath(aux_name).read_bytes()).hexdigest() == aux_pin
