@@ -152,7 +152,13 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
         (f"Time to usable, median of {RUNS} (Chromium)", loads),
         (f"Longest task during each interaction, median of {RUNS} (Chromium)", tasks),
     ):
-        report(title, {n: f"{median_of(v):5.0f} ms" for n, v in runs.items()})
+        report(
+            title,
+            {
+                name: f"{median_of(values):5.0f} ms ({', '.join(f'{v:.0f}' for v in values)} ms)"
+                for name, values in runs.items()
+            },
+        )
     problems = (
         over_budget("next paint", INTERACTION_BUDGET_MS, interactions)
         + over_budget("time to usable", LOAD_BUDGET_MS, loads)

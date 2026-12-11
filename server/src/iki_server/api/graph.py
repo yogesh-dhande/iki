@@ -508,14 +508,14 @@ def record_graph(
             max_edges=MAX_GRAPH_EDGES,
             preview=preview,
         )
-        if preview and len(drawn.nodes) == 1:
-            return {"root": root.pk, "entities": [], "edges": []}
         out = _Out(me)
-        out.load(
-            set(drawn.nodes),
-            {e[4] for e in drawn.edges if e[4]},
-            {e[5] for e in drawn.edges if e[5]},
-        )
+        # A preview doesn't display the root, so a lone root needs no hydration.
+        if not preview or len(drawn.nodes) > 1:
+            out.load(
+                set(drawn.nodes),
+                {e[4] for e in drawn.edges if e[4]},
+                {e[5] for e in drawn.edges if e[5]},
+            )
     keys: dict[Any, str] = {}
     runs: list[dict[str, Any]] = []
     for edge in drawn.edges:
