@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-__all__ = ["BUILT", "module"]
+__all__ = ["BUILT", "NOTICE_SUFFIX", "module", "notice"]
 
 #: Where the built modules are: this package's own directory.
 BUILT = Path(__file__).parent
+NOTICE_SUFFIX = ".notices.html"
 
 
 def module(name: str) -> Path | None:
@@ -31,3 +32,8 @@ def module(name: str) -> Path | None:
         return None
     found = BUILT / name
     return found if found.is_file() and found.stat().st_size > 0 else None
+
+
+def notice(name: str) -> Path | None:
+    """The redistribution notice for a built module, if the module has one."""
+    return module(name + NOTICE_SUFFIX)

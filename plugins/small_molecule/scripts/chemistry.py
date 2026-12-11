@@ -38,7 +38,8 @@ from rdkit import Chem, rdBase
 from rdkit.Chem import QED, Crippen, Descriptors, rdDepictor, rdinchi
 from rdkit.Chem import rdMolDescriptors as Calc
 from rdkit.Chem.MolStandardize import rdMolStandardize
-from weights import AVERAGE
+
+from iki_runtime.weights import AVERAGE
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -365,9 +366,9 @@ def unstated_equivalents(parent: Chem.Mol, salt: str) -> Balance:
 
 def average_weight(mol: Chem.Mol) -> float:
     """Its average molecular weight, g/mol, as RDKit's Descriptors.MolWt weighs it but by
-    CIAAW's standard atomic weights, the table every Iki plugin weighs by (weights.py): each
-    atom, and the hydrogens it carries, its element's; an atom drawn as an isotope, that
-    nuclide's mass (RDKit's); a dummy atom (*), nothing."""
+    CIAAW's standard atomic weights (iki_runtime.weights). Each atom and its hydrogens use
+    their element's weight. An atom drawn as an isotope uses that nuclide's mass (RDKit's).
+    A dummy atom (*) adds nothing."""
     table = Chem.GetPeriodicTable()
     total = 0.0
     for atom in mol.GetAtoms():

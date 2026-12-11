@@ -1,5 +1,5 @@
 // Average masses: CIAAW's standard atomic weights 2024, the table every Iki plugin weighs
-// by (plugins/*/scripts/weights.py, which a test keeps these equal to): for an element
+// by (iki_runtime.weights, which a test keeps these equal to): for an element
 // whose standard atomic weight is an interval, CIAAW's abridged value.
 // https://www.ciaaw.org/atomic-weights.htm, https://www.ciaaw.org/abridged-atomic-weights.htm
 // Monoisotopic and isotope masses: AME2020, as NIST gives them,

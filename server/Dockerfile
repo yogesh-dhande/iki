@@ -41,7 +41,8 @@ RUN rustup target add wasm32-unknown-unknown \
  && cargo build --locked -p iki-wasm --target wasm32-unknown-unknown --release \
  && ! grep -q Europe/London target/wasm32-unknown-unknown/release/iki_wasm.wasm \
  && cargo build --locked -p iki-previews --target wasm32-unknown-unknown --release \
- && /src/scripts/build-oligo-wasm.sh --with-notice /src/worker/oligo-measurement.wasm
+ && /src/scripts/build-oligo-wasm.sh --with-notice /src/worker/oligo-measurement.wasm \
+ && cp oligo-measurement.wasm.notices.html rust-standard-library.html
 # And the plasmid plugin's own module, which places primers and cuts DNA (ADR 0200). No
 # .wasm is tracked in git, so this stage is where a deployment's copy comes from; the
 # script checks what it built against the digest git tracks on the one platform where that
@@ -166,7 +167,7 @@ COPY --from=web /src/server/src/iki_server/web/static/app server/src/iki_server/
 COPY --from=web /src/server/src/iki_server/web/static/viewers server/src/iki_server/web/static/viewers
 # The server checks apps' expressions, and plugins' rules, with the module browsers run
 # them with (ADR 0090, ADR 0127), through iki-spec.
-COPY --from=verified-wasm /artifacts/iki_wasm.wasm /artifacts/dna-annotation.wasm /artifacts/oligo-measurement.wasm /artifacts/rust-standard-library.html spec/src/iki_spec/
+COPY --from=verified-wasm /artifacts/iki_wasm.wasm /artifacts/rust-standard-library.html spec/src/iki_spec/
 # With its pin, which `iki deploy build` checks it against again before an environment
 # gets it for the plugin runtime's HELM reader (ADR 0288). A checkout's module, cargo's
 # build on its own host, has no pin beside it: its bytes differ from the pin's by paths.
@@ -174,7 +175,11 @@ COPY server/iki_wasm.wasm.sha256 spec/src/iki_spec/
 # And the modules first-party plugins' actions call (ADR 0200). iki-spec carries them
 # because `iki deploy build` exports a plugin with `git archive`, which has each module's
 # tracked digest but not its bytes; the CLI takes them from here and checks them again.
-COPY --from=verified-wasm /artifacts/plasmid-tools.wasm /artifacts/oligo-checks.wasm spec/src/iki_spec/modules/
+COPY --from=verified-wasm /artifacts/plasmid-tools.wasm /artifacts/oligo-checks.wasm /artifacts/oligo-measurement.wasm /artifacts/dna-annotation.wasm spec/src/iki_spec/modules/
+# All four modules and iki-wasm use the standard library of the pinned compiler.
+RUN for module in spec/src/iki_spec/modules/*.wasm; do \
+      cp spec/src/iki_spec/rust-standard-library.html "$module.notices.html"; \
+    done
 # And the plugin runtime's wheel, which `iki deploy build` installs into the environments
 # that declare it (ADR 0288).
 COPY --from=plugin-runtime /artifacts/ spec/src/iki_spec/plugin_runtime/
@@ -186,7 +191,7 @@ COPY worker/crates/iki-writer/src spec/src/iki_spec/writers/sdk/iki-writer/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --only-group server-image --no-editable \
  && /opt/iki/venv/bin/python -c "from iki_spec import wasm; assert wasm.WASM.is_file(), wasm.WASM" \
- && /opt/iki/venv/bin/python -c "from iki_spec import modules; assert all(modules.module(m) for m in ('plasmid-tools.wasm', 'oligo-checks.wasm')), modules.BUILT" \
+ && /opt/iki/venv/bin/python -c "from iki_spec import modules; assert all(modules.module(m) and modules.notice(m) for m in ('plasmid-tools.wasm', 'oligo-checks.wasm', 'oligo-measurement.wasm', 'dna-annotation.wasm')), modules.BUILT" \
  && /opt/iki/venv/bin/python -c "from iki_spec import plugin_runtime; plugin_runtime.wheel()"
 # Keep native code outside the portable Python wheel. The server verifies this
 # image-owned pair before it loads the module to evaluate a guard.

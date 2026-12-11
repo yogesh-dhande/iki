@@ -55,6 +55,10 @@ Python 3.8 or later, as the action helper does. It has:
   row's width, and `locus`. `locus` returns the row's own locus, or the locus its V
   and J calls share, from the eight loci the schema names.
 
+- `iki_runtime.weights`: the standard atomic weights and residue formulas (ADR 0272).
+- `iki_runtime.consensus`: the consensus calculation shared by DNA and protein actions.
+- `iki_runtime.lot`: the lot calculation helpers (ADR 0317).
+
 **Each release ships it, at the release's version.** The version in
 `runtime/pyproject.toml` is Iki's, and the release refuses a tag that doesn't match
 it, as it does for the chart and the worker. The package pins its build backend

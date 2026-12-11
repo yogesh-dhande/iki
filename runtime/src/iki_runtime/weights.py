@@ -10,8 +10,7 @@ in its abridged table, https://www.ciaaw.org/abridged-atomic-weights.htm (H 1.00
 C 12.011, S 32.06). An element CIAAW gives none for, such as technetium, has no isotopic
 composition in nature, so only a labelled isotope of it weighs.
 
-The file is the same in each plugin that has it (a test checks they agree, and that the web
-packages' copies do): change it in all of them, with an ADR, never in one.
+The browser's molecular data uses the same values, checked by tests for ADR 0272.
 """
 
 from __future__ import annotations

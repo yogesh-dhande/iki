@@ -38,7 +38,7 @@ says what they're of. A compound that's several molecules, a salt or a solvate, 
 refused: a complex's parts are single neutral molecules.
 
 Its average mass is its formula's, with CIAAW's standard atomic weights, the table every
-Iki plugin weighs by (weights.py), as the protein plugin's molecular weights are, and a
+Iki plugin weighs by (iki_runtime.weights), as the protein plugin's molecular weights are, and a
 labelled atom's isotope's mass; and its monoisotopic mass from each element's most
 abundant isotope, or a labelled atom's own (AME2020: Wang et al., Chin Phys C 45:030003,
 2021). They're its parts as they are, each cysteine's thiol free: each disulfide makes a
@@ -77,7 +77,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import iki_action as iki
-from weights import AVERAGE, RESIDUES, WATER
+
+from iki_runtime.weights import AVERAGE, RESIDUES, WATER
 
 #: Each deoxynucleoside 5′-monophosphate's formula (the free acid), as Biopython weighs a
 #: DNA strand's bases (Bio.Data.IUPACData.unambiguous_dna_weights).

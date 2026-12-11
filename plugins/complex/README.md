@@ -85,7 +85,7 @@ keeps to the 100 messages a run's output has: the longest is cut at a
 sentence, its whole in the run's log.
 
 Its average mass is its formula's with CIAAW's standard atomic weights 2024,
-the table every Iki plugin weighs by (`scripts/weights.py`,
+the table every Iki plugin weighs by (`iki_runtime.weights`,
 [ADR 0272](../../docs/adr/0272-one-table-of-atomic-weights-weighs-every-molecule.md)),
 as the protein plugin's molecular weights are, and its monoisotopic mass with
 each element's most abundant
