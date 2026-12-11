@@ -3,7 +3,7 @@ import, the deployment's own, or not carried yet (ADR 0378)."""
 
 from collections import Counter
 
-from iki_server.bundles import coverage
+from iki_server.bundles import coverage, members
 
 
 def test_every_table_of_a_projects_work_is_classified() -> None:
@@ -42,3 +42,10 @@ def test_a_table_reached_through_another_is_classified_too() -> None:
     assert coverage.classified()["iki_entities.CommentMention"] == "carried"
     # A plugin's generated tables are its types' history, which entities.ndjson carries.
     assert not any(label.startswith("acme__") for label in tracked)
+
+
+def test_each_member_carries_the_tables_it_says() -> None:
+    # Each optional member is the member file of a table classified as carried.
+    carriers = {reason.split(":")[0] for reason in coverage.CARRIED.values()}
+    for member in members.registered():
+        assert member.path in carriers, member.name

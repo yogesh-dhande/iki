@@ -132,6 +132,10 @@
         "signatures": {
           "description": "Its electronic signatures (ADR 0126).",
           "$ref": "#/$defs/count"
+        },
+        "amounts": {
+          "description": "Its entities' amounts, each with its ledger (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -1749,6 +1753,136 @@
               }
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "decimal": {
+      "description": "A decimal number, exactly, in its digits.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+      "maxLength": 100
+    },
+    "amountLedger": {
+      "description": "A line of `amounts.ndjson` (ADR 0378): how much there is of one of the bundle's entities (ADR 0139), and every movement of its ledger, oldest first. The records a movement names are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": ["entity", "unit", "value", "revision", "updated_at", "movements"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "unit": {
+          "description": "The unit its ledger is kept in, in UCUM.",
+          "type": "string",
+          "maxLength": 50
+        },
+        "value": {
+          "description": "How much it has now: its last movement's balance.",
+          "$ref": "#/$defs/decimal"
+        },
+        "revision": {
+          "description": "One more with each movement.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "updated_at": { "$ref": "#/$defs/time" },
+        "movements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "purpose",
+              "change",
+              "balance",
+              "unit",
+              "given_value",
+              "given_unit",
+              "counterpart",
+              "used_in",
+              "source",
+              "confirmed",
+              "operation",
+              "user",
+              "via",
+              "client",
+              "agent",
+              "reason",
+              "created_at",
+              "draw_calendar",
+              "date_rules"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "kind": {
+                "enum": [
+                  "recorded",
+                  "drawn",
+                  "transferred_out",
+                  "transferred_in",
+                  "aliquoted",
+                  "aliquot",
+                  "adjusted"
+                ]
+              },
+              "purpose": {
+                "description": "A draw's: routine use or QA sampling.",
+                "enum": ["routine", "qa_sampling", null]
+              },
+              "change": {
+                "description": "Signed: what it took or gave, in `unit`.",
+                "$ref": "#/$defs/decimal"
+              },
+              "balance": { "description": "How much it had after.", "$ref": "#/$defs/decimal" },
+              "unit": { "type": "string", "maxLength": 50 },
+              "given_value": {
+                "description": "What was asked for, in `given_unit`, exactly as it was given.",
+                "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }]
+              },
+              "given_unit": { "type": "string", "maxLength": 50 },
+              "counterpart": {
+                "description": "The other record: where a transfer went or came from, an aliquot's source.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "used_in": {
+                "description": "What a draw went into, such as an experiment.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "source": {
+                "description": "Where a container's material came from: its lot.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "confirmed": {
+                "description": "The code scanned to confirm it.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "operation": {
+                "description": "The request it was part of, which the other movements it made share.",
+                "$ref": "#/$defs/uuid"
+              },
+              "user": {
+                "description": "Who moved it, by the bundle's person ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "via": { "type": "string", "maxLength": 16 },
+              "client": { "type": "string", "maxLength": 255 },
+              "agent": {
+                "description": "The agent that acted for them, by the bundle's agent ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "reason": { "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "draw_calendar": {
+                "description": "The calendar a draw's dates were checked against.",
+                "type": ["object", "null"]
+              },
+              "date_rules": {
+                "description": "The date rules a draw was checked against.",
+                "type": "array"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
