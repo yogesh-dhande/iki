@@ -17,6 +17,9 @@ installation needs four usable CPUs, eight GiB of available RAM and forty
 GiB of available data space. Allow additional RAM for Ubuntu itself. The
 installer refuses a machine that already runs k3s or another installation.
 
+[Deployment cost floors](deployment-costs.md) gives examples of monthly
+charges for a cloud VM and managed Kubernetes deployments.
+
 ## Verify the archive
 
 On a machine with an authenticated GitHub CLI, download the versioned asset
@@ -494,11 +497,19 @@ Check the laptop first. Nothing is changed or downloaded:
 
 It checks the OS version, the CPU and its virtualization, memory, CPUs,
 disk, ports 8460 and 8461, and WSL's version and settings. Each failed check
-says what to do. On Windows, WSL gives one VM half the computer's memory by
-default, shared by all your distributions. If that's less than 10 GiB, the
-preflight asks you to add `memory=10GB` under `[wsl2]` in
-`%UserProfile%\.wslconfig`, then run `wsl --shutdown`. iki-personal never
-changes that file.
+says what to do. On a 16 GiB Windows laptop, the default WSL limit is
+8 GiB. If preflight asks for more, open `%UserProfile%\.wslconfig` in a text
+editor and set the memory line in its existing `[wsl2]` section. Create the
+file or section if needed.
+
+```ini
+[wsl2]
+memory=10GB
+```
+
+Save your work in WSL, then run `wsl --shutdown` so WSL uses the new limit
+the next time it starts. Run `iki-personal preflight` again before installing.
+[Microsoft's WSL configuration guide](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
 
 Then install:
 

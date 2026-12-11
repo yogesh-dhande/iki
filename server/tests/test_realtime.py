@@ -28,6 +28,7 @@ from iki_server.org.models import OrgRoleAssignment, Project, ProjectMembership,
 from iki_server.realtime import hub as hub_module
 from iki_server.realtime import views
 from iki_server.realtime.hub import Stream, hub
+from iki_server.realtime.session_checks import SessionCheck
 from iki_server.runs import live
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -107,6 +108,28 @@ async def test_anonymous_callers_are_asked_to_sign_in() -> None:
     assert response.status_code == 401
     assert response["Content-Type"] == "application/problem+json"
     assert "WWW-Authenticate" in response
+
+
+async def test_session_checks_batch_keys_and_read_revocations_afresh(world: World) -> None:
+    viewer = world.users["viewer"]
+    client = await signed_in(viewer)
+    key = client.cookies[settings.SESSION_COOKIE_NAME].value
+    # Sessions created before the ownership column still have a valid signed-in person.
+    await UserSession.objects.filter(session_key=key).aupdate(user=None)
+    now = time.time()
+    current = SessionCheck(key, viewer.pk, now + 60)
+    expired = SessionCheck(key, viewer.pk, now - 1)
+    missing = SessionCheck(None, viewer.pk, now + 60)
+    checks = hub().sessions
+    assert await asyncio.gather(
+        *(checks.active(s, views._read_browser_sessions) for s in (current, expired, missing))
+    ) == [
+        True,
+        False,
+        False,
+    ]
+    await UserSession.objects.filter(session_key=key).adelete()
+    assert not await checks.active(current, views._read_browser_sessions)
 
 
 async def test_the_stream_starts_with_the_unread_count_then_says_what_arrives(
@@ -389,18 +412,24 @@ async def test_no_stream_keeps_the_session_alive(world: World, path: str) -> Non
     assert await sync_to_async(last_seen)() == 0
 
 
-async def test_one_person_can_have_only_so_many_tabs_streaming(
-    world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("limit", "status", "retry_after"),
+    [("MAX_STREAMS_PER_USER", 429, "30"), ("MAX_STREAMS", 503, "5")],
+)
+async def test_the_stream_limit_refuses_new_clients_until_one_leaves(
+    world: World, monkeypatch: pytest.MonkeyPatch, limit: str, status: int, retry_after: str
 ) -> None:
-    monkeypatch.setattr(views, "MAX_STREAMS_PER_USER", 1)
+    monkeypatch.setattr(views, limit, 1)
     client = await signed_in(world.users["viewer"])
     events = await open_stream(client)
     try:
         response = await client.get("/api/v1/events", secure=True)
-        assert response.status_code == 429
-        assert response["Retry-After"] == "30"
+        assert response.status_code == status
+        assert response["Retry-After"] == retry_after
     finally:
         await events.close()
+    again = await open_stream(client)
+    await again.close()
 
 
 async def test_streams_resync_after_the_hub_loses_its_connection(world: World) -> None:

@@ -18,6 +18,8 @@ if [[ $# -ne 3 ]]; then
   sed -n '8,9p' "$0" >&2
   exit 2
 fi
+roles_sql="$(dirname -- "${BASH_SOURCE[0]}")/../../sql/create-database-roles.sql"
+sql=$(<"$roles_sql")
 project=$1
 deployment=$2
 instance=$3
@@ -55,24 +57,6 @@ kubectl -n "$namespace" create secret generic "$pod" \
   --from-literal=PGPASSWORD="$(secret "$deployment-database-admin")" \
   --from-literal=OWNER_PASSWORD="$(password_of <<<"$owner_uri")" \
   --from-literal=APP_PASSWORD="$(password_of <<<"$app_uri")" >/dev/null
-
-# Created only if missing; the database handed to its owner, so migrations own the
-# schema; pgaudit's extension, for the logging the instance's flags turn on. Cloud SQL's
-# postgres user isn't a superuser, but may create roles and grant itself theirs.
-read -r -d '' sql <<'SQL' || true
-\set ON_ERROR_STOP on
-\getenv owner_password OWNER_PASSWORD
-\getenv app_password APP_PASSWORD
-SELECT format('CREATE ROLE iki LOGIN PASSWORD %L', :'owner_password')
-  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iki') \gexec
-SELECT format('CREATE ROLE iki_app LOGIN PASSWORD %L', :'app_password')
-  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iki_app') \gexec
-GRANT iki TO CURRENT_USER;
-ALTER DATABASE iki OWNER TO iki;
-REVOKE iki FROM CURRENT_USER;
-CREATE EXTENSION IF NOT EXISTS pgaudit;
-SELECT rolname, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname IN ('iki', 'iki_app');
-SQL
 
 # The pod as PodSecurity "restricted" asks, verifying the database's certificate. Its image
 # comes through Google's mirror of Docker Hub, which the VPC reaches privately.
