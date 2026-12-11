@@ -121,11 +121,16 @@ def test_a_record_fetched_again_reproduces_and_says_when_each_was_fetched(
 
 
 def unavailable(world: World) -> ActionRun:
-    """A fetch from UniProt that failed because UniProt wasn't answering, as a worker reports
-    it (ADR 0043): nothing it wrote was kept."""
-    action = catalog.action("acme/protein.fetch_proteins")
+    """A run on ABL1 that failed because UniProt wasn't answering, as a worker reports it (ADR
+    0043): it wrote nothing. The test server gives runs no network access, so an action that
+    reaches UniProt can't launch here; the test plugin's own action stands in for one."""
+    admin = world.users["admin"]
+    action = catalog.action("acme/protein.compute_properties")
     assert action is not None
-    run = runs.launch(world.users["admin"], action, world.project, {}, {"accession": "P00519"})
+    abl1 = entities.create(
+        admin, "acme/protein.Protein", world.project, {"sequence": "MLEICLKLVG", "name": "ABL1"}
+    ).entity
+    run = runs.launch(admin, action, world.project, {"protein": [abl1.pk]}, {})
     error = {
         "code": "outside_service_unavailable",
         "message": "UniProt isn't answering right now. Try again in a few minutes.",
@@ -156,8 +161,7 @@ def test_a_run_whose_source_was_unavailable_is_tried_again(
     made = ActionRun.objects.exclude(pk=failed.pk).get()
     expect(page.get_by_text(f"Started {made.hrid}.")).to_be_visible()
     assert page.url.endswith(f"/runs/{made.hrid}/")
-    assert (made.action, made.params, made.status) == (
-        "acme/protein.fetch_proteins",
-        {"accession": "P00519"},
-        RunStatus.QUEUED,
+    assert (made.action, made.params, made.status) == (failed.action, failed.params, "queued")
+    assert list(made.inputs.values_list("entity_id", flat=True)) == list(
+        failed.inputs.values_list("entity_id", flat=True)
     )
