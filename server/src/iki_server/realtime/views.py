@@ -24,7 +24,8 @@ import json
 import random
 import time
 from collections.abc import AsyncIterator, Callable
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache, partial
 from typing import Any
 from uuid import UUID
 
@@ -64,7 +65,15 @@ Check = Callable[[], bool]
 logger = structlog.get_logger("iki.realtime")
 
 
-async def db[T](fn: Callable[..., T], *args: Any) -> T:  # noqa: ANN401
+@cache
+def _stream_checks() -> ThreadPoolExecutor:
+    """Keep part of the database pool available for incoming requests."""
+    pool = settings.DATABASES["default"]["OPTIONS"].get("pool")
+    workers = max(1, pool["max_size"] // 2) if isinstance(pool, dict) else 5
+    return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="live-updates")
+
+
+async def db[T](fn: Callable[..., T], *args: Any, streaming: bool = False) -> T:  # noqa: ANN401
     """Runs database code in a worker thread, then returns its connection to the pool."""
 
     def run() -> T:
@@ -73,7 +82,8 @@ async def db[T](fn: Callable[..., T], *args: Any) -> T:  # noqa: ANN401
         finally:
             close_old_connections()
 
-    return await sync_to_async(run, thread_sensitive=True)()
+    executor = _stream_checks() if streaming else None
+    return await sync_to_async(run, thread_sensitive=not streaming, executor=executor)()
 
 
 def _nothing() -> None:
@@ -477,7 +487,7 @@ async def _run(
                 return
             if getting in done:
                 valid, message = await db(
-                    _checked_event, still_valid, prepare, user, getting.result()
+                    _checked_event, still_valid, prepare, user, getting.result(), streaming=True
                 )
                 if not valid:
                     reason = "signed_out"
@@ -489,7 +499,7 @@ async def _run(
             if loop.time() >= deadline:
                 reason = "lifetime"
                 return
-            if not await db(still_valid):
+            if not await db(still_valid, streaming=True):
                 reason = "signed_out"
                 yield sse("signed_out", {})
                 return

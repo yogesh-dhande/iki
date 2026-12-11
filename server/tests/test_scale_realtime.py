@@ -173,10 +173,14 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
                                 readers.create_task(stream.see("event: resync")) for stream in group
                             ]
                 except TimeoutError:
-                    delivered = sum(task.done() and not task.cancelled() for task in tasks)
+                    missed = Counter(
+                        stream.process
+                        for index, stream in enumerate(group)
+                        if index >= len(tasks) or tasks[index].cancelled()
+                    )
                     pytest.fail(
-                        f"{phase}: {delivered}/{len(group)} updates in second {second} "
-                        f"arrived within {UPDATE_SECONDS}s"
+                        f"{phase}: {missed.total()}/{len(group)} updates in second {second} "
+                        f"missed the {UPDATE_SECONDS}s deadline by process {dict(missed)}"
                     )
 
             async with asyncio.TaskGroup() as batches:
@@ -278,6 +282,7 @@ def test_signed_in_users_keep_live_updates_through_one_web_process_loss(
                         if '"level": "error"' in line
                         or "PoolTimeout" in line
                         or "RuntimeError:" in line
+                        or "realtime_listen_error" in line
                     ]
                     if errors:
                         print(f"Web process {index}: {''.join(errors[-6:])}", flush=True)  # noqa: T201
