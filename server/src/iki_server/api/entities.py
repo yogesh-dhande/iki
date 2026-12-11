@@ -2492,6 +2492,8 @@ def type_flow(
 
 
 def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
+    if not entities:
+        return []
     # Their projects, for their states' and signatures' checks: one read for the page.
     prefetch_related_objects(entities, "owner_project")
     # Read these versions before the values. A concurrent change may show newer values

@@ -343,6 +343,11 @@ def get_request(request: HttpRequest, ref: str, project: UUID | None = None) -> 
     it (ADR 0132): each only as far as you can read them. A record that isn't a request
     answers 404."""
     me = caller(request)
+    with access.projects_read_now(me):
+        return _request_sides(me, ref, project)
+
+
+def _request_sides(me: User, ref: str, project: UUID | None) -> dict[str, Any]:
     entity = resolve.find(me, ref, project)
     if requests.spec_of(entity.type) is None or entity.owner_project_id is None:
         raise Problem(404, f"{entity.hrid} isn’t a request.")
@@ -382,6 +387,8 @@ def _sent_links(me: User, entity: Entity, sent: Request | None) -> list[dict[str
         .order_by("linked_at", "pk")
         .values_list("entity_id", flat=True)
     )
+    if not ids:
+        return []
     shown = {
         record.pk: record
         for record in access.visible(me)
