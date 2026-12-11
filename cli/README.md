@@ -360,6 +360,7 @@ another version built.
 | ------------------------------ | ------------------------------------------------------------------------------ |
 | `DEPLOYMENT`                   | The deployment's directory, holding `plugins.lock.yaml` (or the lockfile).     |
 | `--output DIRECTORY`           | Where to write the plugins. Replaces an earlier build there, and nothing else. |
+| `--baseline FILE`              | Check the candidate against a snapshot of the deployment's plugin baseline.    |
 | `--workers DIRECTORY`          | Also write what the deployment's workers need (below).                         |
 | `--images FILE`                | Also list the images its container-tier runs use, for its build to approve.    |
 | `--environments-dir DIRECTORY` | Where the worker image builds environments (default `/opt/iki/envs`).          |
@@ -367,6 +368,14 @@ another version built.
 | `--test-only`                  | Accept Iki's example, template and fixture sources for CI and live tests.      |
 | `--mirror URL`                 | Fetch Iki's own plugins from this mirror of Iki's repository. Repeatable.      |
 | `--cache DIRECTORY`            | Where to keep fetched repositories (default `~/.cache/iki/git`).               |
+
+For an upgrade, export the baseline from the deployment's database using
+`iki-server export_plugin_baseline > deployed-plugins.json`. Pass
+`--baseline deployed-plugins.json` to the offline build, including in CI.
+The build then requires a higher `schema_version` for changed record
+contracts and field groups, even if the plugin's author didn't run
+`iki plugin test --upgrade-from`. On a first installation there is no
+deployed baseline to supply.
 
 By default, the build checks every active and detached pin against the teaching
 and fixture directories in Iki's repository and its configured mirrors. To deploy

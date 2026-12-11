@@ -159,6 +159,44 @@ def test_a_pinned_build_checks_the_historical_modules_digest_on_arm(
 
 
 @pytest.mark.usefixtures("allow_file")
+def test_checks_versions_against_the_deployed_baseline(
+    tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, sha = upstream
+    deployed = tmp_path / "deployed"
+    command = ["deploy", "build", str(deployment(tmp_path, sha)), "-o"]
+    assert main([*command, str(deployed)]) == 0
+    manifests = {
+        data["plugin"]["name"]: data["plugin"]
+        for path in deployed.glob("iki_plugin_*/manifest.json")
+        if (data := json.loads(path.read_text()))
+    }
+    snapshot = tmp_path / "deployed-plugins.json"
+    baseline = {"revision": "a" * 64, "manifests": manifests}
+    snapshot.write_text(json.dumps(baseline))
+    candidate = tmp_path / "candidate"
+    build = [*command, str(candidate), "--baseline", str(snapshot)]
+    assert main(build) == 0, capsys.readouterr().err
+    built = tree_hash(candidate)
+    protein = manifests["acme/protein"]["types"]["acme/protein.Protein"]
+    protein["rules"] = {
+        **(protein.get("rules") or {}),
+        "old_limit": {
+            "name": "old_limit",
+            "label": "Former limit",
+            "plugin": "acme/protein",
+            "check": "true",
+        },
+    }
+    snapshot.write_text(json.dumps(baseline))
+    assert main(build) == 1
+    error = capsys.readouterr().err
+    assert "acme/protein.Protein changed (changed its rules)" in error
+    assert f"Increase it to {protein['schema_version'] + 1}" in error
+    assert tree_hash(candidate) == built
+
+
+@pytest.mark.usefixtures("allow_file")
 def test_builds_the_pinned_commits(
     tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
