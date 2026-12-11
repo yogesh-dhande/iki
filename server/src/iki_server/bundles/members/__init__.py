@@ -17,7 +17,9 @@ for every registered member, in the order they're listed in :data:`MODULES`:
   and what conflicts, with any problem that keeps the import from being applied. Its
   decisions, by row, are compared before applying like the files' and runs'.
 - apply (:mod:`..applying`): writing its rows in the import's transaction, after the
-  entities and runs, before what is rebuilt from them.
+  entities and runs, before what is rebuilt from them. A member the entities' own rows need
+  (``first``), as a reviewed record's row needs the procedure it's pinned to, is written
+  before them, once the people and agents are.
 
 A member is optional: a bundle without it has nothing of that kind, so a bundle made
 before the member existed still reads, plans and applies. Adding one is a module here that
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
 MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.amounts",
     "iki_server.bundles.members.storage",
+    "iki_server.bundles.members.procedures",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -157,6 +160,9 @@ class Member:
     #: export finds what goes, before its lines are written: the project's go too, as
     #: ``ref`` values' do, and another project's are listed in ``outside.ndjson``.
     follow: Callable[[Collection[uuid.UUID]], Iterable[uuid.UUID]] | None = None
+    #: Applied before the entities, whose rows need its: the review procedures they're
+    #: pinned to (ADR 0378). Others are applied after the entities and runs.
+    first: bool = False
 
     @property
     def path(self) -> str:

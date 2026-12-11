@@ -382,6 +382,7 @@ class _Writer:
     def write(self) -> dict[str, Any]:
         self._people()
         self._agents()
+        before = self._members(first=True)
         self._files()
         planned = {
             str(r.entity_id): r
@@ -404,7 +405,7 @@ class _Writer:
         self._signatures(planned)
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
-        brought = self._members()
+        brought = {**before, **self._members(first=False)}
         self._rename_in_apps()
         # Their computed values by this deployment's expressions (ADR 0297), after their
         # history from there, before they're checked against its rules.
@@ -438,9 +439,10 @@ class _Writer:
 
     # Optional members (ADR 0378) ----------------------------------------------------------
 
-    def _members(self) -> dict[str, dict[str, int]]:
+    def _members(self, *, first: bool) -> dict[str, dict[str, int]]:
         """Each optional member's rows, after the entities and runs they belong to, before
-        what is worked out again from them: what each wrote, by member."""
+        what is worked out again from them; or, ``first``, those the entities' own rows
+        need, before them: what each wrote, by member."""
         plan = self.made.plan
         return {
             m.name: m.apply(
@@ -455,6 +457,7 @@ class _Writer:
                 )
             )
             for m in members.registered()
+            if m.first == first
         }
 
     # Who --------------------------------------------------------------------------------

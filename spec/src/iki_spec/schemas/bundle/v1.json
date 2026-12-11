@@ -140,6 +140,10 @@
         "storage": {
           "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "procedures": {
+          "description": "The review procedure versions its records are pinned to, or its project's choices name, each with those choices (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -2028,6 +2032,145 @@
               "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
               "reason": { "type": "string" },
               "created_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "procedureVersion": {
+      "description": "A line of `procedures.ndjson` (ADR 0378): a review procedure version the bundle's records are pinned to, at any revision, or that its project's choices name. One composed in the app (ADR 0370) has its definition and composition; a plugin's is named only, for its plugin installs it.",
+      "type": "object",
+      "required": [
+        "qualified",
+        "plugin",
+        "name",
+        "version",
+        "label",
+        "digest",
+        "release",
+        "definition",
+        "flows",
+        "composition",
+        "choices"
+      ],
+      "properties": {
+        "qualified": {
+          "description": "`plugin.name@version`: `app/project_<hex>.stability_sample_1a2b3c4d@2` for one composed in the app.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "plugin": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "version": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 200 },
+        "digest": {
+          "description": "The SHA-256 of its canonical definition: an import works it out again from `definition`, and a version here by the same name must have it.",
+          "$ref": "#/$defs/sha256"
+        },
+        "release": {
+          "description": "For a plugin's: the release of its plugin that declared it where the bundle is from.",
+          "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }]
+        },
+        "definition": {
+          "description": "For one composed in the app: the version as it was installed. Null for a plugin's.",
+          "anyOf": [{ "type": "object" }, { "type": "null" }]
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "label"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "label": { "type": "string", "maxLength": 200 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "composition": {
+          "description": "For one composed in the app: who composed it, for what, from what, when and why. Null for a plugin's.",
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": [
+                "scope",
+                "entity_type",
+                "version",
+                "flow",
+                "based_on",
+                "based_on_app",
+                "based_on_flow",
+                "binding",
+                "changes",
+                "reason",
+                "composed_by",
+                "composed_at"
+              ],
+              "properties": {
+                "scope": {
+                  "description": "Composed for the project, or as its deployment's default.",
+                  "enum": ["project", "deployment"]
+                },
+                "entity_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "version": {
+                  "description": "Its number among its type's compositions where it was composed.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+                "based_on": {
+                  "description": "The version it was edited from: a plugin's, or one composed in the app, which the bundle carries too.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "based_on_app": { "type": "boolean" },
+                "based_on_flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+                "binding": {
+                  "description": "Each of its slots, to the lab role that plays it (ADR 0304).",
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                },
+                "changes": { "type": "array", "items": { "type": "string" } },
+                "reason": { "type": "string" },
+                "composed_by": { "$ref": "#/$defs/uuid" },
+                "composed_at": { "$ref": "#/$defs/time" }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "choices": {
+          "description": "The project's choices of it, current and superseded (ADR 0302).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_type",
+              "flow",
+              "binding",
+              "starter",
+              "reason",
+              "chosen_by",
+              "chosen_at",
+              "superseded_at"
+            ],
+            "properties": {
+              "entity_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "binding": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "starter": { "type": "string", "maxLength": 200 },
+              "reason": { "type": "string" },
+              "chosen_by": { "$ref": "#/$defs/uuid" },
+              "chosen_at": { "$ref": "#/$defs/time" },
+              "superseded_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
             },
             "additionalProperties": false
           }
