@@ -96,13 +96,13 @@ COMPONENTS: Mapping[str, Component] = {
         {"rows": f"the rows it shows, each {ENTITY_VALUE}", "selection": "the rows picked"},
     ),
     "iki.viewer": Component(
-        "One of Iki's viewers (sequence, structure, alignment) on an entity, as its type "
+        "One of Iki's viewers (sequence, structure, alignment or gel) on an entity, as its type "
         "configures them.",
         {
             "entity": "An HRID, or one expression and nothing else whose value is an entity, "
             "an HRID, or a list (its first is shown), such as `{{ proteins.selection }}`. "
             "Until there's one, it says there's nothing to show yet.",
-            "viewer": "Which of the entity's viewers: sequence, structure or alignment. Its "
+            "viewer": "Which of the entity's viewers: sequence, structure, alignment or gel. Its "
             "type's first if not given.",
         },
         {"entity": f"the entity it shows, {ENTITY_VALUE}, or null"},

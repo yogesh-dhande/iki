@@ -134,7 +134,7 @@ fields:
           additionalProperties: false
           properties:
             entity: { type: string, minLength: 1, maxLength: 1000 }
-            viewer: { enum: [sequence, structure, alignment] }
+            viewer: { enum: [sequence, structure, alignment, gel] }
         text:
           type: object
           required: [text]
