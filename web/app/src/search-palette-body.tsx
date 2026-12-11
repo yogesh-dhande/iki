@@ -55,6 +55,7 @@ import {
   type SearchResult,
 } from "./search";
 import { TookTooLong } from "./search-slow";
+import { useSettled } from "./steady";
 import { TypeDot } from "./type-color";
 
 type ProjectRef = SearchResult["projects"][number];
@@ -74,19 +75,6 @@ interface Row {
 interface Picking {
   action: SearchResult;
   index: number;
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebounced(value);
-    }, ms);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [value, ms]);
-  return debounced;
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -131,7 +119,7 @@ export function Palette({
     index: 0,
   });
   const typed = text.trim().replace(/\s+/g, " ");
-  const q = useDebounced(typed, DEBOUNCE_MS);
+  const q = useSettled(typed, DEBOUNCE_MS);
   const answer = useQuery(searchQuery(q, kind));
   // The kinds' counts come from searching all of them: a kind chosen keeps them.
   const everyKind = useQuery({ ...searchQuery(q, null), enabled: kind !== null && q !== "" });

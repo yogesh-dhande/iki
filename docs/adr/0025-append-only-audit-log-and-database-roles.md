@@ -83,6 +83,11 @@ Admins included, can't see it unless they also hold the Auditor role.
   owner or a member of it, and a role able to change the audit log.
 - **Helm:** both Secrets are required values. `grant_app_privileges` refuses
   to run if the two roles are the same.
+- **Managed PostgreSQL:** the AWS and Google Cloud bootstrap scripts both run
+  [the shared role setup SQL](../../deploy/sql/create-database-roles.sql) to
+  create the roles if needed, give ownership of Iki's database to the migrator,
+  and enable the audit extension. The RDS script also checks the admin's IAM
+  membership as described in [ADR 0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md).
 - **Dev cluster:** CloudNativePG manages `iki_app` next to the owner `iki`,
   with a random password per cluster.
 

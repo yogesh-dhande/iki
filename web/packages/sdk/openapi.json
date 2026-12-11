@@ -250,6 +250,11 @@
             ],
             "description": "On the container and VM tiers, what a run may cost (ADR 0070). Null where runs cost nothing, or the templates have no price."
           },
+          "has_launch_checks": {
+            "description": "Whether this action declares launch checks.",
+            "title": "Has Launch Checks",
+            "type": "boolean"
+          },
           "inputs": {
             "items": {
               "$ref": "#/components/schemas/InputOut"
@@ -365,6 +370,7 @@
           "labels",
           "params",
           "params_schema",
+          "has_launch_checks",
           "creates",
           "updates",
           "metrics",
@@ -45059,7 +45065,7 @@
             "type": "boolean"
           },
           "run_again": {
-            "description": "It reused another run's results, and you may launch its action in its project: launching it with `reuse: false` runs it after all.",
+            "description": "It reused another run's results, or failed with a `retryable` error, and you may launch its action in its project: launching it again on its inputs with `reuse: false` runs it after all.",
             "title": "Run Again",
             "type": "boolean"
           }
@@ -45070,6 +45076,73 @@
           "run_again"
         ],
         "title": "RunCan",
+        "type": "object"
+      },
+      "RunCheckIn": {
+        "properties": {
+          "add_to_project": {
+            "default": false,
+            "description": "A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
+            "title": "Add To Project",
+            "type": "boolean"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "Entity IDs for each input: one, or a list for inputs that take many.",
+            "title": "Inputs",
+            "type": "object"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "project": {
+            "description": "Where it runs. Entities it creates belong to it.",
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "RunCheckIn",
+        "type": "object"
+      },
+      "RunCheckOut": {
+        "properties": {
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "RunCheckOut",
         "type": "object"
       },
       "RunCostOut": {
@@ -45340,7 +45413,7 @@
         "properties": {
           "add_to_project": {
             "default": false,
-            "description": "A run reads only what's in its project (ADR 0066). Set true to add inputs from other projects to it first, which its members can then read; each is audited as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
+            "description": "A run reads only what's in its project (ADR 0066). Set true to share inputs from other projects with its members. Launching adds the links and audits each as `entity.linked`. Without it, such inputs are refused with 409 `inputs_outside_project`, which lists them.",
             "title": "Add To Project",
             "type": "boolean"
           },
@@ -50289,9 +50362,11 @@
             "type": "array"
           },
           "protocol": {
+            "description": "How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).",
             "enum": [
               "oidc",
-              "saml"
+              "saml",
+              "webauthn"
             ],
             "title": "Protocol",
             "type": "string"
@@ -61038,6 +61113,145 @@
           }
         ],
         "summary": "Run an action on each of several entities",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/actions/{name}/runs/check": {
+      "post": {
+        "description": "Preview the launch checks on the current input revisions and params. This read-only\noperation requires the same project role as launching the action. The launch checks\nthe actual inputs again when it queues the run.",
+        "operationId": "iki_server_api_runs_check_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Check an action's inputs and launch rules",
         "tags": [
           "runs"
         ]
