@@ -1801,39 +1801,46 @@ def named(entity: Entity) -> str:
     return entity.hrid if title == entity.hrid else f"{entity.hrid} · {title}"
 
 
-def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
-    """:func:`current_values` for many entities, in a few queries per type, not per entity."""
+def current_values_of(
+    entities: Sequence[Entity], *, only: Mapping[str, set[str]] | None = None
+) -> dict[Any, dict[str, Any]]:
+    """Read current values in batches by type. With ``only``, read the named fields per type."""
     by_type: dict[str, list[Entity]] = defaultdict(list)
     for entity in entities:
         by_type[entity.type].append(entity)
     out: dict[Any, dict[str, Any]] = {}
     for type_name, of_type in by_type.items():
         form = shape(type_name)
+        wanted = form.fields()
+        if only is not None:
+            wanted = {name: f for name, f in wanted.items() if name in only[type_name]}
         records = [e.pk for e in of_type if e.registry_id is None]
         entries = {e.pk for e in of_type if e.registry_id is not None}
         entries |= {e.entry_id for e in of_type if e.entry_id is not None}
         holders: dict[str, dict[Any, Model]] = {}
         lists: dict[str, dict[Any, list[Any]]] = {}
-        entry_model = form.entry_model
-        if records:
-            holders["record"] = {
-                o.pk: o for o in form.model._default_manager.filter(pk__in=records)
-            }
-        if entries and entry_model is not None:
-            holders["entry"] = {
-                o.pk: o for o in entry_model._default_manager.filter(pk__in=entries)
-            }
         for part in form.parts:
             ids = entries if part.entry else records
             if not ids:
                 continue
-            if part.extension:
+            fields = [
+                name
+                for name, field in part.fields.items()
+                if name in wanted and not field.removed and not stored_in_list_table(field)
+            ]
+            if fields:
+                # Read only the part's columns. Joining each concrete record to all
+                # its ancestors can scan a large parent table to find a page of keys.
+                lookup = "entity__in" if part.extension else "pk__in"
+                rows = part.model._default_manager.filter(**{lookup: ids})
+                if part.extension:
+                    fields.append("entity")
                 holders[part.name] = {
-                    r.entity_id: r  # type: ignore[attr-defined]
-                    for r in part.model._default_manager.filter(entity_id__in=ids)
+                    row.entity_id if part.extension else row.pk: row  # type: ignore[attr-defined]
+                    for row in rows.only(*fields)
                 }
             for name, f in part.fields.items():
-                if stored_in_list_table(f) and not f.removed:
+                if name in wanted and stored_in_list_table(f) and not f.removed:
                     items: dict[Any, list[Any]] = defaultdict(list)
                     if f.is_rows:
                         items.update(read_rows(part, f, ids))
@@ -1846,7 +1853,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
         for entity in of_type:
             values: dict[str, Any] = {}
             is_entry = entity.registry_id is not None
-            for name, f in form.fields().items():
+            for name, f in wanted.items():
                 part = form.part_of(name)
                 if is_entry and not part.entry:
                     continue
@@ -1854,8 +1861,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
                 if name in lists:
                     values[name] = lists[name].get(key, [])
                     continue
-                table = part.name if part.extension else ("entry" if part.entry else "record")
-                holder = holders.get(table, {}).get(key)
+                holder = holders.get(part.name, {}).get(key)
                 if holder is None:
                     values[name] = None
                 elif f.type in FOREIGN_KEYS:

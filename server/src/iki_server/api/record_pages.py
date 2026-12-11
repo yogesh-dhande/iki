@@ -27,7 +27,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.components import places
 from iki_server.components.installed import components
-from iki_server.entities import app_specs, resolve, search
+from iki_server.entities import access, app_specs, resolve, search
 from iki_server.entities import folders as filing
 from iki_server.entities import notebooks as notebook_entries
 from iki_server.entities.models import Entity
@@ -204,8 +204,17 @@ def record_page(
     """The current record with its permissions, type, watch state, and tab labels and
     counts. Audit history, full lineage and the contents of other tabs are separate reads."""
     me = caller(request)
+    with access.projects_read_now(me):
+        return _record_page(me, ref, params, response)
+
+
+def _record_page(
+    me: User, ref: str, params: RecordPageParams, response: HttpResponse
+) -> dict[str, Any]:
     entity = _record(me, ref, params)
-    record = entities._one(me, entity, response)
+    # The record's reference lookups start with a known set of record keys.
+    with search.time_limit(0, indexed_joins=True):
+        record = entities._one(me, entity, response)
     # The record's revision is a write precondition, not a validator for caller-specific
     # data such as watch state or the accessible neighbours.
     del response["ETag"]
