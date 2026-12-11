@@ -96,6 +96,21 @@ export interface SequenceTrack {
   max?: number | null;
 }
 
+/** Intervals along the sequence from somewhere other than its own features, such as those
+ * a search of a feature library found: drawn with them, listed in a table of their own, and
+ * never offered for editing. */
+export interface SequenceOverlay {
+  /** Unique among a sequence's overlays, such as the field they're read from. */
+  id: string;
+  /** What they're called, as their table's heading. */
+  label: string;
+  /** In the same format as `features`; omitted or null until any are recorded, and empty
+   * once a search found none. */
+  features?: readonly SequenceFeature[] | null;
+  /** Where they came from, such as the library and version that found them. */
+  source?: { label: string; value: string };
+}
+
 export interface SequenceData {
   sequence: string;
   title: string;
@@ -104,14 +119,14 @@ export interface SequenceData {
   topology?: "linear" | "circular";
   strands?: "single" | "double";
   features?: SequenceFeature[];
-  /** Supplied library annotations. Omit features until a search has run. */
-  library?: { features?: readonly SequenceFeature[]; version?: string };
+  /** Read-only interval layers drawn with its features, in order. */
+  overlays?: readonly SequenceOverlay[];
   tracks?: SequenceTrack[];
   feature?: FeatureRef;
   /** Its recorded features may be changed by the person viewing them: the viewer offers to
    * add one over what's selected, and to edit or remove each, and asks its host to
    * (`feature-edit`), which saves the change and gives it the features as they are then.
-   * Library features are found, not recorded, so they aren't offered. */
+   * Overlays aren't its recorded features, so they aren't offered. */
   editable?: boolean;
 }
 
@@ -204,18 +219,31 @@ function SequenceView({
 }) {
   const ids = useId();
   const { sequence, alphabet, feature } = data;
-  const { features, recordedFeatures, libraryFeatures } = useMemo(() => {
+  const { features, recordedFeatures, layers, layerOf } = useMemo(() => {
     const recorded: readonly unknown[] = Array.isArray(data.features) ? data.features : [];
-    const annotated: readonly unknown[] = Array.isArray(data.library?.features)
-      ? data.library.features
-      : [];
-    const features = readFeatures([...recorded, ...annotated], sequence.length);
+    const overlays = data.overlays ?? [];
+    const given = overlays.map((o): readonly unknown[] =>
+      Array.isArray(o.features) ? o.features : [],
+    );
+    // One list, so they're laned apart along the rows: its own features first, then each
+    // overlay's, each known by where in the list it starts.
+    const features = readFeatures([recorded, ...given].flat(), sequence.length);
+    let from = recorded.length;
+    const layerOf = new Map<number, string>();
+    const layers = overlays.map((overlay, i) => {
+      const to = from + (given[i]?.length ?? 0);
+      const own = features.filter((f) => f.index >= from && f.index < to);
+      for (const f of own) layerOf.set(f.index, overlay.label);
+      from = to;
+      return { overlay, features: own };
+    });
     return {
       features,
       recordedFeatures: features.filter((f) => f.index < recorded.length),
-      libraryFeatures: features.filter((f) => f.index >= recorded.length),
+      layers,
+      layerOf,
     };
-  }, [data.features, data.library?.features, sequence.length]);
+  }, [data.features, data.overlays, sequence.length]);
   // A protein's stops (*) are no residues, inside it (MK*V is 3) or ending it (M** is 1): its
   // values are one a residue up to the stops that end it, and none for those.
   const protein = alphabet === "protein";
@@ -398,7 +426,7 @@ function SequenceView({
       <p className="muted">
         {number.format(residues)} {unit}
         {circular ? " · circular" : ""}
-        {data.features || libraryFeatures.length
+        {data.features || layers.length
           ? ` · ${String(features.length)} feature${features.length === 1 ? "" : "s"}`
           : ""}
       </p>
@@ -582,6 +610,7 @@ function SequenceView({
         {shown ? (
           <ShownFeature
             feature={shown}
+            layer={layerOf.get(shown.index)}
             length={sequence.length}
             unit={unit}
             editable={editable && recordedFeatures.includes(shown)}
@@ -596,6 +625,7 @@ function SequenceView({
         sequence={sequence}
         alphabet={alphabet}
         features={features}
+        layerOf={layerOf}
         tracks={drawn}
         shown={shown}
         onPick={setShown}
@@ -633,19 +663,21 @@ function SequenceView({
           {...(editable ? { reportEdit } : {})}
         />
       ) : null}
-      {data.library ? (
+      {layers.map(({ overlay, features: own }, i) => (
         <FeatureTable
-          features={libraryFeatures}
+          key={overlay.id}
+          features={own}
           length={sequence.length}
           shown={shown}
           onShow={show}
-          library={{
-            id: `${ids}-library`,
-            searched: Array.isArray(data.library.features),
-            version: data.library.version ?? null,
+          overlay={{
+            id: `${ids}-overlay-${String(i)}`,
+            label: overlay.label,
+            recorded: Array.isArray(overlay.features),
+            source: overlay.source ?? null,
           }}
         />
-      ) : null}
+      ))}
     </>
   );
 }
@@ -662,6 +694,7 @@ const STRAND_WORDS = {
  * person may change. */
 function ShownFeature({
   feature,
+  layer,
   length,
   unit,
   editable,
@@ -669,6 +702,8 @@ function ShownFeature({
   onHide,
 }: {
   feature: Feature;
+  /** The overlay it's from, if it isn't one of the sequence's own features. */
+  layer: string | undefined;
   length: number;
   unit: string;
   editable: boolean;
@@ -681,6 +716,7 @@ function ShownFeature({
       <p className="sequence-shown-text">
         <strong>{name}</strong>: {feature.type}, {locationText(feature)},{" "}
         {STRAND_WORDS[feature.strand]}, {lengthText(feature, length, number)} {unit}
+        {layer ? <span className="muted"> · {layer}</span> : null}
       </p>
       <div className="sequence-copy">
         {editable ? (
@@ -1049,6 +1085,7 @@ function Residues({
   sequence,
   alphabet,
   features,
+  layerOf,
   tracks,
   shown,
   onPick,
@@ -1069,6 +1106,8 @@ function Residues({
   sequence: string;
   alphabet: Alphabet;
   features: readonly Feature[];
+  /** Each overlay's features' overlay, by their index in `features`. */
+  layerOf: ReadonlyMap<number, string>;
   tracks: Drawn[];
   shown: Feature | null;
   /** A feature's bar was pressed: it's shown, and its bases selected. */
@@ -1346,6 +1385,7 @@ function Residues({
                       const arrow = p.arrow ? ` feature-${p.arrow}` : "";
                       const shape = p.shape === "part" ? "" : ` feature-${p.shape}`;
                       const name = featureName(p.feature);
+                      const layer = layerOf.get(p.feature.index);
                       return (
                         <span
                           key={`${String(p.feature.index)}-${p.shape}-${String(p.column)}`}
@@ -1353,7 +1393,9 @@ function Residues({
                           className={`feature feature-${kind}${shape}${arrow}${
                             shown?.index === p.feature.index ? " feature-shown" : ""
                           }`}
-                          title={`${name} (${p.feature.type}, ${locationText(p.feature)})`}
+                          title={`${name} (${p.feature.type}, ${locationText(p.feature)})${
+                            layer === undefined ? "" : ` · ${layer}`
+                          }`}
                           style={
                             p.shape === "site"
                               ? {
@@ -1541,14 +1583,21 @@ function FeatureTable({
   length,
   shown,
   onShow,
-  library,
+  overlay,
   reportEdit,
 }: {
   features: readonly Feature[];
   length: number;
   shown: Feature | null;
   onShow: (feature: Feature | null) => void;
-  library?: { id: string; searched: boolean; version: string | null };
+  /** An overlay's, rather than the sequence's own: its heading and where they came from,
+   * and whether any have been recorded (an empty list says none were found). */
+  overlay?: {
+    id: string;
+    label: string;
+    recorded: boolean;
+    source: { label: string; value: string } | null;
+  };
   /** Its features may be changed: each row offers editing and removing it, and the table
    * adding one. */
   reportEdit?: ((request: FeatureEditRequest) => void) | undefined;
@@ -1565,7 +1614,7 @@ function FeatureTable({
       Add feature
     </button>
   ) : null;
-  if (!library && !features.length) {
+  if (!overlay && !features.length) {
     return add ? (
       <section className="card sequence-features" aria-label="Features">
         <p className="muted">It has no features yet.</p>
@@ -1575,16 +1624,27 @@ function FeatureTable({
       <p className="muted">It has no features yet.</p>
     );
   }
+  // Where each came from, for an overlay whose features say: as a library search gives it.
+  const sourced = Boolean(overlay) && features.some((f) => f.qualifiers["source"]);
+  const heading = overlay ? overlay.id : undefined;
   return (
-    <section className="card sequence-features" aria-labelledby={library?.id}>
+    <section
+      className="card sequence-features"
+      aria-labelledby={heading}
+      data-overlay={overlay ? "" : undefined}
+    >
       <div className="sequence-features-head">
-        <h2 id={library?.id}>{library ? "Library features" : "Features"}</h2>
+        <h2 id={heading}>{overlay ? overlay.label : "Features"}</h2>
         {add}
       </div>
-      {library?.version ? <p className="muted">{library.version}</p> : null}
+      {overlay?.source ? (
+        <p className="muted">
+          {overlay.source.label}: {overlay.source.value}
+        </p>
+      ) : null}
       {features.length ? (
         <div className="table-scroll">
-          <table className={library ? "table table-compact" : undefined}>
+          <table className={overlay ? "table table-compact" : undefined} aria-labelledby={heading}>
             <thead>
               <tr>
                 <th scope="col">Name</th>
@@ -1592,7 +1652,7 @@ function FeatureTable({
                 <th scope="col">Location</th>
                 <th scope="col">Strand</th>
                 <th scope="col">Length</th>
-                {library ? <th scope="col">Source</th> : null}
+                {sourced ? <th scope="col">Source</th> : null}
                 <th scope="col">
                   <span className="visually-hidden">Show</span>
                 </th>
@@ -1619,7 +1679,7 @@ function FeatureTable({
                     <td>{locationText(f)}</td>
                     <td>{f.strand === "none" ? "—" : f.strand}</td>
                     <td>{lengthText(f, length, number)}</td>
-                    {library ? (
+                    {sourced ? (
                       <td className="cell-wide">{f.qualifiers["source"] ?? "—"}</td>
                     ) : null}
                     <td>
@@ -1668,7 +1728,7 @@ function FeatureTable({
         </div>
       ) : (
         <p className="muted">
-          {library?.searched ? "No library features matched." : "No library search has run."}
+          {overlay?.recorded ? "None along this sequence." : "None recorded yet."}
         </p>
       )}
     </section>

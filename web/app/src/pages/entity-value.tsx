@@ -215,10 +215,13 @@ export function shownIn(
   };
 }
 
-/** The sequence viewer that draws a field as its features, if one of its type's does. */
+/** The sequence viewer that draws a field as its features, or as one of the layers beside
+ * them, if one of its type's does. */
 export function drawnBy(type: EntityType | undefined, field: string) {
   return (type?.viewers ?? []).find(
-    (v) => v.viewer === "sequence" && "features" in v && v.features === field,
+    (v) =>
+      v.viewer === "sequence" &&
+      (v.features === field || (v.overlays ?? []).some((o) => o.field === field)),
   );
 }
 
