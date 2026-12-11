@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-import io
 import json
 import os
 import platform
@@ -52,10 +51,11 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, BinaryIO
 
 from iki_spec import API_VERSION, modules, naming, plugin_runtime
 from iki_spec.model import Environment, Plugin
@@ -398,6 +398,22 @@ def stage_runtime(name: str, directory: Path, output: Path) -> None:
     _copy(_runtime_files(directory, name), directory, output)
 
 
+class _BundleWriter:
+    """Hash the compressed bytes as they reach the archive file."""
+
+    def __init__(self, file: BinaryIO) -> None:
+        self.file = file
+        self.sha256 = hashlib.sha256()
+
+    def write(self, data: bytes, /) -> int:
+        count = self.file.write(data)
+        self.sha256.update(data)
+        return count
+
+    def flush(self) -> None:
+        self.file.flush()
+
+
 def bundle(
     name: str,
     directory: Path,
@@ -431,20 +447,24 @@ def bundle(
         if helm:
             module = _runtime_wasm(pinned=pinned)
             members.append((f"{RUNTIME_IN_BUNDLE}/{module.name}", module.path))
-    raw = io.BytesIO()
-    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for relative, file in members:
-            info = tarfile.TarInfo(relative)
-            info.size = file.stat().st_size
-            info.mode = 0o755 if os.access(file, os.X_OK) else 0o644
-            info.mtime = 0
-            with file.open("rb") as data:
-                tar.addfile(info, data)
-    packed = io.BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=packed, mtime=0) as zipped:
-        zipped.write(raw.getvalue())
-    output.write_bytes(packed.getvalue())
-    return {"sha256": hashlib.sha256(packed.getvalue()).hexdigest(), "size": output.stat().st_size}
+    with tempfile.TemporaryDirectory(prefix=".iki-bundle-", dir=output.parent) as scratch:
+        pending = Path(scratch) / output.name
+        with pending.open("wb") as packed:
+            writer = _BundleWriter(packed)
+            with (
+                gzip.GzipFile(filename="", mode="wb", fileobj=writer, mtime=0) as zipped,
+                tarfile.open(fileobj=zipped, mode="w|", format=tarfile.PAX_FORMAT) as tar,
+            ):
+                for relative, file in members:
+                    info = tarfile.TarInfo(relative)
+                    info.size = file.stat().st_size
+                    info.mode = 0o755 if os.access(file, os.X_OK) else 0o644
+                    info.mtime = 0
+                    with file.open("rb") as data:
+                        tar.addfile(info, data)
+            size = packed.tell()
+        pending.replace(output)
+    return {"sha256": writer.sha256.hexdigest(), "size": size}
 
 
 def _has_requirements(file: Path) -> bool:
