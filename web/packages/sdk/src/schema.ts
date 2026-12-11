@@ -23552,6 +23552,11 @@ export interface components {
             types: components["schemas"]["PluginTypePreflightOut"][];
             /** Version */
             version: string;
+            /**
+             * Waiting
+             * @description Work started at the deployed plugin's commit that hasn't run yet: workflow steps still to start or awaiting approval, and runs awaiting approval. Each runs only the code it was asked for, so once a new commit is deployed it fails with `action_changed`, to be re-run or launched again. A warning: it never blocks. A manifest has no commit, so this lists all of it.
+             */
+            waiting: components["schemas"]["PluginFindingOut"][];
         };
         /** PluginTypePreflightOut */
         PluginTypePreflightOut: {
@@ -26285,6 +26290,8 @@ export interface components {
             types: components["schemas"]["TypeReport"][];
             /** Version */
             version: string;
+            /** Waiting */
+            waiting?: components["schemas"]["Finding"][];
         };
         /** ReproduceIn */
         ReproduceIn: {
@@ -31399,7 +31406,7 @@ export interface components {
         StepErrorOut: {
             /**
              * Code
-             * @description `run_failed` (its run didn't succeed), `launch_failed` (its run couldn't start), `condition_false` (skipped: its conditions didn't all hold), `declined` (its approver declined it), `approval_expired` (nobody approved it in time), `condition_unknown` (failed: a metric its conditions read wasn't reported) or `skipped` (a step it starts after didn't succeed or was skipped, or the workflow was cancelled).
+             * @description `run_failed` (its run didn't succeed), `launch_failed` (its run couldn't start), `action_changed` (its action's plugin moved to another commit after the workflow started, so it didn't run: re-run the workflow), `condition_false` (skipped: its conditions didn't all hold), `declined` (its approver declined it), `approval_expired` (nobody approved it in time), `condition_unknown` (failed: a metric its conditions read wasn't reported) or `skipped` (a step it starts after didn't succeed or was skipped, or the workflow was cancelled).
              */
             code: string;
             /** Message */

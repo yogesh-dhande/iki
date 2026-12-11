@@ -30,11 +30,21 @@ from iki_server.plugins.preflight_sql_fields import (
 from iki_server.plugins.preflight_sql_relations import exact_relations
 from iki_server.plugins.preflight_types import Finding, Report, TypeReport
 from iki_server.plugins.preflight_values import amount_findings
+from iki_server.runs.models import (
+    ActionRun,
+    RunStatus,
+    StepState,
+    WorkflowRun,
+    WorkflowStatus,
+    WorkflowStep,
+)
 from iki_spec import naming
 from iki_spec.model import BUILTIN_TYPES, EntityType, Extension, Field, Plugin, Rule, plugin_to_dict
 
 # Fetch one extra indexed key to distinguish a complete small type from a partial check.
 SAMPLE_LIMIT = 500
+#: The most examples a warning about waiting work names.
+WAITING_EXAMPLES = 10
 
 
 class PreflightError(ValueError):
@@ -75,6 +85,7 @@ def preview_manifest(user: User, name: str, data: dict[str, Any]) -> Report:
             )
         revision, current = state
         plugin = candidate.read(name, data, installed=current)
+        # A manifest has no commit: any build of it may be a new one.
         return compare(current, {**current, plugin.name: plugin}, revision, plugin)
 
 
@@ -204,17 +215,95 @@ def _check_type(name: str, old: _Schema, new: _Schema, recheck: set[str]) -> Typ
     return TypeReport(name, total, len(rows), capped, labels if capped else [], findings)
 
 
+def waiting(plugin: str, commit: str | None) -> list[Finding]:
+    """Work pinned to another commit of `plugin` than `commit` that hasn't run yet: workflow
+    steps still to start, and runs awaiting their person's approval. Each runs only the code
+    it was asked for, so once the plugin moves to `commit` it fails with `action_changed`
+    (ADR 0079's 2026-12-11 amendment). `commit` is None when it isn't known, as for a manifest
+    checked before its build: then all of it, since any new build may be a new commit."""
+    found: dict[tuple[str, str, str], list[str]] = {}
+    runs = ActionRun.objects.filter(
+        status=RunStatus.AWAITING_APPROVAL, action__startswith=f"{plugin}."
+    )
+    if commit is not None:
+        runs = runs.exclude(plugin_sha=commit)
+    for hrid, action, sha in runs.order_by("hrid").values_list("hrid", "action", "plugin_sha"):
+        found.setdefault(("run_awaiting_approval", action, sha), []).append(hrid)
+    started = WorkflowRun.objects.filter(
+        status=WorkflowStatus.RUNNING, cancel_requested_at__isnull=True
+    ).order_by("hrid")
+    pins = {
+        pk: (hrid, tiers or {})
+        for pk, hrid, tiers in started.values_list("pk", "hrid", "spec__tiers")
+    }
+    steps = WorkflowStep.objects.filter(
+        workflow__in=list(pins), state__in=(StepState.WAITING, StepState.AWAITING_APPROVAL)
+    ).order_by("workflow__hrid", "position")
+    for workflow, step, state in steps.values_list("workflow", "step", "state"):
+        hrid, tiers = pins[workflow]
+        pin = tiers.get(step) or {}
+        action, sha = str(pin.get("action", "")), str(pin.get("sha", ""))
+        if not action.startswith(f"{plugin}.") or (commit is not None and sha == commit):
+            continue
+        kind = (
+            "step_awaiting_approval" if state == StepState.AWAITING_APPROVAL else "step_not_started"
+        )
+        found.setdefault((kind, action, sha), []).append(f"{hrid} step {step}")
+    return [
+        Finding(
+            kind,
+            action,
+            _waiting_message(kind, action, sha, len(examples)),
+            False,
+            len(examples),
+            examples[:WAITING_EXAMPLES],
+        )
+        for (kind, action, sha), examples in sorted(found.items())
+    ]
+
+
+def _waiting_message(kind: str, action: str, sha: str, count: int) -> str:
+    at = f"commit {sha[:12]}" if sha else "local code"
+    if kind == "run_awaiting_approval":
+        return (
+            f"{_count(count, 'run')} of `{action}` awaiting approval, asked for at {at}. "
+            "Approved after this plugin's commit changes, a run ends with `action_changed`, "
+            "to be launched again."
+        )
+    if kind == "step_awaiting_approval":
+        return (
+            f"{_count(count, 'workflow step')} awaiting approval to run `{action}` at {at}. "
+            "Approved after this plugin's commit changes, a step fails with `action_changed`, "
+            "and its workflow is re-run."
+        )
+    return (
+        f"{_count(count, 'workflow step')} still to run `{action}`, pinned at {at} when the "
+        "workflow started. After this plugin's commit changes, a step fails with "
+        "`action_changed` when its turn comes, and its workflow is re-run."
+    )
+
+
+def _count(count: int, noun: str) -> str:
+    return f"{count:,} {noun}{'' if count == 1 else 's'}"
+
+
 def compare(
-    current: Mapping[str, Plugin], proposed: Mapping[str, Plugin], revision: str, plugin: Plugin
+    current: Mapping[str, Plugin],
+    proposed: Mapping[str, Plugin],
+    revision: str,
+    plugin: Plugin,
+    *,
+    commit: str | None = None,
 ) -> Report:
-    """Read only from the old schema. The caller supplies one read-only transaction."""
+    """Read only from the old schema. The caller supplies one read-only transaction.
+    `commit` is the candidate plugin's, or None when it isn't known (see :func:`waiting`)."""
     digest = hashlib.sha256(
         json.dumps(
             plugin_to_dict(plugin), sort_keys=True, separators=(",", ":"), allow_nan=False
         ).encode()
     ).hexdigest()
     touched = _touched(current.get(plugin.name), plugin)
-    report = Report(plugin.name, plugin.version, revision, digest, [])
+    report = Report(plugin.name, plugin.version, revision, digest, [], waiting(plugin.name, commit))
     if not touched:
         return report
     old, new = _Schema(current), _Schema(proposed)

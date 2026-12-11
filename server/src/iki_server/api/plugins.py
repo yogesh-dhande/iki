@@ -58,6 +58,13 @@ class PluginPreflightOut(Schema):
     candidate_revision: str = Field(description="SHA-256 of the proposed manifest.")
     blocking: bool
     types: list[PluginTypePreflightOut]
+    waiting: list[PluginFindingOut] = Field(
+        description="Work started at the deployed plugin's commit that hasn't run yet: "
+        "workflow steps still to start or awaiting approval, and runs awaiting approval. Each "
+        "runs only the code it was asked for, so once a new commit is deployed it fails with "
+        "`action_changed`, to be re-run or launched again. A warning: it never blocks. A "
+        "manifest has no commit, so this lists all of it."
+    )
 
 
 @router.post(

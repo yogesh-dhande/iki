@@ -215,14 +215,21 @@ def start(
         raise services.OutsideProject(project, outside)
     with transaction.atomic():
         services.link_into_project(user, project, outside)
-        spec = {
-            "workflow": _as_json(of),
-            "tiers": {i: {"action": a.qualified_name, "tier": a.tier} for i, a in steps.items()},
-        }
+        spec = {"workflow": _as_json(of), "tiers": _pinned(steps)}
         agreed = _consent(user, of, project, steps, consent)
         run = _create(user, of, project, spec, entities, values, reason=reason, consent=agreed)
         _advance(run)
     return run
+
+
+def _pinned(steps: Mapping[str, Action]) -> dict[str, dict[str, str]]:
+    """Each step's action, its tier, and its plugin's commit now: the code a step's approval,
+    and the workflow's start, cover. A step whose plugin has moved on since fails with
+    `action_changed` rather than run other code (ADR 0079's 2026-12-11 amendment)."""
+    return {
+        i: {"action": a.qualified_name, "tier": a.tier, "sha": services.plugin_sha(a.plugin)}
+        for i, a in steps.items()
+    }
 
 
 def _consent(
@@ -332,13 +339,19 @@ def rerun(
         raise Invalid(errors)
     if outside:
         raise services.OutsideProject(project, outside)
+    # Steps carried over keep what they ran; the rest run what's installed now, and are
+    # pinned to it, as at a start: re-running is the fresh decision.
+    tiers = {
+        **original.spec.get("tiers", {}),
+        **{i: p for i, p in _pinned(steps).items() if i not in before},
+    }
     with transaction.atomic():
         agreed = _consent(user, of, project, steps, consent)
         run = _create(
             user,
             of,
             project,
-            original.spec,
+            {**original.spec, "tiers": tiers},
             entities,
             values,
             reason=reason,
@@ -367,15 +380,18 @@ def _create(
     carried: Mapping[str, WorkflowStep] | None = None,
     consent: ApiConsent | None = None,
 ) -> WorkflowRun:
-    """The workflow run, its inputs and its steps, audited. Call inside a transaction."""
+    """The workflow run, its inputs and its steps, audited. Call inside a transaction. A
+    re-run runs the workflow as it was then, so it keeps the version and commit it came from."""
     order = of.order()
     assert order is not None  # noqa: S101 - the plugin's build refuses cycles
     carried = carried or {}
     run = WorkflowRun.objects.create(
         hrid=_next_hrid(),
         workflow=of.qualified_name,
-        plugin_version=registry.plugins()[of.plugin].version,
-        plugin_sha=services.plugin_sha(of.plugin),
+        plugin_version=rerun_of.plugin_version
+        if rerun_of
+        else registry.plugins()[of.plugin].version,
+        plugin_sha=rerun_of.plugin_sha if rerun_of else services.plugin_sha(of.plugin),
         spec=spec,
         project=project,
         requested_by=user,
@@ -683,6 +699,22 @@ def _launch(
     action = catalog.action(declared.action)
     now = timezone.now()
     step.started_at = now
+    changed = (
+        None
+        if action is None
+        else services.changed_since(
+            action.qualified_name,
+            run.spec.get("tiers", {}).get(step.step, {}).get("sha", ""),
+            since="this workflow started",
+            then="Re-run the workflow to run it as it is now, with its approvals asked again.",
+        )
+    )
+    if changed:
+        step.state = StepState.FAILED
+        step.finished_at = now
+        step.error = {"code": "action_changed", "message": changed}
+        step.save(update_fields=["state", "started_at", "finished_at", "error"])
+        return None
     try:
         if action is None:
             raise Refused(f"`{declared.action}` is no longer installed.")
