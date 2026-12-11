@@ -50,14 +50,21 @@ class Names:
         self._known = dict(
             ImportEntity.objects.filter(bundle_import=context.made).values_list("entity_id", "hrid")
         )
-        self._outside = {
-            o["id"]: o["hrid"] for o in context.bundle.lines("outside.ndjson") if o["hrid"]
-        }
+        self._bundle = context.bundle
+        self._outside: dict[str, str] | None = None
 
     def of(self, entity_id: str) -> str:
-        known = self._known.get(uuid.UUID(entity_id)) or self._outside.get(entity_id)
+        known = self._known.get(uuid.UUID(entity_id))
         if known:
             return known
+        if self._outside is None:
+            # Read only when a plan names a record that isn't the bundle's own: a pass over
+            # the archive.
+            self._outside = {
+                o["id"]: o["hrid"] for o in self._bundle.lines("outside.ndjson") if o["hrid"]
+            }
+        if entity_id in self._outside:
+            return self._outside[entity_id]
         here = Entity.objects.filter(pk=entity_id).values_list("hrid", flat=True).first()
         return here or entity_id
 

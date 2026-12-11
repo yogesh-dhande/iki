@@ -43,7 +43,10 @@ if TYPE_CHECKING:
     from iki_server.runs.models import ActionRun
 
 #: The modules of the members, in the order they're written, planned and applied.
-MODULES: tuple[str, ...] = ("iki_server.bundles.members.amounts",)
+MODULES: tuple[str, ...] = (
+    "iki_server.bundles.members.amounts",
+    "iki_server.bundles.members.storage",
+)
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
 _RESERVED = frozenset(

@@ -4542,6 +4542,7 @@ outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
 amounts.ndjson     # optional: each entity's amount and every movement of its ledger (ADR 0378)
+storage.ndjson     # optional: each container's grid, each entity's place and custodian, every storage event (ADR 0378)
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
 bundle.json        # who, when, why, the plugins and schema versions, every member's SHA-256
 bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json

@@ -136,6 +136,10 @@
         "amounts": {
           "description": "Its entities' amounts, each with its ledger (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "storage": {
+          "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -1880,6 +1884,150 @@
                 "description": "The date rules a draw was checked against.",
                 "type": "array"
               }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "storageLedger": {
+      "description": "A line of `storage.ndjson` (ADR 0378): one of the bundle's entities in storage (ADR 0180): its grid if it's a container, where it is now and who has it, and every event of its ledger, oldest first. The containers it is or was in are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": ["entity", "container", "place", "events"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "container": {
+          "description": "Its positions, as it was first used: none for a freezer or a shelf.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["rows", "columns", "labels", "order"],
+              "properties": {
+                "rows": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 32 }, { "type": "null" }]
+                },
+                "columns": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "labels": { "enum": ["letter_number", "number"] },
+                "order": { "enum": ["by_row", "by_column"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "place": {
+          "description": "Where it is now, and who has it.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "container",
+                "row",
+                "column",
+                "custodian",
+                "custody_since",
+                "updated_at"
+              ],
+              "properties": {
+                "container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "row": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "column": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "custodian": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "custody_since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+                "updated_at": { "$ref": "#/$defs/time" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "from_container",
+              "from_row",
+              "from_column",
+              "to_container",
+              "to_row",
+              "to_column",
+              "from_custodian",
+              "custodian",
+              "handed_over_by",
+              "confirmed",
+              "operation",
+              "user",
+              "via",
+              "client",
+              "agent",
+              "reason",
+              "created_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "kind": {
+                "enum": [
+                  "placed",
+                  "moved",
+                  "removed",
+                  "checked_out",
+                  "checked_in",
+                  "handed_over",
+                  "received"
+                ]
+              },
+              "from_container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "from_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "from_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "to_container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "to_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "to_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "from_custodian": {
+                "description": "Who had it before, by the bundle's person ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "custodian": {
+                "description": "Who has it after.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "handed_over_by": {
+                "description": "Who handed it over, as a receipt names them: a courier and a waybill, or a person.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "confirmed": {
+                "description": "The code scanned to confirm it.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "operation": {
+                "description": "The request it was part of, which the other events it made share.",
+                "$ref": "#/$defs/uuid"
+              },
+              "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "via": { "type": "string", "maxLength": 16 },
+              "client": { "type": "string", "maxLength": 255 },
+              "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "reason": { "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" }
             },
             "additionalProperties": false
           }
