@@ -49,7 +49,7 @@ from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import reading
+from iki_server.bundles import members, reading
 from iki_server.bundles.imports import _current, _Planner, _typed, archive_hold, check_archive
 from iki_server.bundles.models import (
     BundleImport,
@@ -379,7 +379,7 @@ class _Writer:
     #: Each registry entry's ID here, by its ID in the bundle, where they differ.
     renamed: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
-    def write(self) -> dict[str, int]:
+    def write(self) -> dict[str, Any]:
         self._people()
         self._agents()
         self._files()
@@ -404,6 +404,7 @@ class _Writer:
         self._signatures(planned)
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
+        brought = self._members()
         self._rename_in_apps()
         # Their computed values by this deployment's expressions (ADR 0297), after their
         # history from there, before they're checked against its rules.
@@ -432,6 +433,28 @@ class _Writer:
             "signatures": self.counts["signatures"],
             "breaking": self.counts["breaking"],
             "held": self.counts["held"],
+            **brought,
+        }
+
+    # Optional members (ADR 0378) ----------------------------------------------------------
+
+    def _members(self) -> dict[str, dict[str, int]]:
+        """Each optional member's rows, after the entities and runs they belong to, before
+        what is worked out again from them: what each wrote, by member."""
+        plan = self.made.plan
+        return {
+            m.name: m.apply(
+                members.Applying(
+                    made=self.made,
+                    bundle=self.bundle,
+                    member=m,
+                    section=plan.get("sections", {}).get(m.name, {}),
+                    decisions=plan.get("members", {}).get(m.name, {}),
+                    user=self._user,
+                    agent=self._agent,
+                )
+            )
+            for m in members.registered()
         }
 
     # Who --------------------------------------------------------------------------------

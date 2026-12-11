@@ -12116,6 +12116,12 @@
             "minLength": 1,
             "title": "Reason",
             "type": "string"
+          },
+          "whole_project": {
+            "default": false,
+            "description": "Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies, only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported whole.",
+            "title": "Whole Project",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17903,6 +17909,15 @@
             },
             "title": "Problems",
             "type": "array"
+          },
+          "sections": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.",
+            "title": "Sections",
+            "type": "object"
           },
           "signing_keys": {
             "description": "The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.",
@@ -96069,7 +96084,7 @@
         ]
       },
       "post": {
-        "description": "Asks for a bundle of a collection or of entities, with every revision, the files they\nname and who made them, and what they refer to in the project (ADR 0096). It's written in\nthe background (202): read the export until it's ready, then download it. Needs the\nproject's Admin role, and a token's admin scope.",
+        "description": "Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with\nevery revision, the files they name and who made them, and what they refer to in the\nproject (ADR 0096). It's written in the background (202): read the export until it's\nready, then download it. Needs the project's Admin role, and a token's admin scope.",
         "operationId": "iki_server_api_bundles_start_export",
         "parameters": [
           {

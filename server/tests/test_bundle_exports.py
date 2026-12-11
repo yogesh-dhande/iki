@@ -154,6 +154,96 @@ def test_export_selection_names_a_view_for_readers_of_its_targets(world: World) 
     assert reader.get(path).json()["selection"] == "Selected records"
 
 
+def test_a_whole_project_goes_with_every_record_it_has_now(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abl1 = made(world, {"sequence": "MLEICLKLVG", "name": "ABL1"})
+    src = made(world, {"sequence": "MGSNKSKPKD", "name": "SRC"})
+    kinases = collection(world, [src])
+    # A lot nothing refers to: picking records would leave it out, the whole project doesn't.
+    lot = made(world, {"label": "Anti-HA antibody, lot 4471"}, "acme/protein.Lot")
+    purged = made(world, {"label": "Expired Taq polymerase, lot 0915"}, "acme/protein.Lot")
+    Entity.objects.filter(pk=purged.pk).update(purged_at=timezone.now())
+    other = Project.objects.create(team=world.team, name="Antibody discovery")
+    elsewhere: Any = services.create(
+        world.users["admin"], "acme/protein.Protein", other, {"sequence": "MKWVTF"}
+    ).entity
+    # Not limited by how many records may be picked: only by the archive's size.
+    monkeypatch.setattr(exports, "MAX_PICKED", 1)
+    api = Api(world.browser("admin"))
+    response = api.post(
+        f"/projects/{world.project.pk}/bundles",
+        {"whole_project": True, "reason": "Moving the kinase work to the institute's Iki"},
+    )
+    assert response.status_code == 202, response.content
+    started = response.json()
+    assert started["selection"] == exports.WHOLE_PROJECT
+    asked = BundleExport.objects.get(pk=started["id"])
+    assert asked.whole_project and asked.picked == []
+    # A record made after asking, before it's written, goes too.
+    later = made(world, {"sequence": "MSAGVTAGKK", "name": "LCK"})
+
+    assert run_tasks() == 1
+    ready = api.get(f"/bundles/{started['id']}").json()
+    assert ready["state"] == "ready", ready
+    archive = tmp_path / "project.tar.gz"
+    download = api.get(f"/bundles/{started['id']}/content")
+    archive.write_bytes(requests.get(download["Location"], timeout=30).content)
+    bundle = reading.read(archive, TRUSTED, limit=1024**3)
+    assert bundle.manifest["selection"] == exports.WHOLE_PROJECT
+    hrids = {e["hrid"] for e in bundle.lines("entities.ndjson")}
+    assert hrids == {abl1.hrid, src.hrid, kinases.hrid, lot.hrid, later.hrid}
+    assert purged.hrid not in hrids and elsewhere.hrid not in hrids
+    assert ready["counts"]["entities"] == 5
+    written = AuditEvent.objects.get(action="bundle.exported")
+    assert written.data["selection"] == exports.WHOLE_PROJECT
+
+
+def test_a_whole_project_is_bounded_by_the_archive_size(world: World, settings: Any) -> None:
+    made(world, {"sequence": "MLEICLKLVG", "name": "ABL1"})
+    settings.IKI_BUNDLE_MAX_BYTES = 1024
+    started = exports.start(
+        world.users["admin"], world.project, reason="Moving labs", whole_project=True
+    )
+    run_tasks()
+    started.refresh_from_db()
+    assert started.state == "failed"
+    assert started.error.startswith("It would come to ")
+    assert "more than the 1,024 a bundle may hold here (IKI_BUNDLE_MAX_BYTES)" in started.error
+    assert not AuditEvent.objects.filter(action="bundle.exported").exists()
+
+
+def test_a_sample_project_isnt_exported_whole(world: World) -> None:
+    from iki_server.audit import log as audit
+    from iki_server.samples import loading
+
+    samples = Project.objects.create(team=world.team, name="Tox21 sample")
+    samples.memberships.create(user=world.users["admin"], role=ProjectRole.ADMIN)
+    audit.record(
+        loading.STARTED,
+        target=samples,
+        project=samples,
+        data={"sample": loading.DEFAULT, "project": str(samples.pk)},
+    )
+    record: Any = services.create(
+        world.users["admin"], "acme/protein.Protein", samples, {"sequence": "MKTAYIAKQR"}
+    ).entity
+    api = Api(world.browser("admin"))
+    path = f"/projects/{samples.pk}/bundles"
+    body = problem(
+        api.post(path, {"whole_project": True, "reason": "Keep my work"}), 422, "validation_failed"
+    )
+    assert body["errors"][0]["detail"] == (
+        "Tox21 sample holds sample data, which stays here when work moves, so it can't be "
+        "exported whole. Export the records you want to keep, or a collection of them."
+    )
+    assert body["errors"][0]["pointer"] == "#/whole_project"
+    assert not BundleExport.objects.exists()
+    # Records picked from it still go.
+    response = api.post(path, {"entities": [record.hrid], "reason": "Keep my work"})
+    assert response.status_code == 202, response.content
+
+
 def test_a_dynamic_collection_takes_what_its_search_finds_now(world: World) -> None:
     made(world, {"sequence": "MKT", "name": "ABL1"})
     search = {"project": str(world.project.pk), "type": "acme/protein.Protein"}
@@ -176,7 +266,17 @@ def test_exports_need_an_admin_a_reason_and_entities_of_the_project(world: World
     )
     assert body["errors"][0]["pointer"] == "#/reason"
     body = problem(admin.post(path, {"reason": "r"}), 422, "validation_failed")
-    assert body["errors"][0]["detail"] == "Pick a collection, or entities, to export."
+    assert body["errors"][0]["detail"] == (
+        "Pick a collection, entities or the whole project to export."
+    )
+    body = problem(
+        admin.post(path, {"entities": [protein.hrid], "whole_project": True, "reason": "r"}),
+        422,
+        "validation_failed",
+    )
+    assert body["errors"][0]["detail"] == (
+        "Pick a collection, entities or the whole project to export."
+    )
     body = problem(
         admin.post(path, {"entities": ["PRT-999999"], "reason": "r"}), 422, "validation_failed"
     )

@@ -41,6 +41,7 @@ class Command(BaseCommand):
             f"  Exported by {by['name']} <{by['email']}> at {m['created_at']}: {m['reason']}\n"
             f"  {counts['entities']} entities, {counts['revisions']} revisions, "
             f"{counts['files']} files; {counts['outside']} referred to but not in it.\n"
+            f"{_others(counts)}"
             f"  Every member matches bundle.json, and bundle.json is signed by "
             f"{m['source']['key']}."
         )
@@ -63,6 +64,17 @@ class Command(BaseCommand):
                     self.stdout.write(f"    {check.name}: {check.detail}")
         if failed := sum(1 for v in verified if not v.valid):
             raise CommandError(f"{failed} of its {len(verified)} signatures don't verify.")
+
+
+#: The counts the summary's first line gives.
+_SAID = frozenset({"entities", "revisions", "files", "outside"})
+
+
+def _others(counts: dict[str, int]) -> str:
+    """The rest of its counts, such as its runs or an optional member's lines (ADR 0378),
+    as ``bundle.json`` names them."""
+    others = [f"{name} {n}" for name, n in counts.items() if name not in _SAID]
+    return f"  Also: {', '.join(others)}.\n" if others else ""
 
 
 def _lower(message: str) -> str:

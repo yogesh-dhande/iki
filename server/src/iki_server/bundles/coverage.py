@@ -1,0 +1,214 @@
+"""What a bundle moves, what an import rebuilds, and what stays (ADR 0378).
+
+Every table that holds a project's work is here, in one of four classes, each with why:
+
+- :data:`CARRIED`: a bundle carries it, in a member of its own or inside another's lines;
+- :data:`REBUILT`: an import works it out again from what is carried;
+- :data:`DEPLOYMENT`: the deployment's own, which doesn't move;
+- :data:`NOT_YET`: a project's work that no bundle carries yet, for a later slice.
+
+Which tables: each model with a foreign key or one-to-one to an entity, revision, run or
+project (:data:`ROOTS`), and each model with one to a model that has, and so on. A table
+reached only through another belongs to the same work: a comment's messages hang off its
+thread, an attempt's log off its job. So classifying a new table is a decision, not a
+default, wherever it hangs (``test_bundle_coverage`` fails until it's made).
+
+Plugins' tables aren't here: a plugin's app holds only the tables Iki generates from its
+types (their values, entries, extensions, lists and history), which ``entities.ndjson`` and
+``entries.ndjson`` carry as history (:func:`iki_server.entities.values.shape`).
+
+A table with no key to any of these isn't here, though a member may carry it: the
+content-addressed run snapshots (``iki_entities.NotebookRunSnapshot``) go in
+``snapshots.ndjson`` with the notebook edits that name them (62am part 3a).
+
+Models are named by their app label and class, as Django names them.
+"""
+
+from __future__ import annotations
+
+from django.apps import apps
+from django.db import models
+
+from iki_spec.naming import plugin_of_label
+
+#: What a project's work hangs off.
+ROOTS = ("iki_entities.Entity", "iki_entities.Revision", "iki_runs.ActionRun", "iki_org.Project")
+
+CARRIED: dict[str, str] = {
+    "iki_entities.Entity": "entities.ndjson: each entity of the project, by its ID",
+    "iki_entities.Revision": "entities.ndjson: every revision, with who, when, how and why",
+    "iki_files.File": "files.ndjson, with the bytes of Iki's own files once each",
+    "iki_files.Registration": "files.ndjson: a registered file's address and object version",
+    "iki_runs.ActionRun": "runs.ndjson: the finished runs that made or changed its entities",
+    "iki_runs.RunInput": "runs.ndjson: each run's inputs, at the revisions it read",
+    "iki_runs.RunInclusion": "runs.ndjson: what each run read through its inputs' references",
+    "iki_runs.RunEffect": "runs.ndjson: what each run wrote, and the revisions it made",
+    "iki_runs.Lineage": "runs.ndjson: what each entity a run made was made from",
+    "iki_runs.ExternalOrigin": "runs.ndjson: where a run says an entity came from",
+    "iki_runs.EntityMaking": "runs.ndjson: the software each entity was made with",
+    "iki_runs.RunFile": "runs.ndjson: the project's files each run read or made (ADR 0177)",
+    "iki_runs.Job": "runs.ndjson: a finished run's attempts (an unfinished run doesn't go)",
+    "iki_runs.JobLog": "runs.ndjson: each attempt's log",
+    "iki_runs.RunOutput": "runs.ndjson: what each attempt's command reported",
+    "iki_runs.ApiCall": "runs.ndjson: each outside API call's provenance and cost (ADR 0130)",
+    "iki_runs.RunApproval": "runs.ndjson: the approval a carried run was launched under",
+    "iki_runs.ApiConsent": "runs.ndjson: what its launcher agreed to send to outside APIs",
+    "iki_signatures.Signature": "signatures.ndjson: each signature, as signed (ADR 0126)",
+    "iki_signatures.Withdrawal": "signatures.ndjson: a signature taken back, with it",
+    "iki_signatures.ForeignSigningKey": "bundle.json's signing_keys: the keys its signatures "
+    "were signed with, by deployment",
+    # The members below land in 62am part 3a (ADR 0378); until then a bundle doesn't hold
+    # them, so a move waits for them.
+    "iki_audit.AuditEvent": "audit.ndjson: the events about what goes, or all of a whole project's",
+    "iki_entities.CommentThread": "comments.ndjson: each thread, its pin and its anchor",
+    "iki_entities.CommentMessage": "comments.ndjson: each message of a thread",
+    "iki_entities.CommentVersion": "comments.ndjson: each version of a message",
+    "iki_entities.CommentMention": "comments.ndjson: the people a message mentions",
+    "iki_amounts.Amount": "amounts.ndjson: each entity's amount",
+    "iki_amounts.Movement": "amounts.ndjson: every movement of an amount",
+    "iki_storage.Container": "storage.ndjson: each container's grid",
+    "iki_storage.Place": "storage.ndjson: where each entity is",
+    "iki_storage.Event": "storage.ndjson: every move and handover, with its confirmation",
+    "iki_entities.Folder": "folders.ndjson: the project's folder tree",
+    "iki_entities.FolderPlacement": "folders.ndjson: the entities placed in each folder",
+    "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
+    "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
+    "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+}
+
+REBUILT: dict[str, str] = {
+    "iki_entities.ProjectLink": "applying links each record into the project it imports to",
+    "iki_files.FileUse": "recorded again as applying writes the revisions that name each file",
+    "iki_files.BlobScan": "each file's bytes are scanned here before an import stores them",
+    "iki_entities.UniqueValue": "kept by the type tables' triggers as records are written",
+    "iki_entities.RangeValue": "kept by the type tables' triggers as records are written",
+    "iki_graph.Edge": "the dependency graph is worked out from the carried values and runs",
+    "iki_entities.NotebookSearchDocument": "an entry's search document is indexed again",
+    "iki_entities.NotebookSearchPassage": "with its entry's search document",
+    "iki_entities.NotebookSearchNote": "with its entry's search document",
+    "iki_entities.NotebookSearchValue": "with its entry's search document",
+    "iki_entities.RuleBreach": "an import checks what it brings against the rules here",
+    "iki_entities.RuleHold": "an import checks what it brings against the rules here",
+    "iki_entities.RuleHoldOccurrence": "with its hold",
+    "iki_entities.GuardLapse": "the standing guards are checked again after an import (ADR 0320)",
+    "iki_amounts.LowStockAlert": "worked out again from the carried amounts",
+    "iki_runs.Recalculation": "worked out again from the carried records (ADR 0310)",
+}
+
+DEPLOYMENT: dict[str, str] = {
+    "iki_org.ProjectMembership": "who may do what here; the target's admins grant their own",
+    "iki_org.LabRoleGrant": "with its membership",
+    "iki_org.LegalHold": "the target's admins place their own holds",
+    "iki_notifications.Notification": "what was said to someone here",
+    "iki_notifications.NotificationRecord": "with its notification",
+    "iki_notifications.NotificationSetting": "a person's settings here",
+    "iki_notifications.Watch": "a person's watches here",
+    "iki_webhooks.Webhook": "where this deployment sends events",
+    "iki_webhooks.Delivery": "what this deployment sent",
+    "iki_files.Upload": "a file on its way in here",
+    "iki_files.ScanRelease": "an operator's exception to a finding here (ADR 0217)",
+    "iki_entities.Tombstone": "a purge here: a purged record doesn't go, and a reference to it "
+    "is listed as outside the bundle",
+    "iki_runs.CostRecord": "what machines and calls cost here (ADR 0070)",
+    "iki_runs.Budget": "what may be spent here (ADR 0071)",
+    "iki_runs.BudgetAlert": "with its budget",
+    "iki_runs.RunQuota": "a compute admin's limit here (ADR 0045)",
+    "iki_runs.SlurmAccount": "an account on this deployment's cluster (ADR 0133)",
+    "iki_runs.SlurmJob": "a job on this deployment's cluster (ADR 0133)",
+    "iki_runs.UsagePendingAttempt": "this deployment's accounting of an allocation",
+    "iki_runs.JobEgress": "the hosts an attempt reached from this deployment's network",
+    "iki_runs.ApiApproval": "an Org Admin's approval of an outside API here (ADR 0130)",
+    "iki_runs.RunArtifact": "artifacts stay where the run took place (ADR 0068)",
+    "iki_runs.RunCheckpoint": "an attempt's progress, kept here only until the run ends",
+    "iki_runs.RunUpload": "what a worker here uploaded; the files a run used go as files",
+    "iki_runs.RunImport": "a run's creates being staged here",
+    "iki_runs.RunPark": "a run waiting here on an outside API; an unfinished run doesn't go",
+    "iki_runs.RunBatch": "a carried run keeps its batch's ID and HRID (ADR 0096)",
+    "iki_runs.WorkflowRun": "a carried run keeps its workflow's ID, HRID and step (ADR 0096)",
+    "iki_runs.WorkflowStep": "with its workflow run",
+    "iki_runs.WorkflowInput": "with its workflow run",
+    "iki_bundles.BundleExport": "this deployment's exports",
+    "iki_bundles.BundleImport": "this deployment's imports",
+    "iki_bundles.ImportEntity": "with its import",
+    "iki_bundles.ImportPerson": "with its import",
+}
+
+NOT_YET: dict[str, str] = {
+    "iki_entities.Request": "service requests (ADR 0132)",
+    "iki_entities.Intake": "with service requests: what the project takes as a service",
+    "iki_entities.IntakeSource": "with service requests: the projects it takes them from",
+    "iki_storage.Receipt": "receipts",
+    "iki_storage.ReceiptLine": "with its receipt",
+    "iki_storage.ObservationEvent": "with its receipt",
+    "iki_storage.Reconciliation": "reconciliations",
+    "iki_storage.ReconciliationLine": "with its reconciliation",
+    "iki_entities.NotebookCapture": "notebook captures",
+    "iki_entities.NotebookCaptureRow": "with its capture",
+    "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
+    "iki_signatures.Signing": "a signing in progress (ADR 0124)",
+    "iki_reviews.Assignment": "review assignments in progress",
+    "iki_searches.SavedSearch": "saved searches",
+    "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
+    "iki_entities.AppDraft": "app drafts (ADR 0090)",
+    "iki_runs.ProjectCalculation": "project calculations (ADR 0310)",
+    "iki_runs.ProjectTrigger": "project triggers (ADR 0080)",
+    "iki_runs.TriggerFiring": "with project triggers",
+    "iki_files.CollectionRule": "collection rules",
+    "iki_files.CollectionRuleVersion": "with its collection rule",
+    "iki_files.CollectionSource": "with its collection rule",
+    "iki_files.Collection": "with its collection rule",
+    "iki_files.CollectionAcquisition": "with its collection rule",
+    "iki_files.CollectionFlag": "with its collection rule",
+    "iki_files.CollectionPreviewEntry": "with its collection rule",
+    "iki_files.CollectionLink": "collection links",
+    "iki_spreadsheets.SpreadsheetImport": "spreadsheet imports (ADR 0178)",
+    "iki_spreadsheets.SavedMapping": "spreadsheet mappings",
+}
+
+CLASSES = {
+    "carried": CARRIED,
+    "rebuilt": REBUILT,
+    "deployment": DEPLOYMENT,
+    "not yet": NOT_YET,
+}
+
+
+def classified() -> dict[str, str]:
+    """Each classified model's class, by its label."""
+    return {label: name for name, labels in CLASSES.items() for label in labels}
+
+
+def tracked() -> dict[str, list[str]]:
+    """Each model that holds a project's work (the module's docstring says which), by its
+    label, with the path of foreign keys that reaches a root from it."""
+    roots = tuple(apps.get_model(label) for label in ROOTS)
+    candidates = [m for m in apps.get_models() if plugin_of_label(m._meta.app_label) is None]
+    found: dict[type[models.Model], list[str]] = {}
+    while True:
+        added = False
+        for model in candidates:
+            if model in found:
+                continue
+            for name, target in _keys(model):
+                if issubclass(target, roots):
+                    found[model] = [f"{name} -> {target._meta.label}"]
+                elif target in found:
+                    found[model] = [f"{name} -> {target._meta.label}", *found[target]]
+                else:
+                    continue
+                added = True
+                break
+        if not added:
+            return {m._meta.label: path for m, path in found.items()}
+
+
+def _keys(model: type[models.Model]) -> list[tuple[str, type[models.Model]]]:
+    """The model's own foreign keys and one-to-ones, with the models they point to."""
+    return [
+        (f.name, f.related_model)
+        for f in model._meta.get_fields()
+        if f.concrete
+        and (f.many_to_one or f.one_to_one)
+        and isinstance(f.related_model, type)
+        and issubclass(f.related_model, models.Model)
+    ]

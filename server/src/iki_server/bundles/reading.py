@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from iki_server.bundles import keys
+from iki_server.bundles import keys, members
 from iki_spec import schemas
 
 #: The most ``bundle.json`` may be.
@@ -63,8 +63,11 @@ class Bundle:
         return str(self.manifest["source"]["deployment"])
 
     def lines(self, member: str) -> Iterator[dict[str, Any]]:
-        """Each line of an NDJSON member, checked against its schema."""
-        part = _LINES[member]
+        """Each line of an NDJSON member, checked against its schema: one of the members every
+        bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
+        part = _LINES.get(member) or members.line_of(member)
+        if part is None:
+            raise KeyError(member)
         if not any(m["path"] == member for m in self.manifest["members"]):
             return
         with tarfile.open(self.path, "r|gz") as tar:

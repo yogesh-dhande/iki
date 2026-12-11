@@ -4699,10 +4699,10 @@ export interface paths {
         put?: never;
         /**
          * Export a bundle
-         * @description Asks for a bundle of a collection or of entities, with every revision, the files they
-         *     name and who made them, and what they refer to in the project (ADR 0096). It's written in
-         *     the background (202): read the export until it's ready, then download it. Needs the
-         *     project's Admin role, and a token's admin scope.
+         * @description Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with
+         *     every revision, the files they name and who made them, and what they refer to in the
+         *     project (ADR 0096). It's written in the background (202): read the export until it's
+         *     ready, then download it. Needs the project's Admin role, and a token's admin scope.
          */
         post: operations["iki_server_api_bundles_start_export"];
         delete?: never;
@@ -13827,6 +13827,12 @@ export interface components {
              * @description Why: the bundle, the export and the audit log keep it.
              */
             reason: string;
+            /**
+             * Whole Project
+             * @description Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies, only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported whole.
+             * @default false
+             */
+            whole_project: boolean;
         };
         /** ExportOut */
         ExportOut: {
@@ -16457,6 +16463,15 @@ export interface components {
              * @description What keeps it from being applied.
              */
             problems: string[];
+            /**
+             * Sections
+             * @description What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.
+             */
+            sections?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
             /**
              * Signing Keys
              * @description The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.

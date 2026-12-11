@@ -2600,6 +2600,8 @@ class ExportIn(TypedDict):
     entities: NotRequired[list[str]]
     #: Why: the bundle, the export and the audit log keep it.
     reason: str
+    #: Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies, only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported whole.
+    whole_project: NotRequired[bool]
 
 
 class ExportOut(TypedDict):
@@ -3875,6 +3877,8 @@ class ImportPlan(TypedDict):
     outside: ImportOutside
     #: What keeps it from being applied.
     problems: list[str]
+    #: What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.
+    sections: NotRequired[dict[str, dict[str, Any]]]
     #: The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.
     signing_keys: list[ImportSigningKey]
     types: list[ImportType]

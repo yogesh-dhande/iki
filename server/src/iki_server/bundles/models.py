@@ -38,6 +38,9 @@ class BundleExport(models.Model):
     #: What was picked, in words, as the bundle says it.
     selection = models.TextField()
     picked = ArrayField(models.UUIDField())
+    #: The selection is the whole project (ADR 0378): its records are found as the bundle is
+    #: written, so ``picked`` is empty.
+    whole_project = models.BooleanField(default=False, db_default=False)
     #: The local identities needed to read the exact retained archive.
     references = ArrayField(models.UUIDField(), null=True)
     #: The immutable sources checked before the archive was written, including registrations.

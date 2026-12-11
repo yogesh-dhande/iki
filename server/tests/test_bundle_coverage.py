@@ -1,0 +1,44 @@
+"""Every table that holds a project's work is classified: moved by a bundle, rebuilt by an
+import, the deployment's own, or not carried yet (ADR 0378)."""
+
+from collections import Counter
+
+from iki_server.bundles import coverage
+
+
+def test_every_table_of_a_projects_work_is_classified() -> None:
+    tracked = coverage.tracked()
+    classified = coverage.classified()
+    unclassified = sorted(set(tracked) - set(classified))
+    assert not unclassified, (
+        f"Classify {', '.join(unclassified)} in iki_server/bundles/coverage.py: does a bundle "
+        "carry it, does an import rebuild it, is it the deployment's own, or not carried yet? "
+        f"(It's reached by {' and '.join(' / '.join(tracked[m]) for m in unclassified)}.)"
+    )
+    gone = sorted(set(classified) - set(tracked))
+    assert not gone, (
+        f"{', '.join(gone)} no longer hold a project's work (or no longer exist): take them "
+        "out of iki_server/bundles/coverage.py."
+    )
+    twice = [
+        label
+        for label, n in Counter(
+            label for labels in coverage.CLASSES.values() for label in labels
+        ).items()
+        if n > 1
+    ]
+    assert not twice, f"{', '.join(twice)} are in more than one class."
+
+
+def test_a_table_reached_through_another_is_classified_too() -> None:
+    # A comment's mentions hang off its message, which hangs off its thread, which is pinned
+    # to a revision: moving comments means moving them all.
+    tracked = coverage.tracked()
+    assert tracked["iki_entities.CommentMention"] == [
+        "message -> iki_entities.CommentMessage",
+        "thread -> iki_entities.CommentThread",
+        "pin -> iki_entities.Revision",
+    ]
+    assert coverage.classified()["iki_entities.CommentMention"] == "carried"
+    # A plugin's generated tables are its types' history, which entities.ndjson carries.
+    assert not any(label.startswith("acme__") for label in tracked)

@@ -4528,12 +4528,15 @@ A bundle carries entities from one project of one deployment to another,
 with every revision, the files they name, who made them and the runs that
 did
 ([ADR 0096](../docs/adr/0096-bundles-carry-entities-between-deployments-with-their-history.md)).
+Its selection may be the whole project
+([ADR 0378](../docs/adr/0378-a-whole-project-moves-in-its-bundle-with-its-history.md)).
 It's a `.tar.gz`:
 
 ```text
 people.ndjson      # each person a record names, matched by email where it's imported
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
+entries.ndjson     # the registry entries its records are of, with their values (ADR 0115)
 entities.ndjson    # each entity: its revisions, and each table's values at each
 outside.ndjson     # what the values or runs refer to that isn't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
@@ -4542,6 +4545,11 @@ blobs/sha256/<sha> # the bytes of Iki's own files, once each
 bundle.json        # who, when, why, the plugins and schema versions, every member's SHA-256
 bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
 ```
+
+Optional members may follow the signatures (ADR 0378): each is one more
+`<name>.ndjson` of a kind of history, listed in `bundle.json` with its SHA-256
+and size and counted under its name. A bundle without one has nothing of that
+kind, so a reader never needs it. Each is described here as it's added.
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ikisci.org/schemas/bundle/v1",
   "title": "Iki bundle (iki/v1)",
-  "description": "A bundle's `bundle.json`: entities from one project of one deployment, with their history, for another deployment to import (ADR 0096). It lists the SHA-256 of every other member of the archive, and `bundle.json.sig` is the source deployment's Ed25519 signature of its bytes. The `$defs` are the lines of its NDJSON members.",
+  "description": "A bundle's `bundle.json`: entities from one project of one deployment, or the whole project, with their history, for another deployment to import (ADR 0096, ADR 0378). It lists the SHA-256 of every other member of the archive, and `bundle.json.sig` is the source deployment's Ed25519 signature of its bytes. The `$defs` are the lines of its NDJSON members, those every bundle has and the optional ones a bundle may have.",
   "type": "object",
   "required": [
     "apiVersion",
@@ -94,7 +94,7 @@
       "additionalProperties": false
     },
     "selection": {
-      "description": "What was picked, in words, such as `COL-000004 (Validated primers) and what its members refer to`.",
+      "description": "What was picked, in words, such as `COL-000004 (Validated primers) and what its members refer to`. A bundle of the whole project (ADR 0378) says `The whole project: every record it owns that isn't purged, and what they refer to`.",
       "type": "string",
       "maxLength": 2000
     },
@@ -106,6 +106,7 @@
       }
     },
     "counts": {
+      "description": "How many of each it holds. An optional member (ADR 0378) is counted by its name, as its lines.",
       "type": "object",
       "required": ["entities", "revisions", "files", "outside"],
       "properties": {

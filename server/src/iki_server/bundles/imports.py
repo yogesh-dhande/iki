@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, reading
+from iki_server.bundles import amendments, members, reading
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -373,6 +373,7 @@ class _Planner:
             self._entities(batch)
         outside = self._outside()
         self._runs()
+        sections = self._sections()
         # The keys its signatures are checked with: those trusted here, and those it
         # brings, each shown before it's trusted (ADR 0126, ADR 0148).
         from iki_server.signatures import signing_keys
@@ -410,6 +411,7 @@ class _Planner:
             "types": types,
             "files": stored,
             "outside": outside,
+            "sections": sections,
             "signing_keys": listed.new,
             "problems": self.problems,
             "applicable": not self.problems,
@@ -439,6 +441,24 @@ class _Planner:
                         self.counts.runs_renumbered += 1
                         action = "renumber"
                 self.members["runs"][run["id"]] = {"label": run["hrid"], "action": action}
+
+    # Optional members ---------------------------------------------------------------------
+
+    def _sections(self) -> dict[str, dict[str, Any]]:
+        """What each optional member (ADR 0378) adds, and what conflicts, by member: planned
+        once the entities' fates are, since their rows go with their entity."""
+        return {
+            m.name: m.plan(
+                members.Planning(
+                    made=self.made,
+                    bundle=self.bundle,
+                    member=m,
+                    problems=self.problems,
+                    decisions=self.members.setdefault(m.name, {}),
+                )
+            )
+            for m in members.registered()
+        }
 
     # Types --------------------------------------------------------------------------------
 

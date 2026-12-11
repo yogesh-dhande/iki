@@ -25,7 +25,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import keys
+from iki_server.bundles import keys, members
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry
 from iki_server.entities import services as entity_services
@@ -120,7 +120,7 @@ class _Found:
 
 def write(
     project: Project,
-    picked: Iterable[Entity],
+    picked: Iterable[Entity] | None,
     out: Path,
     *,
     by: User,
@@ -130,7 +130,9 @@ def write(
     export_id: uuid.UUID | None = None,
 ) -> Exported:
     """Writes the bundle of ``picked`` (all owned by ``project``) and what they refer to in
-    it to ``out``, and records it in the audit log."""
+    it to ``out``, and records it in the audit log. With ``picked`` None, it's the bundle of
+    the whole project (ADR 0378): every record it owns that isn't purged, as it is when the
+    bundle reads it."""
     reason = reason.strip()
     if not reason:
         raise ExportError("Say why you're exporting these: the bundle and the audit log keep it.")
@@ -150,7 +152,14 @@ def write(
         # meanwhile can't put one revision's metadata beside another's values.
         with snapshot():
             paths, blobs, manifest, references, scanned_blobs = _collect(
-                project, list(picked), by, reason, selection, signing, bundle_id, work
+                project,
+                None if picked is None else list(picked),
+                by,
+                reason,
+                selection,
+                signing,
+                bundle_id,
+                work,
             )
         _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
@@ -198,7 +207,7 @@ def _archive(
 
 def _collect(
     project: Project,
-    picked: list[Entity],
+    picked: list[Entity] | None,
     by: User,
     reason: str,
     selection: str,
@@ -210,11 +219,20 @@ def _collect(
     blobs whose contents go, and the manifest."""
     from iki_server.entities import notebook_amendments
 
+    whole = picked is None
+    if picked is None:
+        picked = list(
+            Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
+        )
     found = _find(project, picked)
     amendments = notebook_amendments.chains(by, found.entities.values())
     if not found.entities:
-        raise ExportError("There's nothing to export: pick at least one entity.")
-    members: list[dict[str, Any]] = []
+        raise ExportError(
+            f"There's nothing to export: {project.name} has no records yet."
+            if whole
+            else "There's nothing to export: pick at least one entity."
+        )
+    listed: list[dict[str, Any]] = []
     revisions = list(
         Revision.objects.filter(entity_id__in=found.entities).order_by("entity_id", "number")
     )
@@ -253,6 +271,21 @@ def _collect(
             references.update(signatures.signed_references(signature))
     except proof.Unexplained as error:
         raise ExportError("A signature in this bundle needs verified reference history.") from error
+    # The optional members (ADR 0378), before the people and agents their lines name go
+    # with the bundle's others, and the records they identify are checked with the rest.
+    exporting = members.Exporting(
+        project=project,
+        whole_project=whole,
+        by=by,
+        entities=found.entities,
+        entries=found.entries,
+        runs=found.runs,
+    )
+    optional = [
+        (m, *_write_counted(work / m.path, m.path, m.export(exporting)))
+        for m in members.registered()
+    ]
+    references.update(exporting.references)
     if not access.all_references_readable(by, references):
         raise ExportError("This bundle refers to a record you can't read.")
     scanned_blobs = {f.blob_id for f in files}
@@ -277,10 +310,13 @@ def _collect(
             if u is not None
         }
         | found.named
+        | exporting.people
     )
-    agents = {
-        a for a in [*(r.agent_id for r in revisions), *(f.agent_id for f in files)] if a
-    } | _run_agents(runs)
+    agents = (
+        {a for a in [*(r.agent_id for r in revisions), *(f.agent_id for f in files)] if a}
+        | _run_agents(runs)
+        | exporting.agents
+    )
     by_entity: dict[uuid.UUID, list[Revision]] = {}
     for r in revisions:
         by_entity.setdefault(r.entity_id, []).append(r)
@@ -310,10 +346,20 @@ def _collect(
     paths = {}
     for name, rows in lines.items():
         paths[name] = work / name
-        members.append(_write_lines(paths[name], name, rows))
+        listed.append(_write_lines(paths[name], name, rows))
+    for member, written, _ in optional:
+        paths[member.path] = work / member.path
+        listed.append(written)
     blobs = sorted(
         {f.blob for f in files if not f.blob.registered_external}, key=lambda b: b.sha256
     )
+    size = sum(m["size"] for m in listed) + sum(b.size for b in blobs)
+    if size > settings.IKI_BUNDLE_MAX_BYTES:
+        raise ExportError(
+            f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
+            "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). Export fewer records at a time, "
+            "or ask your administrator to raise the limit."
+        )
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
@@ -344,9 +390,10 @@ def _collect(
             "outside": len(found.outside),
             "runs": len(runs),
             "signatures": len(signed),
+            **{m.name: count for m, _, count in optional},
         },
         "members": [
-            *members,
+            *listed,
             *({"path": _blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs),
         ],
     }
@@ -1088,15 +1135,24 @@ def _outside(entity_id: uuid.UUID, why: str, by: User) -> dict[str, Any]:
 
 
 def _write_lines(path: Path, name: str, rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Writes a member's lines, and gives its entry in ``bundle.json``'s members."""
+    return _write_counted(path, name, rows)[0]
+
+
+def _write_counted(
+    path: Path, name: str, rows: Iterable[dict[str, Any]]
+) -> tuple[dict[str, Any], int]:
+    """:func:`_write_lines`, and how many lines it wrote."""
     sha = hashlib.sha256()
-    size = 0
+    size = count = 0
     with path.open("wb") as stream:
         for row in rows:
             line = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
             sha.update(line)
             size += len(line)
+            count += 1
             stream.write(line)
-    return {"path": name, "sha256": sha.hexdigest(), "size": size}
+    return {"path": name, "sha256": sha.hexdigest(), "size": size}, count
 
 
 def _blob_path(sha256: str) -> str:
