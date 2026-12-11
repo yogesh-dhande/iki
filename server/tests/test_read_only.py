@@ -48,6 +48,11 @@ def test_operator_enables_and_disables_audited_write_fence() -> None:
     )
     assert api.get(f"/entities/{first.hrid}").status_code == 200
     assert api.post("/entities/search", {"type": first.type}).status_code == 200
+    checked = api.post(
+        "/actions/acme/protein.compute_properties/runs/check",
+        {"project": str(world.project.pk), "inputs": {"protein": str(first.pk)}},
+    )
+    assert checked.status_code == 200, checked.content
     assert browser.get("/oauth/authorize/").status_code == 409
 
     call_command(

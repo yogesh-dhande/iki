@@ -55,6 +55,13 @@ that can't be committed:
   above Start and keeps Start unavailable until the project has a choice. A
   refusal at launch, after setup changed, shows in the same place.
 
+`POST /actions/{name}/runs/check` and the MCP `check_action_run` tool preview the
+declared checks before Start. These read-only calls use the launch role and
+input visibility, current input revisions, and validated params. They return
+the same param field errors as launch. When asked to consider adding an input
+to the project, the preview checks sharing and reads the input as it would be
+seen from that project. Start validates the revisions it pins when it launches.
+
 This also applies to triggered runs and workflow steps. A workflow checks the
 outputs of all steps it may launch before starting. Launch, approval of held runs,
 and result import check the review choices as they stand at each stage. Output

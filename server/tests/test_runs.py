@@ -434,10 +434,17 @@ def test_launch_checks_refuse_a_run_or_whole_batch(
     )
     monkeypatch.setattr(catalog, "action", lambda name: checked if name == COMPUTE else find(name))
     errors = {"#/params/seed": f"Choose a positive seed for {src['hrid']}."}
+    path = f"/actions/{COMPUTE}/runs/check"
+    request = {"project": str(world.project.pk), "inputs": {"protein": src["id"]}}
+    assert _errors(editor.post(path, request)) == errors
+    allowed = editor.post(path, {**request, "params": {"seed": 1}})
+    assert allowed.status_code == 200, allowed.content
+    assert allowed.json() == {"ok": True}
     assert _errors(launch(editor, world.project, {"protein": src["id"]})) == errors
     assert _errors(launch_each(editor, world.project, [abl["id"], src["id"]])) == errors
     assert ActionRun.objects.count() == 0
     assert Job.objects.count() == 0
+    assert not AuditEvent.objects.filter(action="run.launched").exists()
     passed = launch_each(editor, world.project, [abl["id"], src["id"]], params={"seed": 1})
     assert passed.status_code == 201, passed.content
     assert len(passed.json()["runs"]) == 2
