@@ -27,8 +27,8 @@ from iki_server.oauth.models import Consent
 from iki_server.org.models import OrgRoleAssignment, Project, ProjectMembership, ProjectRole
 from iki_server.realtime import hub as hub_module
 from iki_server.realtime import views
-from iki_server.realtime.database import SessionCheck
 from iki_server.realtime.hub import Stream, hub
+from iki_server.realtime.session_checks import SessionCheck
 from iki_server.runs import live
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -121,13 +121,15 @@ async def test_session_checks_batch_keys_and_read_revocations_afresh(world: Worl
     expired = SessionCheck(key, viewer.pk, now - 1)
     missing = SessionCheck(None, viewer.pk, now + 60)
     checks = hub().sessions
-    assert await asyncio.gather(*(checks.active(s) for s in (current, expired, missing))) == [
+    assert await asyncio.gather(
+        *(checks.active(s, views._read_browser_sessions) for s in (current, expired, missing))
+    ) == [
         True,
         False,
         False,
     ]
     await UserSession.objects.filter(session_key=key).adelete()
-    assert not await checks.active(current)
+    assert not await checks.active(current, views._read_browser_sessions)
 
 
 async def test_the_stream_starts_with_the_unread_count_then_says_what_arrives(

@@ -23,12 +23,15 @@ import asyncio
 import json
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache, partial
 from typing import Any
 from uuid import UUID
 
 import structlog
+from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.db import close_old_connections
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
 
 from iki_server.accounts.models import User
@@ -38,8 +41,8 @@ from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_s
 from iki_server.entities import access, comments, resolve
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
-from iki_server.realtime.database import SessionCheck, db
 from iki_server.realtime.hub import Hub, Stream, hub, refusals
+from iki_server.realtime.session_checks import ReadSessions, SessionCheck, active_sessions
 from iki_server.runs import live
 from iki_server.runs import services as runs
 from iki_server.web.ratelimit import RateLimiter, client_key
@@ -58,6 +61,30 @@ RETRY_MS = 5000
 Check = Callable[[], Awaitable[bool]]
 
 logger = structlog.get_logger("iki.realtime")
+
+
+@cache
+def _stream_checks() -> ThreadPoolExecutor:
+    """Keep part of the database pool available for incoming requests."""
+    pool = settings.DATABASES["default"]["OPTIONS"].get("pool")
+    workers = max(1, pool["max_size"] // 2) if isinstance(pool, dict) else 5
+    return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="live-updates")
+
+
+async def db[T](fn: Callable[..., T], *args: Any, streaming: bool = False) -> T:  # noqa: ANN401
+    """Runs database code in a worker thread, then returns its connection to the pool."""
+
+    def run() -> T:
+        try:
+            return fn(*args)
+        finally:
+            close_old_connections()
+
+    executor = _stream_checks() if streaming else None
+    return await sync_to_async(run, thread_sensitive=not streaming, executor=executor)()
+
+
+_read_browser_sessions: ReadSessions = partial(db, active_sessions, streaming=True)
 
 
 def _nothing() -> None:
@@ -107,7 +134,7 @@ def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: AN
     )
 
     async def still_valid() -> bool:
-        valid = await hub().sessions.active(session)
+        valid = await hub().sessions.active(session, _read_browser_sessions)
         # Roles are read again, as each request reads them: someone who lost a role stops
         # hearing of what it let them see.
         permissions.forget(user)

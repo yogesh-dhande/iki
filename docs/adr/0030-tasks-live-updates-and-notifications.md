@@ -89,8 +89,9 @@ or heartbeat requests a fresh check, and each event still checks its current
 record permissions. Established streams share a bounded executor sized to
 half the database pool, leaving capacity for incoming requests.
 `make check-scale-realtime` opens 5,000 authenticated HTTP streams against
-four production-settings server processes and PostgreSQL. It sends 100
-updates per second and requires each update within one heartbeat interval,
+four production-settings server processes and PostgreSQL. It sends 90 My
+work invalidations and 10 resync updates per second, with one update per
+client. It requires each update within one heartbeat interval,
 recording the longest delivery and how many exceed five seconds. It checks
 two heartbeats on every stream both before and after redistributing the
 stopped process's clients.

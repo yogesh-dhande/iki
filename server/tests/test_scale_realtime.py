@@ -35,8 +35,9 @@ pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
 
 USERS = int(os.environ.get("IKI_SCALE_REALTIME_USERS", "5000"))
 SERVERS = 4
-OPEN_SECONDS = 90
+OPEN_SECONDS = 150
 UPDATES_PER_SECOND = 100
+RESYNCS_PER_SECOND = 10
 UPDATE_REPORT_SECONDS = 5
 RECONNECT_SECONDS = 30
 OPENING_PER_PROCESS = 32
@@ -163,19 +164,26 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
             async def send(second: int, group: tuple[Stream, ...]) -> list[float]:
                 await asyncio.sleep(max(began + second - time.monotonic(), 0))
                 sent = time.monotonic()
+                batch = [
+                    (stream, "resync" if i < RESYNCS_PER_SECOND else "work")
+                    for i, stream in enumerate(group)
+                ]
 
-                async def receive(stream: Stream) -> float:
-                    await stream.see("event: resync")
+                async def receive(stream: Stream, event: str) -> float:
+                    await stream.see(f"event: {event}")
                     return time.monotonic() - sent
 
                 tasks = []
                 try:
                     async with asyncio.timeout(HEARTBEAT):
                         await sync_to_async(events.publish_each)(
-                            [(str(stream.person), "resync", None) for stream in group]
+                            [(str(stream.person), event, None) for stream, event in batch]
                         )
                         async with asyncio.TaskGroup() as readers:
-                            tasks = [readers.create_task(receive(stream)) for stream in group]
+                            tasks = [
+                                readers.create_task(receive(stream, event))
+                                for stream, event in batch
+                            ]
                 except TimeoutError:
                     missed = Counter(
                         stream.process

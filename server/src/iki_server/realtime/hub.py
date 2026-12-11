@@ -20,8 +20,8 @@ import structlog
 from django.db import connection
 from opentelemetry import metrics
 
-from iki_server.realtime.database import SessionChecks
 from iki_server.realtime.events import CHANNEL
+from iki_server.realtime.session_checks import SessionChecks
 
 logger = structlog.get_logger("iki.realtime")
 meter = metrics.get_meter("iki.realtime")
