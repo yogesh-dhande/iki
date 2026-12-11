@@ -447,6 +447,7 @@ output "publisher_ca_bundle" {
 }
 
 resource "aws_secretsmanager_secret" "publisher" {
+  #checkov:skip=CKV2_AWS_57:ADR 0377 rotates the publisher login on schedule and verifies reconnect on the original slot before revoking the old login.
   name        = "${local.name}/publisher"
   description = "Recovery-owned SCRAM publisher credentials"
   kms_key_id  = var.kms_key_arn
