@@ -83,6 +83,21 @@ def choose(card: Any, hrid: str) -> None:
     box.check()
 
 
+#: Scrolls the page so the sample's box reaches just into the top of the confirmations held
+#: at the window's foot, clear of the notice itself: where a person can still press it.
+AT_THE_NOTICES = """(label) => {
+  const box = document.querySelector(`input[aria-label="${label}"]`).getBoundingClientRect();
+  const notices = document.querySelector(".notices-list").getBoundingClientRect();
+  window.scrollBy(0, box.bottom - notices.top - 4);
+}"""
+
+
+def top_of(locator: Any) -> float:
+    box = locator.bounding_box()
+    assert box is not None
+    return cast("float", box["y"])
+
+
 def samples(page: Page) -> Any:
     region = page.get_by_role("region", name="Samples")
     region.wait_for()
@@ -110,13 +125,27 @@ def test_the_core_sets_where_each_sample_is(open_as: Any, world: World, color_sc
     dialog = page.get_by_role("alertdialog", name="Mark 1 sample failed")
     dialog.get_by_role("textbox", name="Why").fill("Aggregated on the column; no main peak")
     assert_clean(page)
+    first = card.get_by_role("checkbox", name=f"Choose {lot.hrid}")
+    before = top_of(first)
     dialog.get_by_role("button", name="Mark failed").click()
     expect(rows.nth(1)).to_contain_text("FailedAggregated on the column; no main peak")
     expect(card).to_contain_text("3 samples: 2 expected, 1 failed.")
+    expect(page.locator(".notices")).to_contain_text("Failed: 1 sample.")
+    expect(dialog).to_be_hidden()
+    # Nothing that came after the change (its refresh, the tally, the confirmation, the
+    # dialog going) moved the table under the person.
+    assert abs(top_of(first) - before) <= 1
     line = RequestLine.objects.get(sample=lot)
     assert (line.state, line.line_revision) == (LineState.FAILED, 3)
-    # The boxed tubes come with a receipt: they aren't marked received by hand.
-    choose(card, tubes[0].hrid)
+    # The boxed tubes come with a receipt: they aren't marked received by hand. A tube's box
+    # at the window's foot, reaching under the confirmation, is pressed where it is: what the
+    # press focuses isn't moved out from under it (the click-stability check sees the press
+    # and its release land on it).
+    tube = card.get_by_role("checkbox", name=f"Choose {tubes[0].hrid}")
+    page.evaluate(AT_THE_NOTICES, f"Choose {tubes[0].hrid}")
+    pressed_at = top_of(tube)
+    tube.check()
+    assert abs(top_of(tube) - pressed_at) <= 1
     expect(card.get_by_role("button", name="Mark received")).to_have_attribute(
         "aria-disabled", "true"
     )

@@ -13,7 +13,7 @@ import {
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { required, useForm } from "./forms";
 import { useSteady, useSteadyBlock } from "./steady";
@@ -292,11 +292,11 @@ function Saying({ children }: { children?: ReactNode }) {
   );
 }
 
-async function renderWithMessages() {
+async function renderWithMessages(children?: ReactNode) {
   const root = createRootRoute({
     component: () => (
       <MessagesProvider>
-        <Saying />
+        <Saying>{children}</Saying>
       </MessagesProvider>
     ),
   });
@@ -331,5 +331,64 @@ describe("confirmations", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await letGo(save);
     expect(screen.getByRole("status")).toHaveTextContent("Saved.");
+  });
+});
+
+/** A box at `top`..`bottom` of the window, as layout would give it. */
+function placed(element: Element, top: number, bottom: number) {
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: top, width: 400, height: bottom - top }),
+  );
+}
+
+describe("confirmations over what has focus", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function underANotice() {
+    // jsdom lays nothing out: the notice is held at the window's foot, 600 to 700, and the
+    // sample's box is under its top.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    await renderWithMessages(<input type="checkbox" aria-label="Choose TUB-000001" />);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const list = screen.getByRole("status");
+    expect(list).toHaveTextContent("Saved.");
+    vi.spyOn(list, "offsetHeight", "get").mockReturnValue(100);
+    placed(list, 600, 700);
+    const box = screen.getByRole("checkbox", { name: "Choose TUB-000001" });
+    placed(box, 690, 714);
+    scrollBy.mockClear();
+    return { box, scrollBy };
+  }
+
+  it("move what's focused under them by Tab or by the page up from under them", async () => {
+    const { box, scrollBy } = await underANotice();
+    act(() => {
+      box.focus();
+    });
+    expect(scrollBy).toHaveBeenCalledWith(0, 714 - 600 + 8);
+  });
+
+  it("leave what a press focuses where it is, so the press's click lands on it", async () => {
+    const { box, scrollBy } = await underANotice();
+    fireEvent.pointerDown(box);
+    act(() => {
+      box.focus();
+    });
+    fireEvent.pointerUp(box);
+    fireEvent.click(box);
+    await letGo(box);
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(box).toBeChecked();
   });
 });
