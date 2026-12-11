@@ -4557,6 +4557,9 @@ comments.ndjson    # each comment thread on its records: its pin and anchor, eve
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
 procedures.ndjson  # the review procedure versions its records are pinned to, app-composed ones whole, with the project's choices
+folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
+edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
+snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s

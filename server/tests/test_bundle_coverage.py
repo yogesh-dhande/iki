@@ -46,6 +46,12 @@ def test_a_table_reached_through_another_is_classified_too() -> None:
 
 def test_each_member_carries_the_tables_it_says() -> None:
     # Each optional member is the member file of a table classified as carried.
-    carriers = {reason.split(":")[0] for reason in coverage.CARRIED.values()}
+    carried = {**coverage.CARRIED, **coverage.UNKEYED}
+    carriers = {reason.split(":")[0] for reason in carried.values()}
     for member in members.registered():
         assert member.path in carriers, member.name
+
+
+def test_what_a_member_carries_without_a_key_has_none() -> None:
+    # Were it keyed to a project's work, the inventory would find it, and it'd be classified.
+    assert not set(coverage.UNKEYED) & set(coverage.tracked())

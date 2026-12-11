@@ -52,6 +52,9 @@ MODULES: tuple[str, ...] = (
     "iki_server.bundles.members.amounts",
     "iki_server.bundles.members.storage",
     "iki_server.bundles.members.procedures",
+    "iki_server.bundles.members.folders",
+    "iki_server.bundles.members.edits",
+    "iki_server.bundles.members.snapshots",
 )
 #: The members every bundle has, and an inspection pack's: their names are taken, in the
 #: archive and among the plan's decisions.
@@ -136,6 +139,9 @@ class Applying:
     #: Who and what its lines' people and agents are here, by their IDs in the bundle.
     user: Callable[[str | None], User | None]
     agent: Callable[[str | None], Agent | None]
+    #: Each registry entry's ID here, by its ID in the bundle, where they differ: what its
+    #: lines name by those IDs, they name by these.
+    renamed: Mapping[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     _fates: dict[str, str] | None = None
 
     def lines(self) -> Iterator[dict[str, Any]]:

@@ -64,6 +64,8 @@ from iki_server.entities import (
     computing,
     hrids,
     lists,
+    notebook_references,
+    notebooks,
     registry,
     requests,
     standing,
@@ -103,6 +105,7 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
+from iki_server.signatures import proof
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
@@ -454,6 +457,7 @@ class _Writer:
                     decisions=plan.get("members", {}).get(m.name, {}),
                     user=self._user,
                     agent=self._agent,
+                    renamed=self.renamed,
                 )
             )
             for m in members.registered()
@@ -687,6 +691,8 @@ class _Writer:
                 continue
             if f.is_rows and f.items is not None:
                 out[name] = [self._row(f.items, r, name, ids) for r in value]
+                if name == notebooks.BODY:
+                    out[name] = self._document(name, out[name], ids)
             elif f.type == "person":
                 out[name] = _noted(ids, name, None, value, self._person(value))
             elif f.type == "list" and f.items is not None and f.items.type == "person":
@@ -713,6 +719,23 @@ class _Writer:
             elif cell.type == "ref" and self.renamed:
                 out[name] = _noted(ids, field, name, values[name], self._renamed(values[name]))
         return out
+
+    def _document(self, name: str, body: Any, ids: _Ids | None = None) -> Any:  # noqa: ANN401 - JSON
+        """A notebook document naming the registry entries it names by their IDs here
+        (ADR 0378), as :meth:`_remap` names them in references: its mentions, record blocks,
+        working tables and pins are text, not ``ref`` values."""
+        if not self.renamed or not notebook_references.is_document(body):
+            return body
+        anew = {
+            str(old): str(new)
+            for old in notebook_references.named(body)
+            if (new := self.renamed.get(old)) is not None
+        }
+        if not anew:
+            return body
+        if ids is not None:
+            ids.documents.setdefault(name, {}).update(anew)
+        return proof.renamed_in_document(body, anew)
 
     def _person(self, value: Any) -> Any:  # noqa: ANN401 - a UUID, or its text
         """Someone a value names, as they are here: by their ID, as the value had it."""
@@ -888,8 +911,8 @@ class _Writer:
         """The bundle's electronic signatures on the records it brings (ADR 0126), as they
         were signed, by the keys its source trusts: each checked before it's kept, so an
         import never brings one that doesn't verify."""
-        from iki_server.signatures import proof, signing_keys
         from iki_server.signatures import services as signature_services
+        from iki_server.signatures import signing_keys
         from iki_server.signatures.models import ForeignSigningKey, Signature, Withdrawal
 
         # What migrations here do to its record's history from now on, it's read through,
@@ -1369,10 +1392,12 @@ class _Ids:
     here: str
     fields: dict[str, dict[str, str]] = field(default_factory=dict)
     cells: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
+    #: The records a notebook document names anew, by its field (ADR 0378).
+    documents: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def changes(self) -> list[dict[str, Any]]:
         """As ``proof.migrated`` reads them: one change, if any ID is named anew."""
-        if not self.fields and not self.cells:
+        if not self.fields and not self.cells and not self.documents:
             return []
         return [
             {
@@ -1381,6 +1406,7 @@ class _Ids:
                 "at": project_date(deployment_zone()).today.isoformat(),
                 "fields": self.fields,
                 "cells": self.cells,
+                **({"documents": self.documents} if self.documents else {}),
             }
         ]
 

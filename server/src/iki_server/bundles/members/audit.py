@@ -1,8 +1,8 @@
 """``audit.ndjson``: the source's audit events (ADR 0378), which an import keeps as
 provenance, never as part of its own audit log.
 
-Which events go: every event about one of the bundle's entities, registry entries or runs
-(a comment's events are about its record), and for a whole project, every event recorded
+Which events go: every event about one of the bundle's entities, registry entries, runs or
+folders (a comment's events are about its record), and for a whole project, every event recorded
 in it. That includes the export's own request (``bundle.export_requested``), which is part
 of the project's history there like any other. Events recorded at deployment level, with no
 project and about nothing that goes, don't. Each line keeps the event as it was recorded,
@@ -32,6 +32,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import ImportedEvent
+from iki_server.entities import folders
 
 NAME = "audit"
 PATH = f"{NAME}.ndjson"
@@ -55,6 +56,9 @@ def deployment(event: ImportedEvent) -> str:
 
 def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
     about = [str(pk) for pk in (*context.entities, *context.entries, *context.runs)]
+    if not context.whole_project:
+        # The folders that go with them, whose events no record's are (``folders.ndjson``).
+        about.extend(str(pk) for pk in folders.holding(context.project, list(context.entities)))
     own = Q(target_id__in=about)
     imported = Q(target_id__in=about)
     if context.whole_project:
