@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by [0292](0292-a-registry-role-is-one-grant-scoped-to-the-registry-or-a-list.md) for how registrars are stored and granted
+- Amended by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md): a bundle carries its entries' history
 - Date: 2026-11-17
 - Refines: [0007](0007-typed-table-per-type-entity-storage.md),
   [0033](0033-plugin-codegen-and-migrations.md),

@@ -1,6 +1,6 @@
 # 0096. Bundles carry entities between deployments, with their history
 
-- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md))
+- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md))
 - Date: 2026-11-15
 - Refines: [0015](0015-gitops-config-and-export-import-bundles.md)
 
