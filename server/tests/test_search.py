@@ -477,7 +477,7 @@ def test_searches_that_run_too_long_are_stopped(world: World) -> None:
 def test_the_api_says_when_a_search_ran_too_long(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def slow(*args: Any) -> Any:
+    def slow(*args: Any, **kwargs: Any) -> Any:
         raise search.TooSlow
 
     monkeypatch.setattr(search, "page", slow)
