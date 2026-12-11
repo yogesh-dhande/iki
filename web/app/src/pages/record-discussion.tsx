@@ -47,9 +47,9 @@ import {
   type Written,
 } from "../comments";
 import { apiRef, recordSearch, revisionQuery, type Entity } from "../entities";
+import { useEventStream } from "../event-stream";
 import { isNotebookType, sameContent, type ServerBlock } from "../notebook";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
-import { useStream } from "../runs";
 import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, useMessages } from "../ui";
 import { useRecordAddress } from "./entity-header";
 import { UtcTime } from "./revision-text";
@@ -98,13 +98,12 @@ export function RecordDiscussion({
   const address = useRecordAddress();
   const { comment_thread: linked } = useSearch({ from: "/entities/$ref" });
   // Someone else's comment, reply or resolution on this record: read it again.
-  useStream(
-    `/api/v1/entities/${encodeURIComponent(ref)}/comment-events`,
-    true,
-    () => client.invalidateQueries({ queryKey: COMMENTS }),
-    undefined,
-    ["comments"],
-  );
+  const refresh = () => void client.invalidateQueries({ queryKey: COMMENTS });
+  useEventStream(`/api/v1/entities/${encodeURIComponent(ref)}/comment-events`, true, {
+    ready: refresh,
+    resync: refresh,
+    comments: refresh,
+  });
   const notebook = isNotebookType(type);
   const current = bodyOf(entity.values);
   const all = threads.data ?? [];
