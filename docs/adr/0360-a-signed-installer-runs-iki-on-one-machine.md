@@ -99,8 +99,8 @@ or explicitly allow larger objects with the audited exception in
 scanner adapter supplies its own server image through the Helm chart.
 
 Install one k3s server and the production Iki Helm chart. The installer sets
-a 512 MiB memory request and a 1 GiB limit for the web pod so local management
-commands such as owner reset can run alongside the web process. Use a durable
+a 512 MiB memory request and a 1 GiB limit for the tasks pod so issuing
+an owner invitation can run alongside the task worker. Use a durable
 local volume for a single CloudNativePG PostgreSQL instance, or accept a
 reachable external PostgreSQL in Iki's qualified window. Use the chart's
 separate migrator and restricted application roles with CA-verified TLS.

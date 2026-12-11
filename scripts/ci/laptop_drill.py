@@ -305,7 +305,7 @@ class Drill:
             raise Failed("The drill could not read memory usage from the running Iki guest.")
 
     def diagnose_wsl_memory(self) -> None:
-        """Keep guest and web container evidence before a failed drill removes them."""
+        """Keep guest and task container evidence before a failed drill removes them."""
         if not WINDOWS or "Iki" not in self.wsl_output("--list", "--running", "--quiet").split():
             return
         diagnostics = self.wsl_output(
@@ -322,12 +322,12 @@ printf 'Kernel memory events\n'
 timeout 2s journalctl -k -b --utc --no-pager --grep 'oom|[Oo]ut of memory|[Kk]illed process' || true
 printf 'Iki pod states\n'
 statuses='.status.containerStatuses[*]'
-columns='NAME:.metadata.name,PHASE:.status.phase'
+columns='NAME:.metadata.name,UID:.metadata.uid,PHASE:.status.phase'
 columns="$columns,RESTARTS:$statuses.restartCount,LAST_EXIT:$statuses.lastState.terminated.reason"
 timeout 2s k3s kubectl -n iki get pods -o "custom-columns=$columns" 2>&1 || true
-printf 'Web container limit, usage and memory events\n'
+printf 'Task container limit, usage and memory events\n'
 prefix=/sys/fs/cgroup/memory
-timeout 3s k3s kubectl -n iki exec deploy/iki-web -c web -- \
+timeout 3s k3s kubectl -n iki exec deploy/iki-tasks -c tasks -- \
     cat "$prefix.max" "$prefix.current" "$prefix.events" 2>&1 || true""",
         )
         self.report["wsl_failure_diagnostics"] = {"captured_at": now(), "output": diagnostics}

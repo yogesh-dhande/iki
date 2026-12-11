@@ -186,8 +186,12 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "refuse"
     assert env["IKI_DB_SSLMODE"] == "verify-full"
     assert web["spec"]["replicas"] == 1
-    assert container["resources"]["requests"]["memory"] == "512Mi"
-    assert container["resources"]["limits"]["memory"] == "1Gi"
+    tasks = next(
+        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-tasks"
+    )
+    resources = tasks["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert resources["requests"]["memory"] == "512Mi"
+    assert resources["limits"]["memory"] == "1Gi"
     ingress = next(d for d in docs if d["kind"] == "Ingress")
     assert ingress["spec"]["ingressClassName"] == "traefik"
     assert ingress["spec"]["tls"] == [{"hosts": ["iki.lab.example.org"], "secretName": "iki-tls"}]
@@ -1010,7 +1014,10 @@ def test_owner_reset_issues_a_new_link_and_records_it_without_the_code(tmp_path:
     assert CODE in target.read_text()
     assert "replace their passkey" in out.getvalue()
     assert CODE not in out.getvalue()
-    assert any("owner_link --invitation-out" in " ".join(command) for command in calls)
+    owner_link = next(
+        command for command in calls if "owner_link --invitation-out" in " ".join(command)
+    )
+    assert owner_link[owner_link.index("-c") + 1] == "tasks"
     state = install.State.load(subject.paths.state)
     assert state is not None
     assert state.events[-1]["event"] == "owner_link_issued"
