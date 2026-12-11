@@ -193,6 +193,16 @@ def test_migrations_run_as_a_pre_upgrade_hook_that_never_retries() -> None:
     assert "IKI_DB_ANALYST_ROLE" not in env
 
 
+def test_migrating_has_room_for_every_first_party_plugin() -> None:
+    """migrate_deployment peaked at 560 MiB on a new database with all 30 first-party
+    plugins, past the 512 MiB it once had, and was OOM-killed in dev-ci (values.yaml)."""
+    (job,) = by_kind(manifests(), "Job")
+    pod = job["spec"]["template"]["spec"]
+    for container in (*pod["initContainers"], *pod["containers"]):
+        assert container["resources"]["requests"]["memory"] == "640Mi"
+        assert container["resources"]["limits"]["memory"] == "1Gi"
+
+
 def test_migrator_receives_only_the_reviewed_preflight_revisions() -> None:
     revisions = ["a" * 64, "b" * 64]
     (job,) = by_kind(manifests({"migrate": {"acknowledgePreflight": revisions}}), "Job")
