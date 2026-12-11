@@ -13,6 +13,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import Count
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
@@ -214,8 +215,8 @@ def list_lines(
     entity, sent = _request(me, ref)
     lines = RequestLine.objects.filter(request=sent)
     counts: dict[str, int] = dict.fromkeys(LineState.values, 0)
-    for found in lines.values_list("state", flat=True):
-        counts[found] += 1
+    for group in lines.order_by().values("state").annotate(total=Count("id")):
+        counts[group["state"]] = group["total"]
     if state is not None:
         lines = lines.filter(state=state)
     shown = page(lines, params, key="number")

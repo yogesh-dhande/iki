@@ -1809,23 +1809,25 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
         entries |= {e.entry_id for e in of_type if e.entry_id is not None}
         holders: dict[str, dict[Any, Model]] = {}
         lists: dict[str, dict[Any, list[Any]]] = {}
-        entry_model = form.entry_model
-        if records:
-            holders["record"] = {
-                o.pk: o for o in form.model._default_manager.filter(pk__in=records)
-            }
-        if entries and entry_model is not None:
-            holders["entry"] = {
-                o.pk: o for o in entry_model._default_manager.filter(pk__in=entries)
-            }
         for part in form.parts:
             ids = entries if part.entry else records
             if not ids:
                 continue
-            if part.extension:
+            fields = [
+                name
+                for name, field in part.fields.items()
+                if not field.removed and not stored_in_list_table(field)
+            ]
+            if fields:
+                # Read only the part's columns. Joining each concrete record to all
+                # its ancestors can scan a large parent table to find a page of keys.
+                lookup = "entity__in" if part.extension else "pk__in"
+                rows = part.model._default_manager.filter(**{lookup: ids})
+                if part.extension:
+                    fields.append("entity")
                 holders[part.name] = {
-                    r.entity_id: r  # type: ignore[attr-defined]
-                    for r in part.model._default_manager.filter(entity_id__in=ids)
+                    row.entity_id if part.extension else row.pk: row  # type: ignore[attr-defined]
+                    for row in rows.only(*fields)
                 }
             for name, f in part.fields.items():
                 if stored_in_list_table(f) and not f.removed:
@@ -1849,8 +1851,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
                 if name in lists:
                     values[name] = lists[name].get(key, [])
                     continue
-                table = part.name if part.extension else ("entry" if part.entry else "record")
-                holder = holders.get(table, {}).get(key)
+                holder = holders.get(part.name, {}).get(key)
                 if holder is None:
                     values[name] = None
                 elif f.type in FOREIGN_KEYS:

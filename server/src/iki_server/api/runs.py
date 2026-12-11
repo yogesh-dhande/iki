@@ -12,8 +12,9 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from django.contrib.postgres.expressions import ArraySubquery
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Max
+from django.db.models import Count, Max, OuterRef
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema, Status
 
@@ -1093,17 +1094,23 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         for row in Job.objects.filter(run__in=runs).values("run").annotate(count=Count("id"))
     }
     effects: dict[Any, list[dict[str, Any]]] = {}
-    visible = access.visible(me).values("pk")
-    shown = [
-        RunEffect.objects.filter(run=run, entity__in=visible)
-        .order_by("id")
-        .values_list("pk", flat=True)[: EFFECTS_SHOWN + 1]
-        for run in runs
-    ]
     more: dict[Any, str] = {}
-    if shown:
-        first, *rest = shown
-        ids = list(first.union(*rest, all=True) if rest else first)
+    if runs:
+        # Read a bounded effects page per run, then read those effects together. One
+        # correlated subquery leaves PostgreSQL one plan for a page of any size.
+        preview = (
+            RunEffect.objects.filter(
+                run_id=OuterRef("pk"), entity__in=access.visible(me).values("pk")
+            )
+            .order_by("id")
+            .values("pk")[: EFFECTS_SHOWN + 1]
+        )
+        grouped = (
+            ActionRun.objects.filter(pk__in=[run.pk for run in runs])
+            .annotate(shown=ArraySubquery(preview))
+            .values_list("shown", flat=True)
+        )
+        ids = [pk for group in grouped for pk in group]
         for effect in RunEffect.objects.filter(pk__in=ids).select_related("entity").order_by("id"):
             listed = effects.setdefault(effect.run_id, [])
             if len(listed) == EFFECTS_SHOWN:

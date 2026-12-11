@@ -1739,7 +1739,7 @@ def list_notebook_entries(
 
     user = caller(request)
     target = _notebook_project(request, project_id)
-    with _searching():
+    with _searching(indexed_joins=True), access.projects_read_now(user):
         # The entry whose whole ID was typed first, then the most recently edited.
         result = named_first(
             _entries_in(user, target, filters).select_related("created_by"),

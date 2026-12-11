@@ -9,7 +9,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import CharField, Q, QuerySet
+from django.db.models import Case, CharField, Exists, OuterRef, Q, QuerySet, UUIDField, When
 from django.db.models.functions import Cast
 from django.http import HttpRequest, HttpResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import render
@@ -105,8 +105,19 @@ class FilterForm(forms.Form):
 
 def _visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> QuerySet[AuditEvent]:
     # The Auditor role gives access to the log. Seeing discussion still requires its record.
-    targets = access.visible(user).values_list(Cast("pk", CharField()), flat=True)
-    return events.filter(~Q(action__startswith="comment.") | Q(target_id__in=targets))
+    # Audit targets can be arbitrary strings. Cast only canonical record IDs so
+    # comment visibility can look up a record's UUID index, even on a mixed page.
+    target = Case(
+        When(
+            target_id__regex=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            then=Cast("target_id", UUIDField()),
+        ),
+        output_field=UUIDField(),
+    )
+    targets = access.visible(user).filter(pk=OuterRef("record_target"))
+    return events.alias(record_target=target).filter(
+        ~Q(action__startswith="comment.") | Q(Exists(targets))
+    )
 
 
 def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
