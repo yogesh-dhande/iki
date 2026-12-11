@@ -12203,7 +12203,7 @@
             "type": "integer"
           },
           "outside": {
-            "description": "Entities its values or runs refer to that aren't in it.",
+            "description": "Records, files and runs it refers to that aren't in it (ADR 0378).",
             "title": "Outside",
             "type": "integer"
           },
@@ -17948,7 +17948,7 @@
       "ImportOutside": {
         "properties": {
           "count": {
-            "description": "The entities its values refer to that aren't in it.",
+            "description": "The records, files and runs it refers to that aren't in it (ADR 0378).",
             "title": "Count",
             "type": "integer"
           },
@@ -28989,7 +28989,7 @@
       "OutsideRef": {
         "properties": {
           "here": {
-            "description": "Whether an entity with its ID is here.",
+            "description": "Whether a record, file or run with its ID is here.",
             "title": "Here",
             "type": "boolean"
           },
@@ -29002,13 +29002,47 @@
                 "type": "null"
               }
             ],
-            "description": "Given when the exporter could read it.",
+            "description": "A record's or run's HRID, given when the exporter could read it.",
             "title": "Hrid"
           },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "description": "A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).",
+            "enum": [
+              "record",
+              "file",
+              "run"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A file's name, given when the exporter could read it.",
+            "title": "Name"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision a record was at when the bundle was made, if it says.",
+            "title": "Revision"
           },
           "type": {
             "anyOf": [
@@ -29019,6 +29053,7 @@
                 "type": "null"
               }
             ],
+            "description": "A record's type.",
             "title": "Type"
           },
           "why": {
@@ -29027,6 +29062,7 @@
               "history",
               "purged",
               "run",
+              "unfinished",
               "unreadable"
             ],
             "title": "Why",
@@ -29035,8 +29071,11 @@
         },
         "required": [
           "id",
+          "kind",
           "hrid",
+          "name",
           "type",
+          "revision",
           "why",
           "here"
         ],
@@ -53335,6 +53374,18 @@
             "title": "Action",
             "type": "string"
           },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.",
+            "title": "At"
+          },
           "hrid": {
             "description": "Such as BAT-000123.",
             "title": "Hrid",
@@ -53610,6 +53661,18 @@
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.",
+            "title": "At"
           },
           "hrid": {
             "description": "Such as RUN-000123.",

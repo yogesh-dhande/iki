@@ -178,6 +178,14 @@
         "intakes": {
           "description": "What services take as requests, in `intakes.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "captures": {
+          "description": "The result tables its notebook entries submitted, in `captures.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "steps": {
+          "description": "The work done from its notebook entries' steps, or by drawing from its records for another project's, in `steps.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -1041,24 +1049,40 @@
       "additionalProperties": false
     },
     "outside": {
-      "description": "A line of `outside.ndjson`: an entity the bundle's values or runs refer to that isn't in it. Its HRID and type are given only if the exporter could read it.",
+      "description": "A line of `outside.ndjson`: a record, file or run the bundle refers to that isn't in it: a record its values, runs or ledgers name, or a record, file or run its notebook documents or step work name (ADR 0378). What identifies it is given only if the exporter could read it.",
       "type": "object",
       "required": ["id", "hrid", "type", "why"],
       "properties": {
         "id": {
           "$ref": "#/$defs/uuid"
         },
+        "kind": {
+          "description": "What it is; a line without one is a record, as a bundle made before files and runs were listed has.",
+          "enum": ["record", "file", "run"]
+        },
         "hrid": {
+          "description": "A record's or a run's HRID.",
           "type": ["string", "null"],
           "maxLength": 32
         },
+        "name": {
+          "description": "A file's name.",
+          "type": ["string", "null"],
+          "maxLength": 255
+        },
         "type": {
+          "description": "A record's type.",
           "type": ["string", "null"],
           "maxLength": 81
         },
+        "revision": {
+          "description": "The revision a record was at as the bundle was made. A file has one version and a run none: null.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
         "why": {
-          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unreadable`: the exporter can't read it.",
-          "enum": ["another-project", "history", "purged", "run", "unreadable"]
+          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unfinished`: a run of the project that hadn't finished, which doesn't go. `unreadable`: the exporter can't read it.",
+          "enum": ["another-project", "history", "purged", "run", "unfinished", "unreadable"]
         }
       },
       "additionalProperties": false
@@ -2823,6 +2847,175 @@
         "updated_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
         "updated_at": { "$ref": "#/$defs/time" },
         "sources": { "type": "array", "items": { "$ref": "#/$defs/requestProject" } }
+      },
+      "additionalProperties": false
+    },
+    "notebookCapture": {
+      "description": "A line of `captures.ndjson` (ADR 0378): a result table a notebook entry in `entities.ndjson` submitted (ADR 0335), with each row it submitted. Who captured a row is its record's first revision's.",
+      "type": "object",
+      "required": ["id", "entity", "block_id", "key", "completed_at", "rows"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "entity": { "$ref": "#/$defs/uuid" },
+        "block_id": {
+          "description": "The table's block in the entry's document.",
+          "$ref": "#/$defs/uuid"
+        },
+        "key": {
+          "description": "The idempotency key it was submitted with.",
+          "$ref": "#/$defs/uuid"
+        },
+        "completed_at": {
+          "description": "When every row of it went in; null while some haven't.",
+          "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["row_id", "edit", "record", "revision", "entry_revision"],
+            "properties": {
+              "row_id": { "$ref": "#/$defs/uuid" },
+              "edit": {
+                "description": "The sequence of the entry's edit it was captured from.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "record": {
+                "description": "The record it made, in `entities.ndjson`.",
+                "$ref": "#/$defs/uuid"
+              },
+              "revision": {
+                "description": "The record's revision it made.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "entry_revision": {
+                "description": "Its registry entry's revision then, if it has an entry.",
+                "type": ["integer", "null"],
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "stepWorkProject": {
+      "description": "The project an end of a step's work is in, where the bundle is from: what an import waiting for it names.",
+      "type": ["object", "null"],
+      "required": ["id", "slug"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "slug": { "type": "string", "maxLength": 100 }
+      },
+      "additionalProperties": false
+    },
+    "stepWork": {
+      "description": "A line of `steps.ndjson` (ADR 0378): work done from a notebook entry's step (ADR 0335). The bundle of each project holding one of its ends carries it: the entry's, and the drawn stock's.",
+      "type": "object",
+      "required": [
+        "id",
+        "entity",
+        "project",
+        "block_id",
+        "key",
+        "kind",
+        "user",
+        "agent",
+        "via",
+        "client",
+        "created_at",
+        "movement",
+        "run",
+        "batch",
+        "request"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "entity": {
+          "description": "The notebook entry.",
+          "$ref": "#/$defs/uuid"
+        },
+        "project": { "$ref": "#/$defs/stepWorkProject" },
+        "block_id": {
+          "description": "The step's block in the entry's document.",
+          "$ref": "#/$defs/uuid"
+        },
+        "key": {
+          "description": "The idempotency key the work was done with.",
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": { "enum": ["draw", "run", "batch", "request"] },
+        "user": {
+          "description": "Who it was done as.",
+          "$ref": "#/$defs/uuid"
+        },
+        "agent": {
+          "description": "The agent that did it for them, if one did (ADR 0072).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "created_at": { "$ref": "#/$defs/time" },
+        "movement": {
+          "description": "A draw's movement, in its stock's ledger in `amounts.ndjson` when the stock goes.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "entity", "project"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "entity": { "$ref": "#/$defs/uuid" },
+                "project": { "$ref": "#/$defs/stepWorkProject" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "run": {
+          "description": "The analysis run launched: in `runs.ndjson` when `carried`; otherwise kept as it was, at `at` (null: where the bundle is from).",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "hrid", "action", "status", "carried", "at"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "hrid": { "type": "string", "maxLength": 32 },
+                "action": { "type": "string", "maxLength": 200 },
+                "status": { "type": "string", "maxLength": 32 },
+                "carried": { "type": "boolean" },
+                "at": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "batch": {
+          "description": "The batch of analyses launched, which stays at `at` (null: where the bundle is from); its finished runs go in `runs.ndjson`.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "hrid", "action", "size", "at"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "hrid": { "type": "string", "maxLength": 32 },
+                "action": { "type": "string", "maxLength": 200 },
+                "size": { "type": "integer", "minimum": 1 },
+                "at": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "request": {
+          "description": "The request sent, a record of the entry's project.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        }
       },
       "additionalProperties": false
     }

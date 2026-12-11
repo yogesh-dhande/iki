@@ -13945,7 +13945,7 @@ export interface components {
             files: number;
             /**
              * Outside
-             * @description Entities its values or runs refer to that aren't in it.
+             * @description Records, files and runs it refers to that aren't in it (ADR 0378).
              */
             outside: number;
             /** Revisions */
@@ -16556,7 +16556,7 @@ export interface components {
         ImportOutside: {
             /**
              * Count
-             * @description The entities its values refer to that aren't in it.
+             * @description The records, files and runs it refers to that aren't in it (ADR 0378).
              */
             count: number;
             /**
@@ -21306,12 +21306,12 @@ export interface components {
         OutsideRef: {
             /**
              * Here
-             * @description Whether an entity with its ID is here.
+             * @description Whether a record, file or run with its ID is here.
              */
             here: boolean;
             /**
              * Hrid
-             * @description Given when the exporter could read it.
+             * @description A record's or run's HRID, given when the exporter could read it.
              */
             hrid: string | null;
             /**
@@ -21319,13 +21319,32 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Type */
+            /**
+             * Kind
+             * @description A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
+             * @enum {string}
+             */
+            kind: "record" | "file" | "run";
+            /**
+             * Name
+             * @description A file's name, given when the exporter could read it.
+             */
+            name: string | null;
+            /**
+             * Revision
+             * @description The revision a record was at when the bundle was made, if it says.
+             */
+            revision: number | null;
+            /**
+             * Type
+             * @description A record's type.
+             */
             type: string | null;
             /**
              * Why
              * @enum {string}
              */
-            why: "another-project" | "history" | "purged" | "run" | "unreadable";
+            why: "another-project" | "history" | "purged" | "run" | "unfinished" | "unreadable";
         };
         /** OverlapOut */
         OverlapOut: {
@@ -31398,6 +31417,11 @@ export interface components {
             /** Action */
             action: string;
             /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
+            /**
              * Hrid
              * @description Such as BAT-000123.
              */
@@ -31525,6 +31549,11 @@ export interface components {
         StepWorkRunOut: {
             /** Action */
             action: string;
+            /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
             /**
              * Hrid
              * @description Such as RUN-000123.

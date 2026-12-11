@@ -66,6 +66,8 @@ logger = structlog.get_logger("iki.bundles")
 MEDIA_TYPE = "application/gzip"
 #: Entities planned at a time.
 BATCH = 500
+#: What ``outside.ndjson`` lists (ADR 0378).
+OUTSIDE_KINDS = ("record", "file", "run")
 #: How many references outside the bundle the plan lists; it counts them all.
 OUTSIDE_SHOWN = 200
 #: The rows waiting for another project the plan lists; it counts the rest.
@@ -970,22 +972,44 @@ class _Planner:
     # Outside ------------------------------------------------------------------------------
 
     def _outside(self) -> dict[str, Any]:
-        lines = list(self.bundle.lines("outside.ndjson"))
-        ids = [o["id"] for o in lines]
+        # A line without a kind is a record's, as a bundle made before files and runs were
+        # listed has (ADR 0378).
+        lines = [
+            {"kind": "record", "name": None, "revision": None, **o}
+            for o in self.bundle.lines("outside.ndjson")
+        ]
+        ids = {kind: [o["id"] for o in lines if o["kind"] == kind] for kind in OUTSIDE_KINDS}
         # A reference to a registry entry holds it only for a project with a record of it.
-        here = set(
-            Entity.objects.filter(pk__in=ids, registry__isnull=True)
-            .filter(Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types()))
-            .values_list("pk", flat=True)
-        ) | set(
-            access.held_entries(self.made.project).filter(pk__in=ids).values_list("pk", flat=True)
+        here = (
+            set(
+                Entity.objects.filter(pk__in=ids["record"], registry__isnull=True)
+                .filter(
+                    Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types())
+                )
+                .values_list("pk", flat=True)
+            )
+            | set(
+                access.held_entries(self.made.project)
+                .filter(pk__in=ids["record"])
+                .values_list("pk", flat=True)
+            )
+            # A file or run a notebook names is here if it is anywhere here: its readers
+            # show it to whoever may read it.
+            | set(File.objects.filter(pk__in=ids["file"]).values_list("pk", flat=True))
+            | set(ActionRun.objects.filter(pk__in=ids["run"]).values_list("pk", flat=True))
         )
         items = [{**o, "here": uuid.UUID(o["id"]) in here} for o in lines]
         self.members["outside"] = {
-            i["id"]: {"label": i["hrid"] or i["id"], "here": i["here"]} for i in items
+            i["id"]: {"label": i["hrid"] or i["name"] or i["id"], "here": i["here"]} for i in items
         }
         # Values refer to them now (history's references needn't resolve): they must be here.
-        missing = [i for i in items if not i["here"] and i["why"] not in ("history", "run")]
+        # A file or run only a notebook names needn't: the gap is listed, and its readers
+        # show it once it's here.
+        missing = [
+            i
+            for i in items
+            if not i["here"] and i["kind"] == "record" and i["why"] not in ("history", "run")
+        ]
         if missing:
             named = ", ".join(i["hrid"] or i["id"] for i in missing[:5])
             more = f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""

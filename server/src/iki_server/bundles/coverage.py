@@ -88,6 +88,10 @@ CARRIED: dict[str, str] = {
     "reconciliation's go with it)",
     "iki_entities.Intake": "intakes.ndjson: what the project takes as a service",
     "iki_entities.IntakeSource": "intakes.ndjson: the projects a service takes requests from",
+    "iki_entities.NotebookCapture": "captures.ndjson: each result table an entry submitted",
+    "iki_entities.NotebookCaptureRow": "captures.ndjson: each row, with the record it made",
+    "iki_entities.NotebookStepWork": "steps.ndjson: the work done from an entry's steps, "
+    "with the bundle of each project holding one of its ends",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -161,9 +165,6 @@ DEPLOYMENT: dict[str, str] = {
 NOT_YET: dict[str, str] = {
     "iki_storage.Reconciliation": "reconciliations",
     "iki_storage.ReconciliationLine": "with its reconciliation",
-    "iki_entities.NotebookCapture": "notebook captures",
-    "iki_entities.NotebookCaptureRow": "with its capture",
-    "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
     "iki_signatures.Signing": "a signing in progress (ADR 0124)",
     "iki_reviews.Assignment": "review assignments in progress",
     "iki_searches.SavedSearch": "saved searches",
