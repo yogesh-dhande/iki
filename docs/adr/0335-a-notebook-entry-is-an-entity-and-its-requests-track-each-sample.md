@@ -532,7 +532,8 @@ released, or withdrawn.
   sample's own line, or each line of the container it names. Each of those lines links to
   the result at its released revision in `iki_request_line_result`. Every line not yet final
   is then released. Coverage counts each sample a container carried as a requested
-  material, so a per-sample result may name a tube that travelled in a box.
+  material while its line isn't withdrawn, so a per-sample result may name a tube that
+  travelled in a box.
 - **Withdrawal.** A material the asking project takes off a sent request withdraws its lines.
   New material it names gets new lines, numbered on.
 - **Final states and delivery.** Rejected, failed, released and withdrawn are final. A

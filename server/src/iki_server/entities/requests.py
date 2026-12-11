@@ -51,6 +51,7 @@ from iki_server.entities.models import (
     Entity,
     Intake,
     IntakeSource,
+    LineState,
     ProjectLink,
     Request,
     RequestLine,
@@ -648,9 +649,12 @@ def materials_of(request: Entity, revision: int | None = None) -> set[uuid.UUID]
     found = set(
         Entity.objects.filter(pk__in=materials, registry__isnull=True).values_list("pk", flat=True)
     )
-    # And each sample a plate, rack or box it named carried, as it was sent (ADR 0335).
+    # And each sample a plate, rack or box it named carried, as it was sent (ADR 0335):
+    # not one taken off the request since.
     return found | set(
-        RequestLine.objects.filter(request_id=request.pk).values_list("sample_id", flat=True)
+        RequestLine.objects.filter(request_id=request.pk)
+        .exclude(state=LineState.WITHDRAWN)
+        .values_list("sample_id", flat=True)
     )
 
 

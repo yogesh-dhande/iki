@@ -2,11 +2,11 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/requests
-version: 0.5.3
+version: 0.6.0
 title: Requests
 description: Work sent between projects, private service work items and released deliverables.
 license: Apache-2.0
 iki: ">=0.1"
 dependencies:
-  iki/inventory: { types: { Tube: ">=1" } }
+  iki/inventory: { types: { Tube: ">=1", Box: ">=1", Rack: ">=1" } }
   iki/lab_roles: {}
