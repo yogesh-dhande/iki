@@ -22,8 +22,15 @@ from iki_server.api.entities import RefOut, _find, _lookup
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
-from iki_server.entities import access, request_lines, requests
-from iki_server.entities.models import Entity, LineState, Request, RequestLine, RequestLineResult
+from iki_server.entities import access, notebook_steps, request_lines, requests
+from iki_server.entities.models import (
+    Entity,
+    LineState,
+    NotebookStepWork,
+    Request,
+    RequestLine,
+    RequestLineResult,
+)
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.org.services import Refused
 
@@ -67,6 +74,12 @@ class RequestLineOut(Schema):
     results: list[LineResultOut] = Field(description="Its released results, oldest first.")
 
 
+class SentFromStepOut(Schema):
+    entry: UUID = Field(description="The notebook entry, in `refs`.")
+    block_id: UUID = Field(description="Its step's block.")
+    instruction: str = Field(description="What the step says, in the entry as it is now.")
+
+
 class RequestLinePage(Page[RequestLineOut]):
     refs: dict[str, RefOut] = Field(
         default_factory=dict, description="The samples, containers and results you can read."
@@ -76,6 +89,11 @@ class RequestLinePage(Page[RequestLineOut]):
         "delivered. Empty for anyone else."
     )
     counts: dict[str, int] = Field(description="How many of its lines are in each state.")
+    from_step: SentFromStepOut | None = Field(
+        None,
+        description="The notebook entry's step it was sent from (ADR 0335), if it was and you "
+        "can read the entry.",
+    )
 
 
 class SentInOut(RequestLineOut):
@@ -202,13 +220,32 @@ def list_lines(
         lines = lines.filter(state=state)
     shown = page(lines, params, key="number")
     items, refs = lines_out(me, shown["items"])
+    from_step, entry_refs = _from_step(me, entity)
     return {
         **shown,
         "items": items,
-        "refs": refs,
+        "refs": refs | entry_refs,
         "can_set": _can_set(me, entity, sent),
         "counts": counts,
+        "from_step": from_step,
     }
+
+
+def _from_step(user: User, entity: Entity) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """The step a request was sent from, if ``user`` can read its entry, and the entry's ref."""
+    work = NotebookStepWork.objects.filter(request=entity).first()
+    if work is None or not access.visible(user).filter(pk=work.entity_id).exists():
+        return None, {}
+    refs, _ = _lookup(user, {"ref": {work.entity_id}, "file": set()})
+    block = notebook_steps.step_blocks(work.entity).get(str(work.block_id), {})
+    return (
+        {
+            "entry": work.entity_id,
+            "block_id": work.block_id,
+            "instruction": block.get("instruction", ""),
+        },
+        {str(pk): ref for pk, ref in refs.items()},
+    )
 
 
 @router.post(

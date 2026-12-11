@@ -1,5 +1,6 @@
-"""Bench work done from a notebook entry's step (ADR 0335): stock drawn for the step and the
-analysis launched from it, each recorded once against the step whatever its retries."""
+"""Bench work done from a notebook entry's step (ADR 0335): stock drawn for the step, the
+analysis launched from it and its samples sent to a service, each recorded once against the
+step whatever its retries."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -21,8 +22,8 @@ from test_states import roles
 
 from iki_server.amounts.models import Amount, Movement
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import protocols, services
-from iki_server.entities.models import Entity, NotebookStepWork
+from iki_server.entities import protocols, requests, services
+from iki_server.entities.models import Entity, NotebookStepWork, Request, RequestLine
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.reviews import choices
 from iki_server.runs import catalog
@@ -243,3 +244,103 @@ def test_the_same_key_sent_twice_at_once_draws_once() -> None:
     assert Amount.objects.get(entity_id=lysate["id"]).value == Decimal(90)
     assert NotebookStepWork.objects.count() == 1
     catalog.compute.cache_clear()
+
+
+ASK = "acme/protein.AssayRequest"
+
+
+def core(world: World) -> Project:
+    """A protein core beside the project, taking its assay requests."""
+    found = Project.objects.create(team=world.team, name="Protein Core", description="Assays")
+    requests.set_intake(
+        found, types=[ASK], from_registry=True, sources=[], by=world.users["org_admin"]
+    )
+    return found
+
+
+def send(
+    world: World,
+    step_in: dict[str, Any] | None,
+    to: Any,
+    who: str = "editor",
+    samples: list[str] | None = None,
+) -> Any:
+    body: dict[str, Any] = {
+        "type": ASK,
+        "project": str(world.project.pk),
+        "values": {"title": "Purity of the ABL1 lysates", "samples": samples or []},
+        "reason": "Batch 7 purity",
+    }
+    if step_in is not None:
+        body["step"] = step_in
+    if to is not None:
+        body["send_to"] = str(to.pk)
+    return api(world, who).post("/entities", body)
+
+
+def test_samples_sent_from_a_step_make_one_request_whatever_the_retries(world: World) -> None:
+    entry, (_, assay) = bench_entry(world)
+    service = core(world)
+    lysates = [sample(world, f"ABL1 lysate {n}") for n in (1, 2)]
+    named = [s["id"] for s in lysates]
+    key = str(uuid4())
+
+    first = send(world, given_step(entry, assay, key), service, samples=named)
+    assert first.status_code == 201, first.content
+    made = first.json()
+    assert made["reused"] is False
+    sent = Request.objects.get(entity_id=made["id"])
+    assert sent.service_id == service.pk
+    assert RequestLine.objects.filter(request=sent).count() == 2
+    # Sent again after a lost answer: the same request, sent once.
+    again = send(world, given_step(entry, assay, key), service, samples=named)
+    assert again.status_code == 200, again.content
+    assert (again.json()["id"], again.json()["reused"]) == (made["id"], True)
+    assert Entity.objects.filter(type=ASK).count() == 1
+    assert Request.objects.count() == 1
+    (work,) = NotebookStepWork.objects.filter(entity_id=entry["id"])
+    assert (work.kind, str(work.block_id), str(work.request_id)) == ("request", assay, made["id"])
+
+    # The step lists it, with where its samples are.
+    listed = api(world, "viewer").get(f"/notebook-entries/{entry['id']}/step-work").json()
+    (item,) = listed["items"]
+    assert item["request"]["hrid"] == made["hrid"]
+    assert item["request"]["service"]["name"] == "Protein Core"
+    assert item["request"]["counts"] == {"expected": 2}
+    # The request names the step it came from, to whoever can read the entry.
+    lines = api(world, "viewer").get(f"/entities/{made['id']}/request/lines").json()
+    assert lines["from_step"] == {
+        "entry": entry["id"],
+        "block_id": assay,
+        "instruction": "Run the purity assay.",
+    }
+    assert lines["refs"][entry["id"]]["hrid"] == entry["hrid"]
+
+
+def test_a_request_from_a_step_is_refused_whole(world: World) -> None:
+    entry, (thaw, _) = bench_entry(world)
+    service = core(world)
+    lysate = sample(world, "ABL1 lysate")
+
+    def pointers(answer: Any) -> set[str]:
+        return {e["pointer"] for e in problem(answer, 422, "validation_failed")["errors"]}
+
+    assert pointers(send(world, None, service, samples=[lysate["id"]])) == {"#/step"}
+    assert pointers(send(world, given_step(entry, thaw, str(uuid4())), None)) == {"#/send_to"}
+    not_a_request = api(world).post(
+        "/entities",
+        {
+            "type": "acme/protein.Sample",
+            "project": str(world.project.pk),
+            "values": {"label": "S-9"},
+            "step": given_step(entry, thaw, str(uuid4())),
+            "send_to": str(service.pk),
+        },
+    )
+    assert pointers(not_a_request) == {"#/type"}
+    # A project that doesn't take it answers as one that doesn't exist; nothing is made.
+    nowhere = Project.objects.create(team=world.team, name="Histology")
+    problem(send(world, given_step(entry, thaw, str(uuid4())), nowhere), 404, "not_found")
+    problem(send(world, given_step(entry, thaw, str(uuid4())), service, "viewer"), 403, "forbidden")
+    assert not Entity.objects.filter(type=ASK).exists()
+    assert not NotebookStepWork.objects.exists()

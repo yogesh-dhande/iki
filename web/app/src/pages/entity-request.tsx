@@ -25,6 +25,7 @@ import {
 } from "../entities";
 import {
   fieldLabels,
+  notReady,
   servicesQuery,
   twoSidesQuery,
   type RequestSides,
@@ -319,11 +320,6 @@ function Sending({
       ) : null}
     </>
   );
-}
-
-/** Why a service can't take a request yet, in its words: "It hasn't chosen …". */
-function notReady(service: Service): string {
-  return service.unavailable_reason ?? "It can’t take requests yet.";
 }
 
 function SendDialog({

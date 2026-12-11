@@ -2,8 +2,9 @@
 """Bench work from a notebook entry's step (ADR 0335) in real browsers: an author draws a
 lysate for a step from the step's own menu, the draw is listed under the step and in the
 tube's ledger once, and the step's analysis is launched through the run form, which says
-which step it's for and records the run against it. Each page passes axe, in both themes,
-and fits a phone's width."""
+which step it's for and records the run against it. The step's samples go to a core on a
+request made and sent from the request's form, and the step lists where they are. Each page
+passes axe, in both themes, and fits a phone's width."""
 
 import re
 from decimal import Decimal
@@ -28,12 +29,15 @@ from test_browser_notebook import document, fits_a_phone, notebook, protocol_ent
 
 from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, Movement
-from iki_server.entities import notebook_steps, notebooks
+from iki_server.entities import notebook_steps, notebooks, requests
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, NotebookStepWork
+from iki_server.org.models import Project
 from iki_server.runs.models import ActionRun
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
+
+ASK = "acme/protein.AssayRequest"
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
@@ -160,3 +164,60 @@ def test_a_reader_sees_what_each_step_did_and_records_nothing(open_as: Any, worl
     )
     expect(doc.get_by_role("button", name=re.compile("^Bench work"))).to_have_count(0)
     assert_clean(page)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_author_sends_a_steps_samples_to_a_core_and_follows_them(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    notebook(world)
+    entry = protocol_entry(world, recorded=False)
+    editor = world.users["editor"]
+    core = Project.objects.create(team=world.team, name="Protein Core", description="Assays")
+    requests.set_intake(
+        core, types=[ASK], from_registry=True, sources=[], by=world.users["org_admin"]
+    )
+    lysate = cast(
+        "Entity",
+        entities.create(
+            editor, "acme/protein.Sample", world.project, {"label": "HEK293 P12 lysate"}
+        ).entity,
+    )
+    page = open_as("editor", f"/entities/{entry.hrid}/", color_scheme)
+    doc = document(page, entry.title)
+    doc.get_by_role("button", name="Bench work: Count with trypan blue").click()
+    page.get_by_role("menuitem", name="Send samples to a service…").click()
+    page.wait_for_url(re.compile(rf"/projects/{world.project.slug}/entities/new/\?"))
+    expect(page.get_by_role("note")).to_contain_text(
+        f"For the step “Count with trypan blue” in {entry.hrid}"
+    )
+    page.get_by_role("textbox", name=re.compile("^Title")).fill("Viability of the P12 lysate")
+    page.get_by_role("button", name="Add Samples").click()
+    page.get_by_role("combobox", name="Samples, item 1").fill(lysate.hrid)
+    page.get_by_role("option", name=re.compile(lysate.hrid)).first.click()
+    # The one core that takes assay requests is chosen.
+    expect(page.get_by_role("radio", name=re.compile("^Protein Core"))).to_be_checked()
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.get_by_role("button", name="Send to Protein Core").click()
+    page.wait_for_url(re.compile(r"/entities/ARQ-\d+/$"))
+    made = Entity.objects.get(type=ASK)
+    page.get_by_text(f"Sent {made.hrid} to Protein Core.").wait_for()
+    assert NotebookStepWork.objects.get(entity_id=entry.pk, kind="request").request_id == made.pk
+    # The request names the step it came from, and its sample's line.
+    lines = page.get_by_role("region", name="Samples")
+    expect(lines).to_contain_text(f"Sent from the step “Count with trypan blue” in {entry.hrid}.")
+    expect(lines).to_contain_text(lysate.hrid)
+    assert_clean(page)
+    page.context.close()
+
+    # Back in the entry, the step lists the request and where its sample is.
+    page = open_as("editor", f"/entities/{entry.hrid}/", color_scheme)
+    doc = document(page, entry.title)
+    steps = doc.get_by_role("group", name=re.compile(r"^Protocol step"))
+    expect(steps.nth(1).get_by_role("list", name="Done for this step")).to_contain_text(
+        f"Sent {made.hrid} to Protein Core: 1 expected"
+    )
+    assert_clean(page)
+    fits_a_phone(page)

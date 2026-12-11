@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from django.db.models import Count
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
@@ -18,26 +19,14 @@ from iki_server.api.common import caller
 from iki_server.api.entities import RefOut, _find, _lookup
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
-from iki_server.entities import access, notebook_steps, notebooks
-from iki_server.entities.models import NotebookStepWork
+from iki_server.api.schemas import AgentOut, NotebookStepIn, Page, PersonRef, ProjectRef, agent_out
+from iki_server.entities import access, notebook_steps, notebooks, services
+from iki_server.entities.models import NotebookStepWork, Request, RequestLine
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.runs.models import RunStatus
 from iki_spec import units
 
 router = Router(tags=["notebook entries"])
-
-
-class NotebookStepIn(Schema):
-    """The step of a notebook entry this work is done from (ADR 0335). Iki records the work
-    against the step once per key: send the same key to retry the same work after a
-    timeout, and it's found rather than done again. A new piece of work needs a new key."""
-
-    entry: str = Field(max_length=64, description="The notebook entry, by ID or HRID.")
-    block_id: UUID = Field(description="The step block's ID in the entry's document.")
-    idempotency_key: UUID = Field(
-        description="Chosen by the client for this piece of work, such as a random UUID."
-    )
 
 
 def step_of(user: User, given: NotebookStepIn) -> notebook_steps.Step:
@@ -76,12 +65,24 @@ class StepWorkBatchOut(Schema):
     size: int = Field(description="How many runs it launched.")
 
 
+class StepWorkRequestOut(Schema):
+    id: UUID
+    hrid: str = Field(description="Such as REQ-000123.")
+    title: str
+    service: ProjectRef = Field(description="The service it was sent to.")
+    counts: dict[str, int] = Field(
+        description="How many of its samples' lines are in each state (ADR 0335): "
+        "`GET /entities/{ref}/request/lines` lists them."
+    )
+
+
 class StepWorkOut(Schema):
     id: UUID
     step: UUID = Field(description="The step block's ID in the entry's document.")
-    kind: Literal["draw", "run", "batch"] = Field(
+    kind: Literal["draw", "run", "batch", "request"] = Field(
         description="`draw`: stock drawn for the step; `run`: an analysis launched from it; "
-        "`batch`: an analysis launched on each of several records."
+        "`batch`: an analysis launched on each of several records; `request`: its samples "
+        "sent to a service."
     )
     user: PersonRef = Field(description="Who did it.")
     agent: AgentOut | None = Field(description="The agent that did it for them, if one did.")
@@ -90,12 +91,44 @@ class StepWorkOut(Schema):
     draw: StepWorkDrawOut | None = Field(description="For a draw.")
     run: StepWorkRunOut | None = Field(description="For a run, if you can read its project.")
     batch: StepWorkBatchOut | None = Field(description="For a batch, if you can read its project.")
+    request: StepWorkRequestOut | None = Field(description="For a request, if you can read it.")
 
 
 class StepWorkPage(Page[StepWorkOut]):
     refs: dict[str, RefOut] = Field(
         default_factory=dict, description="The records drawn from that you can read, by ID."
     )
+
+
+def _requests_out(user: User, ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
+    """The requests sent from steps that ``user`` can read, with their lines' counts."""
+    if not ids:
+        return {}
+    found = {
+        r.entity_id: r
+        for r in Request.objects.select_related("entity", "service").filter(
+            entity__in=access.visible(user).filter(pk__in=ids)
+        )
+    }
+    counts: dict[UUID, dict[str, int]] = {pk: {} for pk in found}
+    for request_id, state, n in (
+        RequestLine.objects.filter(request_id__in=found)
+        .values_list("request_id", "state")
+        .annotate(n=Count("id"))
+        .order_by()
+    ):
+        counts[request_id][state] = n
+    titles = services.titles_of([r.entity for r in found.values()])
+    return {
+        pk: {
+            "id": pk,
+            "hrid": r.entity.hrid,
+            "title": titles.get(pk, r.entity.hrid),
+            "service": {"id": r.service.pk, "name": r.service.name, "slug": r.service.slug},
+            "counts": counts[pk],
+        }
+        for pk, r in found.items()
+    }
 
 
 def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
@@ -114,6 +147,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
         .filter(pk__in=[w.batch_id for w in items if w.batch_id])
         .values_list("pk", flat=True)
     )
+    sent = _requests_out(user, [w.request_id for w in items if w.request_id])
     out = []
     for w in items:
         m = w.movement
@@ -152,6 +186,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
                 }
                 if w.batch is not None and w.batch.pk in readable_batches
                 else None,
+                "request": sent.get(w.request_id) if w.request_id else None,
             }
         )
     return {"items": out, "refs": {str(pk): ref for pk, ref in refs.items()}}
@@ -171,7 +206,7 @@ def list_step_work(request: HttpRequest, ref: str, params: Query[PageParams]) ->
         raise Problem(404, "No such notebook entry.")
     found = page(
         NotebookStepWork.objects.filter(entity=entry).select_related(
-            "movement", "run", "batch", "user", "agent"
+            "movement", "run", "batch", "request", "user", "agent"
         ),
         params,
         key="id",

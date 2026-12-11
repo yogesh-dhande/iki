@@ -51,6 +51,11 @@ export function servicesQuery(projectId: string, type: string) {
   });
 }
 
+/** Why a service can't take a request yet, in its words: "It hasn't chosen …". */
+export function notReady(service: Service): string {
+  return service.unavailable_reason ?? "It can’t take requests yet.";
+}
+
 /** A request's two sides: what it sent the service, and its results. */
 export function twoSidesQuery(ref: string) {
   return queryOptions({

@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
         "iki_core": "0011_backup_copy_health",
-        "iki_entities": "0054_request_lines",
+        "iki_entities": "0055_step_work_requests",
         "iki_files": "0016_scan_decision_history",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0004_comment_message",

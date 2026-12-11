@@ -675,3 +675,15 @@ class NotebookAmendmentChain(Schema):
     pending: NotebookAmendmentVersion | None
     current: NotebookAmendmentVersion | None
     reason: str | None
+
+
+class NotebookStepIn(Schema):
+    """The step of a notebook entry this work is done from (ADR 0335). Iki records the work
+    against the step once per key: send the same key to retry the same work after a
+    timeout, and it's found rather than done again. A new piece of work needs a new key."""
+
+    entry: str = Field(max_length=64, description="The notebook entry, by ID or HRID.")
+    block_id: UUID = Field(description="The step block's ID in the entry's document.")
+    idempotency_key: UUID = Field(
+        description="Chosen by the client for this piece of work, such as a random UUID."
+    )

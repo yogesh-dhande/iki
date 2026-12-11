@@ -13039,6 +13039,13 @@ export interface components {
              */
             reason: string;
             /**
+             * Send To
+             * @description With `step`: the service project to send the request to, which must take its type from the entry's project.
+             */
+            send_to?: string | null;
+            /** @description For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
+            /**
              * Type
              * @description Qualified, such as iki/dna.DNASequence.
              */
@@ -26153,6 +26160,8 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /** @description The notebook entry's step it was sent from (ADR 0335), if it was and you can read the entry. */
+            from_step?: components["schemas"]["SentFromStepOut"] | null;
             /** Items */
             items: components["schemas"]["RequestLineOut"][];
             /**
@@ -28549,6 +28558,26 @@ export interface components {
              * @enum {string}
              */
             kind: "section";
+        };
+        /** SentFromStepOut */
+        SentFromStepOut: {
+            /**
+             * Block Id
+             * Format: uuid
+             * @description Its step's block.
+             */
+            block_id: string;
+            /**
+             * Entry
+             * Format: uuid
+             * @description The notebook entry, in `refs`.
+             */
+            entry: string;
+            /**
+             * Instruction
+             * @description What the step says, in the entry as it is now.
+             */
+            instruction: string;
         };
         /** SentInOut */
         SentInOut: {
@@ -31199,10 +31228,12 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @description `draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records.
+             * @description `draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records; `request`: its samples sent to a service.
              * @enum {string}
              */
-            kind: "draw" | "run" | "batch";
+            kind: "draw" | "run" | "batch" | "request";
+            /** @description For a request, if you can read it. */
+            request: components["schemas"]["StepWorkRequestOut"] | null;
             /** @description For a run, if you can read its project. */
             run: components["schemas"]["StepWorkRunOut"] | null;
             /**
@@ -31232,6 +31263,30 @@ export interface components {
             refs?: {
                 [key: string]: components["schemas"]["RefOut"];
             };
+        };
+        /** StepWorkRequestOut */
+        StepWorkRequestOut: {
+            /**
+             * Counts
+             * @description How many of its samples' lines are in each state (ADR 0335): `GET /entities/{ref}/request/lines` lists them.
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Hrid
+             * @description Such as REQ-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description The service it was sent to. */
+            service: components["schemas"]["ProjectRef"];
+            /** Title */
+            title: string;
         };
         /** StepWorkRunOut */
         StepWorkRunOut: {

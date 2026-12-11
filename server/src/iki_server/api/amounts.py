@@ -37,11 +37,19 @@ from iki_server.api.entities import (
     _lookup,
     _plain,
 )
-from iki_server.api.notebook_steps import NotebookStepIn, step_of
+from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import AgentOut, CalendarDateOut, DateRuleOut, Page, UserOut, agent_out
+from iki_server.api.schemas import (
+    AgentOut,
+    CalendarDateOut,
+    DateRuleOut,
+    NotebookStepIn,
+    Page,
+    UserOut,
+    agent_out,
+)
 from iki_server.api.storage import ConfirmationIn
 from iki_server.entities import access, notebook_steps
 from iki_server.entities.models import Entity
