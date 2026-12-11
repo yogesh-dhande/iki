@@ -4556,6 +4556,7 @@ audit.ndjson       # the source's audit events about what goes, or all of a whol
 comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
+folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
 ```

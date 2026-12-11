@@ -149,6 +149,10 @@
           "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
           "$ref": "#/$defs/count"
         },
+        "folders": {
+          "description": "The project's folders in `folders.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
         "edits": {
           "description": "Its notebook entries' saved edits and checkpoints in `edits.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
@@ -2206,6 +2210,30 @@
             },
             "additionalProperties": false
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "folder": {
+      "description": "A line of `folders.ndjson` (ADR 0378): one of the project's folders, after its parent's line, with the bundle's entities placed in it.",
+      "type": "object",
+      "required": ["id", "parent", "name", "position", "records"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "parent": {
+          "description": "The folder it's in, an earlier line's; null at the project's top.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": {
+          "description": "Its place among its siblings: lower first.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "records": {
+          "description": "The entities placed in it, from `entities.ndjson`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/uuid" }
         }
       },
       "additionalProperties": false
