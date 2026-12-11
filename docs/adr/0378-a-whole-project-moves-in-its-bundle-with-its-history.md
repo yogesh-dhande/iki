@@ -295,6 +295,17 @@ foreign key to an entity, revision, run or project is classified in
   about the record, in `audit.ndjson`. A first signature's acknowledgment
   belongs to the person, at the deployment where they signed. Nothing in a
   signing is the lab's record beyond those.
+- **Entry history is checked offline as an import checks it.** One check,
+  `bundles.entry_history`, runs both in the import's plan and in
+  `iki bundle verify`. Each entry that carries its history must have:
+  - revisions numbered 1 to N, each once;
+  - table values only for those revisions, each table once per revision;
+  - `values` that are its latest revision's.
+
+  A bundle that fails is refused, and the message names the entry and what's
+  wrong. A signature pinning an entry revision is checked offline against
+  that revision's values when the bundle carries the history, as the import
+  checks it on arrival.
 
 ## Consequences
 
