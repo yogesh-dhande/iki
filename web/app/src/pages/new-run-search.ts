@@ -1,20 +1,14 @@
 /** A new run's address: `?action=…&entities=PRT-000001,PRT-000002`. */
 
-export interface NewRunSearch {
+import { stepSearch, UUID, type StepSearch } from "../step-search";
+
+export interface NewRunSearch extends StepSearch {
   action?: string | undefined;
   /** HRIDs, comma-separated. */
   entities?: string | undefined;
   file?: string | undefined;
   fileParam?: string | undefined;
-  /** The notebook entry, by HRID, whose step it's launched from (ADR 0335). */
-  entry?: string | undefined;
-  /** That step's block ID. */
-  step?: string | undefined;
-  /** The key that makes the run once for the step, however often it's sent. */
-  stepKey?: string | undefined;
 }
-
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const HRIDS = /^[A-Za-z0-9-]+(,[A-Za-z0-9-]+)*$/;
 
@@ -34,18 +28,5 @@ export function validateNewRunSearch(search: Record<string, unknown>): NewRunSea
     out.file = file;
     out.fileParam = param;
   }
-  const { entry, step, stepKey } = search;
-  if (
-    typeof entry === "string" &&
-    /^[A-Za-z0-9-]{1,64}$/.test(entry) &&
-    typeof step === "string" &&
-    UUID.test(step) &&
-    typeof stepKey === "string" &&
-    UUID.test(stepKey)
-  ) {
-    out.entry = entry.toUpperCase();
-    out.step = step;
-    out.stepKey = stepKey;
-  }
-  return out;
+  return { ...out, ...stepSearch(search) };
 }

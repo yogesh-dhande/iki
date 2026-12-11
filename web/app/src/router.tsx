@@ -27,6 +27,7 @@ import {
   validateEntityPageSearch,
   validateEntitySearch,
   validateNewEntitySearch,
+  validateNewRecordSearch,
 } from "./entities";
 import { validateAuditSearch } from "./audit-trail";
 import {
@@ -516,8 +517,9 @@ const projectStockRoute = createRoute({
 const projectEntityNewRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "entities/new",
-  // ?type=iki/dna.DNASequence: its form; without one, a choice of types first.
-  validateSearch: validateNewEntitySearch,
+  // ?type=iki/dna.DNASequence: its form; without one, a choice of types first. With
+  // ?entry=…&step=…&stepKey=…, a request sent from that notebook step (ADR 0335).
+  validateSearch: validateNewRecordSearch,
   loader: ({ context }) => context.queryClient.query(typesQuery),
   component: NewEntity,
 });

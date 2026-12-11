@@ -1,7 +1,8 @@
 /**
  * Bench work from a notebook entry's step (ADR 0335, 62w), against a fake API: what each
  * step did listed under it; stock drawn for a step, sent again with the same key after a
- * timeout; and the analysis launched from it through the run form.
+ * timeout; the analysis launched from it through the run form; and its samples sent to a
+ * service through the request's form, made and sent at once.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -11,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import type { ServerBlock } from "./notebook";
 import { draftTiming } from "./notebook-draft";
-import { answer, calls, ME, page, problem, respond } from "./test-server";
+import { answer, calls, ME, page, problem, project, respond } from "./test-server";
 
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
 const LYSATE_ID = "00000000-0000-7000-8000-00000000a501";
@@ -56,6 +57,38 @@ const SAMPLE: Schemas["EntityTypeOut"] = {
     material: null,
   },
 };
+
+const TUBE: Schemas["EntityTypeOut"] = {
+  ...SAMPLE,
+  name: "iki/inventory.Tube",
+  plugin: "iki/inventory",
+  label: "Tube",
+  label_plural: "Tubes",
+  hrid_prefix: "TUBE",
+  amount: null,
+};
+
+const REQUEST: Schemas["EntityTypeOut"] = {
+  ...TUBE,
+  name: "iki/requests.Request",
+  plugin: "iki/requests",
+  label: "Request",
+  label_plural: "Requests",
+  hrid_prefix: "REQ",
+  request: { service_fields: [], sends: ["tubes"], receives: "tubes", materials: ["tubes"] },
+  fields: [
+    field({ name: "title", label: "Title", type: "string", required: true }),
+    field({ name: "tubes", label: "Tubes and boxes", type: "list", items: "ref", to: [TUBE.name] }),
+  ],
+};
+
+const CORE = project({
+  id: "00000000-0000-7000-8000-00000000c0e1",
+  name: "Protein Core",
+  slug: "protein-core",
+  description: "Assays",
+});
+const REQ_ID = "00000000-0000-7000-8000-00000000c001";
 
 function step(id: string, instruction: string): ServerBlock {
   return { block_id: id, kind: "step", instruction, required: false };
@@ -112,13 +145,17 @@ function work(
     draw: null,
     run: null,
     batch: null,
+    request: null,
     ...more,
   };
 }
 
-function onEntry(done: Schemas["StepWorkOut"][] = []): void {
+function onEntry(
+  done: Schemas["StepWorkOut"][] = [],
+  types = [PROTEIN, NOTEBOOK_TYPE, SAMPLE],
+): void {
   withTypes();
-  answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE, SAMPLE]));
+  answer("GET /api/v1/entity-types", page(types));
   answer(
     "GET /api/v1/entities/NBK-000001",
     entity({
@@ -180,6 +217,16 @@ describe("bench work from an entry's step", () => {
           status: "succeeded",
         },
       }),
+      work("request", {
+        step: ASSAY,
+        request: {
+          id: REQ_ID,
+          hrid: "REQ-000001",
+          title: "Purity of the ABL1 lysates",
+          service: { id: CORE.id, name: CORE.name, slug: CORE.slug },
+          counts: { received: 1, expected: 2 },
+        },
+      }),
     ]);
     await renderApp("/entities/NBK-000001/");
     const lists = await screen.findAllByRole("list", { name: "Done for this step" });
@@ -191,6 +238,11 @@ describe("bench work from an entry's step", () => {
       "/entities/SMP-000003/",
     );
     expect(assay).toHaveTextContent("Started RUN-000012: Succeeded");
+    expect(assay).toHaveTextContent("Sent REQ-000001 to Protein Core: 1 received, 2 expected");
+    expect(within(assay).getByRole("link", { name: "REQ-000001" })).toHaveAttribute(
+      "href",
+      "/entities/REQ-000001/",
+    );
     expect(within(assay).getByRole("link", { name: "RUN-000012" })).toHaveAttribute(
       "href",
       "/runs/RUN-000012/",
@@ -292,5 +344,86 @@ describe("bench work from an entry's step", () => {
     expect(search["entry"]).toBe("NBK-000001");
     expect(search["step"]).toBe(ASSAY);
     expect(search["stepKey"]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("offers sending samples only where a request sends them", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await user.click(
+      await screen.findByRole("button", { name: "Bench work: Run the purity assay" }),
+    );
+    expect(await screen.findByRole("menuitem", { name: "Run an analysis…" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Send samples to a service…" })).toBeNull();
+  });
+
+  it("sends a step's samples to a service, sending the same key again after a timeout", async () => {
+    onEntry([], [PROTEIN, NOTEBOOK_TYPE, SAMPLE, TUBE, REQUEST]);
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer(`GET /api/v1/projects/${KINASE.id}/services`, {
+      ...page([
+        {
+          project: { id: CORE.id, name: CORE.name, slug: CORE.slug },
+          description: "Assays",
+          types: [REQUEST.name],
+          available: true,
+          unavailable_reason: null,
+        },
+      ]),
+    });
+    const made = entity({
+      id: REQ_ID,
+      hrid: "REQ-000001",
+      title: "Purity of the ABL1 lysates",
+      type: REQUEST.name,
+      values: { title: "Purity of the ABL1 lysates", tubes: [] },
+    });
+    let sent = 0;
+    answer("POST /api/v1/entities", () => {
+      sent += 1;
+      return sent === 1
+        ? problem(503, "unavailable", "Iki didn’t answer in time. Try again.")
+        : respond(201, { ...made, reused: true, registered: false });
+    });
+    answer("GET /api/v1/entities/REQ-000001", made);
+    answer("GET /api/v1/entities/REQ-000001/provenance", {});
+    answer("GET /api/v1/entities/REQ-000001/projects", page([]));
+    const { user, router } = await renderApp("/entities/NBK-000001/");
+    await user.click(
+      await screen.findByRole("button", { name: "Bench work: Run the purity assay" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Send samples to a service…" }));
+    expect(
+      await screen.findByRole("heading", {
+        level: 2,
+        name: "Send samples to a service: new request",
+      }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "For the step “Run the purity assay” in NBK-000001.",
+    );
+    // The one service ready to take it is chosen.
+    expect(await screen.findByRole("radio", { name: /^Protein Core/ })).toBeChecked();
+    await user.type(screen.getByRole("textbox", { name: /^Title/ }), "Purity of the ABL1 lysates");
+    await user.click(screen.getByRole("button", { name: "Send to Protein Core" }));
+    expect(await screen.findByText(/didn’t answer in time/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send to Protein Core" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/entities/REQ-000001/");
+    });
+    expect(await screen.findByText("Sent REQ-000001 to Protein Core.")).toBeInTheDocument();
+    const [first, second] = calls("POST", "/api/v1/entities").map(
+      (c) => c.body as Record<string, unknown>,
+    );
+    const key = (first?.["step"] as { idempotency_key?: string } | undefined)?.idempotency_key;
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first).toMatchObject({
+      type: REQUEST.name,
+      project: KINASE.id,
+      values: { title: "Purity of the ABL1 lysates" },
+      step: { entry: "NBK-000001", block_id: ASSAY, idempotency_key: key },
+      send_to: CORE.id,
+    });
+    // The same key both times: Iki makes and sends the request once.
+    expect(second).toEqual(first);
   });
 });

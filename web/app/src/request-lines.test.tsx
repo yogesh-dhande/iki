@@ -1,0 +1,312 @@
+/**
+ * Each sample a request sent, on a line of its own (ADR 0335), against a fake API: the
+ * project that asked follows each sample to its results; the service marks what it's chosen
+ * as started, or failed with a reason; and a sample's own page lists the requests it went on.
+ */
+
+import type { Schemas } from "@ikisci/sdk";
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
+import { answer, calls, page, project } from "./test-server";
+
+const CORE = project({
+  id: "00000000-0000-7000-8000-0000000000p2",
+  name: "Protein Core",
+  slug: "protein-core",
+  description: "Assays",
+});
+const ref = (p: Schemas["ProjectOut"]) => ({ id: p.id, name: p.name, slug: p.slug });
+
+const REQ_ID = "00000000-0000-7000-8000-00000000c001";
+const ALONE = "00000000-0000-7000-8000-00000000c011";
+const CLONE7 = "00000000-0000-7000-8000-00000000c012";
+const CLONE9 = "00000000-0000-7000-8000-00000000c013";
+const BOX = "00000000-0000-7000-8000-00000000c021";
+const RESULT = "00000000-0000-7000-8000-00000000c031";
+
+const TUBE: Schemas["EntityTypeOut"] = {
+  ...PROTEIN,
+  name: "iki/inventory.Tube",
+  plugin: "iki/inventory",
+  label: "Tube",
+  label_plural: "Tubes",
+  description: null,
+  hrid_prefix: "TUBE",
+  identity: [],
+  fields: [field({ name: "name", label: "Name", type: "string", plugin: "iki/inventory" })],
+};
+
+const REQUEST: Schemas["EntityTypeOut"] = {
+  ...TUBE,
+  name: "iki/requests.Request",
+  plugin: "iki/requests",
+  label: "Request",
+  label_plural: "Requests",
+  hrid_prefix: "REQ",
+  request: {
+    service_fields: ["status"],
+    sends: ["tubes"],
+    receives: "tubes",
+    materials: ["tubes"],
+  },
+  fields: [
+    field({ name: "title", label: "Title", type: "string", required: true }),
+    field({ name: "tubes", label: "Tubes and boxes", type: "list", items: "ref", to: [TUBE.name] }),
+  ],
+};
+
+const REFS: Record<string, Schemas["RefOut"]> = {
+  [ALONE]: {
+    hrid: "TUBE-000001",
+    title: "ABL1 lysate, clone 4",
+    type: TUBE.name,
+    archived: false,
+    purged: false,
+  },
+  [CLONE7]: {
+    hrid: "TUBE-000002",
+    title: "ABL1 lysate, clone 7",
+    type: TUBE.name,
+    archived: false,
+    purged: false,
+  },
+  [CLONE9]: {
+    hrid: "TUBE-000003",
+    title: "ABL1 lysate, clone 9",
+    type: TUBE.name,
+    archived: false,
+    purged: false,
+  },
+  [BOX]: {
+    hrid: "BOX-000001",
+    title: "Shipment 12",
+    type: "iki/inventory.Box",
+    archived: false,
+    purged: false,
+  },
+  [RESULT]: {
+    hrid: "DLV-000001",
+    title: "Intact mass, clone 7",
+    type: "iki/requests.Deliverable",
+    archived: false,
+    purged: false,
+  },
+};
+
+function line(
+  n: number,
+  sample: string,
+  more: Partial<Schemas["RequestLineOut"]> = {},
+): Schemas["RequestLineOut"] {
+  return {
+    id: `00000000-0000-7000-8000-0000000d000${String(n)}`,
+    number: n,
+    sample,
+    item: sample,
+    container: null,
+    container_revision: null,
+    position: "",
+    by_receipt: true,
+    state: "expected",
+    reason: "",
+    revision: 1,
+    updated_at: "2026-12-10T09:00:00Z",
+    results: [],
+    ...more,
+  };
+}
+
+const LINES = [
+  line(1, ALONE, { state: "rejected", reason: "Lid cracked in transit", revision: 2 }),
+  line(2, CLONE7, {
+    item: BOX,
+    container: BOX,
+    container_revision: 3,
+    position: "A1",
+    state: "released",
+    revision: 4,
+    results: [{ result: RESULT, revision: 2 }],
+  }),
+  line(3, CLONE9, {
+    item: BOX,
+    container: BOX,
+    container_revision: 3,
+    position: "A2",
+    state: "received",
+    revision: 2,
+  }),
+];
+
+function counts(lines: readonly Schemas["RequestLineOut"][]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of lines) out[l.state] = (out[l.state] ?? 0) + 1;
+  return out;
+}
+
+function onRequest(yours: "asker" | "service", lines = LINES): void {
+  withTypes();
+  answer("GET /api/v1/entity-types", page([TUBE, REQUEST]));
+  answer("GET /api/v1/projects", page([KINASE, CORE]));
+  const found = entity({
+    id: REQ_ID,
+    hrid: "REQ-000001",
+    type: REQUEST.name,
+    title: "Intact mass of the ABL1 clones",
+    values: { title: "Intact mass of the ABL1 clones", tubes: [ALONE, BOX] },
+    request: {
+      asking_project: ref(KINASE),
+      service: ref(CORE),
+      submitted: true,
+      submission_info: { name: "sent", label: "Sent", description: "Sent." },
+      submitted_at: "2026-12-09T09:00:00Z",
+      submitted_by: null,
+      service_fields: ["status"],
+      sends: ["tubes"],
+      yours: [yours],
+    },
+  });
+  answer("GET /api/v1/entities/REQ-000001", found);
+  answer(`GET /api/v1/entities/${REQ_ID}`, found);
+  answer("GET /api/v1/entities/REQ-000001/provenance", {});
+  answer("GET /api/v1/entities/REQ-000001/projects", page([]));
+  answer(`GET /api/v1/entities/${REQ_ID}/request`, {
+    request: found,
+    asking_project: ref(KINASE),
+    service: ref(CORE),
+    submitted_at: "2026-12-09T09:00:00Z",
+    submitted_by: null,
+    sent: [],
+    results: [],
+    result_releases: [],
+  });
+  answer(`GET /api/v1/entities/${REQ_ID}/request/lines`, () => ({
+    ...page(lines),
+    refs: REFS,
+    can_set: yours === "service" ? ["received", "rejected", "in_progress", "failed"] : [],
+    counts: counts(lines),
+  }));
+}
+
+describe("a request's samples", () => {
+  it("shows the project that asked where each sample is, and what came back", async () => {
+    onRequest("asker");
+    await renderApp("/entities/REQ-000001/");
+    const card = await screen.findByRole("region", { name: "Samples" });
+    expect(card).toHaveTextContent("3 samples: 1 received, 1 rejected, 1 released.");
+    const rows = await within(card).findAllByRole("row");
+    expect(rows).toHaveLength(4);
+    const [, alone, boxed] = rows as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    expect(alone).toHaveTextContent(
+      /TUBE-000001 · ABL1 lysate, clone 4On its ownRejectedLid cracked in transit/,
+    );
+    expect(boxed).toHaveTextContent(/BOX-000001, A1Released/);
+    expect(within(boxed).getByRole("link", { name: "DLV-000001" })).toHaveAttribute(
+      "href",
+      "/entities/DLV-000001/",
+    );
+    // Theirs to follow, not to set.
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Start work" })).toBeNull();
+  });
+
+  it("lets the service start work on what it chose, and fail it with a reason", async () => {
+    onRequest("service");
+    answer(`POST /api/v1/entities/${REQ_ID}/request/lines/state`, ({ body }: { body: unknown }) => {
+      const sent = body as Schemas["LineStateIn"];
+      return {
+        lines: sent.lines.map((l) => ({
+          ...LINES.find((x) => x.id === l.id),
+          state: sent.state,
+          reason: sent.reason,
+        })),
+        refs: REFS,
+      };
+    });
+    const { user } = await renderApp("/entities/REQ-000001/");
+    const card = await screen.findByRole("region", { name: "Samples" });
+    const start = await within(card).findByRole("button", { name: "Start work" });
+    // Nothing chosen yet: each action says why it waits.
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).toHaveAccessibleDescription("Choose samples first.");
+    await user.click(within(card).getByRole("checkbox", { name: "Choose TUBE-000003" }));
+    expect(start).not.toHaveAttribute("aria-disabled");
+    // A tube that comes with a receipt isn't marked received by hand.
+    const received = within(card).getByRole("button", { name: "Mark received" });
+    expect(received).toHaveAttribute("aria-disabled", "true");
+    expect(received).toHaveAccessibleDescription(
+      "Only expected samples that don’t come with a receipt are marked received by hand.",
+    );
+    await user.click(start);
+    await waitFor(() => {
+      expect(calls("POST", `/api/v1/entities/${REQ_ID}/request/lines/state`)).toHaveLength(1);
+    });
+    expect(calls("POST", `/api/v1/entities/${REQ_ID}/request/lines/state`)[0]?.body).toEqual({
+      state: "in_progress",
+      reason: "",
+      lines: [{ id: LINES[2]?.id, revision: 2 }],
+    });
+
+    // Done, it's said, and the choice is cleared.
+    expect(await screen.findByText("In progress: 1 sample.")).toBeInTheDocument();
+    const choose = within(card).getByRole("checkbox", { name: "Choose TUBE-000003" });
+    expect(choose).not.toBeChecked();
+    await user.click(choose);
+    await user.click(within(card).getByRole("button", { name: "Mark failed…" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark 1 sample failed" });
+    const confirm = within(dialog).getByRole("button", { name: "Mark failed" });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Why" }),
+      "No signal after two injections",
+    );
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(calls("POST", `/api/v1/entities/${REQ_ID}/request/lines/state`)).toHaveLength(2);
+    });
+    expect(calls("POST", `/api/v1/entities/${REQ_ID}/request/lines/state`)[1]?.body).toMatchObject({
+      state: "failed",
+      reason: "No signal after two injections",
+    });
+  });
+});
+
+describe("a sample's page", () => {
+  it("lists the requests it went on, where it is in each, and its results", async () => {
+    withTypes();
+    answer("GET /api/v1/entity-types", page([TUBE, REQUEST]));
+    answer(
+      "GET /api/v1/entities/TUBE-000002",
+      entity({
+        id: CLONE7,
+        hrid: "TUBE-000002",
+        type: TUBE.name,
+        title: "ABL1 lysate, clone 7",
+        values: { name: "ABL1 lysate, clone 7" },
+      }),
+    );
+    answer("GET /api/v1/entities/TUBE-000002/request-lines", {
+      ...page([{ ...LINES[1], request: REQ_ID, service: ref(CORE) }]),
+      refs: {
+        ...REFS,
+        [REQ_ID]: {
+          hrid: "REQ-000001",
+          title: "Intact mass of the ABL1 clones",
+          type: REQUEST.name,
+          archived: false,
+          purged: false,
+        },
+      },
+    });
+    await renderApp("/entities/TUBE-000002/");
+    const card = await screen.findByRole("region", { name: "Sent to services" });
+    expect(card).toHaveTextContent(
+      /REQ-000001 · Intact mass of the ABL1 clonesTo Protein Core, at A1: Released/,
+    );
+    expect(within(card).getByRole("link", { name: "DLV-000001" })).toHaveAttribute(
+      "href",
+      "/entities/DLV-000001/",
+    );
+  });
+});

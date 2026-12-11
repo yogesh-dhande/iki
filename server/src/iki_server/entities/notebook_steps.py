@@ -1,13 +1,14 @@
 """Bench work done from a notebook entry's step (ADR 0335, roadmap 62w).
 
-A scientist working through an entry draws stock for a step and launches the step's
-analysis from the step itself. Each is the ordinary operation, a draw from a record's
-amount (ADR 0139) or an action run (ADR 0042), made with what says which step it was for:
+A scientist working through an entry draws stock for a step, launches the step's
+analysis and sends its samples to a service from the step itself. Each is the ordinary
+operation, a draw from a record's amount (ADR 0139), an action run (ADR 0042), or a request
+made and sent (ADR 0132), made with what says which step it was for:
 the entry, the step's block and an idempotency key the client chose for this piece of
 work. Iki records the work against the step in :class:`NotebookStepWork`, in the same
 transaction as the work, once per key. A retried submission, after a timeout or a lost
 response, sends the same key and gets the work already done back instead of doing it
-again: no second draw from the tube, and no second run.
+again: no second draw from the tube, no second run, and no second request.
 
 A step's work is recorded only while the entry can change: an entry locked by review or
 released is amended instead (ADR 0361). The work stays attributed and append-only, as
@@ -63,7 +64,7 @@ def step_blocks(entry: Entity) -> dict[str, dict[str, Any]]:
 def _done(user: User, step: Step, kind: StepWorkKind) -> NotebookStepWork | None:
     """The work this key already did, if it did: refused if the key did other work."""
     found = (
-        NotebookStepWork.objects.select_related("movement", "run", "batch")
+        NotebookStepWork.objects.select_related("movement", "run", "batch", "request")
         .filter(entity=step.entry, key=step.key)
         .first()
     )
@@ -167,11 +168,11 @@ def draw(
     )
 
 
-def _same_project(step: Step, project_id: UUID) -> None:
+def _same_project(step: Step, project_id: UUID, what: str = "analysis runs") -> None:
     if step.entry.owner_project_id != project_id:
         owner = step.entry.owner_project
         name = owner.name if owner is not None else "the entry's project"
-        raise Invalid({f"{FIELD}/entry": [f"is in {name}: a step's analysis runs there."]})
+        raise Invalid({f"{FIELD}/entry": [f"is in {name}: a step's {what} there."]})
 
 
 def launch(
@@ -203,10 +204,25 @@ def launch_each(
     return _once(user, step, StepWorkKind.BATCH, lambda: list(do()), target, replayed)
 
 
+def send(user: User, step: Step, project_id: UUID, do: Callable[[], Entity]) -> tuple[Entity, bool]:
+    """Sends the step's samples to a service: ``do`` makes the request, in the entry's
+    project, and sends it."""
+
+    def replayed(found: NotebookStepWork) -> Entity:
+        assert found.request is not None  # noqa: S101 - a request's
+        return found.request
+
+    def target(request: Entity) -> dict[str, Entity]:
+        return {"request": request}
+
+    _same_project(step, project_id, "request is made")
+    return _once(user, step, StepWorkKind.REQUEST, do, target, replayed)
+
+
 def of_entry(entry: Entity) -> list[NotebookStepWork]:
     """What the entry's steps did, oldest first."""
     return list(
         NotebookStepWork.objects.filter(entity=entry)
-        .select_related("movement", "run", "batch", "user", "agent")
+        .select_related("movement", "run", "batch", "request", "user", "agent")
         .order_by("created_at", "pk")
     )

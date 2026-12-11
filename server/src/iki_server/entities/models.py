@@ -374,6 +374,147 @@ class Request(models.Model):
         return f"{self.entity_id} to {self.service_id}"
 
 
+class LineState(models.TextChoices):
+    """Where one sample of a request is (ADR 0335): set by the service, by its receiving, and
+    by its results' release."""
+
+    EXPECTED = "expected", "Expected"
+    RECEIVED = "received", "Received"
+    REJECTED = "rejected", "Rejected"
+    IN_PROGRESS = "in_progress", "In progress"
+    FAILED = "failed", "Failed"
+    RELEASED = "released", "Released"
+    WITHDRAWN = "withdrawn", "Withdrawn"
+
+
+class RequestLine(models.Model):
+    """One sample a request sent (ADR 0335), whatever it travelled in: alone, or at a
+    position of a plate, rack or box the request named, as that held it when it was sent.
+
+    Its state is the service's, and changes only through :mod:`request_lines`, which keeps
+    each change in :class:`RequestLineEvent`."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    request = models.ForeignKey(Request, on_delete=models.PROTECT, related_name="lines")
+    #: Its place in the request, from 1, in the order it was sent.
+    number = models.PositiveIntegerField()
+    sample = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    #: What the request names that it went in: the sample itself, or its container.
+    item = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    #: The container that held it, at the revision sent, and where: None when sent alone.
+    container = models.ForeignKey(
+        Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    container_revision = models.PositiveIntegerField(null=True, blank=True)
+    row = models.PositiveSmallIntegerField(null=True, blank=True)
+    column = models.PositiveSmallIntegerField(null=True, blank=True)
+    #: The position as its container names it, such as A1, kept as it was named when sent.
+    position = models.CharField(max_length=16, blank=True, default="")
+    #: Whether the service receives it with a receipt (ADR 0180), not by hand.
+    by_receipt = models.BooleanField()
+    state = models.CharField(max_length=16, choices=LineState.choices, default=LineState.EXPECTED)
+    reason = models.TextField(blank=True, default="")
+    line_revision = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_request_line"
+        db_table_comment = "Each sample a request sent, and where it is (ADR 0335)."
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["sample"], name="iki_request_line_sample"),
+            models.Index(fields=["request", "item"], name="iki_request_line_item"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["request", "sample"], name="iki_request_line_once"),
+            models.UniqueConstraint(fields=["request", "number"], name="iki_request_line_number"),
+            models.CheckConstraint(
+                condition=Q(number__gt=0, line_revision__gt=0),
+                name="iki_request_line_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(container__isnull=True, container_revision__isnull=True, position="")
+                | Q(container__isnull=False, container_revision__isnull=False),
+                name="iki_request_line_container",
+            ),
+            models.CheckConstraint(
+                condition=~Q(state__in=["rejected", "failed", "withdrawn"]) | ~Q(reason=""),
+                name="iki_request_line_reason",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.request_id} line {self.number}"
+
+
+class RequestLineEvent(models.Model):
+    """A request line's state, as each change set it: who, when, and why (ADR 0335)."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    line = models.ForeignKey(RequestLine, on_delete=models.PROTECT, related_name="events")
+    #: The line's revision this change made: 1 for the line as it was sent.
+    line_revision = models.PositiveIntegerField()
+    before = models.CharField(max_length=16, choices=LineState.choices, null=True, blank=True)
+    state = models.CharField(max_length=16, choices=LineState.choices)
+    reason = models.TextField(blank=True, default="")
+    #: What changed it, besides a person: the receipt that received it, or the result whose
+    #: release released it.
+    receipt = models.ForeignKey(
+        "iki_storage.Receipt", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    result = models.ForeignKey(
+        Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    agent = models.ForeignKey(
+        "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    via = models.CharField(max_length=16, blank=True, default="")
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_request_line_event"
+        db_table_comment = "Each change to a request line's state, attributed (ADR 0335)."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["line", "line_revision"], name="iki_request_line_event_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.line_id} {self.before} to {self.state}"
+
+
+class RequestLineResult(models.Model):
+    """A released result of a request, linked to each line it covers (ADR 0335): a sample's
+    own, or one for a whole plate, which covers each of the plate's lines."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    line = models.ForeignKey(RequestLine, on_delete=models.PROTECT, related_name="results")
+    result = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    #: The result's revision that released it.
+    revision = models.PositiveIntegerField()
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_request_line_result"
+        db_table_comment = "The released results covering each request line (ADR 0335)."
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["result"], name="iki_request_line_by_result"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["line", "result"], name="iki_request_line_result_once"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.result_id} for {self.line_id}"
+
+
 class Intake(models.Model):
     """What a project takes as a service (ADR 0132): the request types it accepts, and from
     which projects in its registry. Its Admins set it."""
@@ -1260,6 +1401,7 @@ class StepWorkKind(models.TextChoices):
     DRAW = "draw", "Stock drawn"
     RUN = "run", "Analysis launched"
     BATCH = "batch", "Analyses launched"
+    REQUEST = "request", "Samples sent to a service"
 
 
 class NotebookStepWork(models.Model):
@@ -1286,6 +1428,8 @@ class NotebookStepWork(models.Model):
     batch = models.OneToOneField(
         "iki_runs.RunBatch", null=True, on_delete=models.PROTECT, related_name="+"
     )
+    #: The request it sent, in the entry's project.
+    request = models.OneToOneField(Entity, null=True, on_delete=models.PROTECT, related_name="+")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     #: The agent that did it for them, if one did (ADR 0072).
     agent = models.ForeignKey(
@@ -1312,18 +1456,28 @@ class NotebookStepWork(models.Model):
                         movement__isnull=False,
                         run__isnull=True,
                         batch__isnull=True,
+                        request__isnull=True,
                     )
                     | Q(
                         kind=StepWorkKind.RUN,
                         movement__isnull=True,
                         run__isnull=False,
                         batch__isnull=True,
+                        request__isnull=True,
                     )
                     | Q(
                         kind=StepWorkKind.BATCH,
                         movement__isnull=True,
                         run__isnull=True,
                         batch__isnull=False,
+                        request__isnull=True,
+                    )
+                    | Q(
+                        kind=StepWorkKind.REQUEST,
+                        movement__isnull=True,
+                        run__isnull=True,
+                        batch__isnull=True,
+                        request__isnull=False,
                     )
                 ),
                 name="iki_step_work_one_target",

@@ -26,9 +26,9 @@ from pathlib import Path as FilePath
 from typing import TYPE_CHECKING, Any
 
 from iki_spec import conditions, schemas
-from iki_spec import validate as _validate
 from iki_spec.model import (
     CONTEXT,
+    CORE_ENTITY,
     Component,
     ComponentEntities,
     ComponentSearch,
@@ -42,11 +42,8 @@ from iki_spec.model import (
 from iki_spec.problems import Path
 from iki_spec.selectors import now_of
 
-#: A tab for this type is on every record's page where its search finds something for the
-#: record, unless the component has a tab for a nearer type of the record's (ADR 0237).
-EVERY_RECORD = "iki/core.Entity"
-
 if TYPE_CHECKING:
+    from iki_spec import validate as _validate
     from iki_spec.yamlsource import Document
 
 __all__ = ["MAX_MODULE_BYTES", "check", "context_of", "read_component"]
@@ -281,7 +278,9 @@ class _Rules:
                 hint="Give each place one slot.",
             )
         seen.setdefault(key, index)
-        every_record = tab and slot.type == EVERY_RECORD
+        # A base-type tab is on every record's page unless a nearer type
+        # has its own tab (ADR 0237).
+        every_record = tab and slot.type == CORE_ENTITY
         if slot.search is None:
             if every_record:
                 self._every_record(at)

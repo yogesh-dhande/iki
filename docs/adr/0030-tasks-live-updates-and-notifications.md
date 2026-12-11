@@ -78,6 +78,11 @@ view, served by the same uvicorn processes as the rest of Iki.
   follows it as it runs. These streams count toward the same limits. Later
   things worth following get a stream of their own the same way.
 
+The browser's app-wide and page streams use the same connection hook. It
+handles reconnects, hidden tabs, navigation and sign-out. Each caller names
+the events it needs and the reads they refresh. When the app-wide stream is
+refused, it checks the session before retrying.
+
 We chose SSE over WebSockets because it's plain HTTP. It passes the proxies
 and inspection appliances our customers run, it reconnects by itself, and
 it needs no second protocol to secure. Live updates only flow from server to

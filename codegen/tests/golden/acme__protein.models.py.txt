@@ -188,7 +188,7 @@ class AssayRequest_tubes(models.Model):
         related_name='+',
     )
     position = models.PositiveIntegerField()
-    item = models.ForeignKey('Tube', models.PROTECT, related_name='+')
+    item = models.ForeignKey(Entity, models.PROTECT, related_name='+')
 
     class Meta:
         db_table = 'acme__protein_assayrequest__tubes'

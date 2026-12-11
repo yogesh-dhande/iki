@@ -261,6 +261,10 @@ async function recordOverviewFixture(
       })) as Overview["mentioned_in"] | Overview["mentioned_in"]["items"] | undefined;
       return Array.isArray(found) ? page(found) : found?.items ? found : page([]);
     })(),
+    sent_in: await (async () => {
+      const found = (await lookup("request-lines")) as Overview["sent_in"] | undefined;
+      return found?.items ? found : { ...page([]), refs: {} };
+    })(),
   };
 }
 

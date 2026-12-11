@@ -78,7 +78,7 @@ from iki_server.runs.models import (
     operator_change_reason,
 )
 from iki_spec.model import Action, Updates, Workflow, action_from_dict
-from iki_spec.validate import value_problems
+from iki_spec.values import value_problems
 
 __all__ = [
     "TIER_PERMISSIONS",

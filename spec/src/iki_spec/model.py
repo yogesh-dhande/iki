@@ -19,6 +19,7 @@ __all__ = [
     "APPROVAL_ROLES",
     "BUILTIN_TYPES",
     "CONDITION_OPERATORS",
+    "CORE_ENTITY",
     "ENTERED_UNIT",
     "FIELD_TYPES",
     "FORMATS",
@@ -2901,6 +2902,9 @@ class _CoreTypes(Mapping[str, EntityType]):
     def __len__(self) -> int:
         return len(self._types())
 
+
+#: The type every record is, which a reference to any record names.
+CORE_ENTITY = "iki/core.Entity"
 
 #: Types every plugin can use without declaring a dependency: the core plugin's.
 BUILTIN_TYPES: Mapping[str, EntityType] = _CoreTypes()

@@ -58,6 +58,7 @@ from iki_server.api.schemas import (
     EventSelectorOut,
     NotebookAmendmentChain,
     NotebookSearchMatchOut,
+    NotebookStepIn,
     Page,
     PersonRef,
     ProjectRef,
@@ -778,6 +779,12 @@ class RequestTypeOut(Schema):
         None,
         description="The reference whose records the service receives against what was "
         "sent, such as its tubes (ADR 0180).",
+    )
+    materials: list[str] = Field(
+        default_factory=list,
+        description="Its references to the physical material it sends: each sample they "
+        "name, or a box or rack they name holds, is a line of its own once it's sent (ADR "
+        "0335).",
     )
     received_by: list[str] = Field(
         default_factory=list,
@@ -1652,6 +1659,18 @@ class EntityIn(Schema):
         description="A folder of the project to file it in, as it's made (ADR 0337). Filing "
         "changes nothing in the record.",
     )
+    step: NotebookStepIn | None = Field(
+        None,
+        description="For a request (ADR 0132) made from a notebook entry's step (ADR 0335): "
+        "it's made in the entry's project and sent to `send_to` at once, and recorded "
+        "against the step. A retry with the same key answers 200 with the request already "
+        "sent, and `reused`.",
+    )
+    send_to: UUID | None = Field(
+        None,
+        description="With `step`: the service project to send the request to, which must take "
+        "its type from the entry's project.",
+    )
 
 
 class EntityPatch(Schema):
@@ -2207,6 +2226,7 @@ def _request_type_out(name: str) -> dict[str, Any] | None:
         "sends": list(spec.sends),
         "receives": spec.receives,
         "received_by": list(spec.received_by),
+        "materials": list(spec.materials),
     }
 
 
@@ -3791,6 +3811,8 @@ def create_entity(request: HttpRequest, payload: EntityIn, response: HttpRespons
     folder, it's filed there in the same transaction."""
     me = caller(request)
     target = project(me, payload.project, access.edit_action(payload.type))
+    if payload.step is not None or payload.send_to is not None:
+        return _send_from_step(me, target, payload, response)
     try:
         with transaction.atomic():
             if payload.folder is not None:
@@ -3811,6 +3833,74 @@ def create_entity(request: HttpRequest, payload: EntityIn, response: HttpRespons
     except Invalid as error:
         raise _invalid(error) from None
     return _created(me, saved, response)
+
+
+def _send_from_step(me: User, target: Project, payload: EntityIn, response: HttpResponse) -> Any:  # noqa: ANN401 - a Status
+    """A request made from a notebook step and sent to its service in one transaction,
+    once per the step's key (ADR 0335)."""
+    from iki_server.api.notebook_steps import step_of
+    from iki_server.entities import notebook_steps
+    from iki_server.org.services import Refused
+
+    wrong: dict[str, list[str]] = {}
+    if payload.step is None:
+        wrong["step"] = [
+            "is required with `send_to`: a request is made and sent at once only "
+            "from a notebook step."
+        ]
+    if payload.send_to is None:
+        wrong["send_to"] = ["is required with `step`: say which service to send it to."]
+    if requests.spec_of(payload.type) is None:
+        wrong["type"] = ["isn't a request type: only a request is sent from a step."]
+    if payload.folder is not None:
+        wrong["folder"] = ["can't be given with `step`: file the request from its page."]
+    if wrong:
+        raise _top_level(wrong)
+    assert payload.step is not None and payload.send_to is not None  # noqa: S101 - checked
+    service = Project.objects.select_related("team", "registry").filter(pk=payload.send_to).first()
+
+    def make() -> Entity:
+        if service is None:
+            raise requests.NoSuchService("")
+        saved = services.create(
+            me,
+            payload.type,
+            target,
+            payload.values,
+            reason=payload.reason,
+            hold_reason=payload.hold_reason or "",
+        )
+        made = Entity.objects.get(pk=saved.entity.pk)
+        requests.submit(me, made, service, expected_revision=made.revision, reason=payload.reason)
+        return made
+
+    try:
+        made, replayed = notebook_steps.send(me, step_of(me, payload.step), target.pk, make)
+    except Invalid as error:
+        # The step's problems are the step's; the rest are the request's values'.
+        if any(k.split("/")[0] == "step" for k in error.errors):
+            raise _top_level(error.errors) from None
+        raise _invalid(error) from None
+    except requests.NoSuchService:
+        found = registry.types().get(payload.type)
+        label = (found.label_plural if found else "") or "requests"
+        raise Problem(404, requests.not_a_service(target, label)) from None
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
+    except Refused as refused:
+        raise Problem(409, str(refused), code="refused") from None
+    entity = Entity.objects.select_related("created_by").get(pk=made.pk)
+    out = {**_one(me, entity, response), "reused": replayed, "registered": False}
+    response["Location"] = f"/api/v1/entities/{entity.pk}"
+    return Status(200 if replayed else 201, out)
+
+
+def _top_level(errors: dict[str, list[str]]) -> Problem:
+    return Problem(
+        422,
+        "Some values are invalid.",
+        errors=[{"pointer": f"#/{k}", "detail": " ".join(v)} for k, v in errors.items()],
+    )
 
 
 def _created(me: User, saved: services.Saved, response: HttpResponse) -> Any:  # noqa: ANN401

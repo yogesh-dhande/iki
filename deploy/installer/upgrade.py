@@ -47,12 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, cast
 
-try:
-    from . import backup, install, preflight
-except ImportError:  # Run as a script from the extracted package: install.py loads us.
-    install = sys.modules["iki_installer_install"]
-    preflight = sys.modules["iki_installer_preflight"]
-    backup = sys.modules["iki_installer_backup"]
+from . import backup, install, preflight
 
 InstallError = install.InstallError
 NAMESPACE = install.NAMESPACE

@@ -24,7 +24,8 @@ from iki_spec.model import (
     plugin_from_dict,
 )
 from iki_spec.naming import ENTITY
-from iki_spec.validate import RESERVED_FIELD_NAMES, check_compiled_rules, pattern_problems
+from iki_spec.validate import RESERVED_FIELD_NAMES, check_compiled_rules
+from iki_spec.values import pattern_problems
 
 _PLUGIN = TypeAdapter(Plugin)
 

@@ -109,6 +109,7 @@ _NO_PRECONDITION = {
     ("put", "/api/v1/entities/{ref}/projects/{project_id}"),
     ("delete", "/api/v1/entities/{ref}/projects/{project_id}"),
     ("post", "/api/v1/entities/{ref}/receipts"),
+    ("post", "/api/v1/entities/{ref}/request/lines/state"),
     ("put", "/api/v1/entities/{ref}/watch"),
     ("post", "/api/v1/entries/{ref}/records"),
     ("post", "/api/v1/lists/{name}/options/{code}/move"),

@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Request
 label: Request
-schema_version: 3
+schema_version: 4
 hrid: { prefix: REQ }
 description: A project's specification of work to be done by another team.
 # Its deliverables are reviewed under the procedure its service chose, pinned on it as
@@ -35,11 +35,14 @@ fields:
     description: The physical material records supplied for this work.
   tubes:
     type: list
-    items: { type: ref, to: iki/inventory.Tube }
+    label: Tubes and boxes
+    items: { type: ref, to: [iki/inventory.Tube, iki/inventory.Box, iki/inventory.Rack] }
     max_items: 96
     description: >-
-      The tubes shipped with it. The service receives each against this list, and
-      tells whoever asked of any missing, extra, damaged or rejected.
+      The tubes shipped with it, alone or in a box or rack, which travels as one item.
+      The service receives each against this list, and tells whoever asked of any
+      missing, extra, damaged or rejected. Each tube a box or rack holds as it's sent is
+      a sample of its own on the request, at its position.
   needed_by:
     type: date
     label: Needed by

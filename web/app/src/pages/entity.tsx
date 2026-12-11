@@ -65,6 +65,7 @@ import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
+import { RequestLines, SentInCard } from "./request-lines";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
 import { EntityState, usePinned } from "./entity-state";
@@ -1215,6 +1216,9 @@ export function EntityOverview() {
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}
+          {type?.request?.materials?.length && sides?.submitted ? (
+            <RequestLines entity={entity} />
+          ) : null}
           {!entity.archived ? (
             <EntityState entity={entity} type={type} drawn={page.review_flow} />
           ) : null}
@@ -1341,6 +1345,7 @@ export function EntityOverview() {
           <LineageCard entity={entity} graph={page.lineage_preview} types={types} />
           <UsedByCard entryId={entity.id} first={overview.data?.used_by} />
           <MentionedInCard recordId={entity.id} first={overview.data?.mentioned_in} />
+          <SentInCard recordId={entity.id} first={overview.data?.sent_in} />
         </aside>
       </div>
     </>

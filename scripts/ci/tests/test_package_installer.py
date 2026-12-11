@@ -1,6 +1,8 @@
 """Check that release packaging binds the chart, manifest and installer together."""
 
 import json
+import subprocess
+import sys
 import tarfile
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -95,6 +97,18 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         now=RELEASE_TIME,
     )
     assert archive.read_bytes() == original
+
+    with tarfile.open(archive) as tar:
+        tar.extractall(tmp_path, filter="data")
+    command = tmp_path / "iki-installer-0.1.0" / "install.py"
+    shown = subprocess.run(  # noqa: S603 - the built installer, with fixed arguments
+        [sys.executable, "-IB", str(command), "backup", "configure", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert "--recovery-kit-out" in shown.stdout
 
 
 def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:

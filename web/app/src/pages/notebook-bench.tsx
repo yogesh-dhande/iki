@@ -1,12 +1,14 @@
 /**
- * Bench work done from a notebook entry's step (ADR 0335, 62w): stock drawn for the step and
- * the analysis launched from it, each recorded once against the step even when it's sent
- * again after a timeout. Each step lists what it did, with who and when; its Editors draw
- * and run from the step's own menu.
+ * Bench work done from a notebook entry's step (ADR 0335, 62w): stock drawn for the step,
+ * the analysis launched from it and its samples sent to a service, each recorded once
+ * against the step even when it's sent again after a timeout. Each step lists what it did,
+ * with who and when, and where a request's samples are; its Editors work from the step's
+ * own menu.
  *
  * A draw is the record's ordinary draw, into the entry; a run is the project's ordinary run
- * form. Both send the step and a key chosen once for that piece of work, so a retry finds
- * the work already done rather than doing it again.
+ * form; a request is the project's ordinary new-record form, made and sent at once. Each
+ * sends the step and a key chosen once for that piece of work, so a retry finds the work
+ * already done rather than doing it again.
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
@@ -21,7 +23,7 @@ import { RecordPicker } from "../entity-inputs";
 import type { Picked } from "../entity-values";
 import type { DraftController } from "../notebook-draft";
 import { newRowId } from "../notebook-tables";
-import { RUN_STATUS } from "../status-words";
+import { REQUEST_LINE_STATE, RUN_STATUS } from "../status-words";
 import { ConfirmDialog, Loading } from "../ui";
 import { AmountDialog } from "./entity-amount";
 import { judgesDates } from "../calendar";
@@ -98,6 +100,15 @@ export function StepWorkProvider({
   );
 }
 
+type LineState = Schemas["RequestLineOut"]["state"];
+
+const UNREADABLE: Record<StepWork["kind"], string> = {
+  draw: "Drew stock",
+  run: "Started an analysis",
+  batch: "Started analyses",
+  request: "Sent samples on a request",
+};
+
 function when(value: string): string {
   return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
@@ -139,6 +150,23 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
       </li>
     );
   }
+  if (work.request) {
+    const sent = work.request;
+    const states = Object.entries(sent.counts)
+      .filter(([, n]) => n > 0)
+      .map(([state, n]) => `${String(n)} ${REQUEST_LINE_STATE[state as LineState].toLowerCase()}`);
+    return (
+      <li>
+        Sent{" "}
+        <Link to="/entities/$ref/" params={{ ref: sent.hrid }}>
+          {sent.hrid}
+        </Link>{" "}
+        to {sent.service.name}
+        {states.length ? `: ${states.join(", ")}` : ""}
+        {stamp}
+      </li>
+    );
+  }
   if (work.batch) {
     return (
       <li>
@@ -152,7 +180,7 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
   }
   return (
     <li>
-      {work.kind === "draw" ? "Drew stock" : "Started an analysis"} you can’t read{stamp}
+      {UNREADABLE[work.kind]} you can’t read{stamp}
     </li>
   );
 }
@@ -199,6 +227,10 @@ function BenchMenu({
   const navigate = useNavigate();
   const [drawing, setDrawing] = useState(false);
   const project = bench.entity.owner_project;
+  // Requests that send samples: with one, its form; with several, a choice first.
+  const sending = bench.types.filter(
+    (t) => !t.abstract && !t.detached && Boolean(t.request?.materials?.length),
+  );
   return (
     <>
       <MenuTrigger>
@@ -221,6 +253,19 @@ function BenchMenu({
                   search: { entry: bench.entity.hrid, step: blockId, stepKey: newRowId() },
                 });
               }
+              if (key === "send" && project) {
+                const only = sending.length === 1 ? sending[0]?.name : undefined;
+                void navigate({
+                  to: "/projects/$slug/entities/new/",
+                  params: { slug: project.slug },
+                  search: {
+                    ...(only ? { type: only } : {}),
+                    entry: bench.entity.hrid,
+                    step: blockId,
+                    stepKey: newRowId(),
+                  },
+                });
+              }
             }}
           >
             <MenuItem id="draw" className="menu-item">
@@ -229,6 +274,11 @@ function BenchMenu({
             <MenuItem id="run" className="menu-item">
               Run an analysis…
             </MenuItem>
+            {sending.length ? (
+              <MenuItem id="send" className="menu-item">
+                Send samples to a service…
+              </MenuItem>
+            ) : null}
           </Menu>
         </Popover>
       </MenuTrigger>

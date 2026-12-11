@@ -10824,6 +10824,28 @@ a.amendment-pill {
 }
 
 /* What a step did at the bench (ADR 0335): stock drawn and analyses started, each once. */
+/* A request's samples, each on its line (ADR 0335). */
+/* A sample's box: a whole touch target, however tight the rows. */
+.request-lines .line-pick {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+
+.request-lines .line-reason {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.line-state-rejected,
+.line-state-failed {
+  color: var(--error);
+}
+.line-state-released {
+  font-weight: 600;
+}
+
 .nb-step-work {
   display: flex;
   flex-direction: column;

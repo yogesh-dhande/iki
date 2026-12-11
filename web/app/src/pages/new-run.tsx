@@ -15,7 +15,6 @@ import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } 
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import {
-  entityQuery,
   inSentence,
   recordQuery,
   typeLabel,
@@ -61,6 +60,7 @@ import {
 } from "../ui";
 import { useProject } from "../project";
 import { listed } from "../requests";
+import { fromStep, StepNote, type FromStep } from "./step-note";
 import { outputReviewQuery, type OutputReviewBlocker } from "../starters";
 
 const AND = new Intl.ListFormat("en", { type: "conjunction" });
@@ -163,11 +163,7 @@ export function NewRun() {
       chosen={search.action}
       fileId={search.file}
       fileParam={search.fileParam}
-      step={
-        search.entry && search.step && search.stepKey
-          ? { entry: search.entry, blockId: search.step, key: search.stepKey }
-          : undefined
-      }
+      step={fromStep(search)}
     />
   );
 }
@@ -234,7 +230,12 @@ function Chooser({
         In {project.name}: entities it makes belong to {project.name}, and the run is recorded with
         who started it, and why.
       </p>
-      {step ? <StepNote step={step} /> : null}
+      {step ? (
+        <StepNote step={step}>
+          The run is recorded against that step once, even if you press Start again after a timeout.
+          It runs in the entry’s project.
+        </StepNote>
+      ) : null}
       {missing.length ? (
         <div className="alert alert-warning" role="alert">
           <p>
@@ -333,38 +334,6 @@ function Chooser({
         </div>
       )}
     </section>
-  );
-}
-
-/** A notebook entry's step a run is launched from (ADR 0335), from the run form's address. */
-interface FromStep {
-  entry: string;
-  blockId: string;
-  key: string;
-}
-
-/** Which step of which entry the run is for: it's recorded against that step, once. */
-function StepNote({ step }: { step: FromStep }) {
-  const entry = useQuery(entityQuery(step.entry)).data;
-  const body = (entry?.values["body"] ?? []) as {
-    kind: string;
-    block_id?: string;
-    instruction?: string;
-  }[];
-  const instruction = body.find(
-    (b) => b.kind === "step" && b.block_id === step.blockId,
-  )?.instruction;
-  return (
-    <div className="alert alert-info" role="note">
-      <p>
-        For {instruction ? <>the step “{instruction}” in </> : "a step of "}
-        <Link to="/entities/$ref/" params={{ ref: step.entry }}>
-          {step.entry}
-        </Link>
-        . The run is recorded against that step once, even if you press Start again after a timeout.
-        It runs in the entry’s project.
-      </p>
-    </div>
   );
 }
 

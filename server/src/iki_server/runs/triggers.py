@@ -63,7 +63,7 @@ from iki_server.runs.models import (
 )
 from iki_spec import cron
 from iki_spec.model import Action, Trigger
-from iki_spec.workflows import literal
+from iki_spec.values import literal
 
 __all__ = [
     "disable",

@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ("iki_audit", "0006_via_calculation"),
         ("iki_bundles", "0011_imported_events"),
-        ("iki_entities", "0053_notebook_step_work"),
+        ("iki_entities", "0055_step_work_requests"),
     ]
 
     operations = [

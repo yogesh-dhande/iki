@@ -64,7 +64,9 @@ import {
   Button,
   buttonClass,
   ConfirmDialog,
+  Loading,
   PageHeader,
+  RadioField,
   RelativeTime,
   SelectField,
   TextField,
@@ -73,7 +75,16 @@ import {
 } from "../ui";
 import { APP_TYPE } from "../apps";
 import { createdMessage } from "../registries";
-import { fieldLabels, isServiceField, listed, writableFields } from "../requests";
+import {
+  fieldLabels,
+  isServiceField,
+  listed,
+  notReady,
+  servicesQuery,
+  writableFields,
+  type Service,
+} from "../requests";
+import { fromStep, StepNote, type FromStep } from "./step-note";
 import { useRevisioned, type IfMatch } from "../revisioned";
 import { actionsQuery } from "../runs";
 
@@ -428,37 +439,48 @@ function notesFor(
 
 // --- New ---------------------------------------------------------------------------
 
+/** The types a new record may be: from a notebook step, only requests that send samples. */
+function creatableTypes(types: EntityType[], step: FromStep | undefined): EntityType[] {
+  return types.filter(
+    (t) => !t.abstract && !t.detached && (!step || Boolean(t.request?.materials?.length)),
+  );
+}
+
 export function NewEntity() {
   const project = useProject();
   const types = useSuspenseQuery(typesQuery).data;
-  const { type: name } = useSearch({ from: "/projects/$slug/entities/new" });
-  const type = types.find((t) => t.name === name && !t.abstract && !t.detached);
+  const search = useSearch({ from: "/projects/$slug/entities/new" });
+  const step = fromStep(search);
+  const type = creatableTypes(types, step).find((t) => t.name === search.type);
   usePageTitle(`New ${type ? inSentence(type.label) : "entity"} · ${project.name}`);
-  if (!type) return <ChooseType />;
+  if (!type) return <ChooseType step={step} />;
   // A new form for each type: drafts don't carry between types.
-  return <NewEntityForm key={type.name} type={type} types={types} />;
+  return <NewEntityForm key={type.name} type={type} types={types} step={step} />;
 }
 
-function ChooseType() {
+function ChooseType({ step }: { step: FromStep | undefined }) {
   const project = useProject();
   const types = useSuspenseQuery(typesQuery).data;
   const navigate = useNavigate({ from: "/projects/$slug/entities/new" });
-  const creatable = types
-    .filter((t) => !t.abstract && !t.detached)
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const creatable = creatableTypes(types, step).sort((a, b) => a.label.localeCompare(b.label));
   const [choice, setChoice] = useState(creatable[0]?.name ?? "");
   return (
     <section className="card form-card" aria-labelledby="new-entity-title">
       <h2 className="section-title" id="new-entity-title">
-        New entity
+        {step ? "Send samples to a service" : "New entity"}
       </h2>
+      {step ? <StepNote step={step}>Choose the kind of request to send them on.</StepNote> : null}
       {creatable.length === 0 ? (
-        <p className="empty">No plugins with entity types are installed.</p>
+        <p className="empty">
+          {step
+            ? "No installed plugin has a request that sends samples to a service."
+            : "No plugins with entity types are installed."}
+        </p>
       ) : (
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void navigate({ search: { type: choice } });
+            void navigate({ search: (was) => ({ ...was, type: choice }) });
           }}
         >
           <SelectField
@@ -485,10 +507,21 @@ function ChooseType() {
   );
 }
 
-function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] }) {
+function NewEntityForm({
+  type,
+  types,
+  step,
+}: {
+  type: EntityType;
+  types: EntityType[];
+  /** The notebook step it's sent from (ADR 0335): it's made and sent to a service at once. */
+  step: FromStep | undefined;
+}) {
   const project = useProject();
   const navigate = useNavigate();
   const { say } = useMessages();
+  const services = useQuery({ ...servicesQuery(project.id, type.name), enabled: Boolean(step) });
+  const [serviceId, setServiceId] = useState("");
   const [drafts, setDrafts] = useState<Drafts>(() =>
     Object.fromEntries(formFields(type).map((f) => [f.name, initialDraft(f, type)])),
   );
@@ -502,7 +535,11 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
 
   // What's sent is passed in, as the person pressed it: never read from a render after.
   const create = useApiMutation(
-    async (sent: { values: Record<string, unknown>; holdReason: string | null }) =>
+    async (sent: {
+      values: Record<string, unknown>;
+      holdReason: string | null;
+      sendTo: string | null;
+    }) =>
       unwrap(
         await iki.POST("/api/v1/entities", {
           body: {
@@ -511,10 +548,21 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
             values: sent.values,
             reason: reason.trim(),
             ...(sent.holdReason !== null ? { hold_reason: sent.holdReason } : {}),
+            ...(step && sent.sendTo !== null
+              ? {
+                  step: { entry: step.entry, block_id: step.blockId, idempotency_key: step.key },
+                  send_to: sent.sendTo,
+                }
+              : {}),
           },
         }),
       ),
   );
+  const ready = services.data?.filter((s) => s.available) ?? [];
+  // One service ready to take it is chosen for them.
+  const service =
+    services.data?.find((s) => s.available && s.project.id === serviceId) ??
+    (ready.length === 1 ? ready[0] : undefined);
   const hold = needsHold(found);
   const form = useForm(formError(create.error), create.isPending);
   const said = breakMessages(
@@ -527,7 +575,8 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
   // Its importers (ADR 0052), to fill it in from a file; and, for a reference its identity
   // is, the importers of the record it names, to import that from a file in place.
   const actions = useQuery(actionsQuery).data;
-  const own = actions ? importersOf(actions, types, [type.name]) : [];
+  // Sent from a step, it's typed in: an import makes records of its own.
+  const own = actions && !step ? importersOf(actions, types, [type.name]) : [];
   const [fill, setFill] = useState<FillChoice>("type");
   const importing = fill === "import" && own.length > 0;
   const after: Record<string, ReactNode> = {};
@@ -570,10 +619,13 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
 
   function send() {
     if (uploads.waiting) return;
-    if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...invalid })) return;
+    const unsent: Record<string, string> =
+      step && !service ? { send_to: "Choose the service to send it to." } : {};
+    if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...invalid, ...unsent })) return;
     const values = given;
+    const to = step && service ? service.project : null;
     create.mutate(
-      { values, holdReason: hold ? holdReason.trim() : null },
+      { values, holdReason: hold ? holdReason.trim() : null, sendTo: to?.id ?? null },
       {
         onError: (error) => {
           held.answered(error, values);
@@ -584,7 +636,7 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
             params: { ref: made.hrid },
             search: recordSearch(made, project.slug),
           }).then(() => {
-            say(createdMessage(made, project));
+            say(to ? `Sent ${made.hrid} to ${to.name}.` : createdMessage(made, project));
           });
         },
       },
@@ -596,8 +648,14 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
       <section className="card form-card" aria-labelledby="new-entity-title">
         {/* Under the project's heading and tabs, as its other pages are. */}
         <h2 className="section-title" id="new-entity-title">
-          New {label}
+          {step ? `Send samples to a service: new ${label}` : `New ${label}`}
         </h2>
+        {step ? (
+          <StepNote step={step}>
+            The {label} is made in {project.name} and sent at once, and it’s recorded against that
+            step once, even if you press Send again after a timeout.
+          </StepNote>
+        ) : null}
         <p>
           {registers
             ? `Registered in the ${project.registry.name} registry, with one ID wherever it’s used. ${project.name}’s record of it is its own: its members can read it, and its Editors can change it.`
@@ -627,7 +685,10 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
                 after={after}
                 others={
                   type.request
-                    ? [otherSide(type), "Once it’s made, send it to a service from its page."]
+                    ? [
+                        otherSide(type),
+                        step ? null : "Once it’s made, send it to a service from its page.",
+                      ]
                         .filter(Boolean)
                         .join(" ")
                     : null
@@ -652,17 +713,30 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
                   asked={held.fromIki}
                 />
               ) : null}
+              {step ? (
+                <SendTo
+                  services={services.data}
+                  failed={Boolean(services.error)}
+                  chosen={service?.project.id ?? ""}
+                  onChange={setServiceId}
+                  error={form.errors["send_to"]}
+                />
+              ) : null}
               <Reason value={reason} onChange={setReason} error={form.errors["reason"]} />
               <div className="actions">
                 <Button
                   type="submit"
                   variant="primary"
                   busy={create.isPending}
-                  busyText="Creating…"
+                  busyText={step ? "Sending…" : "Creating…"}
                   disabled={uploads.waiting}
                   describedBy={uploads.describedBy}
                 >
-                  Create {label}
+                  {step
+                    ? service
+                      ? `Send to ${service.project.name}`
+                      : "Send"
+                    : `Create ${label}`}
                 </Button>
                 {cancel}
               </div>
@@ -675,6 +749,52 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
         <AppPreview type={type} types={types} drafts={drafts} project={project} />
       ) : null}
     </>
+  );
+}
+
+/** The service a request made from a step goes to: one not ready yet is shown, never
+ * offered. */
+function SendTo({
+  services,
+  failed,
+  chosen,
+  onChange,
+  error,
+}: {
+  services: Service[] | undefined;
+  failed: boolean;
+  chosen: string;
+  onChange: (id: string) => void;
+  error: string | undefined;
+}) {
+  if (failed)
+    return <p className="field-error">The services couldn’t be read. Reload to try again.</p>;
+  if (!services) return <Loading label="Reading the services…" />;
+  if (!services.length)
+    return (
+      <p className="field-error">
+        No service takes these from this project yet. A service’s Admins choose what it takes, in
+        its settings.
+      </p>
+    );
+  return (
+    <RadioField
+      label="Service"
+      value={chosen}
+      onChange={onChange}
+      options={services.map((s) => {
+        const about = s.available
+          ? s.description
+          : `not ready yet. ${notReady(s)}${s.description ? ` ${s.description}` : ""}`;
+        return {
+          value: s.project.id,
+          label: s.project.name,
+          disabled: !s.available,
+          ...(about ? { description: about } : {}),
+        };
+      })}
+      error={error}
+    />
   );
 }
 

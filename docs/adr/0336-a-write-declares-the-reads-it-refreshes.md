@@ -25,7 +25,8 @@ The app's API client refreshes those reads when a write succeeds, whoever made i
 page, a dialog or a helper. A mutation (`useApiMutation`) waits for them before its
 `onSuccess`, so a "Saved" message shows beside what was saved. A write that fails
 refreshes nothing. The client loads the map with the first write rather than with the
-app, since its keys come from modules only pages load.
+app. The map gets its query keys from domain modules, so the first write can
+load those keys without loading pages.
 
 What the app watches end (a run, a batch, an import applied, a spreadsheet's rows
 written, files checked) is declared beside it, in `REFRESHED_WHEN`
