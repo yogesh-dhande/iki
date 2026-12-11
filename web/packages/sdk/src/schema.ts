@@ -12675,6 +12675,19 @@ export interface components {
             capacity?: components["schemas"]["CapacityMeasurement"] | null;
             source: components["schemas"]["UpgradeBuild"];
         };
+        /** DesktopSoftwareOut */
+        DesktopSoftwareOut: {
+            /**
+             * Noun
+             * @description The file as a noun phrase, if the format provides one.
+             */
+            noun: string | null;
+            /**
+             * Software
+             * @description Desktop software a lab uses to open the file.
+             */
+            software: string;
+        };
         /** DifferenceOut */
         DifferenceOut: {
             /**
@@ -17053,6 +17066,7 @@ export interface components {
              * @description The canonical media type followed by its aliases.
              */
             media_types: string[];
+            opens_in: components["schemas"]["DesktopSoftwareOut"] | null;
             /**
              * Parsers
              * @description Installed actions whose file inputs accept the format.
