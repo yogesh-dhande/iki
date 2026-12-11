@@ -36,7 +36,6 @@ import {
   revisionQuery,
   typeLabel,
   typesQuery,
-  lineageOf,
   type Entity,
   type EntityType,
   type FieldDef,
@@ -105,10 +104,6 @@ import { refreshFor } from "../refreshed-when";
 
 // Loaded with the records that have them, not with every record's page: quietly, if the page
 // is left while they load (lazy-part.tsx).
-const EntityGel = lazyPart(
-  () => import("./entity-gel").then((m) => m.default),
-  "The virtual gel couldn’t load.",
-);
 const NotebookEntryPanel = lazyPart(
   () => import("./notebook-entry").then((m) => m.default),
   "The entry couldn’t load.",
@@ -1178,12 +1173,6 @@ export function EntityOverview() {
     focusFeatureRow,
   );
   const features = map ?? (editor.editable && type ? miniMapOf(entity, type, true) : null);
-  const lineage = lineageOf(entity.type, types);
-  const gel = lineage.includes("iki/plasmid.Assembly")
-    ? "assembly"
-    : lineage.includes("iki/plasmid.Plasmid")
-      ? "plasmid"
-      : null;
   return (
     <>
       <div className="record-body">
@@ -1269,11 +1258,6 @@ export function EntityOverview() {
                 map={map}
               />
             </section>
-          ) : null}
-          {gel ? (
-            <Suspense fallback={<Loading label="Loading virtual gel…" />}>
-              <EntityGel key={entity.id} entity={entity} kind={gel} />
-            </Suspense>
           ) : null}
           <section className="card record-section" aria-labelledby="values-title">
             <div className="section-head">
