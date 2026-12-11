@@ -77,6 +77,10 @@ CARRIED: dict[str, str] = {
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
+    "iki_storage.Reconciliation": "reconciliations.ndjson: each count of a container, as it "
+    "stands, with every observation (ADR 0180)",
+    "iki_storage.ReconciliationLine": "reconciliations.ndjson: what each count found and decided",
+    "iki_reviews.Assignment": "assignments.ndjson: who is to sign each review stage, by when",
 }
 
 #: What a member carries that has no key to what a project's work hangs off, so the
@@ -144,6 +148,9 @@ DEPLOYMENT: dict[str, str] = {
     "iki_bundles.ImportPerson": "with its import",
     "iki_bundles.ImportedEvent": "with its import: the source's events as it kept them; a later "
     "bundle of the records carries them in audit.ndjson, naming where they happened",
+    "iki_signatures.Signing": "a sign-in at this deployment's identity provider, bound to a "
+    "browser session here (ADR 0124): a finished one's signature goes in signatures.ndjson, and "
+    "the audit log says what happened to the rest",
 }
 
 NOT_YET: dict[str, str] = {
@@ -156,13 +163,9 @@ NOT_YET: dict[str, str] = {
     "iki_storage.Receipt": "receipts",
     "iki_storage.ReceiptLine": "with its receipt",
     "iki_storage.ObservationEvent": "with its receipt",
-    "iki_storage.Reconciliation": "reconciliations",
-    "iki_storage.ReconciliationLine": "with its reconciliation",
     "iki_entities.NotebookCapture": "notebook captures",
     "iki_entities.NotebookCaptureRow": "with its capture",
     "iki_entities.NotebookStepWork": "notebook step work (ADR 0335)",
-    "iki_signatures.Signing": "a signing in progress (ADR 0124)",
-    "iki_reviews.Assignment": "review assignments in progress",
     "iki_searches.SavedSearch": "saved searches",
     "iki_entities.ProjectDashboard": "the project's dashboard (ADR 0090)",
     "iki_entities.AppDraft": "app drafts (ADR 0090)",

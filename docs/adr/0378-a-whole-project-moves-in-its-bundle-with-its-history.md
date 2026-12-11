@@ -92,7 +92,8 @@ author is.
     - each entity's place;
     - every storage event, with from and to, custodians, the handover and
       its confirmation.
-  - Receipts and reconciliations aren't carried yet (see the inventory).
+  - A container's counts go in `reconciliations.ndjson` (below); receipts
+    aren't carried yet (see the inventory).
 - **`folders.ndjson`, the project's folder tree,** or, for picked
   records, the folders holding them with their ancestors. Each folder's
   ID, parent, name and position, and the entities placed in it.
@@ -220,7 +221,7 @@ foreign key to an entity, revision, run or project is classified in
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
   ledgers, folders, procedures and choices, notebook edits and
-  snapshots;
+  snapshots, review assignments, container counts;
 - **rebuilt on import** from what is carried: search documents and
   values, unique and range values, graph edges, lineage indexes, rule
   breaches, holds and guard lapses, recalculations, and low-stock alerts
@@ -230,11 +231,11 @@ foreign key to an entity, revision, run or project is classified in
   - webhooks, budgets, quotas, Slurm accounts, cost records;
   - legal holds (the target's admins place their own);
   - uploads in progress, unfinished runs and their jobs, run artifacts;
+  - signings in progress (below);
   - run batches and workflows, which each run keeps as facts (ADR 0096);
 - **not carried yet, listed for a later slice**:
-  - service requests, receipts and reconciliations;
+  - service requests and receipts;
   - notebook captures and step work;
-  - signings and review assignments in progress;
   - saved searches, dashboards, app drafts;
   - project calculations and triggers;
   - collection rules and links;
@@ -246,6 +247,54 @@ foreign key to an entity, revision, run or project is classified in
 
   The content-addressed run snapshots have no key to any of these and are
   listed apart (`UNKEYED`).
+
+### Review assignments, counts, the trail and offline checks (part 3a-2)
+
+- **`assignments.ndjson`, who is to review each stage.** A line per record
+  with review assignments (ADR 0370): each assignment's ID, stage, reviewer,
+  who named them, when it's due, its version, whether it's active, why a
+  substitute is needed if one is, and the revision that completed it.
+  - It goes with its record. A record the import makes gets its assignments
+    as they were, people mapped as every author is. For a record here
+    already, a stage with no assignment here gets the bundle's; one with an
+    assignment here keeps it, and the plan counts those that differ. The
+    routing is the target's to change once the record is here, and the
+    source's changes to it are in `audit.ndjson`. A record in conflict
+    brings none.
+  - Each assignment's stage must be one of its record's pinned procedure,
+    which `procedures.ndjson` installs first, with the same digest. Applying
+    checks this once the records are written, and refuses an inconsistent
+    bundle rather than importing an assignment nobody can sign.
+  - Nothing is announced, and eligibility isn't worked out again. An imported
+    assignment is ready for its reviewer, but nobody is notified. A reviewer
+    who can't sign on the target is substituted as any reviewer who lost
+    eligibility is.
+- **`reconciliations.ndjson`, a container's counts (ADR 0180).** Each line
+  holds the count's status, note, who started, completed or cancelled it,
+  and when, and its operation. It also holds every line: what was recorded
+  in each position, what was scanned there, by whom, and what was decided.
+  Every observation goes too, oldest first, as recorded.
+  - The moves a completed count made are its records' storage events, in
+    `storage.ndjson`. Counts go with their container, and the records they
+    name are followed like a ledger's.
+  - The people an observation's snapshot names, as who scanned or decided,
+    are named as they are here, as a value naming a person is. The
+    observations' audit events go with a picked container too.
+  - The plan:
+    - a count that isn't here comes whole;
+    - one here as it is adds nothing;
+    - one still open here gets the rest when every observation here is where
+      the bundle's started: its count went on at the source;
+    - any other difference is a problem, since Iki never merges two counts.
+      An open count while the target counts the same container is a problem
+      too: a container is counted once at a time.
+- **Signings in progress stay with the deployment.** A signing (ADR 0124)
+  is a sign-in at the deployment's identity provider. It is bound to a
+  browser session there and expires in minutes. A finished one's signature
+  goes in `signatures.ndjson`. Its request and its failure are audit events
+  about the record, in `audit.ndjson`. A first signature's acknowledgment
+  belongs to the person, at the deployment where they signed. Nothing in a
+  signing is the lab's record beyond those.
 
 ## Consequences
 
