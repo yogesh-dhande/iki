@@ -275,6 +275,8 @@ export const REFRESHES = {
   // Runs and workflows
   "POST /api/v1/actions/{name}/runs": () => [RUNS],
   "POST /api/v1/actions/{name}/runs/batch": () => [RUNS],
+  // A read sent as a POST: the launch checks' preview queues nothing.
+  "POST /api/v1/actions/{name}/runs/check": NOTHING,
   "POST /api/v1/batches/{ref}/cancel": () => [RUNS],
   "POST /api/v1/runs/{ref}/cancel": () => [RUNS],
   "POST /api/v1/runs/{ref}/reproduce": () => [RUNS],

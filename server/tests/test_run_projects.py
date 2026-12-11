@@ -11,7 +11,7 @@ from org_world import World
 from test_api_entities import api_as, create
 from test_run_imports import IMPORT, stored
 from test_run_results import done, output, weight
-from test_runs import launch, launch_each, protein, world
+from test_runs import COMPUTE, launch, launch_each, protein, world
 from test_workers import keep_connection, worker
 
 from iki_server.audit.models import AuditEvent
@@ -64,6 +64,15 @@ def test_an_input_from_another_project_is_refused_naming_it(world: World) -> Non
 def test_adding_them_to_the_project_links_them_audited_and_runs(world: World) -> None:
     editor = api_as(world, "editor")
     theirs = protein(editor, elsewhere(world), "src")
+
+    path = f"/actions/{COMPUTE}/runs/check"
+    request = {"project": str(world.project.pk), "inputs": {"protein": theirs["id"]}}
+    assert outside(editor.post(path, request))["entities"][0]["id"] == theirs["id"]
+    checked = editor.post(path, {**request, "add_to_project": True})
+    assert checked.status_code == 200, checked.content
+    assert not ActionRun.objects.exists()
+    assert not ProjectLink.objects.filter(entity_id=theirs["id"], project=world.project).exists()
+    assert not AuditEvent.objects.filter(action="entity.linked", project=world.project).exists()
 
     made = launch(editor, world.project, {"protein": theirs["id"]}, add_to_project=True)
 

@@ -23,6 +23,8 @@ if [[ $# -ne 1 ]]; then
   sed -n '8p' "$0" >&2
   exit 2
 fi
+roles_sql="$(dirname -- "${BASH_SOURCE[0]}")/../../sql/create-database-roles.sql"
+sql=$(<"$roles_sql")
 deployment=$1
 namespace=iki
 region=$(aws configure get region || true)
@@ -159,23 +161,8 @@ else
   fail "Signing in as the master failed (above)."
 fi
 
-# Created only if missing; the database handed to its owner, so migrations own the
-# schema; pgaudit's extension, for the logging the parameter group turns on.
-read -r -d '' sql <<'SQL' || true
-\set ON_ERROR_STOP on
-\getenv owner_password OWNER_PASSWORD
-\getenv app_password APP_PASSWORD
-SELECT format('CREATE ROLE iki LOGIN PASSWORD %L', :'owner_password')
-  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iki') \gexec
-SELECT format('CREATE ROLE iki_app LOGIN PASSWORD %L', :'app_password')
-  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iki_app') \gexec
-GRANT iki TO CURRENT_USER;
-ALTER DATABASE iki OWNER TO iki;
-REVOKE iki FROM CURRENT_USER;
-CREATE EXTENSION IF NOT EXISTS pgaudit;
-SELECT rolname, rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname IN ('iki', 'iki_app');
-SELECT pg_has_role(current_user, 'rds_iam', 'member') AS master_signs_in_with_iam_only;
-SQL
+sql+="
+SELECT pg_has_role(current_user, 'rds_iam', 'member') AS master_signs_in_with_iam_only;"
 
 as_master "$(token)" "$sql" || {
   printf '%s\n' "$log" >&2

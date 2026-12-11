@@ -811,6 +811,12 @@ def test_a_fetch_failure_exposes_its_code_on_the_run_and_attempt(
         "errors": [],
     }
     assert result["error"] == attempts[0]["error"] == expected
+    # Tried again only when it may succeed, by whoever may start the run.
+    assert result["can"]["run_again"] is retryable
+    assert api_as(world, "viewer").get(f"/runs/{run['id']}").json()["can"]["run_again"] is False
+    again = launch(api, world.project, {"protein": run["inputs"][0]["entity"]}, reuse=False)
+    assert again.status_code == 201, again.content
+    assert again.json()["status"] == "queued"
 
 
 def test_interrupted_attempts_are_retried_then_give_up(world: World) -> None:

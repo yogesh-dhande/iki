@@ -54,7 +54,9 @@ checks:
       inputs.alignment[0].values.verdict in ["differs", "incomplete"]
     check: params.override_reason != null && size(params.override_reason.trim()) > 0
     param: override_reason
-    message: Give a reason to record a match over differing or incomplete evidence.
+    message: >-
+      The alignment reports “{{ inputs.alignment[0].values.verdict }}”.
+      Give a reason to record a match.
 effects:
   creates: [{ type: PlasmidVerification, cardinality: one, derived_from: [prep, alignment] }]
 runs_on: { tier: backend, environment: plasmid-tools }

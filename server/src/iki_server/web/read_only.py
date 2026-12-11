@@ -17,6 +17,7 @@ from iki_server.core import read_only, recovery_mode
 # need admission, including upload part signing and callbacks from outside APIs.
 _READ_POST = re.compile(
     r"/api/v1/(?:entities/search|components/.+/entities|helm/read|apps/check|"
+    r"actions/[^/]+/[^/]+/runs/check|"
     r"entity-exports|projects/[^/]+/(?:bundles|inspection-exports|sheet-edits/check)|"
     r"notebook-entries/[^/]+/(?:result-tables/check|working-tables/preview)|"
     r"storage/scan/resolve|storage/labels|deployment/preflight|"
