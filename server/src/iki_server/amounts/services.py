@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
+from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
@@ -344,10 +345,13 @@ def draw(
     reason: str = "",
     used_in: Entity | None = None,
     confirm: str | storage.Confirmation = "",
+    step: UUID | None = None,
 ) -> Movement:
     """Takes ``given`` from ``entity``'s amount: used up, in an assay or a reaction.
     ``used_in`` is what it went into (ADR 0180), which depends on it from then on; ``confirm``
-    the code scanned, for a type that asks for one before a draw."""
+    the code scanned, for a type that asks for one before a draw. ``step``: the block of the
+    notebook entry it went into that it was drawn for, which the entry's receipt names
+    (ADR 0335)."""
     if purpose not in DrawPurpose.values:
         raise Wrong({"purpose": ["Choose routine use or QA sampling."]})
     if used_in is not None and used_in.pk == entity.pk:
@@ -422,7 +426,7 @@ def draw(
             evaluation=evaluation,
         )
         if receipt and used_in is not None:
-            _receive_draw(user, used_in, receipt, movement, entity, source)
+            _receive_draw(user, used_in, receipt, movement, entity, source, step)
         return movement
 
 
@@ -433,6 +437,7 @@ def _receive_draw(
     movement: Movement,
     record: Entity,
     source: Entity | None,
+    step: UUID | None = None,
 ) -> None:
     """Append immutable facts from the debit to the destination's revision (ADR 0189).
     The destination and source records are locked until the entire draw commits."""
@@ -459,6 +464,8 @@ def _receive_draw(
         "at": movement.created_at.isoformat(),
         "by": str(user.pk),
     }
+    if step is not None:
+        entry["step"] = str(step)
     previous = services.current_values_of([destination])[destination.pk][field]
     if previous is not None and not isinstance(previous, list):
         raise Wrong({"used_in": ["Its material draw field must contain a list of receipts."]})

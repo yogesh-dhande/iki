@@ -429,6 +429,8 @@ const composedFixtures = [
   // Every record has a discussion, empty until a test says otherwise (ADR 0362).
   [/^\/api\/v1\/entities\/([^/]+)\/comment-threads$/, () => page([])],
   [/^\/api\/v1\/entities\/([^/]+)\/comment-audit$/, () => page([])],
+  // Nothing done at the bench from an entry's steps, until a test says otherwise (ADR 0335).
+  [/^\/api\/v1\/notebook-entries\/([^/]+)\/step-work$/, () => ({ ...page([]), refs: {} })],
 ] as const;
 
 export const serverFetch: typeof fetch = async (input, init) => {

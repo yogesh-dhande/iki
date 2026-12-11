@@ -4032,6 +4032,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notebook-entries/{ref}/step-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an entry's steps did
+         * @description Oldest first: the stock drawn for each step and the analyses launched from it, each
+         *     once, with who did it and when (ADR 0335). Readers of the entry read it.
+         */
+        get: operations["iki_server_api_notebook_steps_list_step_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/used-by": {
         parameters: {
             query?: never;
@@ -12652,6 +12673,8 @@ export interface components {
              * @default
              */
             reason: string;
+            /** @description The notebook entry's step it's drawn for (ADR 0335): the entry is what it's used in, so `used_in` is left out or names the entry. The draw is recorded against the step once per idempotency key: a retry with the same key answers with the draw already made, and draws nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
             /**
              * Used In
              * @description What it went into, by ID or HRID: a record in a project you edit, such as an analysis or an experiment, which depends on it from then on (ADR 0180).
@@ -19617,6 +19640,31 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * NotebookStepIn
+         * @description The step of a notebook entry this work is done from (ADR 0335). Iki records the work
+         *     against the step once per key: send the same key to retry the same work after a
+         *     timeout, and it's found rather than done again. A new piece of work needs a new key.
+         */
+        NotebookStepIn: {
+            /**
+             * Block Id
+             * Format: uuid
+             * @description The step block's ID in the entry's document.
+             */
+            block_id: string;
+            /**
+             * Entry
+             * @description The notebook entry, by ID or HRID.
+             */
+            entry: string;
+            /**
+             * Idempotency Key
+             * Format: uuid
+             * @description Chosen by the client for this piece of work, such as a random UUID.
+             */
+            idempotency_key: string;
         };
         /** NotebookTemplateChanges */
         NotebookTemplateChanges: {
@@ -27048,6 +27096,8 @@ export interface components {
              * @default true
              */
             reuse: boolean;
+            /** @description The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the batch already launched, and launches nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
         };
         /** RunBatchOut */
         RunBatchOut: {
@@ -27241,6 +27291,8 @@ export interface components {
              * @default true
              */
             reuse: boolean;
+            /** @description The notebook entry's step it's launched from (ADR 0335), in the entry's project. It's recorded against the step once per idempotency key: a retry with the same key answers with the run already launched, and launches nothing more. */
+            step?: components["schemas"]["NotebookStepIn"] | null;
         };
         /** RunInclusionOut */
         RunInclusionOut: {
@@ -30762,6 +30814,124 @@ export interface components {
          * @enum {string}
          */
         StepState: "waiting" | "awaiting_approval" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "declined";
+        /** StepWorkBatchOut */
+        StepWorkBatchOut: {
+            /** Action */
+            action: string;
+            /**
+             * Hrid
+             * @description Such as BAT-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Size
+             * @description How many runs it launched.
+             */
+            size: number;
+        };
+        /** StepWorkDrawOut */
+        StepWorkDrawOut: {
+            /**
+             * Amount
+             * @description How much, in `unit`.
+             */
+            amount: string;
+            /**
+             * Movement
+             * Format: uuid
+             * @description The draw in the record's ledger.
+             */
+            movement: string;
+            /** Purpose */
+            purpose: string | null;
+            /**
+             * Record
+             * @description What it was drawn from, or `unreadable` if you can't read it.
+             */
+            record: string | "unreadable";
+            /** Unit */
+            unit: string;
+            /**
+             * Unit Symbol
+             * @description `unit` as people write it, such as μL.
+             */
+            unit_symbol: string;
+        };
+        /** StepWorkOut */
+        StepWorkOut: {
+            /** @description The agent that did it for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            /** @description For a batch, if you can read its project. */
+            batch: components["schemas"]["StepWorkBatchOut"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** @description For a draw. */
+            draw: components["schemas"]["StepWorkDrawOut"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @description `draw`: stock drawn for the step; `run`: an analysis launched from it; `batch`: an analysis launched on each of several records.
+             * @enum {string}
+             */
+            kind: "draw" | "run" | "batch";
+            /** @description For a run, if you can read its project. */
+            run: components["schemas"]["StepWorkRunOut"] | null;
+            /**
+             * Step
+             * Format: uuid
+             * @description The step block's ID in the entry's document.
+             */
+            step: string;
+            /** @description Who did it. */
+            user: components["schemas"]["PersonRef"];
+            /** Via */
+            via: string;
+        };
+        /** StepWorkPage */
+        StepWorkPage: {
+            /** Items */
+            items: components["schemas"]["StepWorkOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /**
+             * Refs
+             * @description The records drawn from that you can read, by ID.
+             */
+            refs?: {
+                [key: string]: components["schemas"]["RefOut"];
+            };
+        };
+        /** StepWorkRunOut */
+        StepWorkRunOut: {
+            /** Action */
+            action: string;
+            /**
+             * Hrid
+             * @description Such as RUN-000123.
+             */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         /**
          * StockActions
          * @description Qualified action names for a catalogue's stock page shortcuts.
@@ -50830,6 +51000,83 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebook_steps_list_step_work: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepWorkPage"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */
