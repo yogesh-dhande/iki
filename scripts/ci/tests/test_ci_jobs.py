@@ -197,7 +197,7 @@ def test_publish_reuses_a_verified_signature_on_retry_and_rerun(
         "sign_if_needed"
     ]
     ref = "ghcr.io/example/worker@sha256:" + "a" * 64
-    identity = "https://github.com/example/lab/.github/workflows/publish.yml@refs/heads/main"
+    identity = "https://github.com/example/lab-tools/.github/workflows/publish.yml@refs/heads/main"
 
     def sign() -> subprocess.CompletedProcess[str]:
         return sign_if_needed(ref, identity)
