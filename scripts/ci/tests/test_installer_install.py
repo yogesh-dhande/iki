@@ -186,6 +186,8 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     assert env["IKI_FILES_SCAN_OVERSIZE_POLICY"] == "refuse"
     assert env["IKI_DB_SSLMODE"] == "verify-full"
     assert web["spec"]["replicas"] == 1
+    assert container["resources"]["requests"]["memory"] == "512Mi"
+    assert container["resources"]["limits"]["memory"] == "1Gi"
     ingress = next(d for d in docs if d["kind"] == "Ingress")
     assert ingress["spec"]["ingressClassName"] == "traefik"
     assert ingress["spec"]["tls"] == [{"hosts": ["iki.lab.example.org"], "secretName": "iki-tls"}]
