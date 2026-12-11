@@ -65,7 +65,14 @@ past that is dropped with a note in the log. A line like
 `::progress 0.4 Folding chain A` reports progress, as GitHub Actions'
 `::` commands do. A command that fails can say why with a line like
 `::error Record 3 has no bases`: the last one is the run's error, with how
-it exited (ADR 0052).
+it exited (ADR 0052). The action helper can add a structured suffix to
+that line, for example `[iki-service:outside_service_unavailable:PubChem]`.
+The worker forwards the reason with its exit status. When the command
+fails, the server records the suffix's code and service alongside the
+message in the run and attempt's error. It sets `retryable` to true for
+`outside_service_unavailable` and to false for `outside_record_not_found`.
+The API returns the failed run with those fields available to agents and
+the web app.
 
 **Files** go through object storage, never the API: the server hands out
 a short-lived link per file. Before the command starts, the worker

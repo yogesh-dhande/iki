@@ -40,9 +40,10 @@ PUBLISHED: dict[str, str] = {
     "1.0.0": "b5ea701aefea2428197c2c1ff4451eaa9cb2bea6996926bcaee8815e3defcc9a",
     "1.1.0": "22540a0dd83f25229e55942aa4c3fd87eb6a388664e4dd92db1a57842ab832cc",
     "1.2.0": "3425c3b4040184e87dc34218c61cb5814fc8da0a9770de82abbdeb483218d486",
+    "1.3.0": "729fcc06f8783a07907e63b5ede67eef19b754b0448eb8acfdd350df76702fdd",
 }
 #: The version :data:`SOURCE` is.
-CURRENT = "1.2.0"
+CURRENT = "1.3.0"
 #: Directories a plugin's copy is never looked for in: tools' and packages' own.
 _SKIPPED = {"node_modules", "__pycache__", "web"}
 
