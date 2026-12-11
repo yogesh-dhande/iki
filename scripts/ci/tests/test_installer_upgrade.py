@@ -9,11 +9,13 @@ moving from Iki 0.4.2 to 0.5.0.
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
 import io
 import json
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -38,9 +40,11 @@ POINT: dict[str, Any] = {
     "restorable_at": "2026-12-06T22:15:04Z",
     "marker": MARKER,
     "marker_at": "2026-12-06T22:15:01.204+00:00",
-    "database": {"snapshot": "5d0a6c0e", "bytes": 41_000_000},
+    "database": {"snapshot": "5d0a6c0e", "bytes": 41_000_000, "major": "17"},
 }
 EVIDENCE = {"marker": MARKER, "signature": "e" * 64}
+OWNER_URI = "postgresql://iki_owner:s3cret@pg.kinase-lab.example.org:5432/iki_kinase"
+APP_URI = "postgresql://iki_runtime:s3cret@pg.kinase-lab.example.org:5432/iki_kinase"
 OPERATOR = "priya"
 
 
@@ -184,6 +188,8 @@ class Points:
         self.kept: list[bool] = []
         self.tested = 0
         self.test_result = "passed"
+        #: The database clients each step asked for: its major and rollback target.
+        self.clients: list[dict[str, str | None]] = []
         self.last_run = {"result": "ok", "point": {"id": POINT["id"]}}
 
     def run_backup(self, *, upgrade: bool = False) -> dict[str, Any]:
@@ -205,6 +211,21 @@ class Points:
 
     def database_pod(self) -> str:
         return "iki-db-1"
+
+    #: The machine's commands, which the database's run through.
+    run: Any = None
+    external = False
+
+    @contextlib.contextmanager
+    def database(self, **chosen: str | None) -> Iterator[backup.Database]:
+        self.clients.append(chosen)
+        yield backup.Database(self, "iki-db-1", "postgres", external=self.external)  # type: ignore[arg-type]
+
+    def database_uris(self) -> dict[str, install.DatabaseURI]:
+        return {
+            what: install.database_uri(uri, what)
+            for what, uri in (("migrator", OWNER_URI), ("app", APP_URI))
+        }
 
     configuration = object()
 
@@ -246,6 +267,7 @@ class Machine:
              "occurred_at": "2026-12-06T22:31:00+00:00", "actor_label": "", "data": {}},
         ]  # fmt: skip
         self.readiness: list[str] = []
+        self.points.run = self.host
         monkeypatch.setattr(upgrade.Upgrade, "backups", lambda subject, **_: self.points)
         monkeypatch.setattr(upgrade.Upgrade, "installer", lambda subject, *_: self.installer())
         monkeypatch.setenv("SUDO_USER", OPERATOR)
@@ -336,9 +358,9 @@ class Machine:
         self.piped.append((list(producer), list(consumer)))
         return b""
 
-    def subject(self, out: io.StringIO | None = None) -> upgrade.Upgrade:
+    def subject(self, out: io.StringIO | None = None, **options: Any) -> upgrade.Upgrade:
         return upgrade.Upgrade(
-            argparse.Namespace(ca_file=None),
+            argparse.Namespace(ca_file=None, **options),
             package=self.package,
             paths=self.paths,
             runner=self.host,
@@ -458,17 +480,155 @@ def test_the_installed_release_is_already_current_and_an_earlier_one_is_refused(
     refused(machine, "Iki never moves back to an earlier release: to return to one, restore")
 
 
-def test_an_external_database_or_missing_backups_are_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_missing_backups_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     machine = Machine(tmp_path, monkeypatch)
     state = machine.state()
     state.backup = None
     state.save(machine.paths.state)
     refused(machine, "Backups aren't configured, so the upgrade has no recovery point")
+
+
+# --- An external PostgreSQL -------------------------------------------------------------------
+
+PREFLIGHT_URI = "postgresql://iki_check:s3cret@pg.kinase-lab.example.org:5432/iki_kinase"
+TARGET: dict[str, Any] = {"rollback_database": "iki_rollback", "database_free_gib": 120}
+
+
+def b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def external_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
+    """The same lab's Iki on the institute's PostgreSQL, whose operator made an empty
+    iki_rollback beside Iki's iki_kinase."""
+    machine = Machine(tmp_path, monkeypatch)
+    state = machine.state()
     state.settings["database"] = "external"
     state.save(machine.paths.state)
-    refused(machine, "external PostgreSQL, whose recovery points are its operator's")
+    machine.points.external = True
+    host = machine.host
+    host.on("get", "secret", install.PREFLIGHT_SECRET)(
+        json.dumps({"data": {"uri": b64(PREFLIGHT_URI)}})
+    )
+    host.on("stdin:pg_get_userbyid")("t\n0\n")
+    host.on("stdin:relname = 'iki_audit_event'")("0\n")
+    return machine
+
+
+def external_refused(machine: Machine, message: str, **options: Any) -> None:
+    with pytest.raises(upgrade.RefusedError, match=message):
+        machine.subject(**options).run_command()
+    assert not machine.host.ran("read_only_mode") and not machine.host.ran("helm", "upgrade")
+    assert not machine.points.taken and machine.state().upgrade is None
+
+
+def test_an_external_database_needs_an_empty_rollback_database_and_its_free_space(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    for options in ({}, {"rollback_database": "iki_rollback"}, {"database_free_gib": 120}):
+        external_refused(machine, "CREATE DATABASE iki_rollback OWNER iki_owner", **options)
+    external_refused(machine, "other than Iki's iki_kinase",
+                     **TARGET | {"rollback_database": "iki_kinase"})  # fmt: skip
+    external_refused(machine, "other than Iki's", **TARGET | {"rollback_database": "Iki-Back"})
+    machine.host.on("stdin:pg_get_userbyid")("t\n12\n")
+    external_refused(machine, "must be empty and owned by iki_owner", **TARGET)
+    machine.host.on("stdin:pg_get_userbyid")("f\n0\n")
+    external_refused(machine, "must be empty and owned by iki_owner", **TARGET)
+    machine.host.on("stdin:pg_get_userbyid")((2, 'database "iki_rollback" does not exist'))
+    external_refused(machine, "The rollback database iki_rollback can.t be used", **TARGET)
+    # The check reached the operator's database as Iki's schema owner, and let Iki's app
+    # role connect to it.
+    check = machine.host.ran("stdin:pg_get_userbyid")[0]
+    assert 'exec "$@" --dbname="$IKI_DB_TARGET"' in check
+    assert {"target=iki_rollback", "app=iki_runtime"} <= set(check)
+    assert {"target": "iki_rollback"} in machine.points.clients
+
+
+def test_a_bundled_database_takes_no_external_options(machine: Machine) -> None:
+    for name, value in TARGET.items():
+        external_refused(machine, "are for an external PostgreSQL", **{name: value})
+
+
+def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_space(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    assert machine.subject(**TARGET).run_command() == 0
+    request = json.loads(machine.host.stdin[machine.host.index("deployment_preflight")] or b"")
+    assert request["capacity"]["available_bytes"] == 120 * preflight.GIB
+    assert request["capacity"]["extra_required_bytes"] == 41_000_000
+    assert "120 GiB free on the database server, as" in request["capacity"]["evidence"]
+    # The installer makes no role on the institute's server: the operator's is used.
+    assert not machine.host.ran("ALTER ROLE") and not machine.host.ran("cluster.postgresql.cnpg.io")
+    record = machine.state().upgrades[-1]
+    assert record["result"] == "upgraded"
+    assert not machine.host.ran("apply", "iki-db-runtime")
+
+
+def test_a_failed_external_upgrade_restores_into_the_operators_database_and_moves_iki_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    machine.host.on("helm", "upgrade")((1, "pre-upgrade hooks failed: job iki-migrate failed"))
+    out = io.StringIO()
+    with pytest.raises(upgrade.RolledBackError) as rolled:
+        machine.subject(out, **TARGET).run_command()
+    host = machine.host
+    [(producer, consumer)] = machine.piped
+    assert producer[:3] == ["restic", "dump", "5d0a6c0e"]
+    assert consumer[-5:] == ['exec "$@" --dbname="$IKI_DB_TARGET"', "sh", "pg_restore",
+                             "--exit-on-error", "--single-transaction"]  # fmt: skip
+    moved = {
+        found["metadata"]["name"]: base64.b64decode(found["data"]["uri"]).decode()
+        for found in (
+            json.loads(stdin or b"")
+            for command, stdin in zip(host.calls, host.stdin, strict=True)
+            if "apply" in command
+        )
+    }
+    assert moved == {
+        "iki-db-runtime": APP_URI.replace("/iki_kinase", "/iki_rollback"),
+        "iki-db-migrator": OWNER_URI.replace("/iki_kinase", "/iki_rollback"),
+        install.PREFLIGHT_SECRET: PREFLIGHT_URI.replace("/iki_kinase", "/iki_rollback"),
+    }
+    order = [
+        host.index("scale", "--replicas=0"),
+        host.index("stdin:iki_audit_event"),
+        host.index("apply"),
+        host.index("helm", "rollback"),
+        host.index("check_restore"),
+    ]
+    assert order == sorted(order)
+    # Nothing on the institute's server is renamed or dropped: the failed database stays.
+    assert not host.ran("RENAME") and not host.ran("DROP DATABASE")
+    message = str(rolled.value)
+    assert "Iki now uses the database iki_rollback. iki_kinase is as the attempt left it" in message
+    receipt = json.loads(Path(machine.state().upgrades[-1]["receipt"]["path"]).read_bytes())
+    assert receipt["upgrade"]["rollback"] == {
+        "database": "restored", "into": "iki_rollback", "failed": "iki_kinase"
+    }  # fmt: skip
+    # Iki was down by then: the point's major chose the clients, the restore's too.
+    assert {"major": "17", "target": None} in machine.points.clients
+    assert {"major": "17", "target": "iki_rollback"} in machine.points.clients
+    # The point's restore test names iki_kinase, so it isn't told to iki_rollback: that
+    # database gets a point of its own, once Iki is open again, for the restore tests.
+    assert host.ran("record_backup") and not host.ran("record_restore_test")
+    assert machine.points.kept == [True, False]
+    assert "Taking the first recovery point of iki_rollback" in out.getvalue()
+
+
+def test_a_rollback_interrupted_after_its_restore_committed_doesnt_restore_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    machine.host.on("stdin:relname = 'iki_audit_event'")("1\n")
+    machine.host.on("stdin:recovery.point_prepared")("1\n")
+    machine.host.on("helm", "upgrade")((1, "pre-upgrade hooks failed"))
+    with pytest.raises(upgrade.RolledBackError):
+        machine.subject(**TARGET).run_command()
+    assert not machine.piped
+    assert len([c for c in machine.host.calls if "apply" in c]) == 3
 
 
 def test_a_release_changed_outside_the_installer_is_refused(machine: Machine) -> None:

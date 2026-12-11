@@ -165,6 +165,25 @@ def test_lock_refuses_an_image_tag_without_a_digest() -> None:
 
 
 @pytest.mark.parametrize(
+    ("previous", "message"),
+    [
+        ({"version": "16.10"}, "major before the bundled one"),
+        ({"image": "ghcr.io/cloudnative-pg/postgresql:17.10-standard-trixie@sha256:" + "0" * 64},
+         "previous PostgreSQL image at its version"),
+        ({"image": "ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie"},
+         "Pin installer images by OCI digest"),
+    ],
+)  # fmt: skip
+def test_lock_pins_the_previous_postgresql_major_for_external_databases(
+    previous: dict[str, str], message: str
+) -> None:
+    lock = json.loads((INSTALLER / "dependencies.json").read_bytes())
+    lock["cloudnative_pg"]["previous_postgresql"] |= previous
+    with pytest.raises(ValueError, match=message):
+        validate_lock(json.dumps(lock).encode(), RELEASE_TIME)
+
+
+@pytest.mark.parametrize(
     ("name", "change", "message"),
     [
         ("lima", {"published_at": "2026-12-01T00:00:01Z"}, "lima must be at least 72 hours old"),

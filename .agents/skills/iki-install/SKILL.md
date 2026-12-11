@@ -21,7 +21,7 @@ You're setting up Iki for a person: on a Linux server or VM for their lab, on th
 1. **Where Iki runs.** A Mac with Apple silicon or a Windows 11 laptop: follow [Laptops](#laptops-mac-and-windows). Linux: the machine must be Ubuntu Server 24.04 with systemd, on amd64 or arm64, with 4 CPUs, 8 GiB of available memory and 40 GiB free for data. Use a fresh machine: the installer refuses one that already runs k3s.
 2. **Who signs in.** `--access personal` is one owner who signs in with a passkey, for trying Iki. `--access organization` is a lab or company signing in through its OpenID Connect or SAML identity provider.
 3. **How it's reached.** Personal on the person's own Linux machine: `--loopback`, at `http://localhost:8460` on that machine only, with no hostname or certificate. Otherwise Iki needs a DNS name and the addresses it resolves to (`--hostname`, `--address`), a second name for its files with the bundled object store (`--object-hostname`), and TLS: `--tls acme` for Let's Encrypt (public DNS, inbound ports 80 and 443) or `--tls provided` with the institution's certificate.
-4. **Database and files.** `--database bundled --object-store bundled` keeps both on the machine; recommend it unless the institution runs PostgreSQL or S3 for Iki already.
+4. **Database and files.** `--database bundled --object-store bundled` keeps both on the machine; recommend it unless the institution runs PostgreSQL or S3 for Iki already. An institution's PostgreSQL 17 or 18 needs three roles from its administrator: Iki's schema owner, its app role and a read-only role for upgrade checks. Each role's URI goes in a private file the person writes ([Use services you already run](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#use-services-you-already-run)).
 5. **Sample data,** for personal access: `--samples` or `--no-samples`. Always pass one, because without a terminal the installer doesn't ask.
 6. **Where backups go.** A share or a bucket off the machine, or a directory on another disk. Plan them now: an upgrade needs them.
 
@@ -124,6 +124,23 @@ sudo python3 -IB install.py install \
   > "$HOME/iki-install.log" 2>&1
 ```
 
+On the institute's PostgreSQL instead, replace `--database bundled` with its connection, from files the person wrote:
+
+```bash
+sudo python3 -IB install.py install \
+  --hostname iki.lab.example.org --address 192.0.2.10 \
+  --data-dir /var/lib/iki --access organization \
+  --database external \
+  --database-migrator-uri-file /root/iki-setup/migrator.uri \
+  --database-app-uri-file /root/iki-setup/app.uri \
+  --database-preflight-uri-file /root/iki-setup/preflight.uri \
+  --database-ca-file /root/iki-setup/database-ca.pem \
+  --database-network 10.20.4.0/24 \
+  --object-store bundled --object-hostname files.lab.example.org --tls acme \
+  --bootstrap-config /root/iki-setup/bootstrap.json \
+  > "$HOME/iki-install.log" 2>&1
+```
+
 While it runs, and after, the installation's record shows each completed step:
 
 ```bash
@@ -171,6 +188,13 @@ Download and verify the next release exactly as in [step 2](#2-download-and-veri
 
 ```bash
 sudo python3 -IB install.py upgrade > "$HOME/iki-upgrade.log" 2>&1
+```
+
+With an external PostgreSQL, ask the person for two things from its administrator first: an empty database on the same server, owned by Iki's schema owner, for the rollback (`CREATE DATABASE iki_rollback OWNER iki_owner;`), and the server's free space in GiB. Then:
+
+```bash
+sudo python3 -IB install.py upgrade --rollback-database iki_rollback \
+  --database-free-gib 200 > "$HOME/iki-upgrade.log" 2>&1
 ```
 
 The upgrade checks that Iki can move to the release in one step, pauses changes, takes a recovery point and proves it restores, then upgrades. If the new release fails, it rolls Iki back from that point. Its own log is in `/var/lib/iki-installer/upgrades/<upgrade>/upgrade.log`, and the upgrade carries on if your session ends. Exit status 0 means Iki runs the new release (or already did), 1 that the upgrade was refused, stopped before changing anything, or rolled back, as the message says, and 3 that a rollback didn't finish: run the same command again. Afterwards repeat the health check in [step 5](#5-verify-the-installation), and `sudo python3 -IB install.py status` lists the upgrade and its receipt.
@@ -248,7 +272,6 @@ sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server opera
 | `This backup target needs --backup-credentials-file.` | A bucket or SMB share needs its credentials in a private file the person writes.                                                                  |
 | `holds other files: choose an empty directory.`       | Each installation needs an empty directory, share or prefix of its own.                                                                           |
 | `Backups need --recovery-kit-out`                     | Name a new file for the recovery kit, with an absolute path.                                                                                      |
-| `an external one's backups are its`                   | With an external PostgreSQL, the installer doesn't back it up: its operator does.                                                                 |
 | `The first restore test failed`                       | The lines before it name the stage. The machine needs free space in the data directory for one more copy of the database and files while it runs. |
 
 ### Upgrade
@@ -258,7 +281,9 @@ sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server opera
 | `Backups aren't configured, so the upgrade has no recovery point` | Configure backups (step 6), then run the upgrade again.                                                                                                                        |
 | `in one step. Upgrade to Iki`                                     | Install the release it names first, with that release's installer, then this one.                                                                                              |
 | `Iki never moves back to an earlier release`                      | This package is older than the installed release. To return to an earlier release, the person restores a recovery point taken before the upgrade.                              |
-| `This installation uses an external PostgreSQL`                   | Its operator upgrades it, with [Upgrade preflight](https://github.com/yogesh-dhande/iki/blob/main/docs/upgrade-preflight.md).                                                  |
+| `This installation uses an external PostgreSQL.`                  | Ask the person for an empty rollback database from the database's administrator, and the server's free space, then add `--rollback-database` and `--database-free-gib`.        |
+| `must be empty and owned by`                                      | The rollback database holds something, or another role owns it. The administrator recreates it empty, owned by Iki's schema owner.                                             |
+| `Iki now uses the database`                                       | A rollback moved Iki to the rollback database. The person keeps the failed one as their records need, and the next upgrade needs another empty database.                       |
 | `Iki's Helm release was changed outside the installer.`           | Someone changed Iki with Helm. Stop and ask the person: don't change it back yourself.                                                                                         |
 | `failed and was rolled back.`                                     | Iki runs the earlier release, open for changes, with nothing lost. The message says why the new release failed. Correct that, then run the upgrade again.                      |
 | `The rollback stopped`                                            | Exit status 3. Iki stays paused for changes. Run the same upgrade command again to finish the rollback. If it stops again, give the person the directory it names for support. |
