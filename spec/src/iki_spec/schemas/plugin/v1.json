@@ -279,6 +279,27 @@
             "spectrum-mzml",
             "spectrum-jcamp-dx"
           ]
+        },
+        "opens_in": {
+          "description": "Desktop software a lab opens this format with and an optional noun phrase for the file.",
+          "type": "object",
+          "required": ["software"],
+          "properties": {
+            "software": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^\\S(?:[^\\r\\n]*\\S)?$",
+              "not": { "pattern": "[\\r\\n]" },
+              "description": "A plain-text name or phrase, such as Xcalibur or FreeStyle."
+            },
+            "noun": {
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label",
+              "pattern": "^\\S(?:[^\\r\\n]*\\S)?$",
+              "not": { "pattern": "[\\r\\n]" },
+              "description": "The file as a noun phrase, such as Nikon ND2 image. Defaults to the format label followed by file."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
