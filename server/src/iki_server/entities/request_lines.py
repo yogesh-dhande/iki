@@ -303,7 +303,8 @@ def set_state(
             raise Invalid(wrong)
         lines = {
             line.pk: line
-            for line in RequestLine.objects.select_for_update()
+            # The lines alone: their samples are read, never locked (ADR 0334).
+            for line in RequestLine.objects.select_for_update(of=("self",), no_key=True)
             .select_related("sample")
             .filter(request=request, pk__in=[g.id for g in given])
         }
