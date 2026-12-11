@@ -389,3 +389,26 @@ run "rejects_postgres_19" {
 
   expect_failures = [var.engine_version]
 }
+
+run "standby_publisher_uses_private_scram" {
+  command = plan
+
+  variables {
+    standby_wal_keep_mib = 102400
+  }
+
+  assert {
+    condition = !aws_db_instance.this.publicly_accessible && alltrue([
+      for name, value in {
+        password_encryption                 = "scram-sha-256"
+        "rds.accepted_password_auth_method" = "scram"
+        log_parameter_max_length            = "0"
+        log_parameter_max_length_on_error   = "0"
+        } : one([
+          for parameter in aws_db_parameter_group.this.parameter :
+          parameter.value if parameter.name == name
+      ]) == value
+    ])
+    error_message = "The standby publisher must be private and accept only SCRAM passwords without logging credentials."
+  }
+}

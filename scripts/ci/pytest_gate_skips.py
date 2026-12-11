@@ -43,6 +43,9 @@ _REASONS_BY_TEST = {
     "server/tests/test_run_results.py::test_workers_reach_the_store_at_their_own_address": {
         "the test store has no second name to reach it by"
     },
+    "server/tests/test_plugin_migrations.py::test_release_across_recovery_standby": {
+        "The dev recovery exercise supplies two PostgreSQL instances"
+    },
 }
 
 

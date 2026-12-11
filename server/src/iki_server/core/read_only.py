@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from django.conf import settings
 from django.db import connection, transaction
 
 from iki_server.audit import log as audit
@@ -14,8 +15,18 @@ from iki_server.core.models import DeploymentMode
 LOCK = 0x494B49524F4D4F44
 
 
+DEPOSED_REASON = "This deployment was replaced by recovery. It is read-only."
+
+
+def authority_generation() -> str:
+    return str((settings.IKI_BACKUP_HEALTH.get("authority") or {}).get("generation", ""))
+
+
 def reason() -> str:
-    return DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
+    row = DeploymentMode.objects.filter(pk=1).values_list("reason", "deposed_generation").first()
+    if row and row[1] and row[1] == authority_generation():
+        return DEPOSED_REASON
+    return row[0] if row else ""
 
 
 @contextmanager
@@ -43,7 +54,9 @@ def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:
     with audit.cli(), transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
-        previous = reason()
+        previous = (
+            DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
+        )
         current = explanation if enabled else ""
         if previous == current:
             return False

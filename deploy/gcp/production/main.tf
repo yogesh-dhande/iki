@@ -123,6 +123,7 @@ module "database" {
   allocated_ip_range    = module.network.managed_services_range_name
   kms_key               = local.database_key
   engine_version        = var.database_engine_version
+  standby               = var.standby == null ? null : { project_id = var.standby.project_id, wal_keep_mib = var.standby.wal_keep_mib }
   tier                  = var.database_tier
   backup_retention_days = var.database_backup_retention_days
   vaulted_backups       = var.vaulted_backups

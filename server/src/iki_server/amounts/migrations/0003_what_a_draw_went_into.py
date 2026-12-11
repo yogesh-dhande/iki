@@ -55,6 +55,8 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.RunSQL(
-            sql.DROP_MOVEMENTS + sql.MOVEMENTS, sql.DROP_MOVEMENTS + sql.MOVEMENTS_0139
+            sql.DROP_MOVEMENTS + sql.MOVEMENTS,
+            sql.DROP_MOVEMENTS + sql.MOVEMENTS_0139,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

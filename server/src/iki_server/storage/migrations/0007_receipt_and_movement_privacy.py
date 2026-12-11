@@ -20,6 +20,7 @@ class Migration(migrations.Migration):
             WHERE kind = 'storage.receipt_discrepancy'
             """,
             reverse_sql=migrations.RunSQL.noop,
+            hints={"iki_migration_kind": "data"},
         ),
         # A saved delivery can still be read, retried or sent again.
         migrations.RunSQL(
@@ -44,5 +45,6 @@ class Migration(migrations.Migration):
                 for endpoint in ("from", "to")
             ],
             reverse_sql=migrations.RunSQL.noop,
+            hints={"iki_migration_kind": "data"},
         ),
     ]

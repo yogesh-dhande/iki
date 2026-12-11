@@ -2,6 +2,15 @@
 data "aws_iam_policy_document" "backup_health" {
   count = var.backup_health == null ? 0 : 1
 
+  dynamic "statement" {
+    for_each = var.backup_health.authority_object_arn == null ? [] : [var.backup_health.authority_object_arn]
+    content {
+      sid       = "ReadRecoveryAuthority"
+      actions   = ["s3:GetObject"]
+      resources = [statement.value]
+    }
+  }
+
   statement {
     sid       = "ReadItsDatabase"
     actions   = ["rds:DescribeDBInstances"]

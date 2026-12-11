@@ -64,5 +64,5 @@ class Migration(migrations.Migration):
                 to="iki_audit.agent",
             ),
         ),
-        migrations.RunSQL(APPEND_ONLY, REMOVE_APPEND_ONLY),
+        migrations.RunSQL(APPEND_ONLY, REMOVE_APPEND_ONLY, hints={"iki_migration_kind": "schema"}),
     ]

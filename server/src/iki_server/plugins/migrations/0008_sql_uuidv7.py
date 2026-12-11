@@ -32,4 +32,8 @@ $$;
 
 class Migration(migrations.Migration):
     dependencies = [("iki_plugins", "0007_preflight_baseline")]
-    operations = [migrations.RunSQL(SQL, "DROP FUNCTION public.iki_uuidv7()")]
+    operations = [
+        migrations.RunSQL(
+            SQL, "DROP FUNCTION public.iki_uuidv7()", hints={"iki_migration_kind": "schema"}
+        )
+    ]

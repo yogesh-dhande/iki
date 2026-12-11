@@ -7,35 +7,85 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('iki__core', '0017_notebook_prose_mentions'),
+        ("iki__core", "0017_notebook_prose_mentions"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='notebookentry_history',
-            name='amendment',
+            model_name="notebookentry_history",
+            name="amendment",
             field=models.JSONField(null=True),
         ),
         migrations.CreateModel(
-            name='NotebookEntry_amendment',
+            name="NotebookEntry_amendment",
             fields=[
-                ('pk', models.CompositePrimaryKey('entity', 'position', blank=True, editable=False, primary_key=True, serialize=False)),
-                ('entity', models.ForeignKey(db_column='entity_id', on_delete=django.db.models.deletion.CASCADE, related_name='+', to='iki__core.notebookentry')),
-                ('position', models.PositiveIntegerField()),
-                ('record_revision', models.BigIntegerField()),
-                ('reason', models.TextField()),
-                ('record_id', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki__core.notebookentry')),
+                (
+                    "pk",
+                    models.CompositePrimaryKey(
+                        "entity",
+                        "position",
+                        blank=True,
+                        editable=False,
+                        primary_key=True,
+                        serialize=False,
+                    ),
+                ),
+                (
+                    "entity",
+                    models.ForeignKey(
+                        db_column="entity_id",
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="iki__core.notebookentry",
+                    ),
+                ),
+                ("position", models.PositiveIntegerField()),
+                ("record_revision", models.BigIntegerField()),
+                ("reason", models.TextField()),
+                (
+                    "record_id",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.PROTECT,
+                        related_name="+",
+                        to="iki__core.notebookentry",
+                    ),
+                ),
             ],
             options={
-                'db_table': 'iki__core_notebookentry__amendment',
-                'constraints': [models.CheckConstraint(condition=models.Q(('record_revision__gte', 1)), name='iki__core_notebookentry__amendment__record_revision__min'), models.CheckConstraint(condition=models.Q(('record_revision__lte', 2147483647)), name='iki__core_notebookentry__amendment__record_revision__max'), models.CheckConstraint(condition=django.db.models.lookups.GreaterThanOrEqual(django.db.models.functions.text.Length('reason'), 1), name='iki__core_notebookentry__amendment__reason__not_empty'), models.CheckConstraint(condition=django.db.models.lookups.LessThanOrEqual(django.db.models.functions.text.Length('reason'), 2000), name='iki__core_notebookentry__amendment__reason__max_length'), models.CheckConstraint(condition=models.Q(('position__lt', 1)), name='iki__core_notebookentry__amendment__position__max_items')],
+                "db_table": "iki__core_notebookentry__amendment",
+                "constraints": [
+                    models.CheckConstraint(
+                        condition=models.Q(("record_revision__gte", 1)),
+                        name="iki__core_notebookentry__amendment__record_revision__min",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("record_revision__lte", 2147483647)),
+                        name="iki__core_notebookentry__amendment__record_revision__max",
+                    ),
+                    models.CheckConstraint(
+                        condition=django.db.models.lookups.GreaterThanOrEqual(
+                            django.db.models.functions.text.Length("reason"), 1
+                        ),
+                        name="iki__core_notebookentry__amendment__reason__not_empty",
+                    ),
+                    models.CheckConstraint(
+                        condition=django.db.models.lookups.LessThanOrEqual(
+                            django.db.models.functions.text.Length("reason"), 2000
+                        ),
+                        name="iki__core_notebookentry__amendment__reason__max_length",
+                    ),
+                    models.CheckConstraint(
+                        condition=models.Q(("position__lt", 1)),
+                        name="iki__core_notebookentry__amendment__position__max_items",
+                    ),
+                ],
             },
         ),
         migrations.RunSQL(
-            'CREATE UNIQUE INDEX iki_notebook_amends_once '
-            'ON iki__core_notebookentry__amendment (record_id_id)',
-            'DROP INDEX iki_notebook_amends_once',
+            "CREATE UNIQUE INDEX iki_notebook_amends_once "
+            "ON iki__core_notebookentry__amendment (record_id_id)",
+            "DROP INDEX iki_notebook_amends_once",
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

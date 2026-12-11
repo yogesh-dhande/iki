@@ -101,3 +101,12 @@ region", against `backupCopyMinutes` (30), which warns rather than fails.
   minutes at most.
 - Readings, notes and alert messages are English sentences from the server, as
   other administrative notices are.
+
+## Recovery-owned standby
+
+[ADR 0377](0377-recovery-administrators-own-the-database-standby.md) defines the
+regional database check for the recovery-owned subscriber. The check includes the
+last applied heartbeat, slot retention, apply errors, verification and recovery
+authority. It observes the source's local PITR and the standby's locked backup
+history separately. The recovery journal marks a partitioned authority as unknown
+without blocking the active writer.

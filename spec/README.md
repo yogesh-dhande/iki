@@ -2348,20 +2348,40 @@ backfill's own code. The module's names are:
 | The migration        | `iki.Migration`                                                                                                                                                                                                                                                                                                              |
 | Tables and columns   | `iki.CreateModel`, `iki.DeleteModel`, `iki.RenameModel`, `iki.AlterModelTable`, `iki.AddField`, `iki.RemoveField`, `iki.AlterField`, `iki.RenameField`                                                                                                                                                                       |
 | Indexes, constraints | `iki.AddIndex`, `iki.RemoveIndex`, `iki.RenameIndex`, `iki.AddConstraint`, `iki.RemoveConstraint`, `iki.GinIndex`, `iki.CheckConstraint`                                                                                                                                                                                     |
-| History              | `iki.AppendOnly`, `iki.ConvertUnit`, `iki.RecordRename`, `iki.RenameEntityType`, `iki.RecomputeIdentities`, `iki.SyncStates`, `iki.RetireStateField`, `iki.RenameStateField`                                                                                                                                                 |
-| Stored values        | `iki.MigrateValues`                                                                                                                                                                                                                                                                                                          |
+| History              | `iki.AppendOnly`, `iki.ConvertUnit`, `iki.RewriteHistoryUnit`, `iki.RecordRename`, `iki.RenameEntityType`, `iki.RecomputeIdentities`, `iki.SyncStates`, `iki.RetireStateField`, `iki.RenameStateField`                                                                                                                       |
+| Stored values        | `iki.MigrateValues` and declared `iki.RunSQL`                                                                                                                                                                                                                                                                                |
 | Fields               | `iki.TextField`, `iki.CharField`, `iki.BigIntegerField`, `iki.PositiveIntegerField`, `iki.FloatField`, `iki.BooleanField`, `iki.DateField`, `iki.DateTimeField`, `iki.UUIDField`, `iki.JSONField`, `iki.ForeignKey`, `iki.OneToOneField`, `iki.ArrayField`, `iki.CompositePrimaryKey`, `iki.QuantityField`, `iki.StateField` |
 | Conditions           | `iki.Q`, `iki.Length`, `iki.Left`, `iki.GreaterThanOrEqual`, `iki.LessThanOrEqual`, `iki.SearchVector`, `iki.IsPlainList`, `iki.AllMatch`, `iki.NoneMatch`, `iki.AllLengthsBetween`, `iki.AllBetweenInt`, `iki.AllBetweenFloat`                                                                                              |
 | Constants            | `iki.PROTECT`, `iki.CASCADE`, and the core models plugin tables refer to: `iki.ENTITY`, `iki.FILE`, `iki.USER`                                                                                                                                                                                                               |
 
 Each takes Iki's arguments, which stay as they are when Django changes. Most
-read like Django's; `iki.CreateModel` takes `table`, `indexes` and
-`constraints`, and `iki.Q` takes `negated` and `connector`. There's no
-`RunPython` or `RunSQL`: change stored values with `iki.MigrateValues`
-([below](#backfilling-values)), which gives each record it changes a
-revision and an audit event. `iki_spec/migration_api.json` lists every name
-with the release it came in; one added after a plugin's oldest `iki:`
-release is refused (`migration-iki-range`).
+read like Django's. `iki.CreateModel` takes `table`, `indexes` and `constraints`,
+and `iki.Q` takes `negated` and `connector`. Use `iki.MigrateValues` for ordinary
+record backfills. It gives each changed record a revision and an audit event.
+[`MigrateValues`](#backfilling-values)
+
+### Keep schema and data changes in separate migrations
+
+The recovery standby runs the schema migrations from the deployment build.
+The source runs the data migrations, and PostgreSQL replicates their changes
+to the standby. `iki plugin validate` and `iki plugin makemigrations` check each
+migration, including dependencies you supply.
+
+Put renames, type changes, constraint changes and drops in schema migrations.
+Put backfills and other row changes in data migrations. A column default or
+SQL `USING` expression that changes existing rows must have the same result on
+the source and standby. To fill a column with the current time, generated UUIDs,
+random values or session-dependent values, add a nullable column, fill its
+values in a data migration, then add the final constraints in another schema
+migration.
+
+If a migration needs raw SQL, use `iki.RunSQL` with literal forward and reverse
+statements and `hints={"iki_migration_kind": "schema"}` or
+`hints={"iki_migration_kind": "data"}`. Use the effect that applies in both
+directions. Django's `RunPython` is a data operation used by core migrations.
+Plugin backfills use `iki.MigrateValues` through Iki's migration API.
+[`migration_api.json`](src/iki_spec/migration_api.json),
+[ADR 0377](../docs/adr/0377-recovery-administrators-own-the-database-standby.md).
 
 ### Release anchors
 
@@ -2376,7 +2396,7 @@ of Iki's the anchor's release hasn't got, naming the release that adds it.
 
 | Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0011_backup_copy_health`, iki_entities `0055_step_work_requests`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0009_inspection_exports`, iki_core `0012_recovery_authority`, iki_entities `0055_step_work_requests`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0003_review_compositions`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

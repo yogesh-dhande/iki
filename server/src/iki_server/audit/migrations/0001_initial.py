@@ -120,5 +120,5 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
-        migrations.RunSQL(APPEND_ONLY, REMOVE_APPEND_ONLY),
+        migrations.RunSQL(APPEND_ONLY, REMOVE_APPEND_ONLY, hints={"iki_migration_kind": "schema"}),
     ]

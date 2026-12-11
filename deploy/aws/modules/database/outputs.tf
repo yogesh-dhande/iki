@@ -58,6 +58,11 @@ output "parameter_family" {
   value       = aws_db_parameter_group.this.family
 }
 
+output "parameter_group_arn" {
+  description = "The parameter group for the active database."
+  value       = aws_db_parameter_group.this.arn
+}
+
 output "instance_class" {
   description = "Its instance class."
   value       = aws_db_instance.this.instance_class

@@ -53,6 +53,8 @@ sh "$SKILL_DIR/scripts/validate-and-migrate.sh" "$PLUGIN"
 
 Review the generated migration. It imports only `iki_server.plugins.operations` (as `iki`) and depends on Iki's release anchor for the oldest release your `iki:` admits, never on Iki's own migrations, so it keeps working when Iki or Django is upgraded. Don't rewrite it with Django's imports or `RunPython`: validation refuses them and names the `iki.` wrapper to use. [Migration contract](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#migrations)
 
+Use separate schema and data migration files. Keep renames and deterministic type changes in schema files. Put backfills in data files using `iki.MigrateValues`. Add a nullable column before filling it with the time, random values or generated UUIDs. Add the final constraint in its own schema migration. If the migration needs `iki.RunSQL`, declare `hints={"iki_migration_kind": "schema"}` or `hints={"iki_migration_kind": "data"}` and use literal forward and reverse statements. Schema defaults and `USING` expressions applied to existing rows must be deterministic. [Migration policy](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#keep-schema-and-data-changes-in-separate-migrations)
+
 Use the [test skill](../iki-test-plugin/SKILL.md) to exercise an `ActionTest` and any service and browser paths. For edits to an installed plugin, use the [upgrade skill](../iki-upgrade-plugin/SKILL.md).
 
 ## Worked example in Plate assays

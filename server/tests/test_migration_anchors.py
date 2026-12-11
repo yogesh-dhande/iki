@@ -25,7 +25,9 @@ from iki_server.core.models import (
     BackupHealth,
     DeploymentMode,
     InstallerBackup,
+    RecoveryHeartbeat,
     RecoveryItem,
+    RecoverySeedMarker,
     RecoverySession,
     UsageJournal,
     UsageStorageOpening,
@@ -113,6 +115,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     backup_alerts = ("iki_core", "0009_backup_alerts")
     installer_backups = ("iki_core", "0010_installer_backup")
     backup_copy = ("iki_core", "0011_backup_copy_health")
+    authority = ("iki_core", "0012_recovery_authority")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
@@ -133,8 +136,11 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(RecoveryItem)
         editor.delete_model(RecoverySession)
         editor.delete_model(DeploymentMode)
+        editor.delete_model(RecoveryHeartbeat)
+        editor.delete_model(RecoverySeedMarker)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*authority)
     recorder.record_unapplied(*backup_copy)
     recorder.record_unapplied(*installer_backups)
     recorder.record_unapplied(*backup_alerts)
@@ -156,6 +162,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         backup_alerts,
         installer_backups,
         backup_copy,
+        authority,
         anchor,
     }.issubset(recorder.applied_migrations())
     assert DeploymentMode.objects.count() == 0

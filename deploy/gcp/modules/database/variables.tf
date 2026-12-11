@@ -173,3 +173,17 @@ variable "vaulted_backups" {
   type        = bool
   default     = false
 }
+
+
+variable "standby" {
+  description = "A recovery-project PSC consumer and the measured publisher WAL reserve."
+  type = object({
+    project_id   = string
+    wal_keep_mib = number
+  })
+  default = null
+  validation {
+    condition     = var.standby == null || try(var.standby.wal_keep_mib >= 102400 && var.standby.wal_keep_mib <= 10485760 && floor(var.standby.wal_keep_mib) == var.standby.wal_keep_mib, false)
+    error_message = "Cloud SQL standby publication needs a measured WAL reserve between 102400 and 10485760 MiB."
+  }
+}

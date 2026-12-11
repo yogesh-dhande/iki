@@ -34,7 +34,7 @@ output "helm_values" {
       # Recovering: records name the lost bucket; its objects are in this one (ADR 0099).
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
-    backupHealth = {
+    backupHealth = merge({
       provider      = "aws"
       database      = var.name
       region        = var.region
@@ -52,7 +52,7 @@ output "helm_values" {
         databaseArn     = module.database.arn
         intervalSeconds = 3600
       }
-    }
+    }, try(var.standby.authority, null) == null ? {} : { authority = var.standby.authority })
     # An ALB, made by the AWS Load Balancer Controller: HTTPS only, TLS 1.2 or later,
     # sending straight to web pods' addresses, dropping malformed headers.
     ingress = {

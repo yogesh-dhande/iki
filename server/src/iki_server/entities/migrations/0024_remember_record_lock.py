@@ -1,19 +1,13 @@
 """Remember record locks across state changes and declaration migrations (ADR 0126)."""
 
-from django.db import migrations, models
+from django.db import migrations
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0023_ruleholdoccurrence")]
+    dependencies = [("iki_entities", "0024_remember_record_lock_02_data")]
     operations = [
-        migrations.AddField(
-            model_name="entity",
-            name="has_been_locked",
-            field=models.BooleanField(default=False, db_default=False),
-        ),
         migrations.RunSQL(
             """
-            UPDATE iki_entity SET has_been_locked = true WHERE cardinality(locked_by) > 0;
             CREATE FUNCTION iki_remember_record_lock() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 NEW.has_been_locked := NEW.has_been_locked OR cardinality(NEW.locked_by) > 0;
@@ -31,5 +25,6 @@ class Migration(migrations.Migration):
             DROP TRIGGER iki_remember_record_lock ON iki_entity;
             DROP FUNCTION iki_remember_record_lock();
             """,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

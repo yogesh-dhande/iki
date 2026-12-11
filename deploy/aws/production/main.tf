@@ -65,6 +65,7 @@ module "database" {
   subnet_ids                = module.network.database_subnet_ids
   client_security_groups    = { cluster = module.cluster.security_group_id }
   engine_version            = var.database.engine_version
+  standby_wal_keep_mib      = try(var.standby.wal_keep_mib, null)
   instance_class            = var.database.instance_class
   allocated_storage_gib     = var.database.allocated_storage_gib
   max_allocated_storage_gib = var.database.max_allocated_storage_gib
@@ -181,6 +182,7 @@ module "access" {
     replica_region        = module.storage.dr_region
     replica_instance_arn  = one(module.database_replica[*].arn)
     recovery_observer_arn = try(var.recovery_copies.observer_arn, null)
+    authority_object_arn  = try("arn:${data.aws_partition.standby.partition}:s3:::${var.standby.authority.bucket}/${var.standby.authority.key}", null)
   }
   files = {
     bucket_arn              = module.storage.bucket_arn

@@ -68,6 +68,9 @@ mock_provider "aws" {
   mock_resource "aws_db_instance" {
     defaults = { arn = "arn:aws:rds:eu-west-1:123456789012:db:iki-test" }
   }
+  mock_resource "aws_db_parameter_group" {
+    defaults = { arn = "arn:aws:rds:eu-west-1:123456789012:pg:iki-test-postgres18" }
+  }
   mock_resource "aws_route53_zone" {
     defaults = { arn = "arn:aws:route53:::hostedzone/Z0123456789", zone_id = "Z0123456789" }
   }
@@ -78,6 +81,52 @@ mock_provider "aws" {
   mock_data "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
   }
+}
+
+run "standby_policy_reader_can_only_read_the_publisher_configuration" {
+  command = apply
+
+  variables {
+    standby = {
+      wal_keep_mib       = 1024
+      policy_reader_arns = ["arn:aws:iam::210987654321:role/standby-maintenance"]
+    }
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.standby_policy_reader_trust[0].statement) == 1 &&
+      toset(one(data.aws_iam_policy_document.standby_policy_reader_trust[0].statement).actions) == toset(["sts:AssumeRole"]) &&
+      toset(one(one(data.aws_iam_policy_document.standby_policy_reader_trust[0].statement).principals).identifiers) == toset(["arn:aws:iam::210987654321:role/standby-maintenance"])
+    )
+    error_message = "The source reader must only trust the named recovery role."
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.standby_policy_reader.statement) == 2 &&
+      alltrue([for statement in data.aws_iam_policy_document.standby_policy_reader.statement :
+        toset(statement.actions) == toset(["rds:DescribeDBInstances"]) ?
+        toset(statement.resources) == toset(["arn:aws:rds:eu-west-1:123456789012:db:iki-test"]) :
+        toset(statement.actions) == toset(["rds:DescribeDBParameters"]) &&
+        toset(statement.resources) == toset(["arn:aws:rds:eu-west-1:123456789012:pg:iki-test-postgres18"])
+      ])
+    )
+    error_message = "The recovery role may describe only this RDS publisher and its parameter group."
+  }
+}
+
+run "standby_policy_reader_refuses_source_principals" {
+  command = plan
+
+  variables {
+    standby = {
+      wal_keep_mib       = 1024
+      policy_reader_arns = ["arn:aws:iam::123456789012:role/source-maintenance"]
+    }
+  }
+
+  expect_failures = [aws_iam_role.standby_policy_reader]
 }
 
 mock_provider "aws" {

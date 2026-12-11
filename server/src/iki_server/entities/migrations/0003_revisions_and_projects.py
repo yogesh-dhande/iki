@@ -11,19 +11,10 @@ import iki_server.plugins.operations
 
 
 class Migration(migrations.Migration):
-    dependencies = [
-        ("iki_entities", "0002_history_append_only"),
-        ("iki_org", "0001_initial"),
-        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-    ]
+    dependencies = [("iki_entities", "0003_revisions_and_projects_02_data")]
 
     operations = [
-        migrations.AddField(
-            model_name="entity",
-            name="revision",
-            field=models.PositiveIntegerField(default=0),
-        ),
-        migrations.AddField(
+        migrations.AlterField(
             model_name="entity",
             name="updated_at",
             field=models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),

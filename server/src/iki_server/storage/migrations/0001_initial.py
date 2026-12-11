@@ -678,5 +678,5 @@ class Migration(migrations.Migration):
         ),
         iki_server.plugins.operations.AppendOnly(model_name="Event"),
         iki_server.plugins.operations.AppendOnly(model_name="Container"),
-        migrations.RunSQL(IN_GRID, NOT_IN_GRID),
+        migrations.RunSQL(IN_GRID, NOT_IN_GRID, hints={"iki_migration_kind": "schema"}),
     ]

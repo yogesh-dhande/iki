@@ -27,9 +27,9 @@ from opentelemetry.metrics import CallbackOptions, Observation
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.core import recovery
+from iki_server.core import read_only, recovery, recovery_authority
 from iki_server.core.installer_backups import failures_since
-from iki_server.core.models import BackupAlert, BackupHealth, InstallerBackup
+from iki_server.core.models import BackupAlert, BackupHealth, DeploymentMode, InstallerBackup
 from iki_server.core.recovery_files import WATERMARKS
 from iki_server.google_http import credential_request, restrict_google_session
 
@@ -75,6 +75,24 @@ REPLICA_BROKEN = frozenset(
 TELL_AFTER = {"critical": timedelta(minutes=5), "warning": timedelta(minutes=10)}
 
 ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
+    "standby_publisher_auth": (
+        "critical",
+        "The recovery observer could not verify publisher SCRAM authentication.",
+    ),
+    "standby_observer_stale": ("warning", "The standby observer has not reported recently."),
+    "standby_heartbeat_missing": ("warning", "The recovery standby has no recent heartbeat."),
+    "standby_apply_stalled": ("critical", "The recovery standby has stopped applying changes."),
+    "standby_relation_missing": ("critical", "A published table is missing from the standby."),
+    "standby_slot_lost": ("critical", "The standby's source replication slot is lost."),
+    "standby_schema_mismatch": ("critical", "The source and standby database schemas differ."),
+    "standby_disconnected": ("critical", "The standby subscription is disconnected."),
+    "standby_fence_overdue": ("critical", "The recovery standby has been paused too long."),
+    "standby_degraded": ("critical", "The recovery standby needs to be reseeded."),
+    "standby_falling_behind": ("warning", "The recovery standby cannot keep up with the source."),
+    "standby_wal_warning": ("warning", "The replication slot has consumed 50% of its WAL reserve."),
+    "standby_wal_critical": ("critical", "The slot has consumed 75% of its WAL reserve."),
+    "standby_rpo": ("critical", "The recovery standby is over {replica} behind."),
+    "recovery_authority_unknown": ("critical", "Can't read recovery authority."),
     "backups_not_configured": (
         "critical",
         "No backups are configured for this deployment yet.",
@@ -142,7 +160,8 @@ Replica = Literal["measured", "missing", "broken", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
 #: A check's state: "unknown" is one that can't be read.
 State = Literal["good", "warning", "failing", "unknown"]
-Unit = Literal["seconds", "days", "count"]
+Unit = Literal["seconds", "days", "count", "percent"]
+CheckReason = Literal["release", "promotion"]
 #: Whether the provider's readings are current: none are collected for a deployment whose
 #: provider isn't read (unknown, disabled or the single-machine installer).
 Freshness = Literal["current", "stale", "never", "not_collected"]
@@ -183,6 +202,7 @@ class Check:
     unit: Unit = "seconds"
     #: The alert it raises, if any.
     alert: str | None = None
+    reason: CheckReason | None = None
 
 
 @dataclass(frozen=True)
@@ -325,7 +345,7 @@ def targets(config: dict[str, Any] | None = None) -> Targets:
     config = settings.IKI_BACKUP_HEALTH if config is None else config
     given = config.get("targets") or {}
     defaults = DEFAULT_TARGETS | PROVIDER_TARGETS.get(config.get("provider", "unknown"), {})
-    if read_replica(config):
+    if read_replica(config) and not config.get("authority"):
         defaults["replicaMinutes"] = DEFAULT_TARGETS["replicaMinutes"]
 
     def read(key: str) -> int:
@@ -613,18 +633,21 @@ def _google(config: dict[str, Any], now: datetime) -> Reading:
 
 def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
     copy = config["recoveryCopy"]
-    region = config["replicaRegion"]
+    region = config.get("replicaRegion") or config["region"]
     client_config = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2})
-    sts = boto3.client("sts", region_name=config["region"], config=client_config)
-    temporary = sts.assume_role(
-        RoleArn=copy["observer"], RoleSessionName="iki-backup-health", DurationSeconds=900
-    )["Credentials"]
-    isolated = boto3.Session(
-        aws_access_key_id=temporary["AccessKeyId"],
-        aws_secret_access_key=temporary["SecretAccessKey"],
-        aws_session_token=temporary["SessionToken"],
-        region_name=region,
-    )
+    if observer := copy.get("observer"):
+        sts = boto3.client("sts", region_name=config["region"], config=client_config)
+        temporary = sts.assume_role(
+            RoleArn=observer, RoleSessionName="iki-backup-health", DurationSeconds=900
+        )["Credentials"]
+        isolated = boto3.Session(
+            aws_access_key_id=temporary["AccessKeyId"],
+            aws_secret_access_key=temporary["SecretAccessKey"],
+            aws_session_token=temporary["SessionToken"],
+            region_name=region,
+        )
+    else:
+        isolated = boto3.Session(region_name=region)
     backup = isolated.client("backup", config=client_config)
     vault_name = copy["vault"].rsplit(":", 1)[-1]
     vault = backup.describe_backup_vault(BackupVaultName=vault_name)
@@ -639,6 +662,9 @@ def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
         [instance] = rds.describe_db_instances(DBInstanceIdentifier=config["database"])[
             "DBInstances"
         ]
+        days = min(int(instance["BackupRetentionPeriod"]), int(vault["MinRetentionDays"]))
+        if not copy.get("bucket"):
+            return days
         files = isolated.client("s3", config=client_config).get_object_lock_configuration(
             Bucket=copy["bucket"]
         )["ObjectLockConfiguration"]
@@ -686,7 +712,7 @@ def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
     return LockedReading(
         _read("locked_window", window, None),
         _read("locked_snapshot", latest, None),
-        _read("locked_replication", lag, None),
+        _read("locked_replication", lag, None) if copy.get("bucket") else None,
     )
 
 
@@ -718,19 +744,24 @@ def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
         vault = get(service + copy["vault"])
         effective = vault.get("effectiveTime")
         locked = effective is not None and _aware(effective) <= now
-        bucket_url = f"https://storage.googleapis.com/storage/v1/b/{copy['bucket']}"
+        bucket = copy.get("bucket")
+        bucket_url = f"https://storage.googleapis.com/storage/v1/b/{bucket}"
 
         def window() -> int | None:
-            files = get(bucket_url)
-            retention = files.get("retentionPolicy", {})
-            if not locked or not retention.get("isLocked") or not files["versioning"]["enabled"]:
+            if not locked:
                 return None
             plan = get(service + copy["plan"])
-            return min(
+            database_days = min(
                 int(plan["logRetentionDays"]),
                 int(vault["backupMinimumEnforcedRetentionDuration"].removesuffix("s")) // 86400,
-                int(retention["retentionPeriod"]) // 86400,
             )
+            if not bucket:
+                return database_days
+            files = get(bucket_url)
+            retention = files.get("retentionPolicy", {})
+            if not retention.get("isLocked") or not files["versioning"]["enabled"]:
+                return None
+            return min(database_days, int(retention["retentionPeriod"]) // 86400)
 
         def latest() -> datetime | None:
             if not locked:
@@ -766,8 +797,16 @@ def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
         return LockedReading(
             _read("locked_window", window, None),
             _read("locked_snapshot", latest, None),
-            _read("locked_replication", lag, None),
+            _read("locked_replication", lag, None) if bucket else None,
         )
+
+
+def recovery_standby_backups(config: dict[str, Any], now: datetime) -> LockedReading:
+    """Read recovery-owned protection using the recovery observer's credentials."""
+    read = _aws_locked if config["provider"] == "aws" else _google_locked
+    return _read(
+        "standby_locked_backup", lambda: read(config, now), LockedReading(None, None, None)
+    )
 
 
 def _revision(config: dict[str, Any]) -> str:
@@ -995,41 +1034,39 @@ def _locked(
     window: tuple[int | None, int | None],
     copy: tuple[datetime | None, int | None, int | None],
     file_lag: int | None,
+    *,
+    standby: bool = False,
 ) -> list[Check]:
     """The independent, locked copies' checks (ADR 0349)."""
     days, expected = window
     at, age, interval = copy
     found: list[Check] = []
+    key = "standby_recovery_window" if standby else "recovery_window"
     label = "Locked recovery window"
     reading: dict[str, Any] = {"measured": days, "target": expected, "unit": "days"}
     if days is None:
         code = "recovery_window_unknown"
-        found.append(
-            _check("recovery_window", label, "unknown", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "unknown", _message(code, goals), code, **reading))
     elif expected and days < expected:
         code = "recovery_window_short"
-        found.append(
-            _check("recovery_window", label, "failing", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "failing", _message(code, goals), code, **reading))
     else:
-        found.append(_check("recovery_window", label, "good", "As long as configured.", **reading))
+        found.append(_check(key, label, "good", "As long as configured.", **reading))
 
+    key = "standby_locked_backup" if standby else "locked_backup"
     label = "Newest locked database copy"
     reading = {"at": at, "measured": age, "target": interval}
     if age is None:
         code = "locked_backup_unknown"
-        found.append(
-            _check("locked_backup", label, "unknown", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "unknown", _message(code, goals), code, **reading))
     elif interval and age > interval:
         code = "locked_backup_lag"
-        found.append(
-            _check("locked_backup", label, "failing", _message(code, goals), code, **reading)
-        )
+        found.append(_check(key, label, "failing", _message(code, goals), code, **reading))
     else:
-        found.append(_check("locked_backup", label, "good", "Within its interval.", **reading))
+        found.append(_check(key, label, "good", "Within its interval.", **reading))
 
+    if standby:
+        return found
     label = "Locked file replication lag"
     target = int(goals.files.total_seconds())
     reading = {"measured": file_lag, "target": target}
@@ -1281,6 +1318,144 @@ def _installer_checks(
     return checks
 
 
+def _standby_status(
+    stored: dict[str, Any],
+    report: recovery_authority.StandbyReading | None,
+    now: datetime,
+    goals: Targets,
+) -> Check:
+    key, label = "recovery_standby", "Recovery standby"
+    state = stored.get("state")
+    at = report.applied_at if report else None
+    lag = _age(now, at)
+    target = int(goals.replica.total_seconds())
+    reading = {"at": at, "measured": lag, "target": target}
+
+    if state in ("migrating", "promoting"):
+        reason: CheckReason = "release" if state == "migrating" else "promotion"
+        note = (
+            "Paused while a release is applied. Recovery can use the point verified before it."
+            if reason == "release"
+            else "Promotion is in progress at the selected recovery point."
+        )
+        limit = (
+            recovery_authority.RELEASE_FENCE_LIMIT
+            if reason == "release"
+            else recovery_authority.PROMOTION_FENCE_LIMIT
+        )
+        started = stored.get("fence_started_at")
+        cutoff = stored.get("cutoff_at")
+        code = "standby_fence_overdue" if started and now - _aware(started) > limit else None
+        if reason == "release" and report and report.slot == "lost":
+            code = "standby_slot_lost"
+        return _check(
+            key,
+            label,
+            "failing" if code else "warning",
+            note,
+            code,
+            at=_aware(cutoff) if cutoff else None,
+            target=target,
+            reason=reason,
+        )
+
+    code = stored.get("failure") if state == "degraded" else None
+    if report and report.slot == "lost":
+        code = "standby_slot_lost"
+    if state == "degraded" or code:
+        code = code or "standby_degraded"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+
+    if (
+        report is None
+        or now - report.observed_at > recovery_authority.STALE_AFTER
+        or report.subscriber_unreadable
+        or report.slot == "unknown"
+    ):
+        code = "standby_observer_stale"
+        return _check(key, label, "unknown", _message(code, goals), code, target=target)
+    if report.relation_missing:
+        code = "standby_relation_missing"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    if report.apply_stalled or (report.apply_errors and report.subscription_enabled is not True):
+        code = "standby_apply_stalled"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    if report.slot == "disconnected" or report.subscription_enabled is False:
+        code = "standby_disconnected"
+        return _check(
+            key,
+            label,
+            "failing" if lag is not None and lag > target else "warning",
+            _message(code, goals),
+            code,
+            **reading,
+        )
+    if lag is None or report.source_heartbeat_missing:
+        code = "standby_heartbeat_missing"
+        return _check(key, label, "unknown", _message(code, goals), code, **reading)
+    if lag > target:
+        code = "standby_rpo"
+        return _check(key, label, "failing", _message(code, goals), code, **reading)
+    note = "Current, verifying." if state == "verifying" else "Current."
+    return _check(key, label, "good", note, None, **reading)
+
+
+def _standby_checks(generation: str, now: datetime, goals: Targets, provider: str) -> list[Check]:
+    stored = (
+        DeploymentMode.objects.filter(pk=1, authority_generation=generation)
+        .values_list("authority_standby", flat=True)
+        .first()
+        or {}
+    )
+    reading = stored.get("reading")
+    observed = recovery_authority.StandbyReading.model_validate(reading) if reading else None
+    checks = [_standby_status(stored, observed, now, goals)]
+
+    # Standby-owned history is present even before the first successful vault read.
+    fresh = observed is not None and now - observed.observed_at <= recovery_authority.STALE_AFTER
+    report = observed if fresh else None
+    lock_target = observed.lock_target_days if observed else None
+    at = report.locked_at if report and lock_target is not None else None
+    days = report.locked_window_days if report and lock_target is not None else None
+    interval = 3600 if provider == "aws" else 21600
+    if report and report.reserve_bytes is not None and report.retained_bytes is not None:
+        code = report.reserve_alert()
+        severity: State = "warning" if code else "good"
+        if code == "standby_wal_critical":
+            severity = "failing"
+        checks.append(
+            _check(
+                "standby_wal",
+                "Space held for the standby",
+                severity,
+                _message(code, goals) if code else "Below half of the reserve.",
+                code,
+                unit="percent",
+                measured=report.retained_bytes * 100 // report.reserve_bytes,
+            )
+        )
+    if report and report.publisher_auth_ok is not None:
+        code = "standby_publisher_auth" if not report.publisher_auth_ok else None
+        checks.append(
+            _check(
+                "standby_publisher_auth",
+                "Publisher authentication",
+                "failing" if code else "good",
+                _message(code, goals) if code else "Verified a private, channel-bound SCRAM login.",
+                code,
+            )
+        )
+    if report and report.falling_behind:
+        code = "standby_falling_behind"
+        checks.append(
+            _check("standby_apply", "Standby keeping up", "warning", ALERTS[code][1], code)
+        )
+    checks.extend(
+        _locked(goals, (days, lock_target), (at, _age(now, at), interval), None, standby=True)
+    )
+    return checks
+
+
 def status() -> Health:
     now = timezone.now()
     config = settings.IKI_BACKUP_HEALTH
@@ -1346,7 +1521,8 @@ def status() -> Health:
         # A deployment whose provider isn't read has only what can be said without one.
         checks = [_database(provider, readings)]
         if provider in (*READ, "unknown"):
-            checks.append(_replica(readings))
+            if not config.get("authority"):
+                checks.append(_replica(readings))
             if copies_backups:
                 checks.append(_backup_copy(readings))
             checks.append(_failures(readings))
@@ -1358,16 +1534,60 @@ def status() -> Health:
     locked_age = _age(now, locked_at)
     interval = int(copy["intervalSeconds"]) if copy else None
     if copy:
-        checks += _locked(
+        locked = _locked(
             goals,
             (effective_window, expected_window),
             (locked_at, locked_age, interval),
             locked_file_lag,
         )
+        checks.extend(c for c in locked if not config.get("authority") or c.key == "locked_files")
+
+    if generation := read_only.authority_generation():
+        label = "Recovery authority"
+        checks.extend(_standby_checks(generation, now, goals, provider))
+        readable, deposed, checked_at = recovery_authority.reading(generation, now)
+        if not readable:
+            checks.append(
+                _check(
+                    "recovery_authority",
+                    label,
+                    "unknown",
+                    "Can't read recovery authority.",
+                    "recovery_authority_unknown",
+                    at=checked_at,
+                )
+            )
+        elif deposed:
+            checks.append(
+                _check(
+                    "recovery_authority",
+                    label,
+                    "failing",
+                    read_only.DEPOSED_REASON,
+                    at=checked_at,
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    "recovery_authority",
+                    label,
+                    "good",
+                    "This deployment is the current writer.",
+                    at=checked_at,
+                )
+            )
 
     since = dict(BackupAlert.objects.values_list("code", "raised_at"))
     alerts = [
-        Signal(c.alert, ALERTS[c.alert][0], _message(c.alert, goals), since.get(c.alert))
+        Signal(
+            c.alert,
+            "warning"
+            if c.alert == "standby_disconnected" and c.state == "warning"
+            else ALERTS[c.alert][0],
+            _message(c.alert, goals),
+            since.get(c.alert),
+        )
         for c in checks
         if c.alert
     ]

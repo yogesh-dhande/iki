@@ -89,4 +89,4 @@ $$;
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0047_notebook_search_notes")]
 
-    operations = [migrations.RunSQL(PASSAGES, PREVIOUS)]
+    operations = [migrations.RunSQL(PASSAGES, PREVIOUS, hints={"iki_migration_kind": "schema"})]

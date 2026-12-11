@@ -457,6 +457,7 @@ DATABASES = {
         **env.db_url("IKI_DATABASE_URL"),
         "CONN_MAX_AGE": 0,
         "CONN_HEALTH_CHECKS": True,
+        "IKI_SSLROOTCERT_SHA256": env.str("IKI_DB_SSLROOTCERT_SHA256", default=""),
         "OPTIONS": {
             # The test suite turns the pool off: pooled connections held by
             # other threads would block dropping the test database.
@@ -474,6 +475,11 @@ DATABASES = {
             # verify-full checks the server certificate and hostname.
             "sslmode": env.str("IKI_DB_SSLMODE", default="verify-full"),
             **(
+                {"channel_binding": env.str("IKI_DB_CHANNEL_BINDING")}
+                if env.str("IKI_DB_CHANNEL_BINDING", default="")
+                else {}
+            ),
+            **(
                 {"sslrootcert": env.str("IKI_DB_SSLROOTCERT")}
                 if env.str("IKI_DB_SSLROOTCERT", default="")
                 else {}
@@ -485,6 +491,25 @@ if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
     raise environ.ImproperlyConfigured("IKI_DATABASE_URL must point at PostgreSQL")
 # Django's backend, giving pooled connections back however a thread ends.
 DATABASES["default"]["ENGINE"] = "iki_server.core.postgresql"
+if env.str("IKI_RECOVERY_DATABASE_URL", default=""):
+    DATABASES["recovery"] = {
+        **DATABASES["default"],
+        **env.db_url("IKI_RECOVERY_DATABASE_URL"),
+        "ENGINE": "iki_server.core.postgresql",
+        "IKI_SSLROOTCERT_SHA256": env.str(
+            "IKI_RECOVERY_DB_SSLROOTCERT_SHA256",
+            default=DATABASES["default"]["IKI_SSLROOTCERT_SHA256"],
+        ),
+        "OPTIONS": {
+            **DATABASES["default"]["OPTIONS"],
+            "pool": False,
+            **(
+                {"sslrootcert": env.str("IKI_RECOVERY_DB_SSLROOTCERT")}
+                if env.str("IKI_RECOVERY_DB_SSLROOTCERT", default="")
+                else {}
+            ),
+        },
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

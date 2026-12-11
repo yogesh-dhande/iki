@@ -44,7 +44,7 @@ output "helm_values" {
     # Plugins' images pinned in the source's registries are pulled from the recovery
     # registry, by the same digest (ADR 0375).
     images = { registryAliases = var.restored_images == null ? {} : var.restored_images.aliases }
-    backupHealth = {
+    backupHealth = merge({
       provider           = "gcp"
       project            = var.project_id
       database           = module.database.instance
@@ -60,7 +60,7 @@ output "helm_values" {
       serviceAccountAnnotations = {
         "iam.gke.io/gcp-service-account" = module.access.backup_health_service_account
       }
-    }
+    }, try(var.standby.authority, null) == null ? {} : { authority = var.standby.authority })
     # Web, tasks and maintenance pods' Google identity, through Workload Identity.
     serviceAccount = { annotations = { "iam.gke.io/gcp-service-account" = module.access.server_service_account } }
     # Google's load balancers keep idle connections to pods for 600 seconds: pods must

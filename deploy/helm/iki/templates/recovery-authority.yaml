@@ -1,0 +1,49 @@
+{{- if .Values.backupHealth.authority }}
+{{- if not (has .Values.backupHealth.provider (list "aws" "gcp")) }}
+{{- fail "backupHealth.authority requires the aws or gcp provider" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "iki.fullname" . }}-recovery-authority
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: recovery-authority
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "iki.selectorLabels" (dict "ctx" . "component" "recovery-authority") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "iki.labels" . | nindent 8 }}
+        {{- include "iki.selectorLabels" (dict "ctx" . "component" "recovery-authority") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "iki.fullname" . }}-backup-health
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "iki.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: poll
+          image: {{ include "iki.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["poll_recovery_authority"]
+          env:
+            {{- include "iki.env" . | nindent 12 }}
+            - name: IKI_DB_POOL
+              value: "false"
+          resources:
+            {{- toYaml .Values.backupHealth.resources | nindent 12 }}
+          securityContext:
+            {{- include "iki.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "iki.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "iki.volumes" . | nindent 8 }}
+{{- end }}

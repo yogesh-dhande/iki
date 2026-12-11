@@ -79,5 +79,7 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
-        migrations.RunSQL(KEEP, "DROP FUNCTION iki_unique_value_keep()"),
+        migrations.RunSQL(
+            KEEP, "DROP FUNCTION iki_unique_value_keep()", hints={"iki_migration_kind": "schema"}
+        ),
     ]

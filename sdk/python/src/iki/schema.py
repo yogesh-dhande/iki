@@ -569,20 +569,22 @@ class BackupAlertOut(TypedDict):
 class BackupCheckOut(TypedDict):
     #: The alert it raises, if any.
     alert: str | None
-    #: The time the reading is of.
+    #: The reading's time, or the verified standby cutoff during a fence.
     at: str | None
-    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.
     key: str
     label: str
-    #: The reading, in unit: an age, a lag or a count.
+    #: The reading in its unit, such as lag or the share of reserved WAL held.
     measured: int | None
     #: Why it's in this state, in a sentence.
     note: str
+    #: Whether a release or promotion has paused the standby.
+    reason: NotRequired[Literal['release', 'promotion'] | None]
     #: unknown: it can't be read.
     state: Literal['good', 'warning', 'failing', 'unknown']
     #: Its target, in unit.
     target: int | None
-    unit: Literal['seconds', 'days', 'count']
+    unit: Literal['seconds', 'days', 'count', 'percent']
 
 
 class BackupHealthOut(TypedDict):

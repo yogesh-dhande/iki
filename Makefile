@@ -74,7 +74,7 @@ check-chart: ## Helm lint (strict) with the minimum required values
 #: The AWS (ADR 0097) and Google Cloud (ADR 0107) modules, each checked on its own as the
 #: root a team copies it into, and the bootstrap and production roots that put them together.
 INFRA_CLOUDS := deploy/aws deploy/gcp
-INFRA_MODULES := $(foreach cloud,$(INFRA_CLOUDS),$(wildcard $(cloud)/modules/*) $(cloud)/bootstrap $(cloud)/production $(cloud)/recovery-copies)
+INFRA_MODULES := $(foreach cloud,$(INFRA_CLOUDS),$(wildcard $(cloud)/modules/*) $(cloud)/bootstrap $(cloud)/production $(cloud)/recovery-copies $(cloud)/recovery-standby)
 CHECKOV_VERSION := 3.4.5
 
 .PHONY: check-infra

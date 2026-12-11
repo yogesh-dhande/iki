@@ -119,6 +119,7 @@ variable "backup_health" {
     replica_region        = string
     replica_instance_arn  = optional(string)
     recovery_observer_arn = optional(string)
+    authority_object_arn  = optional(string)
   })
   default = null
 

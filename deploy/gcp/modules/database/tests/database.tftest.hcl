@@ -206,3 +206,32 @@ run "rejects_postgres_19" {
 
   expect_failures = [var.engine_version]
 }
+
+run "standby_publisher_uses_private_scram" {
+  command = plan
+
+  variables {
+    standby = { project_id = "example-recovery", wal_keep_mib = 102400 }
+  }
+
+  assert {
+    condition = (
+      !one(one(google_sql_database_instance.this.settings).ip_configuration).ipv4_enabled &&
+      one(one(one(google_sql_database_instance.this.settings).ip_configuration).psc_config).psc_enabled &&
+      toset(one(one(one(google_sql_database_instance.this.settings).ip_configuration).psc_config).allowed_consumer_projects) == toset(["example-recovery"]) &&
+      alltrue([
+        for name, value in {
+          password_encryption                             = "scram-sha-256"
+          "cloudsql.allow_passwordless_local_connections" = "off"
+          "cloudsql.pgaudit_mask_literals"                = "on"
+          log_parameter_max_length                        = "0"
+          log_parameter_max_length_on_error               = "0"
+          } : one([
+            for flag in one(google_sql_database_instance.this.settings).database_flags :
+            flag.value if flag.name == name
+        ]) == value
+      ])
+    )
+    error_message = "The standby publisher must use recovery-only PSC and its SCRAM and log protection flags."
+  }
+}

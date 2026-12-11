@@ -113,5 +113,9 @@ class Migration(migrations.Migration):
                 name="iki_notebook_numbered_edit",
             ),
         ),
-        migrations.RunSQL(PASSAGES, "DROP FUNCTION iki_notebook_search_passages(jsonb);"),
+        migrations.RunSQL(
+            PASSAGES,
+            "DROP FUNCTION iki_notebook_search_passages(jsonb);",
+            hints={"iki_migration_kind": "schema"},
+        ),
     ]

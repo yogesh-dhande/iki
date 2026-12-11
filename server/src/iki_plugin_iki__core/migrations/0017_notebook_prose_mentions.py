@@ -13,5 +13,6 @@ class Migration(migrations.Migration):
             "CREATE INDEX iki_notebook_prose_mentions ON iki__core_notebookentry__body "
             "USING gin (prose jsonb_path_ops) WHERE kind = 'prose'",
             "DROP INDEX iki_notebook_prose_mentions",
+            hints={"iki_migration_kind": "schema"},
         ),
     ]
