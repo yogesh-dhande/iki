@@ -55,6 +55,8 @@ from . import preflight
 SCHEMA_VERSION = 1
 NAMESPACE = "iki"
 RELEASE = "iki"
+#: The ConfigMap of the deployments whose bundles Iki imports, and their keys (ADR 0380).
+BUNDLE_TRUST = "iki-bundle-trust"
 NODE = "iki"
 DATABASE_CLUSTER = "iki-db"
 OBJECTS = "iki-objects"
@@ -399,6 +401,22 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="private JSON naming the provider and the owner's subject there "
         "(docs/operator-bootstrap.md)",
     )
+    trust = commands.add_parser(
+        "trust-bundle-key",
+        help="import bundles and moves from another deployment: trust its key (ADR 0380)",
+        description="Trust another deployment's bundle key, so Iki imports its bundles and "
+        "moves, such as a personal Iki's work moving here; or stop trusting one. Name the "
+        "deployment by its ID, which its manifest gives (`iki-server bundle_key --public` "
+        "there prints it with the key). Iki restarts to read it.",
+    )
+    trust.add_argument(
+        "binding",
+        metavar="DEPLOYMENT=KEY",
+        nargs="?",
+        help="the deployment's ID or name, and its key: ed25519:...",
+    )
+    trust.add_argument("--remove", metavar="DEPLOYMENT", help="stop trusting its keys")
+    trust.add_argument("--list", action="store_true", help="list the keys trusted now")
     upgrade = commands.add_parser(
         "upgrade",
         help="move this installation to this package's release, from a verified recovery "
@@ -433,7 +451,17 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     elif args.command == "backup" and args.backup_command == "configure":
         configure.validating = True
         backups.validate_options(configure, args)
+    elif args.command == "trust-bundle-key":
+        trust.validating = True
+        if sum(map(bool, (args.binding, args.remove, args.list))) != 1:
+            trust.error("Give DEPLOYMENT=KEY, --remove DEPLOYMENT or --list.")
+        if args.binding and not TRUST_BINDING.fullmatch(args.binding):
+            trust.error("Give the deployment and its key as DEPLOYMENT=ed25519:KEY.")
     return args
+
+
+#: A deployment's ID or name, and one of its bundle keys.
+TRUST_BINDING = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,99})=(ed25519:[A-Za-z0-9_-]{43})")
 
 
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -1638,7 +1666,12 @@ def iki_values(
         "plugins": {"stockLockConfigMap": stock_lock},
         "secretKey": {"existingSecret": "iki-secret-key"},
         "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
-        "bundles": {"signingKey": {"existingSecret": "iki-bundle-key"}},
+        # The deployments whose bundles and moves it imports (ADR 0380), which an operator
+        # changes with `install.py trust-bundle-key`, outside the release.
+        "bundles": {
+            "signingKey": {"existingSecret": "iki-bundle-key"},
+            "trustedConfigMap": {"name": BUNDLE_TRUST, "key": "trusted"},
+        },
         "database": {
             "existingSecret": "iki-db-runtime",
             "uriKey": "uri",
@@ -3156,6 +3189,73 @@ class Restart(ClusterTools):
         return 0
 
 
+class TrustBundleKey(ClusterTools):
+    """`install.py trust-bundle-key`: the deployments whose bundles and moves Iki imports,
+    kept in a ConfigMap of their keys outside the release; Iki restarts to read it."""
+
+    def __init__(
+        self, paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout
+    ) -> None:
+        self.paths, self.run, self.out = paths, runner, out
+
+    def trusted(self) -> list[tuple[str, str]]:
+        found = self.get("-n", NAMESPACE, "configmap", BUNDLE_TRUST) or {}
+        text = (found.get("data") or {}).get("trusted", "")
+        pairs = []
+        for item in filter(None, (part.strip() for part in text.split(","))):
+            name, _, key = item.partition("=")
+            pairs.append((name, key))
+        return pairs
+
+    def run_command(self, args: argparse.Namespace) -> int:
+        if os.geteuid() != 0 and self.paths.root == Path("/"):
+            raise InstallError("Run it as root, for example with sudo.")
+        state = State.load(self.paths.state)
+        if state is None or not state.completed_at:
+            raise InstallError("This machine has no completed Iki installation.")
+        if args.list:
+            pairs = self.trusted()
+            for name, key in pairs:
+                print(f"{name}={key}", file=self.out)
+            if not pairs:
+                print("Iki trusts no other deployment's bundles.", file=self.out)
+            return 0
+        with exclusive(self.paths.lock, out=self.out):
+            pairs = self.trusted()
+            if args.remove:
+                kept = [(n, k) for n, k in pairs if n != args.remove]
+                if kept == pairs:
+                    raise InstallError(f"Iki trusts no key of {args.remove}.")
+                said = f"Iki no longer trusts {args.remove}'s bundles."
+            else:
+                name, key = args.binding.split("=", 1)
+                if (name, key) in pairs:
+                    print(f"Iki trusts {name}'s key {key} already.", file=self.out)
+                    return 0
+                kept = [*pairs, (name, key)]
+                said = f"Iki trusts {name}'s bundles and moves signed by {key}."
+            self.apply(
+                {
+                    "apiVersion": "v1",
+                    "kind": "ConfigMap",
+                    "metadata": {"name": BUNDLE_TRUST, "namespace": NAMESPACE},
+                    "data": {"trusted": ",".join(f"{n}={k}" for n, k in kept)},
+                }
+            )
+            print("Restarting Iki to read it ...", file=self.out, flush=True)
+            self.kubectl(
+                "-n", NAMESPACE, "rollout", "restart", "deployment",
+                "-l", f"app.kubernetes.io/instance={RELEASE}",
+            )  # fmt: skip
+            for component in ("web", "tasks"):
+                self.kubectl(
+                    "-n", NAMESPACE, "rollout", "status", f"deploy/{RELEASE}-{component}",
+                    "--timeout=1200s", timeout=1260,
+                )  # fmt: skip
+            print(said, file=self.out)
+        return 0
+
+
 def stop(paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout) -> int:
     """`install.py stop`, for iki-personal: a laptop's managed guest powers off once no
     backup or restore test runs. None starts meanwhile, and shutting down stops Iki's
@@ -3237,6 +3337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "owner-reset": "Owner reset",
         "samples": "Loading the sample data",
         "switch-to-sso": "Switching to SSO",
+        "trust-bundle-key": "Trusting the bundle key",
     }.get(args.command, "Install")
     try:
         if args.command == "status":
@@ -3245,6 +3346,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return Restart(Paths()).restart()
         if args.command == "stop":
             return stop(Paths())
+        if args.command == "trust-bundle-key":
+            return TrustBundleKey(Paths()).run_command(args)
         if args.command in {"backup", "restore-test"}:
             from . import backup
 

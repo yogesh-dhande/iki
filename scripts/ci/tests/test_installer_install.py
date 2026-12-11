@@ -1440,3 +1440,66 @@ def test_stop_powers_off_a_managed_guest_once_jobs_finish(tmp_path: Path) -> Non
     assert calls == [("systemctl", "poweroff", "--no-block")]
     state = install.State.load(subject.paths.state)
     assert state is not None and state.events[-1]["event"] == "stopped"
+
+
+#: A personal Iki's ID and bundle key, as its move's manifest gives them (ADR 0380).
+PERSONAL = "6f1c2b9e-4d0a-4e8b-9a77-2c5d1e3f4a10"
+PERSONAL_KEY = "ed25519:riAtz4Nv0SFcXARze-_ieUqB027N1ie892Fk7U0Ao-4"
+
+
+def test_iki_reads_the_bundle_keys_it_trusts_from_the_config_map_the_installer_keeps(
+    tmp_path: Path,
+) -> None:
+    values = install.iki_values(
+        settings(tmp_path), RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True
+    )
+    docs = helm_template(values, tmp_path)
+    web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
+    env = {e["name"]: e for e in web["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["IKI_BUNDLE_TRUSTED_KEYS"]["valueFrom"]["configMapKeyRef"] == {
+        "name": install.BUNDLE_TRUST,
+        "key": "trusted",
+        "optional": True,
+    }
+
+
+def test_trusting_a_bundle_key_keeps_the_others_and_restarts_iki(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = install.Paths(tmp_path / "root")
+    paths.state.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "invite").mkdir(exist_ok=True, mode=0o700)
+    install.State(
+        "2f9e6c1a-iki", "2026-12-01T09:00:00Z", "f", asdict(settings(tmp_path)), {},
+        completed_at="2026-12-01T09:30:00Z",
+    ).save(paths.state)  # fmt: skip
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    stored = {"trusted": f"staging={PERSONAL_KEY}"}
+    ran: list[tuple[str, ...]] = []
+
+    def runner(
+        *args: str, stdin: bytes | None = None, **_: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        ran.append(args)
+        if "get" in args and "configmap" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps({"data": stored}).encode())
+        if "apply" in args and stdin:
+            (item,) = json.loads(stdin)["items"]
+            stored.update(item["data"])
+        return subprocess.CompletedProcess(args, 0, b"")
+
+    out = io.StringIO()
+    trusting = install.TrustBundleKey(paths, runner, out)
+    args = install.parse_args(["trust-bundle-key", f"{PERSONAL}={PERSONAL_KEY}"])
+    assert trusting.run_command(args) == 0
+    assert stored["trusted"] == f"staging={PERSONAL_KEY},{PERSONAL}={PERSONAL_KEY}"
+    assert any("restart" in a and "app.kubernetes.io/instance=iki" in a for a in ran)
+    assert out.getvalue().splitlines()[-1].startswith(f"Iki trusts {PERSONAL}'s bundles")
+    assert (
+        trusting.run_command(install.parse_args(["trust-bundle-key", "--remove", "staging"])) == 0
+    )
+    assert stored["trusted"] == f"{PERSONAL}={PERSONAL_KEY}"
+    with pytest.raises(install.InstallError, match="no key of staging"):
+        trusting.run_command(install.parse_args(["trust-bundle-key", "--remove", "staging"]))
+    with pytest.raises(SystemExit):
+        install.parse_args(["trust-bundle-key", f"{PERSONAL}=rsa:nope"])
