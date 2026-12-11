@@ -35,7 +35,7 @@ registry reads, and its records refer to, without a record of it: whoever can
 read a project reads its registry's lists.
 """
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, cast
@@ -111,12 +111,18 @@ def readable(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or Anonymous
     )
 
 
-def readable_in(projects: ProjectIds) -> QuerySet[Entity]:
+def readable_in(
+    projects: ProjectIds, *, prospective_links: Sequence[UUID] = ()
+) -> QuerySet[Entity]:
     """Records and registry entries readable through ``projects``: the one definition of
     it, which the graph's walks use too (:mod:`iki_server.graph.queries`)."""
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     return Entity.objects.filter(
-        Q(Exists(links), _views_they_read(Entity, projects)) | _has_record_in(projects),
+        Q(
+            Q(Exists(links)) | Q(pk__in=prospective_links),
+            _views_they_read(Entity, projects, prospective_links),
+        )
+        | _has_record_in(projects, prospective_links),
         purged_at__isnull=True,
     )
 
@@ -127,10 +133,16 @@ def readable_reference_ids(user: Any, ids: Iterable[UUID]) -> set[UUID]:  # noqa
     return _reference_ids_in(readable_projects(user).values("pk"), named) if named else set()
 
 
-def project_reference_ids(project: Project, ids: set[UUID]) -> set[UUID]:
-    """The named records, entries and tombstones readable through this project."""
+def project_reference_ids(
+    project: Project, ids: set[UUID], *, prospective_links: Sequence[UUID] = ()
+) -> set[UUID]:
+    """The named records, entries and tombstones readable through this project. A caller
+    previewing a change can supply record IDs it's already authorized to link here.
+    """
     if not ids:
         return set()
+    if prospective_links:
+        return _reference_ids_in((project.pk,), ids, prospective_links)
     # A direct project link identifies an entity, including its tombstone. Views still
     # require the check of everything they show. Most run inputs are direct links.
     direct = ProjectLink.objects.filter(project_id=project.pk, entity_id__in=ids)
@@ -142,11 +154,19 @@ def project_reference_ids(project: Project, ids: set[UUID]) -> set[UUID]:
     return readable
 
 
-def _reference_ids_in(projects: ProjectIds, named: set[UUID]) -> set[UUID]:
-    visible = set(readable_in(projects).filter(pk__in=named).values_list("pk", flat=True))
+def _reference_ids_in(
+    projects: ProjectIds, named: set[UUID], prospective_links: Sequence[UUID] = ()
+) -> set[UUID]:
+    visible = set(
+        readable_in(projects, prospective_links=prospective_links)
+        .filter(pk__in=named)
+        .values_list("pk", flat=True)
+    )
     if remaining := named - visible:
         visible.update(
-            _tombstones_in(projects).filter(pk__in=remaining).values_list("pk", flat=True)
+            _tombstones_in(projects, prospective_links)
+            .filter(pk__in=remaining)
+            .values_list("pk", flat=True)
         )
     return visible
 
@@ -157,12 +177,14 @@ def all_references_readable(user: Any, ids: Iterable[UUID]) -> bool:  # noqa: AN
     return not named or readable_reference_ids(user, named) == named
 
 
-def _has_record_in(projects: ProjectIds) -> Q:
+def _has_record_in(projects: ProjectIds, prospective_links: Sequence[UUID] = ()) -> Q:
     """Of entries, those with a record in (or shared with) one of ``projects``, and the
     options of the lab lists of their registries (ADR 0270)."""
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
-    records = Entity.objects.filter(entry=OuterRef("pk"), purged_at__isnull=True).filter(
-        Exists(links)
+    records = Entity.objects.filter(
+        Q(Exists(links)) | Q(pk__in=prospective_links),
+        entry=OuterRef("pk"),
+        purged_at__isnull=True,
     )
     registries = Project.objects.filter(pk__in=projects).values("registry")
     return Q(registry__isnull=False) & (Q(Exists(records)) | _listed(Q(registry__in=registries)))
@@ -209,7 +231,9 @@ def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: AN
 VIEW = "iki/core.View"
 
 
-def _views_they_read(model: type[Entity], projects: ProjectIds) -> Q:
+def _views_they_read(
+    model: type[Entity], projects: ProjectIds, prospective_links: Sequence[UUID] = ()
+) -> Q:
     """Of ``model``'s entities, the views only if every entity they show is linked into one
     of ``projects``, and everything else. Nothing for models no view can be."""
     if VIEW not in registry.types():
@@ -221,9 +245,11 @@ def _views_they_read(model: type[Entity], projects: ProjectIds) -> Q:
     linked = ProjectLink.objects.filter(entity=OuterRef("item_id"), project__in=projects)
     # A registry entry it shows is readable through a record of it (ADR 0115).
     record_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
-    records = Entity.objects.filter(entry=OuterRef("item_id")).filter(Exists(record_links))
-    hidden = items._default_manager.filter(entity_id=OuterRef("pk")).filter(
-        ~Exists(linked), ~Exists(records)
+    records = Entity.objects.filter(
+        Q(Exists(record_links)) | Q(pk__in=prospective_links), entry=OuterRef("item_id")
+    )
+    hidden = items._default_manager.filter(entity_id=OuterRef("pk")).exclude(
+        Q(Exists(linked)) | Q(item_id__in=prospective_links) | Q(Exists(records))
     )
     return ~Q(type__in=subtypes(VIEW)) | Q(~Exists(hidden))
 
@@ -242,13 +268,17 @@ def tombstones(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or Anonymo
     return _tombstones_in(readable_projects(user).values("pk"))
 
 
-def _tombstones_in(projects: ProjectIds) -> QuerySet[Entity]:
+def _tombstones_in(
+    projects: ProjectIds, prospective_links: Sequence[UUID] = ()
+) -> QuerySet[Entity]:
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     # A purged registry entry (ADR 0115), through a purged record of it they could read.
     record_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
-    records = Entity.objects.filter(entry=OuterRef("pk")).filter(Exists(record_links))
+    records = Entity.objects.filter(
+        Q(Exists(record_links)) | Q(pk__in=prospective_links), entry=OuterRef("pk")
+    )
     return Entity.objects.filter(
-        Q(Exists(links), _views_they_read(Entity, projects))
+        Q(Exists(links), _views_they_read(Entity, projects, prospective_links))
         | Q(registry__isnull=False, owner_project__isnull=True) & Q(Exists(records)),
         purged_at__isnull=False,
     )

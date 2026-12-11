@@ -349,8 +349,9 @@ def reference_mask(
             )
     for pin in pins:
         collect(pin.entity, pin.revision, pin.entry_revision, _included_path(pin))
-    readable = entries.union(prospective_links)
-    readable |= access.project_reference_ids(project, set(slots.values()) - readable)
+    readable = entries | access.project_reference_ids(
+        project, set(slots.values()) - entries, prospective_links=prospective_links
+    )
     return sorted(path for path, pk in slots.items() if pk not in readable)
 
 
