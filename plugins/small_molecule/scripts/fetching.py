@@ -18,6 +18,7 @@ import urllib.request
 from typing import Any
 
 from chemistry import UnreadableError
+from iki_action import OutsideServiceUnavailable
 
 ATTEMPTS = 4
 MAX_BYTES = 32 * 1024**2
@@ -47,16 +48,17 @@ def get_json(
             error.close()
             if code == 404:
                 raise NotFound(url) from None
-            if attempt < ATTEMPTS and (code == 429 or code >= 500):
-                time.sleep(2**attempt)
-                continue
+            if code == 429 or 500 <= code < 600:
+                if attempt < ATTEMPTS:
+                    time.sleep(2**attempt)
+                    continue
+                raise OutsideServiceUnavailable(service) from None
             raise UnreadableError(f"{service} answered {code} {reason}") from None
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt < ATTEMPTS:
                 time.sleep(2**attempt)
                 continue
-            why = getattr(error, "reason", error)
-            raise UnreadableError(f"Couldn't reach {service}: {why}") from None
+            raise OutsideServiceUnavailable(service) from None
         if len(body) > MAX_BYTES:
             raise UnreadableError(f"{service}'s answer is over 32 MiB")
         try:

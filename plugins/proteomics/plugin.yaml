@@ -17,3 +17,4 @@ formats:
     # Several unrelated formats use .raw. Match the Finnigan header instead.
     extensions: []
     signatures: [{ hex: "01a1460069006e006e006900670061006e00" }]
+    opens_in: { software: Xcalibur or FreeStyle }

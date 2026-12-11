@@ -3,7 +3,7 @@ name = "iki-plugin-runtime"
 # Iki's release version, as deploy/helm/iki/Chart.yaml writes it: each release ships
 # this wheel at its own version (ADR 0288), and the release refuses a tag it doesn't match.
 version = "0.1.0-dev.0"
-description = "The readers Iki's plugins' actions share: compressed text, FASTQ, AIRR rearrangements and HELM."
+description = "Readers and calculations shared by Iki plugin actions."
 readme = "README.md"
 # Python's standard library only, for Python 3.8 or later, as Iki's action helper is: it
 # installs into environments Iki builds and into images labs bring. Only its HELM reader

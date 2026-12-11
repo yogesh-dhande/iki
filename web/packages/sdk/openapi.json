@@ -9648,6 +9648,33 @@
         "title": "DeploymentPreflightRequest",
         "type": "object"
       },
+      "DesktopSoftwareOut": {
+        "properties": {
+          "noun": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file as a noun phrase, if the format provides one.",
+            "title": "Noun"
+          },
+          "software": {
+            "description": "Desktop software a lab uses to open the file.",
+            "title": "Software",
+            "type": "string"
+          }
+        },
+        "required": [
+          "software",
+          "noun"
+        ],
+        "title": "DesktopSoftwareOut",
+        "type": "object"
+      },
       "DifferenceOut": {
         "properties": {
           "original": {
@@ -11751,6 +11778,30 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the same request may succeed when tried later.",
+            "title": "Retryable"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The outside service named in a fetch failure.",
+            "title": "Service"
           }
         },
         "required": [
@@ -19406,6 +19457,16 @@
             "title": "Media Types",
             "type": "array"
           },
+          "opens_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesktopSoftwareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parsers": {
             "description": "Installed actions whose file inputs accept the format.",
             "items": {
@@ -19453,6 +19514,7 @@
           "signatures",
           "reader",
           "viewer",
+          "opens_in",
           "parsers"
         ],
         "title": "InstalledFormatOut",

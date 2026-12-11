@@ -195,7 +195,11 @@ exports:
   the crates comes first, from crates.io, the site's registry mirror
   (`IKI_CARGO_MIRROR`), or the plugin's vendored crates
   (`cargo vendor --versioned-dirs`). Cargo checks every crate against the
-  checksum in `Cargo.lock`. Then the build runs with the network off
+  checksum in `Cargo.lock`. Fetch stages and validates the dependencies in a
+  private directory on the cache filesystem before publishing them with an
+  atomic rename. A cache entry is immutable, so concurrent builds with the
+  same lock can finish reading it while other builds fetch. Then the build
+  runs with the network off
   (`RUN --network=none`), with no credentials, and with paths remapped: the
   crate to `/writer` and registry or vendored crates to `/crates`. So a build
   script or proc macro runs where it can't reach anything, and a mirror or

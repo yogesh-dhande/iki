@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import iki_action as iki
-from weights import AVERAGE, chain_formula
+
+from iki_runtime.weights import AVERAGE, chain_formula
 
 # Average masses: CIAAW's standard atomic weights, the table every Iki plugin weighs by
-# (weights.py). Monoisotopic masses: each element's most abundant isotope's, AME2020,
+# (iki_runtime.weights). Monoisotopic masses: each element's most abundant isotope's, AME2020,
 # https://doi.org/10.1088/1674-1137/abddaf.
 ATOMS = {
     "average": AVERAGE,

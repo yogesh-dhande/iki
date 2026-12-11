@@ -4372,7 +4372,7 @@ ASPIRIN_SODIUM = "CC(=O)Oc1ccccc1C(=O)[O-].[Na+]"
 CAFFEINE_KEY = "RYYVLZVUVIJVGH-UHFFFAOYSA-N"
 
 
-def compounds(alice: requests.Session, project: dict[str, Any]) -> None:
+def compounds(alice: requests.Session, project: dict[str, Any], *, fixtures: bool) -> None:
     """The small_molecule plugin, in its environment with RDKit: aspirin and its sodium
     salt registered as one compound, by its InChIKey, with a batch of each; its
     descriptors; aspirin drawn another way, which is the same compound, reused;
@@ -4437,6 +4437,8 @@ def compounds(alice: requests.Session, project: dict[str, Any]) -> None:
         fail(f"{run['hrid']} made {run['effects']}, not {compound['hrid']} reused")
     ok(f"aspirin drawn another way is {compound['hrid']}, reused ({run['hrid']})")
     caffeine = pubchem(alice, project)
+    if fixtures:
+        failed_pubchem_fetches(alice, project)
     substructure(alice, project, compound, caffeine)
 
 
@@ -6555,6 +6557,35 @@ def pubchem(alice: requests.Session, project: dict[str, Any]) -> dict[str, Any]:
     return compound
 
 
+def failed_pubchem_fetches(alice: requests.Session, project: dict[str, Any]) -> None:
+    """The fixture's 404 and 503 stay distinct all the way through a worker."""
+    action = "iki/small_molecule.fetch_from_pubchem"
+    for identifier, code, retryable in (
+        ("fixture-missing", "outside_record_not_found", False),
+        ("fixture-unavailable", "outside_service_unavailable", True),
+    ):
+        response = api_call(
+            alice,
+            "POST",
+            f"/actions/{action}/runs",
+            {"project": project["id"], "inputs": {}, "params": {"identifiers": identifier}},
+        )
+        if response.status_code != 201:
+            fail(f"launching {action} answered HTTP {response.status_code}: {response.text[:300]}")
+        run = followed(alice, response.json(), within=120)
+        error = run["error"] or {}
+        expected = (code, "PubChem", retryable)
+        if (
+            run["status"] != "failed"
+            or (error.get("code"), error.get("service"), error.get("retryable")) != expected
+        ):
+            fail(
+                f"{run['hrid']} ({identifier}) returned {run['status']}, {error}. "
+                f"Expected {expected}."
+            )
+    ok("PubChem distinguishes a missing compound from an outage")
+
+
 def substructure(
     alice: requests.Session,
     project: dict[str, Any],
@@ -8445,7 +8476,7 @@ def product(ports: tuple[int, int], *, fixtures: bool) -> list[Scenario]:
         Scenario("sequences_aligned", sequences_aligned),
         Scenario("sequence_library_annotation", sequence_library_annotation),
         Scenario("proteins", proteins),
-        Scenario("compounds", compounds),
+        Scenario("compounds", lambda alice, project: compounds(alice, project, fixtures=fixtures)),
         Scenario("oligonucleotides", oligonucleotides, needs=(monomer_library,)),
         Scenario("conjugates", conjugates, needs=(monomer_library,)),
         Scenario("polymers", polymers),

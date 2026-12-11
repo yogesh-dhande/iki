@@ -6,7 +6,7 @@ protein's every pair of cysteines, as its oxidized ε280 counts them, and a comp
 disulfides its bonds place, which add a cystine's 125 L/(mol·cm) each too, as its
 Composition tab shows. A complex's are kept with each cysteine's thiol free (ADR 0161).
 Each run reads its input and writes its output with Iki's action helper, iki_action.py,
-and what every lot calculation shares is in lot.py."""
+and what every lot calculation shares is in iki_runtime.lot."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ from collections.abc import Mapping
 from typing import Any
 
 import iki_action as iki
-from lot import Lot, by_a280, compute, included, number
-from weights import AVERAGE
+
+from iki_runtime.lot import Lot, by_a280, compute, included, number
+from iki_runtime.weights import AVERAGE
 
 #: A cystine's molar absorbance at 280 nm in water, L/(mol·cm) (Pace et al., 1995).
 CYSTINE = 125

@@ -87,10 +87,11 @@ plugin's (`iki__oligo_oligolot`).
   QA for a prep and for its verification.
 - **A calculation runs in its plugin's environment.** `compute_oligo_lot` runs in
   `oligo-tools`, `compute_protein_lot` in `protein-tools`, and so on. `lot-tools` is
-  gone. What every lot calculation shares is in `scripts/lot.py`: one lot's run, its
-  changes and messages, and a value that follows its reading. Each of the four plugins
-  that work out lots has its own copy, and a test checks they're the same. That's
-  ADR 0272's precedent for the atomic weights table, as each plugin runs on its own.
+  gone. The four plugins use `iki_runtime.lot` for the shared
+  calculation code. The release's runtime wheel is recorded by digest in
+  each environment's build key (ADR 0288). The plugin tree pins the action
+  that calls the calculation, and its environment digest pins the shared
+  code the action uses.
 
 ## Consequences
 

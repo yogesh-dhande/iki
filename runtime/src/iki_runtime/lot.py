@@ -1,7 +1,6 @@
 """What every lot calculation shares (ADR 0317): one lot's run, what it changes and says,
-and how a value follows the reading it's worked out from. The plugins that keep lots
-(oligo, plasmid, protein, conjugate) each have this copy, kept the same, as each plugin
-runs on its own; ``server/tests/test_lot_calculations.py`` checks they are.
+and how a value follows the reading it's worked out from. The oligo, plasmid, protein
+and conjugate plugins use these checks from the installed runtime.
 
 A concentration is worked out from an A260 or an A280 only while the lot's concentration
 method, an option of the lab's list (ADR 0270), says it's that calculation's, or the lot
@@ -90,7 +89,7 @@ class Lot:
         """Changes ``name`` to ``value``, only if it differs, so nothing is written for
         nothing (an empty value stays empty)."""
         before = self.values.get(name)
-        if isinstance(value, int | float) and not isinstance(value, bool):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
             differs = number(before) != number(value)
         else:
             differs = before != value
@@ -118,7 +117,7 @@ class Lot:
                 "gives none now.",
             )
         elif result is not None and current != result:
-            print(
+            print(  # noqa: T201 - this goes to the action's log
                 f"{self.hrid}: its {name.replace('_', ' ')} is kept as it is, "
                 f"{'not known' if current is None else exact(current)}: it was set since "
                 f"its {what} gave {exact(result)}, such as by a pool. Measure it again to "
@@ -179,7 +178,7 @@ def by_a280(
         epsilon = molar / weight
         how = f"{of}'s ε280, {shown(molar, 0)} L/(mol·cm), over its {shown(weight)} g/mol"
         if note:
-            print(f"{lot.hrid}: {note}")
+            print(f"{lot.hrid}: {note}")  # noqa: T201 - action log
         if estimate:
             lot.say("warning", f"its ε280 is an estimate: {estimate}")
             how += ", an estimate"
@@ -205,7 +204,7 @@ def by_a280(
     elif a280 is not None and epsilon is not None and (path := path_length(lot)) is not None:
         dilution = lot.get("dilution_factor") or 1.0
         result = round(a280 * dilution / (epsilon * path), 4)
-        print(
+        print(  # noqa: T201 - this goes to the action's log
             f"{lot.hrid}: A280 {shown(a280, 4)} × {shown(dilution, 4)} / "
             f"({shown(epsilon, 4)} mL/(mg·cm) × {shown(path, 4)} cm) = "
             f"{shown(result, 4)} mg/mL, by {how}"
