@@ -2129,7 +2129,11 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
             )
 
     # The autoscaler leaves three web pods' capacity after one pod is lost.
-    assert "replicas" not in named(docs, "Deployment", "iki-web")["spec"]
+    web = named(docs, "Deployment", "iki-web")["spec"]
+    assert "replicas" not in web
+    resources = web["template"]["spec"]["containers"][0]["resources"]
+    assert resources["requests"]["memory"] == "896Mi"
+    assert resources["limits"]["memory"] == "1Gi"
     assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 4
     assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 3
     assert named(docs, "Deployment", "iki-egress-proxy")["spec"]["replicas"] == 2
@@ -2205,6 +2209,10 @@ def test_the_gcp_production_values_render_a_locked_down_deployment() -> None:
             assert variables["IKI_FILES_ENDPOINT_URL"] == "", name
             assert "AWS_ACCESS_KEY_ID" not in variables, name
 
+    web = named(docs, "Deployment", "iki-web")["spec"]
+    resources = web["template"]["spec"]["containers"][0]["resources"]
+    assert resources["requests"]["memory"] == "896Mi"
+    assert resources["limits"]["memory"] == "1Gi"
     assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 4
     assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 3
 

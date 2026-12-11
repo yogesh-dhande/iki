@@ -94,10 +94,11 @@ work invalidations and 10 resync updates per second, with one update per
 client. It requires each update within one heartbeat interval,
 recording the longest delivery and how many exceed five seconds. It checks
 two heartbeats on every stream both before and after redistributing the
-stopped process's clients.
-It also checks the web container's 768 MiB memory budget against peak resident
-memory. Additional tabs and record-specific streams count toward the same
-budget.
+stopped process's clients. The mixed workload measured 841.6 MiB peak
+resident memory per web process across both phases. The cloud production
+overlays request 896 MiB and limit each web pod to 1 GiB. The test checks
+the peak against that limit. Additional tabs and record-specific streams
+count toward the same budget.
 
 The browser's app-wide and page streams use the same connection hook. It
 handles reconnects, hidden tabs, navigation and sign-out. Each caller names
