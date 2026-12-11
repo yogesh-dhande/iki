@@ -93,6 +93,7 @@ __all__ = [
     "procedure_from_dict",
     "procedure_to_dict",
     "reads_through",
+    "satisfies_schema_version",
     "stored_in_list_table",
     "unique_rules",
     "with_entered_units",
@@ -2948,6 +2949,25 @@ CORE_ENTITY = "iki/core.Entity"
 
 #: Types every plugin can use without declaring a dependency: the core plugin's.
 BUILTIN_TYPES: Mapping[str, EntityType] = _CoreTypes()
+
+
+def satisfies_schema_version(version: int, constraint: str) -> bool:
+    """Whether a type schema version meets a constraint the manifest schema checked."""
+    for part in constraint.split(","):
+        match = re.fullmatch(r"\s*(==|!=|>=|<=|>|<)\s*([0-9]+)\s*", part)
+        assert match is not None  # the schema checked the form  # noqa: S101 - an invariant, not a check
+        op, number = match.group(1), int(match.group(2))
+        ok = {
+            "==": version == number,
+            "!=": version != number,
+            ">=": version >= number,
+            "<=": version <= number,
+            ">": version > number,
+            "<": version < number,
+        }[op]
+        if not ok:
+            return False
+    return True
 
 
 def qualify(ref: str, plugin: str) -> str:
