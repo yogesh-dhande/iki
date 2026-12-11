@@ -23,7 +23,7 @@ import asyncio
 import json
 import random
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -32,6 +32,7 @@ import structlog
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import close_old_connections
+from django.db.models import Exists
 from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
 from django.utils import timezone
 
@@ -122,8 +123,9 @@ def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: AN
         if time.time() - started > settings.IKI_SESSION_MAX_AGE_SECONDS:
             return False
         valid = (
-            UserSession.objects.filter(session_key=key, expire_date__gt=timezone.now()).exists()
-            and User.objects.filter(pk=user.pk, is_active=True).exists()
+            UserSession.objects.filter(session_key=key, expire_date__gt=timezone.now())
+            .filter(Exists(User.objects.filter(pk=user.pk, is_active=True)))
+            .exists()
         )
         # Roles are read again, as each request reads them: someone who lost a role stops
         # hearing of what it let them see.
@@ -148,7 +150,7 @@ def _visible(user: User, notification_id: str) -> bool:
     return notifications.inbox(user).filter(pk=notification_id).exists()
 
 
-Prepare = Callable[[User, dict[str, Any]], Awaitable[bytes | None]]
+Prepare = Callable[[User, dict[str, Any]], bytes | None]
 
 
 async def _authenticate_stream(request: HttpRequest) -> tuple[User, Check, Hub]:
@@ -255,9 +257,9 @@ def _can_read_comment_record(user: User, record_id: UUID) -> bool:
     return access.visible(user).filter(pk=record_id).exists()
 
 
-async def _prepare_comments(record_id: UUID, user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare_comments(record_id: UUID, user: User, item: dict[str, Any]) -> bytes | None:
     event = item["event"]
-    if event in ("comments", "resync") and await db(_can_read_comment_record, user, record_id):
+    if event in ("comments", "resync") and _can_read_comment_record(user, record_id):
         return sse(event, {})
     return None
 
@@ -363,11 +365,11 @@ async def workflow_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     )
 
 
-async def _prepare_workflow(workflow_id: str, user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare_workflow(workflow_id: str, user: User, item: dict[str, Any]) -> bytes | None:
     event, data = item["event"], item.get("data", {})
     if event == "resync":
         return sse(event, {})
-    if event == "workflow" and await db(_can_read_workflow, user, workflow_id):
+    if event == "workflow" and _can_read_workflow(user, workflow_id):
         return sse(event, data)
     return None
 
@@ -407,31 +409,40 @@ async def setup_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     return _streaming(_run(streams, stream, user, still_valid, ready, _prepare_setup))
 
 
-async def _prepare_setup(user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare_setup(user: User, item: dict[str, Any]) -> bytes | None:
     event, data = item["event"], item.get("data", {})
     if event == "resync":
         return sse(event, {})
-    if event == "setup" and await db(_can_manage_compute, user):
+    if event == "setup" and _can_manage_compute(user):
         return sse(event, data)
     return None
 
 
-async def _prepare_batch(batch_id: str, user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare_batch(batch_id: str, user: User, item: dict[str, Any]) -> bytes | None:
     event, data = item["event"], item.get("data", {})
     if event == "resync":
         return sse(event, {})
-    if event == "run" and await db(_can_read_batch, user, batch_id):
+    if event == "run" and _can_read_batch(user, batch_id):
         return sse(event, data)
     return None
 
 
-async def _prepare_run(run_id: str, user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare_run(run_id: str, user: User, item: dict[str, Any]) -> bytes | None:
     event, data = item["event"], item.get("data", {})
     if event == "resync":
         return sse(event, {})
-    if event in ("run", "log") and await db(_can_read_run, user, run_id):
+    if event in ("run", "log") and _can_read_run(user, run_id):
         return sse(event, data)
     return None
+
+
+def _checked_event(
+    still_valid: Check, prepare: Prepare, user: User, item: dict[str, Any]
+) -> tuple[bool, bytes | None]:
+    """Check credentials and prepare a visible event during one connection checkout."""
+    if not still_valid():
+        return False, None
+    return True, prepare(user, item)
 
 
 async def _run(
@@ -465,11 +476,13 @@ async def _run(
                 reason = "shutdown"
                 return
             if getting in done:
-                if not await db(still_valid):
+                valid, message = await db(
+                    _checked_event, still_valid, prepare, user, getting.result()
+                )
+                if not valid:
                     reason = "signed_out"
                     yield sse("signed_out", {})
                     return
-                message = await prepare(user, getting.result())
                 if message is not None:
                     yield message
                 continue
@@ -498,17 +511,17 @@ def _amendment_visible(user: User, source: str, amendment: str) -> bool:
     return access.visible(user).filter(pk__in=[source, amendment]).count() == 2
 
 
-async def _prepare(user: User, item: dict[str, Any]) -> bytes | None:
+def _prepare(user: User, item: dict[str, Any]) -> bytes | None:
     """The event as sent, or None if this caller mayn't see it."""
     event, data = item["event"], item.get("data", {})
     if event == "notification":
         notification_id = str(data.get("id", ""))
-        if not await db(_visible, user, notification_id):
+        if not _visible(user, notification_id):
             return None
-        return sse(event, {"id": notification_id, "unread": await db(_unread, user)})
+        return sse(event, {"id": notification_id, "unread": _unread(user)})
     if event == "notebook_amendment":
         source, amendment = data.get("source"), data.get("id")
-        if source and amendment and await db(_amendment_visible, user, source, amendment):
+        if source and amendment and _amendment_visible(user, source, amendment):
             return sse(event, {"source": source, "id": amendment})
         return None
     if event == "work":
@@ -516,5 +529,5 @@ async def _prepare(user: User, item: dict[str, Any]) -> bytes | None:
         return sse(event, {})
     if event in ("notifications_read", "resync"):
         # A resync may follow events that were missed: the count is read afresh too.
-        return sse(event, {"unread": await db(_unread, user)})
+        return sse(event, {"unread": _unread(user)})
     return None

@@ -156,12 +156,24 @@ async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
                 return stream
 
         async def updates(phase: str, streams: list[Stream]) -> None:
+            delivered = 0
+
+            async def receive(stream: Stream) -> None:
+                nonlocal delivered
+                await stream.see("event: resync")
+                delivered += 1
+
             began = time.monotonic()
             await sync_to_async(events.publish_each)(
                 [(str(stream.person), "resync", None) for stream in streams]
             )
-            async with asyncio.timeout(UPDATE_SECONDS):
-                await asyncio.gather(*(stream.see("event: resync") for stream in streams))
+            try:
+                async with asyncio.timeout(UPDATE_SECONDS):
+                    await asyncio.gather(*(receive(stream) for stream in streams))
+            except TimeoutError:
+                pytest.fail(
+                    f"{phase}: {delivered}/{len(streams)} updates arrived within {UPDATE_SECONDS}s"
+                )
             print(  # noqa: T201
                 f"{phase}: {len(streams)} real Postgres events reached their clients in "
                 f"{time.monotonic() - began:.2f}s",
