@@ -13,13 +13,14 @@ from test_review_pins import chosen, pin
 from test_signatures import begin, ready, second_factor_provider, signed, standing
 
 from iki_server.entities import lists, search, services, states
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.files.models import File, FileUse
 from iki_server.files.services import EMPTY_SHA256
 from iki_server.graph import queries
 from iki_server.org.models import LabRoleGrant, ProjectMembership
 from iki_server.org.services import Refused
+from iki_server.signatures.services import parsed
 from iki_server.storage import services as storage
 
 __all__ = ["database"]
@@ -291,28 +292,33 @@ def exercise_history() -> None:
     assert all(receipt["verification"]["valid"] for receipt in receipts)
 
     correcting = check(working, "mycoplasma", "negative")
-    signed(world, "editor", str(correcting.pk), "submitted", field="review")
+    ref = str(correcting.pk)
+    signed(world, "editor", ref, "submitted", field="review")
     correcting.refresh_from_db()
-    with pytest.raises(Invalid) as missing_reason:
+    with pytest.raises(states.NeedsSignatures):
         states.set_state(
-            world.users["viewer"],
+            editor,
             correcting,
             "review",
             "recorded",
             expected_revision=correcting.revision,
         )
+    reason = "Confirm the recorded report reference."
+    with pytest.raises(PermissionDenied):
+        begin(world, "viewer", ref, "recorded", field="review", reason=reason)
+    with pytest.raises(Invalid) as missing_reason:
+        begin(world, "editor", ref, "recorded", field="review")
     assert "reason" in missing_reason.value.errors
-    correction = states.set_state(
-        world.users["viewer"],
-        correcting,
-        "review",
-        "recorded",
-        expected_revision=correcting.revision,
-        reason="Confirm the recorded report reference.",
-    )
-    assert correction.state_to == "recorded"
-    assert correction.reason == "Confirm the recorded report reference."
-    signed(world, "editor", str(correcting.pk), "submitted", field="review")
+    reversal = signed(world, "editor", ref, "recorded", field="review", reason=reason).signature
+    assert reversal is not None and reversal.meaning == "authorship"
+    document = parsed(reversal)
+    assert document["change"]["reversal"]
+    assert document["signature"]["roles"] == [CHECK_BINDING["analyst"]]
+    correcting.refresh_from_db()
+    correction = Revision.objects.get(entity=correcting, number=correcting.revision)
+    assert correction.state_to == "recorded" and correction.reason == reason
+    assert correction.signatures == [reversal.pk]
+    signed(world, "editor", ref, "submitted", field="review")
     with pytest.raises(Invalid, match="final mycoplasma check"):
         make("CellCulture", **branch_values)
     branch = make("CellCulture", **{**branch_values, "event_on": "2026-01-10"})

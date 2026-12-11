@@ -96,7 +96,8 @@ In Research, the person who did the check approves it. They hold the
 research signatory grant and created or edited the check, as in the
 equipment review procedures. In Regulated QC, an analyst who created or
 edited the check signs authorship. Review and release exclude the creator, editors and earlier
-signers. The analyst, reviewer or QA can send a submitted or reviewed check
-back to Recorded with a reason. CellCheck's type guard requires the attached
+signers. A submitted or reviewed check returns to Recorded with a reason
+and a signature reversing its last signed step, following ADR 0126.
+CellCheck's type guard requires the attached
 report for unsigned acceptance. A culture still cites the same three final
 states.

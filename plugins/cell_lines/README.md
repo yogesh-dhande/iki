@@ -119,8 +119,9 @@ authorship before it goes to independent review.
 Assign independent people for regulated review and release. The creator,
 submitting analyst and editors of the current cycle cannot independently
 review or release the check. QA must also be independent of the reviewer.
-Correcting a submitted or reviewed check returns it to Recorded with a reason
-and requires fresh signatures. Accepted, Signed off and Released by QA close
+Correcting a submitted or reviewed check requires a signed reversal and a
+reason. The reversal returns it to Recorded, and review starts again with
+fresh signatures. Accepted, Signed off and Released by QA close
 the check with its reported outcome, including adverse or inconclusive results.
 A wrong final check is followed by a new check, never changed.
 [Check procedures](../../docs/adr/0261-a-bank-check-follows-the-procedure-its-project-grants.md)
