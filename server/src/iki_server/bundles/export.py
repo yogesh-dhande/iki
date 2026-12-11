@@ -27,7 +27,7 @@ from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import keys, members
 from iki_server.core.snapshots import snapshot
-from iki_server.entities import access, registry
+from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Part, Shape, shape
@@ -119,6 +119,8 @@ class _Found:
     #: What optional members' lines will name (ADR 0378), such as a movement's
     #: counterpart: as a current value's, each must be in the bundle or where it's imported.
     member_refs: set[uuid.UUID] = field(default_factory=set)
+    #: The runs notebook documents name (ADR 0378): the project's finished ones go.
+    named_runs: set[uuid.UUID] = field(default_factory=set)
 
 
 def write(
@@ -432,6 +434,11 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
                 record_id__in=batch, entity__owner_project=project, entity__purged_at__isnull=True
             ).values_list("entity_id", flat=True)
         )
+        # What notebook documents name (ADR 0378): ``writing``, as they are now; ``written``,
+        # in any revision. They're followed as references are, once it's known which are
+        # records, files and runs.
+        writing: set[uuid.UUID] = set()
+        written: set[uuid.UUID] = set()
         for entity in Entity.objects.filter(pk__in=batch).select_related("entry"):
             if entity.purged_at is not None:
                 found.outside[entity.pk] = "purged"
@@ -470,6 +477,7 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             latest: dict[str, dict[str, Any]] = {}
             for part, values in rows:
                 latest[part.name] = values
+                written |= _in_document(part, values)
                 found.named |= {p for f, value in _named(part, values) for p in _uuids(value)}
                 for f, value in _of(part, values):
                     targets = _uuids(value)
@@ -477,9 +485,10 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
                         found.files |= targets
                     else:
                         referred |= targets
+            parts = {part.name: part for part in shape(entity.type).parts}
             current = {
                 target
-                for part in shape(entity.type).parts
+                for part in parts.values()
                 if part.name in latest
                 for f, value in _of(part, latest[part.name])
                 if f.type == "ref" or (f.items is not None and f.items.type == "ref")
@@ -488,6 +497,12 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             }
             queue.extend(current)
             found.value_refs |= current
+            writing |= {i for p, values in latest.items() for i in _in_document(parts[p], values)}
+        if written:
+            records = _documents_named(project, found, written)
+            queue.extend(writing & records)
+            found.value_refs |= writing & records
+            referred |= records
         # What the optional members' lines about them will name (ADR 0378).
         going = [i for i in batch if i in found.entities]
         for follow in following:
@@ -508,6 +523,33 @@ def _find(project: Project, picked: list[Entity]) -> _Found:
             # Only a run read it: the run's record keeps it, and importing doesn't need it.
             found.outside[target] = "run"
     return found
+
+
+def _in_document(part: Part, row: dict[str, Any]) -> set[uuid.UUID]:
+    """What a history row's notebook document names: the records, files and runs of its
+    mentions, record blocks, working tables and pins, which are text, not ``ref`` values."""
+    f = part.fields.get(notebooks.BODY)
+    body = row.get(notebooks.BODY)
+    if f is None or f.removed or not notebook_references.is_document(body):
+        return set()
+    return notebook_references.named(body)
+
+
+def _documents_named(project: Project, found: _Found, ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Of what notebook documents name, the records, to follow as references are. The
+    project's own files they name go, as a file field's do, and its finished runs, as the
+    runs that made what goes do; another project's stay there, where its readers see them
+    as they can."""
+    records = set(Entity.objects.filter(pk__in=ids).values_list("pk", flat=True))
+    rest = ids - records
+    if rest:
+        found.files |= set(
+            access.project_files(project).filter(pk__in=rest).values_list("pk", flat=True)
+        )
+        found.named_runs |= set(
+            ActionRun.objects.filter(pk__in=rest, project=project).values_list("pk", flat=True)
+        )
+    return records
 
 
 def _entry_values(entry: Entity) -> dict[str, Any]:
@@ -547,7 +589,7 @@ def _runs(project: Project, found: _Found) -> list[uuid.UUID]:
         RunEffect.objects.filter(entity_id__in=list(found.entities))
         .exclude(run_id__in=list(found.runs))
         .values_list("run_id", flat=True)
-    )
+    ) | (found.named_runs - found.runs.keys())
     if not ids:
         return []
     runs = list(
