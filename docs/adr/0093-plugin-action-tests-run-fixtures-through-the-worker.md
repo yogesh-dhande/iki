@@ -55,6 +55,11 @@ exists.
 **The template's CI runs them.** First-party plugins ship fixtures, and
 Iki's CI runs them with the worker it builds.
 
+The plugin commands share manifest loading, dependency checks, settings
+defaults, and diagnostic formatting through the CLI's plugin-loading module.
+Validation, builds, deployment, action tests, and upgrade tests can use those
+helpers independently of the command parsers.
+
 ## Consequences
 
 - Positive: a test is a few lines of what matters, and it can't drift
