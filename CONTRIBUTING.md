@@ -174,8 +174,11 @@ enforces the same rules. A gate failure lists each unexpected pytest skip. When 
 new capability or opt-in suite warrants a skip, record its exact reason and
 the tests it applies to in `scripts/ci/pytest_gate_skips.py`.
 
-When a shared Playwright browser test fails, CI keeps its context traces for
-three days in `browser-failures-<run_id>-<run_attempt>-<python>-<shard>`.
+When a shared Playwright browser test fails, post-merge and nightly Python
+jobs keep its context traces for three days. Find them in
+`browser-failures-<run_id>-<run_attempt>-<suffix>`, where the suffix is
+`<python>-<shard>` for post-merge, `nightly-<shard>` for nightly Firefox and
+WebKit, or `postgres-17-<shard>` for nightly PostgreSQL 17.
 A local `make check-python` or `make check` that reaches pytest prints its run
 and attempt IDs. A failure leaves `build/browser-failures/<run>/traces.tar.gz`.
 Each trace identifies the execution attempt, worker, test, and test attempt in
