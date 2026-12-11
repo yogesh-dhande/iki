@@ -17,6 +17,7 @@ from iki_server.api import (
     notebooks,
     notifications,
     registries,
+    request_lines,
     reviews,
     signatures,
 )
@@ -253,6 +254,10 @@ class RecordOverviewOut(Schema):
         description="The first notebook entries you can read whose latest revision mentions "
         "it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
     )
+    sent_in: request_lines.SentInPage = Field(
+        description="The first requests it went on that you can read, newest first: as "
+        "`GET /entities/{ref}/request-lines`."
+    )
     used_by: Page[notebooks.NotebookUsedByOut] | None = Field(
         None,
         description="For a notebook entry, the first later entries you can read that used "
@@ -281,6 +286,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
         "bundles": entities.record_bundle_origins(me, entity, first),
         "entry_records": registries.entry_records(me, entity.entry_id) if entity.entry_id else [],
         "mentioned_in": notebooks.mentioned_in(me, entity.pk, PageParams(cursor=None, limit=20)),
+        "sent_in": request_lines.sent_in(me, entity, PageParams(cursor=None, limit=20)),
         "used_by": notebooks.used_by(me, entity, PageParams(cursor=None, limit=20))
         if notebook_entries.is_entry(entity.type)
         else None,

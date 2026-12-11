@@ -779,6 +779,12 @@ class RequestTypeOut(Schema):
         description="The reference whose records the service receives against what was "
         "sent, such as its tubes (ADR 0180).",
     )
+    materials: list[str] = Field(
+        default_factory=list,
+        description="Its references to the physical material it sends: each sample they "
+        "name, or a box or rack they name holds, is a line of its own once it's sent (ADR "
+        "0335).",
+    )
     received_by: list[str] = Field(
         default_factory=list,
         description="The lab roles in the service that receive it: any of its Editors, if none.",
@@ -2207,6 +2213,7 @@ def _request_type_out(name: str) -> dict[str, Any] | None:
         "sends": list(spec.sends),
         "receives": spec.receives,
         "received_by": list(spec.received_by),
+        "materials": list(spec.materials),
     }
 
 

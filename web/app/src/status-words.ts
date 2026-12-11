@@ -231,6 +231,17 @@ export const BACKUP_CHECK_STATE: Record<Schemas["BackupCheckOut"]["state"], stri
   unknown: "Can’t be read",
 };
 
+/** Where a sample a request sent is (ADR 0335): its line's state. */
+export const REQUEST_LINE_STATE: Record<Schemas["RequestLineOut"]["state"], string> = {
+  expected: "Expected",
+  received: "Received",
+  rejected: "Rejected",
+  in_progress: "In progress",
+  failed: RUN_STATUS.failed,
+  released: "Released",
+  withdrawn: PROTOCOL_PUBLICATION.withdrawn,
+};
+
 export const STATUS_WORDS = {
   run: RUN_STATUS,
   attempt: ATTEMPT_STATE,
@@ -252,4 +263,5 @@ export const STATUS_WORDS = {
   count: COUNT_STATUS,
   protocolStep: PROTOCOL_STEP_STATUS,
   backupCheck: BACKUP_CHECK_STATE,
+  requestLine: REQUEST_LINE_STATE,
 } as const;
