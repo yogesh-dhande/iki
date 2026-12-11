@@ -6,7 +6,7 @@
  * One typed map, so a change and the views it affects are declared together, once, and a
  * page that shows something never waits for whoever wrote it to remember it. The app's
  * client reads it for every write (api.ts), loading it beside the app rather than with it:
- * its keys come from modules only pages load. refreshes.test.ts checks that every write the
+ * its keys come from domain modules. refreshes.test.ts checks that every write the
  * app makes is in it.
  */
 
@@ -21,11 +21,11 @@ import { COMPUTE } from "./compute";
 import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
 import { FOLDERS } from "./folders";
+import { IMPORTS } from "./imports";
 import { INSPECTIONS } from "./inspection";
 import { INSTRUMENT_COLLECTION } from "./instrument-collection";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
-import { IMPORTS } from "./pages/project-imports";
 import { WORK } from "./people";
 import { PROJECT_OVERVIEWS, PROJECT_PAGES, PROJECT_RECORDS, projectOverviewQuery } from "./project";
 import { QUARANTINE } from "./quarantine";

@@ -17,6 +17,7 @@ import { useId, useRef, useState } from "react";
 
 import { whileWorking } from "../activity";
 import { iki, problemOf, queryClient, type Project } from "../api";
+import { IMPORTS, importsQuery } from "../imports";
 import { UploadLimit, UploadStatus } from "../file-upload";
 import { Badge, Button, Loading, ProblemAlert, Time, useMessages } from "../ui";
 import {
@@ -34,36 +35,6 @@ import { BUNDLE_IMPORT_STATE } from "../status-words";
 export type Import = Schemas["ImportOut"];
 export type Planned = Schemas["ImportEntityOut"];
 export type Action = Planned["action"];
-
-export const IMPORTS = "imports";
-
-/** The project's imports, newest first, a page at a time ("Show older"); read again while
- * one is being checked or applied. */
-function importsQuery(projectId: string) {
-  return infiniteQueryOptions({
-    queryKey: [IMPORTS, "project", projectId],
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam, signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/imports", {
-          params: {
-            path: { project_id: projectId },
-            query: { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
-          },
-          signal,
-        }),
-      ),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    refetchInterval: (query) =>
-      query.state.data?.pages.some((p) =>
-        p.items.some(
-          (i) => i.state === "scanning" || i.state === "planning" || i.state === "applying",
-        ),
-      )
-        ? 2000
-        : false,
-  });
-}
 
 export function importQuery(id: string) {
   return queryOptions({
