@@ -9,7 +9,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Case, CharField, Exists, OuterRef, Q, QuerySet, UUIDField, When
+from django.db.models import Case, CharField, OuterRef, Q, QuerySet, Subquery, UUIDField, When
 from django.db.models.functions import Cast
 from django.http import HttpRequest, HttpResponse, QueryDict, StreamingHttpResponse
 from django.shortcuts import render
@@ -114,9 +114,11 @@ def _visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> Que
         ),
         output_field=UUIDField(),
     )
-    targets = access.visible(user).filter(pk=OuterRef("record_target"))
-    return events.alias(record_target=target).filter(
-        ~Q(action__startswith="comment.") | Q(Exists(targets))
+    # A scalar lookup keeps the record ID bound to the audit row. PostgreSQL can
+    # otherwise turn EXISTS into a hashed list of all readable records and links.
+    readable = access.visible(user).filter(pk=OuterRef("record_target")).values("pk")[:1]
+    return events.alias(record_target=target, readable_target=Subquery(readable)).filter(
+        ~Q(action__startswith="comment.") | Q(readable_target__isnull=False)
     )
 
 

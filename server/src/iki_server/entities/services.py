@@ -1801,14 +1801,19 @@ def named(entity: Entity) -> str:
     return entity.hrid if title == entity.hrid else f"{entity.hrid} · {title}"
 
 
-def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
-    """:func:`current_values` for many entities, in a few queries per type, not per entity."""
+def current_values_of(
+    entities: Sequence[Entity], *, only: Mapping[str, set[str]] | None = None
+) -> dict[Any, dict[str, Any]]:
+    """Read current values in batches by type. With ``only``, read the named fields per type."""
     by_type: dict[str, list[Entity]] = defaultdict(list)
     for entity in entities:
         by_type[entity.type].append(entity)
     out: dict[Any, dict[str, Any]] = {}
     for type_name, of_type in by_type.items():
         form = shape(type_name)
+        wanted = form.fields()
+        if only is not None:
+            wanted = {name: f for name, f in wanted.items() if name in only[type_name]}
         records = [e.pk for e in of_type if e.registry_id is None]
         entries = {e.pk for e in of_type if e.registry_id is not None}
         entries |= {e.entry_id for e in of_type if e.entry_id is not None}
@@ -1821,7 +1826,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
             fields = [
                 name
                 for name, field in part.fields.items()
-                if not field.removed and not stored_in_list_table(field)
+                if name in wanted and not field.removed and not stored_in_list_table(field)
             ]
             if fields:
                 # Read only the part's columns. Joining each concrete record to all
@@ -1835,7 +1840,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
                     for row in rows.only(*fields)
                 }
             for name, f in part.fields.items():
-                if stored_in_list_table(f) and not f.removed:
+                if name in wanted and stored_in_list_table(f) and not f.removed:
                     items: dict[Any, list[Any]] = defaultdict(list)
                     if f.is_rows:
                         items.update(read_rows(part, f, ids))
@@ -1848,7 +1853,7 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
         for entity in of_type:
             values: dict[str, Any] = {}
             is_entry = entity.registry_id is not None
-            for name, f in form.fields().items():
+            for name, f in wanted.items():
                 part = form.part_of(name)
                 if is_entry and not part.entry:
                     continue
