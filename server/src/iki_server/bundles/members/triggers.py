@@ -1,0 +1,439 @@
+"""``triggers.ndjson`` (ADR 0378): a whole project's triggers (ADR 0080), each on or off as
+its Admins left it, with every firing that settled: the record of what its automation did.
+
+Which firings: those launched, failed or skipped. A pending one, or one whose run hasn't
+finished, is still at work where it was made, and stays there with its run. The runs the
+firings launched go with the bundle (:attr:`members.Member.runs`), even one that changed
+nothing.
+
+Where it's imported:
+
+- **Nothing fires on the import's own writes.** The records an import makes fire no trigger
+  (``quietly``), its triggers are written after them, and a firing arrives settled, never
+  pending, so nothing launches it again.
+- **A trigger keeps its state, unless it can't run here.** One that was on arrives paused,
+  saying why, when this deployment hasn't its trigger or its action installed, or nobody
+  here is the person it ran as. An Admin who can run it turns it on again, as they would one
+  Iki turned off. A scheduled one that's on next runs at its next time after the import, never
+  for the times it missed while it moved.
+- **The project's own trigger is kept.** One the project has by its ID, or by its name, is
+  that trigger: its state is the project's here, and the bundle's firings join its history.
+- **A firing comes once.** One here already (by its ID) is left. One naming a record, file
+  or run that's neither in the bundle nor here waits: the plan names the project its records
+  are in, and importing this bundle again once they're here brings it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping
+from typing import Any
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from iki_server.audit import log as audit
+from iki_server.bundles import members, reading
+from iki_server.bundles.members import _ledgers, _setup
+from iki_server.entities import registry
+from iki_server.entities.models import Entity
+from iki_server.files.models import File
+from iki_server.org.models import Project
+from iki_server.runs import catalog, triggers
+from iki_server.runs.models import (
+    FINISHED,
+    ActionRun,
+    FiringState,
+    ProjectTrigger,
+    TriggerFiring,
+)
+
+NAME = "triggers"
+#: The firings that go: settled, their runs launched or not.
+_SETTLED = (FiringState.LAUNCHED, FiringState.FAILED, FiringState.SKIPPED)
+_STATE = ("enabled", "enabled_by", "run_as", "disabled_by", "disabled_reason")
+
+
+# --- Export ------------------------------------------------------------------------------------
+
+
+def _runs(project: Project) -> Iterator[Any]:
+    return iter(
+        TriggerFiring.objects.filter(
+            trigger__project=project,
+            state=FiringState.LAUNCHED,
+            run__status__in=[s.value for s in FINISHED],
+        ).values_list("run_id", flat=True)
+    )
+
+
+def _files(project: Project) -> Iterator[Any]:
+    return iter(
+        TriggerFiring.objects.filter(
+            trigger__project=project, state__in=_SETTLED, file__isnull=False
+        ).values_list("file_id", flat=True)
+    )
+
+
+def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
+    if not context.whole_project:
+        return
+    rows = ProjectTrigger.objects.filter(project=context.project).order_by("trigger", "pk")
+    for row in rows:
+        context.people.update(
+            p for p in (row.enabled_by_id, row.run_as_id, row.disabled_by_id) if p is not None
+        )
+        firings = [
+            f
+            for f in TriggerFiring.objects.filter(trigger=row, state__in=_SETTLED).order_by("pk")
+            if f.run_id is None or f.run_id in context.runs
+        ]
+        named = {i for f in firings for i in (f.entity_id, f.source_id) if i is not None}
+        context.references.update(named)
+        spec = triggers.trigger(row.trigger)
+        plugin = spec.plugin if spec is not None else row.trigger.partition(".")[0]
+        installed = registry.plugins().get(plugin)
+        yield {
+            "id": str(row.pk),
+            "trigger": row.trigger,
+            "plugin": plugin,
+            "release": installed.version if installed is not None else None,
+            "action": spec.action if spec is not None else None,
+            "enabled": row.enabled,
+            "enabled_by": _setup.ident(row.enabled_by_id),
+            "enabled_at": _setup.stamp(row.enabled_at),
+            "run_as": _setup.ident(row.run_as_id),
+            "next_run_at": _setup.stamp(row.next_run_at),
+            "disabled_by": _setup.ident(row.disabled_by_id),
+            "disabled_at": _setup.stamp(row.disabled_at),
+            "disabled_reason": row.disabled_reason,
+            "elsewhere": _elsewhere(context.project, named),
+            "firings": [_firing(f) for f in firings],
+        }
+
+
+def _elsewhere(project: Project, named: set[Any]) -> dict[str, dict[str, str | None]]:
+    """The records its firings name that aren't the project's, with where they are: a request
+    another project sent it, say (ADR 0232)."""
+    rows = (
+        Entity.objects.filter(pk__in=named)
+        .exclude(owner_project=project)
+        .select_related("owner_project")
+    )
+    return {
+        str(e.pk): {
+            "hrid": e.hrid,
+            "project": str(e.owner_project_id) if e.owner_project_id else None,
+            "slug": e.owner_project.slug if e.owner_project is not None else None,
+        }
+        for e in rows
+    }
+
+
+def _firing(f: TriggerFiring) -> dict[str, Any]:
+    return {
+        "id": str(f.pk),
+        "event": f.event,
+        "entity": _setup.ident(f.entity_id),
+        "revision": f.revision,
+        "source": _setup.ident(f.source_id),
+        "source_revision": f.source_revision,
+        "file": _setup.ident(f.file_id),
+        "scheduled_for": _setup.stamp(f.scheduled_for),
+        "since": _setup.stamp(f.since),
+        "state": f.state,
+        "run": _setup.ident(f.run_id),
+        "error": f.error,
+        "failures": f.failures,
+        "related": f.related,
+        "created_at": _setup.stamp(f.created_at),
+        "fired_at": _setup.stamp(f.fired_at),
+    }
+
+
+# --- Plan --------------------------------------------------------------------------------------
+
+
+def _plan(context: members.Planning) -> dict[str, Any]:
+    section: dict[str, Any] = dict.fromkeys(
+        ("triggers", "add", "here", "kept", "firings", "firings_here", "waiting"), 0
+    )
+    section["paused"] = []
+    section["waiting_for"] = []
+    lines = list(context.lines())
+    if not lines:
+        return section
+    project = context.made.project
+    people = _setup.people(context.made)
+    names = _ledgers.Names(context)
+    here = {r.trigger: r for r in ProjectTrigger.objects.filter(project=project)}
+    taken = _setup.taken(ProjectTrigger, [line["id"] for line in lines])
+    present = _Present(context, lines)
+    waiting: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        section["triggers"] += 1
+        label = f"the trigger {line['trigger']}"
+        row = here.get(line["trigger"])
+        decision: dict[str, Any] = {"label": label}
+        if row is not None:
+            same = str(row.pk) == line["id"] and all(
+                _setup.ident(getattr(row, f"{f}_id", None)) == line[f]
+                if f in ("enabled_by", "run_as", "disabled_by")
+                else getattr(row, f) == line[f]
+                for f in _STATE
+            )
+            decision.update(action="here" if same else "kept", trigger=str(row.pk))
+            on_here = {
+                str(f)
+                for f in TriggerFiring.objects.filter(trigger=row, file__isnull=False).values_list(
+                    "file_id", flat=True
+                )
+            }
+        else:
+            decision.update(
+                action="add",
+                trigger=line["id"]
+                if line["id"] not in taken
+                else _setup.new_id(context, ProjectTrigger, line["id"]),
+            )
+            on_here = set()
+            if line["enabled"] and (why := _cant_run(context, line, people)):
+                decision["paused"] = why
+                section["paused"].append({"trigger": line["trigger"], "why": why})
+        section[decision["action"]] += 1
+        adds, stays, missing = present.firings(line, on_here)
+        decision["firings"] = adds
+        section["firings"] += len(adds)
+        section["firings_here"] += stays
+        section["waiting"] += len(missing)
+        for firing in missing:
+            for gone in present.absent(firing):
+                where = line["elsewhere"].get(gone) or {}
+                key = where.get("project") or ""
+                wait = waiting.setdefault(
+                    key,
+                    {"project": where.get("project"), "slug": where.get("slug"), "records": []},
+                )
+                record = where.get("hrid") or names.of(gone)
+                if record not in wait["records"]:
+                    wait["records"].append(record)
+        context.decisions[line["id"]] = decision
+    section["waiting_for"] = sorted(
+        waiting.values(), key=lambda w: (w["slug"] or "", w["project"] or "")
+    )
+    return section
+
+
+def _cant_run(
+    context: members.Planning, line: dict[str, Any], people: dict[str, Any]
+) -> str | None:
+    """Why a trigger that was on can't run here, so it arrives paused; None if it can."""
+    source = context.made.trusted_as
+    name = line["trigger"]
+    spec = triggers.trigger(name)
+    if spec is None:
+        deploy = (
+            f"{line['plugin']} {line['release']}"
+            if line["release"]
+            else f"a release of {line['plugin']} that declares it"
+        )
+        return (
+            f"It was on in {source}, and {name} isn't installed here: deploy {deploy}, then an "
+            "Admin can turn it on."
+        )
+    if catalog.action(spec.action) is None:
+        return (
+            f"It was on in {source}, and the action it runs, {spec.action}, isn't installed "
+            "here: deploy its plugin, then an Admin can turn it on."
+        )
+    for field in ("enabled_by", "run_as"):
+        person = line[field]
+        if person is not None and not _setup.active(people.get(person)):
+            who = _who(context, person)
+            return (
+                f"It was on in {source}, running as {who}, who has no account here yet: once "
+                "they have, an Admin who can run it turns it on."
+            )
+    return None
+
+
+def _who(context: members.Planning, person: str) -> str:
+    for p in context.bundle.lines("people.ndjson"):
+        if p["id"] == person:
+            return str(p["name"] or p["email"])
+    return person
+
+
+class _Present:
+    """What the bundle's firings name that's in the bundle or here: records, files and
+    runs."""
+
+    def __init__(self, context: members.Planning, lines: list[dict[str, Any]]) -> None:
+        firings = [f for line in lines for f in line["firings"]]
+        self._context = context
+        self.here = _setup.taken(TriggerFiring, [f["id"] for f in firings])
+        records = {i for f in firings for i in (f["entity"], f["source"]) if i is not None}
+        self.records = _setup.taken(Entity, records) | {
+            r for r in records if context.fate(r) is not None
+        }
+        files = {f["file"] for f in firings if f["file"] is not None}
+        runs = {f["run"] for f in firings if f["run"] is not None}
+        self.files = _setup.taken(File, files)
+        if files - self.files:
+            self.files |= files & _ids(context.bundle.lines("files.ndjson"))
+        self.runs = _setup.taken(ActionRun, runs)
+        if runs - self.runs:
+            self.runs |= runs & _ids(context.bundle.lines("runs.ndjson"))
+
+    def absent(self, firing: dict[str, Any]) -> list[str]:
+        """What the firing names that's neither in the bundle nor here."""
+        return [
+            *(
+                i
+                for i in (firing["entity"], firing["source"])
+                if i is not None and i not in self.records
+            ),
+            *(
+                [firing["file"]]
+                if firing["file"] is not None and firing["file"] not in self.files
+                else []
+            ),
+            *(
+                [firing["run"]]
+                if firing["run"] is not None and firing["run"] not in self.runs
+                else []
+            ),
+        ]
+
+    def firings(
+        self, line: dict[str, Any], on_here: set[str]
+    ) -> tuple[list[str], int, list[dict[str, Any]]]:
+        """The trigger's firings that come, by ID; how many are here already; and those that
+        wait for what they name."""
+        adds: list[str] = []
+        stays = 0
+        missing = []
+        for firing in line["firings"]:
+            if firing["id"] in self.here or (
+                firing["file"] is not None and firing["file"] in on_here
+            ):
+                stays += 1
+            elif self.absent(firing):
+                missing.append(firing)
+            else:
+                adds.append(firing["id"])
+        return adds, stays, missing
+
+
+def _ids(lines: Iterable[dict[str, Any]]) -> set[str]:
+    return {line["id"] for line in lines}
+
+
+# --- Apply -------------------------------------------------------------------------------------
+
+
+def _apply(context: members.Applying) -> dict[str, int]:
+    written = {"triggers": 0, "paused": 0, "firings": 0}
+    project = context.made.project
+    now = timezone.now()
+    made: list[ProjectTrigger] = []
+    paused: list[tuple[ProjectTrigger, str]] = []
+    firings: list[TriggerFiring] = []
+    for line in context.lines():
+        decision = context.decisions.get(line["id"], {})
+        if decision.get("action") == "add":
+            row = _trigger(context, line, decision, project, now)
+            made.append(row)
+            if "paused" in decision:
+                paused.append((row, decision["paused"]))
+        coming = set(decision.get("firings", []))
+        firings.extend(
+            _row(context, decision["trigger"], f) for f in line["firings"] if f["id"] in coming
+        )
+    try:
+        with transaction.atomic():
+            ProjectTrigger.objects.bulk_create(made)
+            # Settled, so nothing launches them: they're what the automation did there.
+            TriggerFiring.objects.bulk_create(firings)
+    except IntegrityError:
+        raise reading.BundleError(
+            "A trigger was turned on or fired here while the import was applied, so nothing "
+            "was imported. Plan it again."
+        ) from None
+    for row, why in paused:
+        audit.record(
+            "trigger.disabled",
+            actor=context.made.applied_by,
+            target=row,
+            project=project,
+            data={"trigger": row.trigger, "reason": why, "import": str(context.made.pk)},
+        )
+    written.update(triggers=len(made), paused=len(paused), firings=len(firings))
+    return written
+
+
+def _trigger(
+    context: members.Applying,
+    line: dict[str, Any],
+    decision: Mapping[str, Any],
+    project: Project,
+    now: Any,  # noqa: ANN401 - a datetime
+) -> ProjectTrigger:
+    row = ProjectTrigger(
+        id=decision["trigger"],
+        project=project,
+        trigger=line["trigger"],
+        enabled=line["enabled"],
+        enabled_by=context.user(line["enabled_by"]),
+        enabled_at=line["enabled_at"],
+        run_as=context.user(line["run_as"]),
+        next_run_at=None,
+        disabled_by=context.user(line["disabled_by"]),
+        disabled_at=line["disabled_at"],
+        disabled_reason=line["disabled_reason"],
+    )
+    if "paused" in decision:
+        # Off as Iki turns one off: by nobody, saying why.
+        row.enabled = False
+        row.disabled_by = None
+        row.disabled_at = now
+        row.disabled_reason = decision["paused"]
+    elif row.enabled:
+        spec = triggers.trigger(row.trigger)
+        if spec is not None and spec.scheduled:
+            row.next_run_at = triggers.next_run(spec, now)
+    return row
+
+
+def _row(context: members.Applying, trigger: str, f: dict[str, Any]) -> TriggerFiring:
+    return TriggerFiring(
+        id=f["id"],
+        trigger_id=trigger,
+        event=f["event"],
+        entity_id=f["entity"],
+        revision=f["revision"],
+        source_id=f["source"],
+        source_revision=f["source_revision"],
+        file_id=f["file"],
+        scheduled_for=f["scheduled_for"],
+        since=f["since"],
+        state=f["state"],
+        run_id=f["run"],
+        error=f["error"],
+        failures=f["failures"],
+        related=f["related"],
+        created_at=f["created_at"],
+        fired_at=f["fired_at"],
+    )
+
+
+members.register(
+    members.Member(
+        name=NAME,
+        line="projectTrigger",
+        export=_export,
+        plan=_plan,
+        apply=_apply,
+        runs=_runs,
+        files=_files,
+    )
+)

@@ -186,6 +186,30 @@
         "steps": {
           "description": "The work done from its notebook entries' steps, or by drawing from its records for another project's, in `steps.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
+        },
+        "searches": {
+          "description": "A whole project's saved searches, in `searches.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "dashboard": {
+          "description": "A whole project's dashboard, in `dashboard.ndjson`: one or none (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "calculations": {
+          "description": "The calculations a whole project's Admin turned off, or on again, in `calculations.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "triggers": {
+          "description": "A whole project's triggers, each with its settled firings, in `triggers.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "mappings": {
+          "description": "A whole project's saved spreadsheet mappings, in `mappings.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "spreadsheets": {
+          "description": "A whole project's committed spreadsheet imports, in `spreadsheets.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
         }
       },
       "additionalProperties": false
@@ -3016,6 +3040,328 @@
           "description": "The request sent, a record of the entry's project.",
           "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
         }
+      },
+      "additionalProperties": false
+    },
+    "savedSearch": {
+      "description": "A line of `searches.ndjson` (ADR 0378): one of a whole project's saved searches (ADR 0037), its owner's.",
+      "type": "object",
+      "required": ["id", "name", "query", "shared", "created_by", "created_at", "updated_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "query": {
+          "description": "The search, as `POST /entities/search` takes it, without its project or paging.",
+          "type": "object"
+        },
+        "shared": {
+          "description": "Shown to everyone who can read the project, not only its owner.",
+          "type": "boolean"
+        },
+        "created_by": { "description": "Its owner, in `people.ndjson`.", "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "projectDashboard": {
+      "description": "The line of `dashboard.ndjson` (ADR 0378): the app a whole project's page opens with (ADR 0090), one of its records.",
+      "type": "object",
+      "required": ["app", "set_by", "set_at"],
+      "properties": {
+        "app": { "$ref": "#/$defs/uuid" },
+        "set_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "set_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "calculationSetting": {
+      "description": "A line of `calculations.ndjson` (ADR 0378): a calculation (ADR 0310) a whole project's Admin turned off, or on again, as its setting's latest revision.",
+      "type": "object",
+      "required": ["id", "action", "enabled", "revision", "changed_by", "changed_at", "reason"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "action": {
+          "description": "The calculation: its action's qualified name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "enabled": { "type": "boolean" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "changed_by": { "$ref": "#/$defs/uuid" },
+        "changed_at": { "$ref": "#/$defs/time" },
+        "reason": {
+          "description": "Why it was turned off; empty once it's on again.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "projectTrigger": {
+      "description": "A line of `triggers.ndjson` (ADR 0378): one of a whole project's triggers (ADR 0080), on or off, with its settled firings, oldest first.",
+      "type": "object",
+      "required": [
+        "id",
+        "trigger",
+        "plugin",
+        "release",
+        "action",
+        "enabled",
+        "enabled_by",
+        "enabled_at",
+        "run_as",
+        "next_run_at",
+        "disabled_by",
+        "disabled_at",
+        "disabled_reason",
+        "elsewhere",
+        "firings"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "trigger": {
+          "description": "Its qualified name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plugin": {
+          "description": "The plugin that declares it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "release": {
+          "description": "That plugin's release where the bundle is from; null if it wasn't installed there.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "action": {
+          "description": "The action it runs, qualified; null if it wasn't installed there.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "enabled": { "type": "boolean" },
+        "enabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "enabled_at": { "$ref": "#/$defs/time" },
+        "run_as": {
+          "description": "For a scheduled trigger, or one on a request's arrival: the service account its runs are launched as.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "next_run_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "disabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "disabled_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "disabled_reason": { "type": "string" },
+        "elsewhere": {
+          "description": "The records its firings name that aren't the project's, by ID: each one's HRID, and the project it's in there.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["hrid", "project", "slug"],
+            "properties": {
+              "hrid": { "type": "string" },
+              "project": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "slug": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        },
+        "firings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "event",
+              "entity",
+              "revision",
+              "source",
+              "source_revision",
+              "file",
+              "scheduled_for",
+              "since",
+              "state",
+              "run",
+              "error",
+              "failures",
+              "related",
+              "created_at",
+              "fired_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "event": {
+                "description": "What fired it (ADR 0311).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "revision": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+              "source": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "source_revision": {
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              },
+              "file": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "scheduled_for": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "state": {
+                "description": "Settled: a pending firing stays where it was made.",
+                "enum": ["launched", "failed", "skipped"]
+              },
+              "run": {
+                "description": "The run it launched, in `runs.ndjson`: set exactly when it was launched.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "error": {
+                "description": "Why it failed or was skipped: `code` and `message`.",
+                "anyOf": [{ "type": "object" }, { "type": "null" }]
+              },
+              "failures": { "type": "integer", "minimum": 0 },
+              "related": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "created_at": { "$ref": "#/$defs/time" },
+              "fired_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "savedMapping": {
+      "description": "A line of `mappings.ndjson` (ADR 0378): one of a whole project's saved spreadsheet mappings (ADR 0178).",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "name",
+        "revision",
+        "columns",
+        "headers",
+        "header_row",
+        "locale",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": {
+          "description": "The entity type it maps to.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 112
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "columns": { "description": "Each column it maps, by its header.", "type": "array" },
+        "headers": { "description": "The headers it was saved from.", "type": "array" },
+        "header_row": { "type": "integer", "minimum": 0 },
+        "locale": {
+          "description": "How the sheets' text writes numbers and dates.",
+          "type": "object"
+        },
+        "created_by": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_by": { "$ref": "#/$defs/uuid" },
+        "updated_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "spreadsheetImport": {
+      "description": "A line of `spreadsheets.ndjson` (ADR 0378): a whole project's committed spreadsheet import (ADR 0178), whose run, in `runs.ndjson`, wrote its records. Its workbook and the rows the run wrote are in `files.ndjson`.",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "state",
+        "error",
+        "kind",
+        "encoding",
+        "separator",
+        "sheets",
+        "revision",
+        "sheet",
+        "header_row",
+        "headers",
+        "first_row",
+        "last_row",
+        "skip",
+        "locale",
+        "columns",
+        "mapping_source",
+        "round",
+        "phase",
+        "progress",
+        "progress_message",
+        "lines",
+        "size",
+        "counts",
+        "schema",
+        "applied_mapping",
+        "skip_problems",
+        "reason",
+        "via",
+        "client",
+        "file",
+        "creates",
+        "run",
+        "requested_by",
+        "agent",
+        "committed_at",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": {
+          "description": "The entity type its rows became.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 112
+        },
+        "state": { "enum": ["committed"] },
+        "error": { "type": "string" },
+        "kind": { "type": "string", "maxLength": 8 },
+        "encoding": { "type": "string", "maxLength": 16 },
+        "separator": { "type": "string", "maxLength": 1 },
+        "sheets": { "type": "array" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "sheet": { "type": "string", "maxLength": 100 },
+        "header_row": { "type": "integer", "minimum": 0 },
+        "headers": { "type": "array" },
+        "first_row": { "type": "integer", "minimum": 0 },
+        "last_row": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "skip": { "type": "array" },
+        "locale": { "type": "object" },
+        "columns": { "type": "array" },
+        "mapping_source": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+        "round": { "type": "integer", "minimum": 0 },
+        "phase": { "type": "string", "maxLength": 16 },
+        "progress": { "type": "number" },
+        "progress_message": { "type": "string", "maxLength": 200 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "counts": { "type": "object" },
+        "schema": { "type": "string", "maxLength": 64 },
+        "applied_mapping": {
+          "description": "The exact mapping confirmed at commit.",
+          "anyOf": [{ "type": "object" }, { "type": "null" }]
+        },
+        "skip_problems": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "file": { "description": "The workbook.", "$ref": "#/$defs/uuid" },
+        "creates": {
+          "description": "The rows its run wrote, one create a line (ADR 0056).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "run": { "$ref": "#/$defs/uuid" },
+        "requested_by": { "$ref": "#/$defs/uuid" },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "committed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_at": { "$ref": "#/$defs/time" }
       },
       "additionalProperties": false
     }

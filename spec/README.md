@@ -4564,6 +4564,12 @@ requests.ndjson    # each request it sent or was sent, whole: links, lines with 
 intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
 captures.ndjson    # the result tables its notebook entries submitted, each row with the record it made
 steps.ndjson       # the bench work done from its entries' steps, or by drawing from its records for another project's
+searches.ndjson    # a whole project's saved searches, each its owner's
+dashboard.ndjson   # the app a whole project's page opens with, one of its records
+calculations.ndjson # the calculations a whole project's Admin turned off, or on again
+triggers.ndjson    # a whole project's triggers, on or off, each with its settled firings
+mappings.ndjson    # a whole project's saved spreadsheet mappings
+spreadsheets.ndjson # a whole project's committed spreadsheet imports, each naming its workbook and run
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
