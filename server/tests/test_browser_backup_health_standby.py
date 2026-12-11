@@ -114,17 +114,17 @@ def standby(
 ) -> recovery_authority.StandbyReading:
     """The recovery observer's report: streaming, its locked copy 25 minutes old and 35 days
     reached of 35, and ``retained`` of its 100-unit reserve held on the source."""
-    return recovery_authority.StandbyReading(
-        observed_at=now,
-        applied_at=now - applied,
-        retained_bytes=retained,
-        reserve_bytes=100,
-        slot="streaming",
-        locked_at=now - timedelta(minutes=25),
-        locked_window_days=35,
-        lock_target_days=35,
-        **fields,
-    )
+    reading: dict[str, Any] = {
+        "observed_at": now,
+        "applied_at": now - applied,
+        "retained_bytes": retained,
+        "reserve_bytes": 100,
+        "slot": "streaming",
+        "locked_at": now - timedelta(minutes=25),
+        "locked_window_days": 35,
+        "lock_target_days": 35,
+    }
+    return recovery_authority.StandbyReading(**(reading | fields))
 
 
 def at_phone_width(page: Page) -> None:
