@@ -37,8 +37,11 @@ logger = structlog.get_logger("iki.bundles")
 #: How long an export's archive is kept to download.
 KEPT = timedelta(days=7)
 MEDIA_TYPE = "application/gzip"
-#: The most entities one export may pick (what they refer to comes as well).
+#: The most entities one export may pick (what they refer to comes as well). A whole
+#: project isn't picked: only the archive's size bounds it (ADR 0378).
 MAX_PICKED = 10_000
+#: What a bundle of the whole project says was picked.
+WHOLE_PROJECT = "The whole project: every record it owns that isn't purged, and what they refer to"
 
 
 def start(
@@ -48,8 +51,10 @@ def start(
     reason: str,
     collection: str | None = None,
     entities: Sequence[str] = (),
+    whole_project: bool = False,
 ) -> BundleExport:
-    """Asks for a bundle of a collection (with what it holds), or of entities by ID or HRID."""
+    """Asks for a bundle of a collection (with what it holds), of entities by ID or HRID, or
+    of the whole project (ADR 0378), whose records are found as the bundle is written."""
     if not can(by, Action.PROJECT_EXPORT, project):
         raise Refused(f"Exporting from {project.name} needs its Admin role.")
     reason = reason.strip()
@@ -57,9 +62,23 @@ def start(
         raise Refused(
             "Say why you're exporting these: the bundle and the audit log keep it.", field="reason"
         )
-    if (collection is None) == (not entities):
-        raise Refused("Pick a collection, or entities, to export.", field="collection")
-    if collection is not None:
+    if sum([collection is not None, bool(entities), whole_project]) != 1:
+        raise Refused(
+            "Pick a collection, entities or the whole project to export.", field="collection"
+        )
+    picked: list[Entity] = []
+    if whole_project:
+        from iki_server import samples
+
+        if samples.is_sample(project):
+            raise Refused(
+                f"{project.name} holds sample data, which stays here when work moves, so it "
+                "can't be exported whole. Export the records you want to keep, or a "
+                "collection of them.",
+                field="whole_project",
+            )
+        selection = WHOLE_PROJECT
+    elif collection is not None:
         picked, selection = _collection(by, project, collection)
     else:
         if len(entities) > MAX_PICKED:
@@ -75,6 +94,7 @@ def start(
             reason=reason,
             selection=selection,
             picked=[e.pk for e in picked],
+            whole_project=whole_project,
         )
         audit.record(
             "bundle.export_requested",
@@ -140,7 +160,8 @@ def write_export(export_id: str) -> str:
         return made.state
     made.state = ExportState.WRITING
     made.save(update_fields=["state"])
-    picked = list(Entity.objects.filter(pk__in=made.picked))
+    # The whole project's records are found as it's written, at the moment it reads.
+    picked = None if made.whole_project else list(Entity.objects.filter(pk__in=made.picked))
     try:
         with tempfile.TemporaryDirectory(prefix="iki-export-") as tmp:
             out = Path(tmp) / "bundle.tar.gz"

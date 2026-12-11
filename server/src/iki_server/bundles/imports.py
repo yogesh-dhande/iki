@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, reading
+from iki_server.bundles import amendments, members, reading
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -238,6 +238,10 @@ def _plan(made: BundleImport) -> str:
                         "(bundles.trusted)."
                     )
                 made.trusted_as = bundle.trusted_as
+                # Kept with the import, so what it brings can be checked against the source's
+                # signature once the archive is gone (ADR 0378).
+                made.manifest = bundle.manifest_bytes
+                made.signature = bundle.signature
                 made.plan = _Planner(made, bundle).plan()
                 made.state = ImportState.PLANNED
                 made.planned_at = timezone.now()
@@ -373,6 +377,7 @@ class _Planner:
             self._entities(batch)
         outside = self._outside()
         self._runs()
+        sections = self._sections()
         # The keys its signatures are checked with: those trusted here, and those it
         # brings, each shown before it's trusted (ADR 0126, ADR 0148).
         from iki_server.signatures import signing_keys
@@ -410,6 +415,9 @@ class _Planner:
             "types": types,
             "files": stored,
             "outside": outside,
+            "sections": sections,
+            # What the source project had that no bundle carries yet: it stays there.
+            "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
             "problems": self.problems,
             "applicable": not self.problems,
@@ -439,6 +447,24 @@ class _Planner:
                         self.counts.runs_renumbered += 1
                         action = "renumber"
                 self.members["runs"][run["id"]] = {"label": run["hrid"], "action": action}
+
+    # Optional members ---------------------------------------------------------------------
+
+    def _sections(self) -> dict[str, dict[str, Any]]:
+        """What each optional member (ADR 0378) adds, and what conflicts, by member: planned
+        once the entities' fates are, since their rows go with their entity."""
+        return {
+            m.name: m.plan(
+                members.Planning(
+                    made=self.made,
+                    bundle=self.bundle,
+                    member=m,
+                    problems=self.problems,
+                    decisions=self.members.setdefault(m.name, {}),
+                )
+            )
+            for m in members.registered()
+        }
 
     # Types --------------------------------------------------------------------------------
 
@@ -795,6 +821,9 @@ class _Planner:
         revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
         values = _current(line)
         entry = self.resolved.get(line.get("entry") or "")
+        # How many revisions of its entry's history the bundle has (ADR 0378): none from
+        # a bundle made before, or for an entry whose history didn't go.
+        entry_history = len(self.entries.get(line.get("entry") or "", {}).get("revisions") or ())
         if line.get("entry") and line["entry"] in self.entries:
             values = {**self.entries[line["entry"]]["values"], **values}
         row = ImportEntity(
@@ -837,11 +866,19 @@ class _Planner:
                     "same registry entry: a project has one record of each.",
                 )
             elif entry.here is not None:
-                row.why = f"Its registry entry here is {entry.hrid}."
+                row.why = f"Its registry entry here is {entry.hrid}." + (
+                    " It keeps its own history: the bundle's isn't merged into it."
+                    if entry_history
+                    else ""
+                )
             elif not entry.hrid:
                 row.why = (
-                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one."
+                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one"
+                    + (_with_history(entry_history) if entry_history else "")
+                    + "."
                 )
+            elif entry_history:
+                row.why = f"Its registry entry is registered here{_with_history(entry_history)}."
         else:
             row.action, row.adds = EntityPlan.NEW, len(revisions)
             if line["hrid"] in taken:
@@ -869,6 +906,8 @@ class _Planner:
             self.members["entries"][source["id"]] = {
                 "label": source["hrid"],
                 "registry": str(registry_of(self.made.project)),
+                # Registered with its history (ADR 0378): its revisions, as they were made.
+                **({"history": entry_history} if entry_history else {}),
             }
         setattr(self.counts, str(row.action), getattr(self.counts, str(row.action)) + 1)
         self.counts.revisions += row.adds
@@ -974,6 +1013,10 @@ def sent_request(here: Entity) -> str:
         "import doesn't change a request once it's sent, as each side changes only its own "
         "fields. Change it here instead."
     )
+
+
+def _with_history(revisions: int) -> str:
+    return f", with its history ({revisions:,} revision{'' if revisions == 1 else 's'})"
 
 
 def _number(revision: dict[str, Any]) -> int:

@@ -17,6 +17,8 @@ from django.utils import timezone
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
+from iki_server.bundles.members.audit import deployment, first
+from iki_server.bundles.models import ImportedEvent
 from iki_server.entities import access, notebooks, services
 from iki_server.entities.models import (
     CommentAnchor,
@@ -242,22 +244,26 @@ def set_resolved(locked: CommentThread, user: User, *, resolved: bool) -> Commen
 
 def resolvers(threads: Sequence[CommentThread]) -> dict[UUID, User]:
     """Who resolved each of the resolved ``threads``: the person of its latest resolution,
-    as its audit trail records it."""
+    as its audit trail records it, or for one resolved where an import brought it from, as
+    the import keeps the source's events (ADR 0378)."""
     if not threads:
         return {}
-    found = (
-        AuditEvent.objects.filter(
-            action="comment.resolved",
-            target_type="entity",
-            target_id__in={str(thread.pin.entity_id) for thread in threads},
-            data__thread__in=[str(thread.pk) for thread in threads],
-            actor__isnull=False,
-        )
-        .select_related("actor")
-        .order_by("occurred_at", "pk")
-    )
-    # Oldest first, so each thread keeps its latest.
-    return {UUID(event.data["thread"]): event.actor for event in found if event.actor}
+    resolved = {
+        "action": "comment.resolved",
+        "target_type": "entity",
+        "target_id__in": {str(thread.pin.entity_id) for thread in threads},
+        "data__thread__in": [str(thread.pk) for thread in threads],
+        "actor__isnull": False,
+    }
+    there = first(ImportedEvent.objects.filter(**resolved)).select_related("actor")
+    here = AuditEvent.objects.filter(**resolved).select_related("actor")
+    # Oldest first, so each thread keeps its latest: what happened here came after.
+    return {
+        UUID(event.data["thread"]): event.actor
+        for found in (there, here)
+        for event in found.order_by("occurred_at", "pk")
+        if event.actor
+    }
 
 
 def audit_events(user: User, records: Collection[UUID | str]) -> QuerySet[AuditEvent]:
@@ -275,10 +281,26 @@ def audit_events(user: User, records: Collection[UUID | str]) -> QuerySet[AuditE
     )
 
 
+def imported_events(user: User, records: Collection[UUID | str]) -> QuerySet[ImportedEvent]:
+    """The discussion events an import brought from where those of ``records`` the user can
+    read now were discussed before (ADR 0378): each source event once."""
+    targets = (
+        access.visible(user)
+        .filter(pk__in=[UUID(str(record)) for record in records])
+        .values_list(Cast("pk", CharField()), flat=True)
+    )
+    return first(
+        ImportedEvent.objects.filter(
+            action__startswith="comment.", target_type="entity", target_id__in=targets
+        )
+    )
+
+
 def frozen_event_ids(
     user: User, revisions: Mapping[str, set[int]], at: datetime, limit: int
 ) -> list[UUID]:
-    """Only committed actions visible inside the inspection request's database snapshot."""
+    """Only committed actions visible inside the inspection request's database snapshot:
+    this deployment's, and those an import brought, by their source's event IDs."""
     selected = reduce(
         or_,
         (
@@ -287,12 +309,20 @@ def frozen_event_ids(
         ),
         Q(pk__in=[]),
     )
-    return list(
+    here = (
         audit_events(user, revisions.keys())
         .filter(selected, occurred_at__lte=at)
         .order_by("occurred_at", "pk")
-        .values_list("pk", flat=True)[:limit]
+        .values_list("occurred_at", "pk")[:limit]
     )
+    there = (
+        imported_events(user, revisions.keys())
+        .filter(selected, occurred_at__lte=at)
+        .order_by("occurred_at", "event_id")
+        .values_list("occurred_at", "event_id")[:limit]
+    )
+    found = sorted([*there, *here], key=lambda event: (event[0], str(event[1])))
+    return [pk for _, pk in found[:limit]]
 
 
 def audit_details(found: QuerySet[AuditEvent]) -> QuerySet[AuditEvent]:
@@ -303,7 +333,22 @@ def audit_details(found: QuerySet[AuditEvent]) -> QuerySet[AuditEvent]:
     )
 
 
-def event_out(event: AuditEvent) -> dict[str, Any]:
+def imported_details(found: QuerySet[ImportedEvent]) -> QuerySet[ImportedEvent]:
+    """:func:`audit_details` of the events an import brought (:func:`imported_events`)."""
+    version = CommentVersion.objects.filter(imported_event=OuterRef("pk"))
+    return found.select_related("actor", "agent", "bundle_import").annotate(
+        comment_body=Subquery(version.values("body")),
+        comment_deleted=Subquery(version.values("deleted")),
+    )
+
+
+def imported_out(event: ImportedEvent) -> dict[str, Any]:
+    """:func:`event_out` of an event an import brought: by its source's event ID, saying
+    which deployment it happened at."""
+    return {**event_out(event), "id": str(event.event_id), "imported_from": deployment(event)}
+
+
+def event_out(event: AuditEvent | ImportedEvent) -> dict[str, Any]:
     return {
         "id": str(event.pk),
         "at": event.occurred_at.isoformat(),

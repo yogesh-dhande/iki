@@ -1597,7 +1597,9 @@ class CommentMessage(models.Model):
 
 
 class CommentVersion(models.Model):
-    """An immutable message snapshot written with its corresponding record audit event."""
+    """An immutable message snapshot written with its corresponding record audit event, or,
+    for one an import brought, the source's event as the import keeps it (ADR 0378): one of
+    the two, never both."""
 
     APPEND_ONLY = True
 
@@ -1605,7 +1607,12 @@ class CommentVersion(models.Model):
     message = models.ForeignKey(CommentMessage, on_delete=models.PROTECT, related_name="versions")
     number = models.PositiveIntegerField()
     body = models.TextField()
-    event = models.OneToOneField("iki_audit.AuditEvent", on_delete=models.PROTECT, related_name="+")
+    event = models.OneToOneField(
+        "iki_audit.AuditEvent", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    imported_event = models.ForeignKey(
+        "iki_bundles.ImportedEvent", null=True, on_delete=models.PROTECT, related_name="+"
+    )
     deleted = models.BooleanField(default=False)
 
     class Meta:
@@ -1614,7 +1621,17 @@ class CommentVersion(models.Model):
             models.UniqueConstraint(
                 fields=["message", "number"], name="iki_comment_version_number"
             ),
+            models.CheckConstraint(
+                condition=Q(event__isnull=False, imported_event__isnull=True)
+                | Q(event__isnull=True, imported_event__isnull=False),
+                name="iki_comment_version_one_event",
+            ),
         ]
+
+    @property
+    def recorded(self) -> Any:  # noqa: ANN401 - an AuditEvent or an ImportedEvent
+        """The event that wrote it: its time, actor and agent, here or at its source."""
+        return self.event if self.event_id is not None else self.imported_event
 
 
 class CommentMention(models.Model):

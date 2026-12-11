@@ -1929,6 +1929,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/imported-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened to it before it was imported
+         * @description The audit events of the deployments it was imported from (ADR 0378), newest first:
+         *     about it, or about its registry entry. They're the source's record, kept as the bundle
+         *     signed them, never part of this deployment's audit log, whose trail starts with the
+         *     import (``bundle.imported``). An event brought by more than one import is listed once.
+         *     Anyone who can read the record may read them, as its own audit trail, and narrow them
+         *     to a person as it is narrowed.
+         */
+        get: operations["iki_server_api_trails_list_imported_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/location": {
         parameters: {
             query?: never;
@@ -4788,10 +4813,10 @@ export interface paths {
         put?: never;
         /**
          * Export a bundle
-         * @description Asks for a bundle of a collection or of entities, with every revision, the files they
-         *     name and who made them, and what they refer to in the project (ADR 0096). It's written in
-         *     the background (202): read the export until it's ready, then download it. Needs the
-         *     project's Admin role, and a token's admin scope.
+         * @description Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with
+         *     every revision, the files they name and who made them, and what they refer to in the
+         *     project (ADR 0096). It's written in the background (202): read the export until it's
+         *     ready, then download it. Needs the project's Admin role, and a token's admin scope.
          */
         post: operations["iki_server_api_bundles_start_export"];
         delete?: never;
@@ -11279,6 +11304,11 @@ export interface components {
             at: string;
             /** Body */
             body: string | null;
+            /**
+             * Imported From
+             * @description For a version an import brought (ADR 0378), the deployment it was written at; who wrote it is the person they are here.
+             */
+            imported_from?: string | null;
             /** Number */
             number: number;
         };
@@ -11748,6 +11778,24 @@ export interface components {
              */
             summary: string;
         };
+        /** CompositionImportOut */
+        CompositionImportOut: {
+            /**
+             * Bundle Import
+             * @description The import that brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Deployment
+             * @description The deployment it was composed at.
+             */
+            deployment: string;
+            /**
+             * Project Slug
+             * @description The project it was imported into, for the import's link: null when `bundle_import` is.
+             */
+            project_slug: string | null;
+        };
         /** CompositionOut */
         CompositionOut: {
             /** Can Edit */
@@ -11911,6 +11959,8 @@ export interface components {
             composed_by: components["schemas"]["CompositionPersonOut"];
             /** Flow */
             flow: string;
+            /** @description For a version a bundle import brought (ADR 0378): where it was composed. Who composed it and when are as it was composed there. */
+            imported_from: components["schemas"]["CompositionImportOut"] | null;
             /**
              * Procedure
              * @description The procedure version it installed.
@@ -13951,6 +14001,12 @@ export interface components {
              * @description Why: the bundle, the export and the audit log keep it.
              */
             reason: string;
+            /**
+             * Whole Project
+             * @description Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies, only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported whole.
+             * @default false
+             */
+            whole_project: boolean;
         };
         /** ExportOut */
         ExportOut: {
@@ -16593,12 +16649,28 @@ export interface components {
             applicable: boolean;
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
+            /**
+             * Not Carried
+             * @description For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.
+             */
+            not_carried?: {
+                [key: string]: number;
+            };
             outside: components["schemas"]["ImportOutside"];
             /**
              * Problems
              * @description What keeps it from being applied.
              */
             problems: string[];
+            /**
+             * Sections
+             * @description What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.
+             */
+            sections?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
             /**
              * Signing Keys
              * @description The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.
@@ -16787,6 +16859,89 @@ export interface components {
             /** State */
             state: string;
         };
+        /** ImportedEventOut */
+        ImportedEventOut: {
+            /**
+             * Action
+             * @description The audit action there, such as comment.replied.
+             */
+            action: string;
+            /**
+             * Action Label
+             * @description What the action did, as this deployment's audit log says it: the action itself for one this deployment doesn't record.
+             */
+            action_label: string;
+            /** @description Who the actor is here, as the import matched them: someone with their email address, or a placeholder who can't sign in. */
+            actor: components["schemas"]["PersonRef"] | null;
+            /**
+             * Actor Label
+             * @description The actor's email address there, when they acted.
+             */
+            actor_label: string;
+            /** @description The agent that acted for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that first brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Data
+             * @description The details it recorded, as recorded.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Deployment
+             * @description The deployment it happened at.
+             */
+            deployment: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The event's ID at the deployment that recorded it.
+             */
+            id: string;
+            /**
+             * Import Project Slug
+             * @description The project that import brought it into, for the import's link: null when `bundle_import` is.
+             */
+            import_project_slug: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description When it happened there.
+             */
+            occurred_at: string;
+            target: components["schemas"]["ImportedTarget"];
+            /** Via */
+            via: string;
+        };
+        /** ImportedHistoryParams */
+        ImportedHistoryParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Person
+             * @description Only what the person they map to here did.
+             */
+            person?: string | null;
+            /**
+             * Project
+             * @description Whose record, as for reading it.
+             */
+            project?: string | null;
+        };
         /** ImportedInclusionOut */
         ImportedInclusionOut: {
             /**
@@ -16818,6 +16973,24 @@ export interface components {
             position: number;
             /** Revision */
             revision: number | null;
+        };
+        /** ImportedTarget */
+        ImportedTarget: {
+            /**
+             * Id
+             * @description Its ID there, which an import keeps for the records it brings.
+             */
+            id: string;
+            /**
+             * Label
+             * @description Its name then.
+             */
+            label: string;
+            /**
+             * Type
+             * @description What kind of thing it was about, such as entity.
+             */
+            type: string;
         };
         /** InboxFilters */
         InboxFilters: {
@@ -21628,6 +21801,16 @@ export interface components {
         Page_ImportPersonOut_: {
             /** Items */
             items: components["schemas"]["ImportPersonOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[ImportedEventOut] */
+        Page_ImportedEventOut_: {
+            /** Items */
+            items: components["schemas"]["ImportedEventOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -42418,6 +42601,87 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_trails_list_imported_history: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Whose record, as for reading it. */
+                project?: string | null;
+                /** @description Only what the person they map to here did. */
+                person?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ImportedEventOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

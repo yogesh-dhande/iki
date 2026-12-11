@@ -51,6 +51,7 @@ __all__ = [
     "field_of",
     "flow_field",
     "followers",
+    "forget",
     "governing",
     "installed",
     "misfits",
@@ -93,6 +94,13 @@ def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
 def installed(qualified: str) -> ReviewProcedure:
     """An installed procedure version, as it was installed: a version never changes."""
     return sync.from_definition(Procedure.objects.get(qualified=qualified).definition)
+
+
+def forget() -> None:
+    """Forgets every version read, and every flow compiled from one: as a version is
+    installed (:func:`~iki_server.reviews.sync.keep`)."""
+    installed.cache_clear()
+    _compiled.cache_clear()
 
 
 def _lineage(type_name: str) -> tuple[str, ...]:
