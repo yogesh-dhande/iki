@@ -76,8 +76,18 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    update. When using hostname-verified TLS on Cloud SQL, preserve the final
    dot in the provider's DNS name so it matches the certificate.
    Confirm that the candidate contains the before marker and excludes the
-   after marker. Open the private replication route. Run
-   `standby_subscription issue-publisher` against the source under recovery
+   after marker. Open the private replication route. On AWS, give the source
+   `standby.policy_reader_arns` the recovery operator and observer role ARNs.
+   Grant those recovery roles `sts:AssumeRole` for the role returned in
+   `standby_publisher.policy_reader_role_arn`. Set
+   `IKI_RDS_PUBLISHER_ARN` and `IKI_RDS_PUBLISHER_POLICY_ROLE_ARN` on the
+   bootstrap and observer processes from `standby_publisher.database_arn`
+   and `standby_publisher.policy_reader_role_arn`. The publisher's parameter
+   group must be in sync, with SCRAM-only authentication. For a new group,
+   allow five minutes after the last update before its first RDS instance
+   uses it. [RDS parameter group propagation](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_ModifyDBParameterGroup.html)
+
+   Run `standby_subscription issue-publisher` against the source under recovery
    control to generate the password in the recovery root's `publisher_secret`
    and install only its SCRAM verifier on the dedicated publisher login.
    Use the reported version, with `--secret`, `--secret-version` and
@@ -95,6 +105,7 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    after marker IDs, original slot and `origin_lsn`. Verify that the slot
    has not advanced past the recorded origin. Keep subscriber commit flushing
    enabled.
+
 4. Confirm that the after marker was the first applied transaction. Use
    `seal_standby_marker` to commit and observe a fresh post-seed marker
    while the source is serving. Record
@@ -180,7 +191,12 @@ logins use SCRAM over these connections.
 Run `observe_recovery_standby` as a recovery identity with the publisher
 connection string on stdin and its pinned CA digest and secret version
 in the `--publisher-*` options. The observer checks the publisher login
-without reading PostgreSQL's password catalog. At each scheduled rotation
+without reading PostgreSQL's password catalog. On RDS the observer also
+checks the active parameter group and its private endpoint through the
+source's read-only role. Treat an unavailable policy read as an
+authentication check failure in Backup Health. Regional promotion can
+proceed from the recovery journal when the source control plane is
+unavailable. At each scheduled rotation
 issue a version for the replacement login, run `standby_subscription
 rotate-publisher` with the same inputs as `create-seed`, and use
 `seal_standby_marker` to prove replay on the same slot before revoking

@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from psycopg import Cursor, OperationalError
 from psycopg.conninfo import conninfo_to_dict
 
@@ -146,16 +147,17 @@ _PUBLISHER = (
 @pytest.mark.parametrize(
     ("provider", "encryption", "flag", "accepted"),
     [
-        ("aws", "scram-sha-256", "scram", True),
-        ("aws", "scram-sha-256", "md5+scram", False),
-        ("aws", "md5", "scram", False),
+        ("aws", "scram-sha-256", "scram-sha-256", True),
+        ("aws", "md5", "md5", False),
         ("gcp", "scram-sha-256", "off", True),
         ("gcp", "scram-sha-256", "on", False),
     ],
 )
 def test_publisher_requires_scram_configuration(
-    provider: str, encryption: str, flag: str, accepted: bool
+    provider: str, encryption: str, flag: str, accepted: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    rds_policy = Mock()
+    monkeypatch.setattr(standby_transport, "_check_rds_policy", rds_policy)
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = (encryption, flag)
     if accepted:
@@ -163,6 +165,99 @@ def test_publisher_requires_scram_configuration(
     else:
         with pytest.raises(ValueError, match="SCRAM password settings"):
             standby_transport.check_source(connection, provider)
+    if accepted and provider == "aws":
+        rds_policy.assert_called_once_with(connection.info.host)
+    else:
+        rds_policy.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("policy", "status", "public", "address", "api_denied", "error"),
+    [
+        ("scram", "in-sync", False, "publisher.example", False, None),
+        ("md5+scram", "in-sync", False, "publisher.example", False, "SCRAM-only"),
+        (None, "in-sync", False, "publisher.example", False, "SCRAM-only"),
+        ("scram", "pending-reboot", False, "publisher.example", False, "in sync"),
+        ("scram", "in-sync", True, "publisher.example", False, "private RDS instance"),
+        ("scram", "in-sync", False, "different.example", False, "private RDS instance"),
+        ("scram", "in-sync", False, "publisher.example", True, "Could not read"),
+    ],
+)
+def test_rds_publisher_attests_its_active_private_parameter_group(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: str | None,
+    status: str,
+    public: bool,
+    address: str,
+    api_denied: bool,
+    error: str | None,
+) -> None:
+    arn = "arn:aws:rds:eu-west-1:123456789012:db:publisher"
+    role = "arn:aws:iam::123456789012:role/standby-policy-reader"
+    monkeypatch.setenv("IKI_RDS_PUBLISHER_ARN", arn)
+    monkeypatch.setenv("IKI_RDS_PUBLISHER_POLICY_ROLE_ARN", role)
+    sts, rds = Mock(), Mock()
+    sts.assume_role.return_value = {
+        "Credentials": {
+            "AccessKeyId": "key",
+            "SecretAccessKey": "secret",
+            "SessionToken": "session",
+        }
+    }
+    rds.describe_db_instances.return_value = {
+        "DBInstances": [
+            {
+                "DBInstanceArn": arn,
+                "Engine": "postgres",
+                "PubliclyAccessible": public,
+                "Endpoint": {"Address": address, "Port": 5432},
+                "DBParameterGroups": [
+                    {"DBParameterGroupName": "publisher-pg", "ParameterApplyStatus": status}
+                ],
+            }
+        ]
+    }
+    if api_denied:
+        rds.describe_db_instances.side_effect = ClientError(
+            {"Error": {"Code": "AccessDenied"}}, "DescribeDBInstances"
+        )
+    rds.get_paginator.return_value.paginate.return_value = [
+        {
+            "Parameters": [
+                {"ParameterName": "password_encryption", "ParameterValue": "scram-sha-256"}
+            ]
+        },
+        {
+            "Parameters": (
+                [{"ParameterName": "rds.accepted_password_auth_method", "ParameterValue": policy}]
+                if policy
+                else []
+            )
+        },
+    ]
+    monkeypatch.setattr(boto3, "client", Mock(side_effect=[sts, rds]))
+    connection = Mock()
+
+    # RDS's control plane manages this flag. PostgreSQL still reports the
+    # actual session encryption, even when the vendor flag is absent from SQL.
+    def read_setting(sql: str, names: tuple[str]) -> Mock:
+        assert names == ("password_encryption",)
+        row = Mock()
+        row.fetchone.return_value = ("scram-sha-256", "scram-sha-256")
+        return row
+
+    connection.execute.side_effect = read_setting
+    connection.info.host = "publisher.example"
+    if error:
+        with pytest.raises(ValueError, match=error):
+            standby_transport.check_source(connection, "aws")
+    else:
+        standby_transport.check_source(connection, "aws")
+        rds.get_paginator.return_value.paginate.assert_called_once_with(
+            DBParameterGroupName="publisher-pg", Source="user"
+        )
+    assert sts.assume_role.call_args.kwargs["RoleArn"] == role
+    rds.describe_db_instances.assert_called_once_with(DBInstanceIdentifier="publisher")
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "100.64.2.1", "10.2.0.10,8.8.8.8"])

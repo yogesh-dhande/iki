@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
+import re
 from hashlib import sha256
 from ipaddress import ip_address, ip_network
 from pathlib import Path, PurePosixPath
 from socket import getaddrinfo
 from typing import TYPE_CHECKING
 
+import boto3
 import psycopg
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from django.db import connections
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -18,10 +23,8 @@ if TYPE_CHECKING:
     from psycopg import Connection
 
 _PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
-_CLOUD_PASSWORD_FLAGS = {
-    "aws": ("rds.accepted_password_auth_method", frozenset({"scram"})),
-    "gcp": ("cloudsql.allow_passwordless_local_connections", frozenset({"off"})),
-}
+_RDS_INSTANCE = re.compile(r"arn:(aws(?:-[a-z]+)*):rds:([a-z0-9-]+):([0-9]{12}):db:([a-z0-9-]+)")
+_CLIENT_CONFIG = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2})
 
 
 def check_password(password: str) -> None:
@@ -98,14 +101,75 @@ def private_publisher(host: str, hostaddr: str = "") -> None:
 
 def check_source(connection: Connection, provider: str | None) -> None:
     """Check server policy after libpq has required a successful SCRAM-PLUS exchange."""
-    flag, allowed = _CLOUD_PASSWORD_FLAGS.get(
-        provider or "", ("password_encryption", frozenset({"scram-sha-256"}))
+    flag, expected = (
+        ("cloudsql.allow_passwordless_local_connections", "off")
+        if provider == "gcp"
+        else ("password_encryption", "scram-sha-256")
     )
     result = connection.execute(
         "SELECT current_setting('password_encryption'), current_setting(%s, true)", (flag,)
     ).fetchone()
-    if result is None or result[0] != "scram-sha-256" or result[1] not in allowed:
+    if result != ("scram-sha-256", expected):
         raise ValueError("The publisher database must enforce its SCRAM password settings.")
+    if provider == "aws":
+        _check_rds_policy(connection.info.host)
+
+
+def _check_rds_policy(host: str) -> None:
+    """Read the RDS-only authentication flag from the active publisher's parameter group."""
+    arn = os.environ.get("IKI_RDS_PUBLISHER_ARN", "")
+    role = os.environ.get("IKI_RDS_PUBLISHER_POLICY_ROLE_ARN", "")
+    if (instance := _RDS_INSTANCE.fullmatch(arn)) is None:
+        raise ValueError("Configure the exact RDS publisher instance ARN.")
+    partition, region, account, identifier = instance.groups()
+    if not role.startswith(f"arn:{partition}:iam::{account}:role/"):
+        raise ValueError("Configure the RDS publisher's source-side policy reader role.")
+    try:
+        sts = boto3.client("sts", region_name=region, config=_CLIENT_CONFIG)
+        credentials = sts.assume_role(
+            RoleArn=role, RoleSessionName="iki-standby-publisher-policy", DurationSeconds=900
+        )["Credentials"]
+        rds = boto3.client(
+            "rds",
+            region_name=region,
+            config=_CLIENT_CONFIG,
+            aws_access_key_id=credentials["AccessKeyId"],
+            aws_secret_access_key=credentials["SecretAccessKey"],
+            aws_session_token=credentials["SessionToken"],
+        )
+        databases = rds.describe_db_instances(DBInstanceIdentifier=identifier)["DBInstances"]
+        if len(databases) != 1:
+            raise ValueError("The configured RDS publisher was not found.")
+        database = databases[0]
+        endpoint = database.get("Endpoint", {})
+        groups = database.get("DBParameterGroups", [])
+        if (
+            database.get("DBInstanceArn") != arn
+            or database.get("Engine") != "postgres"
+            or database.get("PubliclyAccessible") is not False
+            or (endpoint.get("Address") or "").lower().rstrip(".") != host.lower().rstrip(".")
+        ):
+            raise ValueError("The publisher connection must match the private RDS instance.")
+        group = groups[0] if len(groups) == 1 else {}
+        group_name = group.get("DBParameterGroupName")
+        if not group_name or group.get("ParameterApplyStatus") != "in-sync":
+            raise ValueError("The RDS publisher parameter group must be in sync.")
+        pages = rds.get_paginator("describe_db_parameters").paginate(
+            DBParameterGroupName=group_name, Source="user"
+        )
+        parameters = {
+            parameter["ParameterName"]: parameter["ParameterValue"]
+            for page in pages
+            for parameter in page["Parameters"]
+            if "ParameterValue" in parameter
+        }
+    except (BotoCoreError, ClientError):
+        raise ValueError("Could not read the active RDS publisher authentication policy.") from None
+    if (
+        parameters.get("rds.accepted_password_auth_method") != "scram"
+        or parameters.get("password_encryption") != "scram-sha-256"
+    ):
+        raise ValueError("The RDS publisher parameter group must require SCRAM-only passwords.")
 
 
 def check_publisher(conninfo: str, *, ca_sha256: str, provider: str | None) -> None:
