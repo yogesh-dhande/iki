@@ -56,7 +56,10 @@ AuthenticationAssurance = Literal[
 
 
 class SignatureAuthenticationOut(Schema):
-    protocol: Literal["oidc", "saml"]
+    protocol: Literal["oidc", "saml", "webauthn"] = Field(
+        description="How they signed in again: at the identity provider (OIDC or SAML), or, "
+        "on a personal install, with their passkey (WebAuthn, its issuer the install's origin)."
+    )
     issuer: str
     subject: str = Field(description="Who the identity provider says signed in again.")
     authenticated_at: datetime = Field(description="When they signed in again.")

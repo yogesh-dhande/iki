@@ -4,13 +4,14 @@
  * a batch while it's going.
  */
 
-import { unwrap, type Schemas } from "@ikisci/sdk";
+import { isApiError, unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { everyPage, iki } from "./api";
+import { everyPage, fieldErrors, iki } from "./api";
 import { searchEntities, type FieldDef } from "./entities";
 import { useEventStream } from "./event-stream";
+import { fetchPageRead } from "./page-reads";
 import { RUN_STATUS } from "./status-words";
 
 export type Run = Schemas["RunOut"];
@@ -94,6 +95,48 @@ export function actionsTakingQuery(types: string[]) {
         ),
       ),
     staleTime: 5 * 60_000,
+  });
+}
+
+/** A launch as its action's launch checks read it: the body for one run, without what only
+ * Start sends (reuse, machine labels, consent, a notebook step). */
+export type LaunchCheck = Schemas["RunCheckIn"];
+
+/** The launch checks found nothing to say of any field. */
+export const CHECKS_PASS: Readonly<Record<string, string>> = Object.freeze({});
+
+/**
+ * What an action's declared launch checks say of one run's inputs and params, read before
+ * Start without queueing anything (ADR 0042): each field's message by its body path, as
+ * Start's own refusal names them (`params/override_reason`), and none once they pass. Any
+ * other problem fails the query: Start says it.
+ *
+ * `body` is the launch's JSON, so a query is the same one for the same launch.
+ */
+export function launchCheckQuery(action: string, body: string) {
+  return queryOptions({
+    queryKey: ["actions", "check", action, body],
+    queryFn: async ({ signal }) => {
+      try {
+        unwrap(
+          await iki.POST("/api/v1/actions/{name}/runs/check", {
+            params: { path: { name: action } },
+            body: JSON.parse(body) as LaunchCheck,
+            // A read, though it's sent as a POST: it stops with the page, as reads do.
+            fetch: fetchPageRead,
+            signal,
+          }),
+        );
+        return CHECKS_PASS;
+      } catch (error) {
+        if (isApiError(error, "validation_failed")) return fieldErrors(error.problem);
+        throw error;
+      }
+    },
+    // The revisions it reads can change: asked again whenever it's drawn anew.
+    staleTime: 0,
+    // Start is what refuses; a check that couldn't be made just says nothing.
+    retry: false,
   });
 }
 

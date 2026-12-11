@@ -312,9 +312,13 @@ def reference_mask(
     entities: Mapping[str, Sequence[Entity]],
     entry_revisions: Mapping[UUID, int | None],
     pins: Sequence[Pin],
+    *,
+    prospective_links: Sequence[UUID] = (),
 ) -> list[str]:
     """Pin the positions shown as unreadable in the command's input document: of the
-    fields it carries, as :func:`manifest` gives them."""
+    fields it carries, as :func:`manifest` gives them. A preview can include links the
+    caller is authorized to add with the run.
+    """
     from iki_server.entities.services import values_and_entry_at
 
     slots: dict[str, UUID] = {}
@@ -345,7 +349,9 @@ def reference_mask(
             )
     for pin in pins:
         collect(pin.entity, pin.revision, pin.entry_revision, _included_path(pin))
-    readable = entries | access.project_reference_ids(project, set(slots.values()) - entries)
+    readable = entries | access.project_reference_ids(
+        project, set(slots.values()) - entries, prospective_links=prospective_links
+    )
     return sorted(path for path, pk in slots.items() if pk not in readable)
 
 

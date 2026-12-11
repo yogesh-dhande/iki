@@ -3144,6 +3144,34 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Check an action's inputs and launch rules")
+    async def check_action_run(
+        name: Annotated[str, Field(description="The action, such as dna.gc_content.")],
+        project: Annotated[UUID, Field(description="The project the action would run in.")],
+        reason: LaunchReason = "",
+        inputs: Inputs | None = None,
+        params: Params | None = None,
+        add_to_project: Annotated[
+            bool, Field(description="Check with the inputs the caller may add to the project.")
+        ] = False,
+    ) -> CallToolResult:
+        """Read the action's launch verdict with the current input revisions and these
+        params. Field errors appear where the launch would report them. This read-only
+        check uses the same project role as running the action."""
+        return answer(
+            await call(
+                "POST",
+                path("/actions/{name}/runs/check", name=name),
+                body={
+                    "project": str(project),
+                    "inputs": _ids(inputs),
+                    "params": params or {},
+                    "reason": reason,
+                    "add_to_project": add_to_project,
+                },
+            )
+        )
+
     @server.tool(annotations=ADD, title="Run an action")
     async def run_action(
         name: Annotated[str, Field(description="The action, such as dna.gc_content.")],

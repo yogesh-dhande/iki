@@ -32,6 +32,7 @@ import {
   type Picked,
   type Written,
 } from "./comments";
+import { useSettled } from "./steady";
 import { Button, FieldError } from "./ui";
 
 /** How long typing after @ pauses before the server is asked: a request a word, not a key. */
@@ -43,19 +44,6 @@ export interface ComposerHandle {
   focus: () => void;
   /** Empties it, once what it sent is saved. */
   clear: () => void;
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebounced(value);
-    }, ms);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [value, ms]);
-  return debounced;
 }
 
 /** Whether `query` could name `person`, as the server matches: in their name or email. */
@@ -142,7 +130,7 @@ export function CommentComposer({
   const picking =
     typing !== null && !picked.some((p) => text.startsWith(`${mentionText(p)} `, typing.start));
   const open = picking && typing.start !== closedAt;
-  const query = useDebounced(open ? typing.query : "", PAUSE_MS);
+  const query = useSettled(open ? typing.query : "", PAUSE_MS);
   const people = useQuery({ ...mentionableQuery(record, query), enabled: open });
   // The answer for what was typed before the pause, until the one for what's typed now
   // comes: only the people it names who could still be meant, so Enter never picks someone

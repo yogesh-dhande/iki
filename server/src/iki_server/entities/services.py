@@ -1631,14 +1631,8 @@ def _reclaim_unique(record: Entity) -> None:
     )
 
 
-def link(user: User, entity: Entity, project: Project) -> bool:
-    """Adds the entity to another project, so its members can read it. True if it's new there.
-
-    It changes who can read the entity, so it's audited. Raises :class:`Refused` if the
-    entity's own project doesn't allow sharing it (ADR 0067), or is in another registry
-    (ADR 0115); if the user reads it only through a request, or it's a request's result
-    its service hasn't released (ADR 0132). Released, a result reaches the project that
-    asked by its release alone."""
+def check_link(user: User, entity: Entity, project: Project) -> None:
+    """Check whether this user may add the entity to this project."""
     if entity.purged_at is not None:
         raise Refused(purged(entity))
     if entity.registry_id is not None:
@@ -1649,9 +1643,20 @@ def link(user: User, entity: Entity, project: Project) -> bool:
     why = frozen(shape(entity.type))
     if why:
         raise Refused(why)
+    if not access.shareable_into(user, project).filter(pk=entity.pk).exists():
+        raise Refused(unshareable(user, entity, project))
+
+
+def link(user: User, entity: Entity, project: Project) -> bool:
+    """Adds the entity to another project, so its members can read it. True if it's new there.
+
+    It changes who can read the entity, so it's audited. Raises :class:`Refused` if the
+    entity's own project doesn't allow sharing it (ADR 0067), or is in another registry
+    (ADR 0115); if the user reads it only through a request, or it's a request's result
+    its service hasn't released (ADR 0132). Released, a result reaches the project that
+    asked by its release alone."""
     with transaction.atomic():
-        if not access.shareable_into(user, project).filter(pk=entity.pk).exists():
-            raise Refused(unshareable(user, entity, project))
+        check_link(user, entity, project)
         _, created = ProjectLink.objects.get_or_create(
             entity=entity, project=project, defaults={"linked_by": user}
         )
