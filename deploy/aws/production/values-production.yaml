@@ -12,16 +12,16 @@ image:
   digest: ""
 
 web:
-  replicas: 3
-  # Three nodes in three zones lose one and still serve.
+  replicas: 4
+  # Three surviving web pods can serve 5,000 live-update streams.
   podDisruptionBudget:
     enabled: true
-    minAvailable: 2
+    minAvailable: 3
   autoscaling:
     enabled: true
-    minReplicas: 3
+    minReplicas: 4
     maxReplicas: 10
-  # Spread over zones, so losing one leaves two.
+  # Spread web pods across zones.
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:

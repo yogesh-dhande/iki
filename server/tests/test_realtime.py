@@ -389,18 +389,24 @@ async def test_no_stream_keeps_the_session_alive(world: World, path: str) -> Non
     assert await sync_to_async(last_seen)() == 0
 
 
-async def test_one_person_can_have_only_so_many_tabs_streaming(
-    world: World, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("limit", "status", "retry_after"),
+    [("MAX_STREAMS_PER_USER", 429, "30"), ("MAX_STREAMS", 503, "5")],
+)
+async def test_the_stream_limit_refuses_new_clients_until_one_leaves(
+    world: World, monkeypatch: pytest.MonkeyPatch, limit: str, status: int, retry_after: str
 ) -> None:
-    monkeypatch.setattr(views, "MAX_STREAMS_PER_USER", 1)
+    monkeypatch.setattr(views, limit, 1)
     client = await signed_in(world.users["viewer"])
     events = await open_stream(client)
     try:
         response = await client.get("/api/v1/events", secure=True)
-        assert response.status_code == 429
-        assert response["Retry-After"] == "30"
+        assert response.status_code == status
+        assert response["Retry-After"] == retry_after
     finally:
         await events.close()
+    again = await open_stream(client)
+    await again.close()
 
 
 async def test_streams_resync_after_the_hub_loses_its_connection(world: World) -> None:

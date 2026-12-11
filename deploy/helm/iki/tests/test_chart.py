@@ -2128,10 +2128,10 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
                 {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
             )
 
-    # The autoscaler owns web's replicas: at least 3, one per zone.
+    # The autoscaler leaves three web pods' capacity after one pod is lost.
     assert "replicas" not in named(docs, "Deployment", "iki-web")["spec"]
-    assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 3
-    assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 2
+    assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 4
+    assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 3
     assert named(docs, "Deployment", "iki-egress-proxy")["spec"]["replicas"] == 2
 
 
@@ -2205,8 +2205,8 @@ def test_the_gcp_production_values_render_a_locked_down_deployment() -> None:
             assert variables["IKI_FILES_ENDPOINT_URL"] == "", name
             assert "AWS_ACCESS_KEY_ID" not in variables, name
 
-    assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 3
-    assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 2
+    assert named(docs, "HorizontalPodAutoscaler", "iki-web")["spec"]["minReplicas"] == 4
+    assert named(docs, "PodDisruptionBudget", "iki-web")["spec"]["minAvailable"] == 3
 
 
 def _narrow(docs: list[Manifest], namespace: str, labels: dict[str, str]) -> None:

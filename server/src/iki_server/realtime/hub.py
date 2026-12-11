@@ -18,10 +18,22 @@ from uuid import UUID
 import psycopg
 import structlog
 from django.db import connection
+from opentelemetry import metrics
 
 from iki_server.realtime.events import CHANNEL
 
 logger = structlog.get_logger("iki.realtime")
+meter = metrics.get_meter("iki.realtime")
+active_streams = meter.create_up_down_counter(
+    "iki.realtime.streams.open",
+    unit="{stream}",
+    description="Live-update streams currently held by the web process.",
+)
+refusals = meter.create_counter(
+    "iki.realtime.streams.refused",
+    unit="{stream}",
+    description="Live-update streams refused because of capacity or shutdown.",
+)
 
 #: Events a stream holds before it gives up on them and asks for a resync.
 QUEUE_SIZE = 100
@@ -59,12 +71,15 @@ class Hub:
 
     #: Open streams per person, whatever they follow.
     people: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    _count: int = 0
 
     def subscribe(self, user_id: UUID, topic: str | None = None) -> Stream:
         """A stream of `user_id`'s own events, or of `topic`'s, for them."""
         stream = Stream(str(user_id), topic or str(user_id))
         self.streams[stream.topic].add(stream)
         self.people[stream.user_id] += 1
+        self._count += 1
+        active_streams.add(1)
         if self._listener is None or self._listener.done():
             self._listener = asyncio.get_running_loop().create_task(self._listen())
         return stream
@@ -92,12 +107,14 @@ class Hub:
             self.people[stream.user_id] -= 1
             if not self.people[stream.user_id]:
                 del self.people[stream.user_id]
+            self._count -= 1
+            active_streams.add(-1)
 
     def count(self, user_id: UUID | None = None) -> int:
         """Open streams: one person's, or all of them."""
         if user_id is not None:
             return self.people.get(str(user_id), 0)
-        return sum(len(s) for s in self.streams.values())
+        return self._count
 
     def deliver(self, payload: str) -> None:
         try:

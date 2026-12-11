@@ -71,12 +71,26 @@ view, served by the same uvicorn processes as the rest of Iki.
   timeout (21 CFR Part 11 §11.10(d)).
 - **Streams are limited.** A person can have 20 at once on each process, and
   a process holds at most 2000. Hidden browser tabs close theirs after five
-  minutes.
+  minutes. The meter reports the number open in `iki.realtime.streams.open`
+  and refusals by reason in `iki.realtime.streams.refused`.
 - **A page can follow one thing.** `/api/v1/runs/{ref}/events` streams one
   run's changes (its status, attempts and progress, and how far its log has
   grown) to whoever can read it, checked at each event, so a run's page
   follows it as it runs. These streams count toward the same limits. Later
   things worth following get a stream of their own the same way.
+
+Production uses at least four web pods in AWS and Google Cloud, with at
+least three available during a voluntary disruption. At 5,000 signed-in
+users with one stream each, a balanced load uses 1,250 streams per pod or
+about 1,667 per pod after one pod stops. The 20-second heartbeat does about
+250 session checks and 500 indexed queries per second at that load.
+`make check-scale-realtime` opens 5,000 authenticated HTTP streams against
+four production-settings server processes and PostgreSQL. It checks
+delivery and two heartbeats on every stream both before and after
+redistributing the stopped process's clients. It also checks the web
+container's 768 MiB memory budget against each process's peak resident
+memory. Additional tabs and record-specific streams count toward the same
+budget.
 
 The browser's app-wide and page streams use the same connection hook. It
 handles reconnects, hidden tabs, navigation and sign-out. Each caller names

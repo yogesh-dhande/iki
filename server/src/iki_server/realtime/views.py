@@ -42,7 +42,7 @@ from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_s
 from iki_server.entities import access, comments, resolve
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
-from iki_server.realtime.hub import Hub, Stream, hub
+from iki_server.realtime.hub import Hub, Stream, hub, refusals
 from iki_server.runs import live
 from iki_server.runs import services as runs
 from iki_server.web.ratelimit import RateLimiter, client_key
@@ -151,26 +151,32 @@ def _visible(user: User, notification_id: str) -> bool:
 Prepare = Callable[[User, dict[str, Any]], Awaitable[bytes | None]]
 
 
-async def _open(request: HttpRequest) -> tuple[User, Check, Hub]:
-    """Who's asking, and the hub, if there's room for another stream; else a Problem."""
+async def _authenticate_stream(request: HttpRequest) -> tuple[User, Check, Hub]:
+    """Who's asking for a stream and which hub it will follow."""
     if request.method not in ("GET", "HEAD"):
         raise Problem(405, headers={"Allow": "GET"})
     # The user itself, not request.user's lazy stand-in: what's cached on it about their
     # roles is forgotten at each check.
     signed_in = await request.auser()
     user, still_valid = await db(_authenticate, request, signed_in)
-    streams = hub()
+    return user, still_valid, hub()
+
+
+def _subscribe(streams: Hub, user: User, topic: str | None = None) -> Stream:
+    """Check capacity and reserve the stream in the same turn of the event loop."""
     if streams.closing.is_set() or streams.count() >= MAX_STREAMS:
+        refusals.add(1, {"reason": "shutdown" if streams.closing.is_set() else "process_limit"})
         raise Problem(
             503, "Live updates are busy. Try again shortly.", headers={"Retry-After": "5"}
         )
     if streams.count(user.pk) >= MAX_STREAMS_PER_USER:
+        refusals.add(1, {"reason": "person_limit"})
         raise Problem(
             429,
             "Too many tabs are getting live updates. Close some, or reload this one later.",
             headers={"Retry-After": "30"},
         )
-    return user, still_valid, streams
+    return streams.subscribe(user.pk, topic)
 
 
 def _streaming(body: AsyncIterator[bytes]) -> StreamingHttpResponse:
@@ -184,12 +190,12 @@ def _streaming(body: AsyncIterator[bytes]) -> StreamingHttpResponse:
 @passive
 async def events(request: HttpRequest) -> HttpResponseBase:
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
+        stream = _subscribe(streams, user)
     except Problem as problem:
         return response(problem)
     # Following first, then the count, once nothing more can be missed: a notification
     # sent between the two is then in the count, or comes as an event, or both.
-    stream = streams.subscribe(user.pk)
     try:
         await streams.caught_up()
         unread = await db(_unread, user)
@@ -225,11 +231,11 @@ async def run_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     and ``resync``. Each is checked against the caller's access to the run.
     """
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
         run_id = await db(_readable_run, user, ref)
+        stream = _subscribe(streams, user, live.topic(UUID(run_id)))
     except Problem as problem:
         return response(problem)
-    stream = streams.subscribe(user.pk, live.topic(UUID(run_id)))
     try:
         await streams.caught_up()
     except BaseException:
@@ -260,11 +266,11 @@ async def _prepare_comments(record_id: UUID, user: User, item: dict[str, Any]) -
 async def comment_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     """Stream invalidations for discussion on one readable record."""
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
         record_id = await db(_comment_record, user, ref)
+        stream = _subscribe(streams, user, comments.topic(record_id))
     except Problem as problem:
         return response(problem)
-    stream = streams.subscribe(user.pk, comments.topic(record_id))
     try:
         await streams.caught_up()
     except BaseException:
@@ -306,11 +312,11 @@ async def batch_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     starts or ends, and ``resync``. Each is checked against the caller's access to it.
     """
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
         batch_id = await db(_readable_batch, user, ref)
+        stream = _subscribe(streams, user, live.batch_topic(UUID(batch_id)))
     except Problem as problem:
         return response(problem)
-    stream = streams.subscribe(user.pk, live.batch_topic(UUID(batch_id)))
     ready = sse("ready", {"id": batch_id})
     return _streaming(
         _run(streams, stream, user, still_valid, ready, partial(_prepare_batch, batch_id))
@@ -346,11 +352,11 @@ async def workflow_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     ``resync``. Each is checked against the caller's access to it.
     """
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
         workflow_id = await db(_readable_workflow, user, ref)
+        stream = _subscribe(streams, user, live.workflow_topic(UUID(workflow_id)))
     except Problem as problem:
         return response(problem)
-    stream = streams.subscribe(user.pk, live.workflow_topic(UUID(workflow_id)))
     ready = sse("ready", {"id": workflow_id})
     return _streaming(
         _run(streams, stream, user, still_valid, ready, partial(_prepare_workflow, workflow_id))
@@ -392,11 +398,11 @@ async def setup_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     build, for its page: ``ready``, then ``setup`` when its state, progress or log changes,
     and ``resync``. Only for Compute admins, checked again before each is sent."""
     try:
-        user, still_valid, streams = await _open(request)
+        user, still_valid, streams = await _authenticate_stream(request)
         setup_id = await db(_readable_setup, user, ref)
+        stream = _subscribe(streams, user, live.setup_topic(UUID(setup_id)))
     except Problem as problem:
         return response(problem)
-    stream = streams.subscribe(user.pk, live.setup_topic(UUID(setup_id)))
     ready = sse("ready", {"id": setup_id})
     return _streaming(_run(streams, stream, user, still_valid, ready, _prepare_setup))
 
@@ -436,10 +442,10 @@ async def _run(
     deadline = loop.time() + MAX_LIFETIME * random.uniform(0.9, 1.0)  # noqa: S311
     opened, reason = loop.time(), "disconnected"
     logger.info("realtime_stream_opened", user=str(user.pk), streams=streams.count())
-    # Middleware ran in this request's thread after the view returned (saving a refreshed
-    # session, say), so give its connection back to the pool before streaming for minutes.
-    await db(_nothing)
     try:
+        # Middleware ran in this request's thread after the view returned (saving a refreshed
+        # session, say), so give its connection back to the pool before streaming for minutes.
+        await db(_nothing)
         # Pages read what they show again on ``ready``: from then on, nothing is missed.
         await streams.caught_up()
         yield f"retry: {RETRY_MS}\n\n".encode() + ready

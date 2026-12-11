@@ -1,0 +1,253 @@
+"""Qualify live updates for 5,000 signed-in users, including one web process stopping."""
+
+import asyncio
+import os
+import resource
+import secrets
+import signal
+import time
+from collections import Counter
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, ExitStack, suppress
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import h11
+import pytest
+from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.utils import timezone
+from real_server import Server, app_role, serve, server_env
+
+from iki_server.accounts.models import User, UserSession
+from iki_server.accounts.session_policy import AUTHENTICATED_AT, LAST_SEEN
+from iki_server.accounts.sessions import SessionStore
+from iki_server.realtime import events
+from iki_server.realtime.views import HEARTBEAT, MAX_STREAMS
+
+pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
+
+USERS = int(os.environ.get("IKI_SCALE_REALTIME_USERS", "5000"))
+SERVERS = 4
+OPEN_SECONDS = 90
+UPDATE_SECONDS = 15
+RECONNECT_SECONDS = 30
+OPENING_PER_PROCESS = 32
+WEB_LIMIT_MIB = 768
+
+
+def sessions() -> list[tuple[UUID, str]]:
+    """Build actual signed Django browser sessions in bulk, with distinct user quotas."""
+    users = User.objects.bulk_create(
+        (User(email=f"live-{index}@example.org", password="!") for index in range(USERS)),
+        batch_size=500,
+    )
+    store = SessionStore()
+    now = timezone.now()
+    keys = [(user.pk, secrets.token_hex(16)) for user in users]
+    UserSession.objects.bulk_create(
+        (
+            UserSession(
+                user=user,
+                session_key=key,
+                expire_date=now + timedelta(hours=1),
+                session_data=store.encode(
+                    {
+                        SESSION_KEY: str(user_id),
+                        BACKEND_SESSION_KEY: settings.AUTHENTICATION_BACKENDS[0],
+                        HASH_SESSION_KEY: user.get_session_auth_hash(),
+                        AUTHENTICATED_AT: now.timestamp(),
+                        LAST_SEEN: now.timestamp(),
+                    }
+                ),
+            )
+            for user, (user_id, key) in zip(users, keys, strict=True)
+        ),
+        batch_size=500,
+    )
+    return keys
+
+
+@dataclass
+class Stream:
+    person: UUID
+    key: str
+    process: int
+    lines: AsyncIterator[str]
+
+    async def see(self, wanted: str) -> None:
+        async for line in self.lines:
+            if line == wanted:
+                return
+            assert line != "event: signed_out", f"Session ended while waiting for {wanted}"
+        pytest.fail(f"Stream closed while waiting for {wanted}")
+
+    async def closed(self) -> None:
+        async for _ in self.lines:
+            pass
+
+
+def memory_mib(server: Server) -> float:
+    status = Path(f"/proc/{server.process.pid}/status").read_text()
+    peak = next(line for line in status.splitlines() if line.startswith("VmHWM:"))
+    return int(peak.split()[1]) / 1024
+
+
+async def frame(connection: h11.Connection, reader: asyncio.StreamReader) -> h11.Event:
+    message = connection.next_event()
+    while message is h11.NEED_DATA:
+        connection.receive_data(await reader.read(65536))
+        message = connection.next_event()
+    assert isinstance(message, h11.Event), message
+    return message
+
+
+async def event_lines(
+    connection: h11.Connection, reader: asyncio.StreamReader
+) -> AsyncIterator[str]:
+    pending = b""
+    while isinstance(message := await frame(connection, reader), h11.Data):
+        *lines, pending = (pending + message.data).split(b"\n")
+        for line in lines:
+            yield line.decode().rstrip("\r")
+    assert isinstance(message, h11.EndOfMessage), message
+
+
+async def close(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    with suppress(ConnectionError):
+        await writer.wait_closed()
+
+
+async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
+    ports = [urlsplit(server.url).port for server in servers]
+    async with AsyncExitStack() as stack:
+        available = [asyncio.Semaphore(OPENING_PER_PROCESS) for _ in servers]
+
+        async def open_stream(person: UUID, key: str, process: int) -> Stream:
+            async with available[process]:
+                reader, writer = await asyncio.open_connection("127.0.0.1", ports[process])
+                stack.push_async_callback(close, writer)
+                protocol = h11.Connection(h11.CLIENT)
+                request = h11.Request(
+                    method="GET",
+                    target="/api/v1/events",
+                    headers=[
+                        ("host", "127.0.0.1"),
+                        ("cookie", f"iki_session={key}"),  # real_server serves over loopback HTTP
+                        ("accept", "text/event-stream"),
+                    ],
+                )
+                writer.write(
+                    (protocol.send(request) or b"") + (protocol.send(h11.EndOfMessage()) or b"")
+                )
+                await writer.drain()
+                reply = await frame(protocol, reader)
+                assert isinstance(reply, h11.Response), reply
+                assert reply.status_code == 200, (reply.status_code, servers[process].text[-3000:])
+                assert dict(reply.headers)[b"content-type"].startswith(b"text/event-stream")
+                stream = Stream(person, key, process, event_lines(protocol, reader))
+                await stream.see("event: ready")
+                return stream
+
+        async def updates(phase: str, streams: list[Stream]) -> None:
+            began = time.monotonic()
+            await sync_to_async(events.publish_each)(
+                [(str(stream.person), "resync", None) for stream in streams]
+            )
+            async with asyncio.timeout(UPDATE_SECONDS):
+                await asyncio.gather(*(stream.see("event: resync") for stream in streams))
+            print(  # noqa: T201
+                f"{phase}: {len(streams)} real Postgres events reached their clients in "
+                f"{time.monotonic() - began:.2f}s",
+                flush=True,
+            )
+
+        async def heartbeats(phase: str, streams: list[Stream]) -> None:
+            async def two(stream: Stream) -> None:
+                await stream.see(": keep-alive")
+                await stream.see(": keep-alive")
+
+            began = time.monotonic()
+            async with asyncio.timeout(2 * HEARTBEAT + 10):
+                await asyncio.gather(*(two(stream) for stream in streams))
+            print(  # noqa: T201
+                f"{phase}: {len(streams)} clients received two heartbeats in "
+                f"{time.monotonic() - began:.2f}s",
+                flush=True,
+            )
+
+        began = time.monotonic()
+        async with asyncio.timeout(OPEN_SECONDS):
+            all_streams = await asyncio.gather(
+                *(open_stream(person, key, i % SERVERS) for i, (person, key) in enumerate(keys))
+            )
+        print(  # noqa: T201
+            f"Opened {len(all_streams)} sessions in {time.monotonic() - began:.2f}s "
+            f"across {dict(sorted(Counter(s.process for s in all_streams).items()))}",
+            flush=True,
+        )
+        await updates("steady", all_streams)
+        await heartbeats("steady", all_streams)
+        first_peak = [memory_mib(server) for server in servers]
+
+        stopped = servers[0].process
+        stopped.send_signal(signal.SIGTERM)
+        began = time.monotonic()
+        displaced = [stream for stream in all_streams if stream.process == 0]
+        async with asyncio.timeout(RECONNECT_SECONDS):
+            await asyncio.gather(*(stream.closed() for stream in displaced))
+            returned = await asyncio.gather(
+                *(
+                    open_stream(stream.person, stream.key, (i % (SERVERS - 1)) + 1)
+                    for i, stream in enumerate(displaced)
+                )
+            )
+        assert await asyncio.to_thread(stopped.wait, 10) in (0, -signal.SIGTERM)
+        all_streams = [s for s in all_streams if s.process != 0] + returned
+        assert len(all_streams) == len(keys)
+        distribution = dict(sorted(Counter(s.process for s in all_streams).items()))
+        print(  # noqa: T201
+            f"Reconnected {len(returned)} clients in {time.monotonic() - began:.2f}s "
+            f"after stopping one process. Survivors: {distribution}",
+            flush=True,
+        )
+        await updates("failover", all_streams)
+        await heartbeats("failover", all_streams)
+        peak = max(*first_peak, *(memory_mib(server) for server in servers[1:]))
+        print(f"Peak resident memory per web process: {peak:.1f} MiB", flush=True)  # noqa: T201
+        assert peak < WEB_LIMIT_MIB
+
+
+def test_signed_in_users_keep_live_updates_through_one_web_process_loss(
+    tmp_path: Path, django_db_blocker: Any
+) -> None:
+    assert 1 < USERS <= (SERVERS - 1) * MAX_STREAMS
+    assert Path("/proc/self/status").exists(), "Run the scale test on Linux."
+    original, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = max(original, USERS * 2 + 256)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+    try:
+        keys = sessions()
+        with django_db_blocker.unblock(), app_role() as role, ExitStack() as stack:
+            servers = [
+                stack.enter_context(
+                    serve(
+                        server_env(
+                            role,
+                            tmp_path,
+                            IKI_SECRET_KEY=settings.SECRET_KEY,
+                            OTEL_SDK_DISABLED="false",
+                        )
+                    )
+                )
+                for _ in range(SERVERS)
+            ]
+            asyncio.run(qualify(servers, keys))
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (original, hard))
