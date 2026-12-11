@@ -27,7 +27,10 @@ scripts/verify-server-wasm.sh --portable-only "$tmp"
 mkdir -p spec/src/iki_spec/modules
 # Browsers alone run the previews' readers: the web app's image build has its own copy.
 rm "$tmp/iki_previews.wasm"
-mv "$tmp/plasmid-tools.wasm" "$tmp/oligo-checks.wasm" spec/src/iki_spec/modules/
+for module in plasmid-tools.wasm oligo-checks.wasm oligo-measurement.wasm dna-annotation.wasm; do
+  install -m 0644 "$tmp/rust-standard-library.html" "spec/src/iki_spec/modules/$module.notices.html"
+  mv "$tmp/$module" spec/src/iki_spec/modules/
+done
 mv "$tmp"/* spec/src/iki_spec/
 # And the plugin runtime's wheel, which `iki deploy build` installs into the environments
 # that declare it (ADR 0288); its build is the same on every machine.

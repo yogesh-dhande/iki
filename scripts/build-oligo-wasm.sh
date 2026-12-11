@@ -42,7 +42,7 @@ else
   if "$with_notice"; then
     cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$tmp/rust-standard-library.html"
     chmod 644 "$tmp/rust-standard-library.html"
-    mv -f "$tmp/rust-standard-library.html" "$(dirname "$output")/rust-standard-library.html"
+    mv -f "$tmp/rust-standard-library.html" "$output.notices.html"
   fi
   chmod 644 "$tmp/oligo.wasm"
   mv -f "$tmp/oligo.wasm" "$output"

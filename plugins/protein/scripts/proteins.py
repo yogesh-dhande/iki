@@ -54,7 +54,8 @@ from Bio.Seq import Seq
 from Bio.SeqUtils.IsoelectricPoint import IsoelectricPoint
 from Bio.SeqUtils.ProtParam import ProteinAnalysis
 from Bio.SeqUtils.ProtParamData import kd
-from weights import average_mass, chain_formula
+
+from iki_runtime.weights import average_mass, chain_formula
 
 STANDARD = frozenset("ACDEFGHIKLMNPQRSTVWY")
 #: The residues each property has values for. J is I or L: both weigh the same, neither

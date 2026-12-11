@@ -152,8 +152,9 @@ installs the browsers' system libraries.
 runs the checkout's standalone module builders (`scripts/build-<name>-wasm.sh`).
 Each standalone crate and builder needs a matching lock under `plugins/*/data/`.
 A module pin is named `<name>.wasm.sha256`.
-A bare digest pins the module delivered by the Python package, which also
-carries the Rust notice. A checksum record naming the module identifies
+A bare digest pins the exact release module delivered by the Python package.
+The package carries each module's Rust notice as `<name>.wasm.notices.html`.
+A checksum record naming the module identifies
 the copies in the plugin and Python package. The gate verifies those copies
 match and checks their release digest on Linux x86-64. Developers on other
 hosts can use the matching copies produced by their local build.

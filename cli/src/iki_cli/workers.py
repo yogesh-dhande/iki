@@ -51,11 +51,9 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tarfile
 from collections.abc import Sequence
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -114,11 +112,6 @@ _AUTHOR_FILES = {
     "tests",
 }
 
-_STANDALONE_MODULES = {
-    "iki/dna": Path("data/oligo-checks.wasm"),
-    "iki/plasmid": Path("data/plasmid-tools.wasm"),
-}
-
 
 @dataclass(frozen=True)
 class WorkerPlugin:
@@ -133,39 +126,33 @@ def _sha256(file: Path) -> str:
 
 
 def prepared_source(name: str, directory: Path, output: Path, *, pinned: bool = False) -> Path:
-    """Stage first-party worker resources pinned by the plugin's source tree.
+    """Prepare a private source tree when a worker module needs to be placed or removed.
 
-    A local checkout can contain an ignored module from another build. Use the
-    installed build of a declared first-party module instead. A pinned Git export
-    may carry a module of its own, which the bundler checks against its digest.
+    An ignored module left by a local build comes from this checkout's iki-spec
+    build. A checked-in module travels with its plugin and is checked against
+    its own pin. Keep author fixtures here for the local action test runner.
     """
-    if name == "iki/plasmid":
-        resources = _annotation_resources(directory)
-    elif name == "iki/dna":
-        resources = _measurement_resources(directory, pinned=pinned)
-    else:
+    files = _worker_files(name, directory)
+    digests = [file for file in files if file.name.endswith(".wasm.sha256")]
+    ignored = [
+        file
+        for file in files
+        if not pinned
+        and file.suffix == ".wasm"
+        and modules.module(file.name) is not None
+        and _ignored_build_product(directory, file.relative_to(directory))
+    ]
+    if not digests and not ignored:
         return directory
-
-    relative = _STANDALONE_MODULES[name]
-    module = directory / relative
-    marker = relative.with_suffix(relative.suffix + DIGEST_SUFFIX)
-    digest = directory / marker
-    has_pin = digest.exists() or digest.is_symlink()
-    discard = not pinned and (has_pin or _ignored_build_product(directory, relative))
-    if has_pin or discard:
-        if module.parent.is_symlink() or any(
-            path.is_symlink() or (path.exists() and not path.is_file()) for path in (digest, module)
-        ):
-            raise ValueError(f"{relative} and its digest must be regular plugin files.")
-        if discard or not module.is_file():
-            resources[relative] = None
-
-    if not resources:
-        return directory
-    staged = _stage_resources(directory, output, resources)
-    if has_pin:
-        _place_modules(staged, [staged / marker], pinned=pinned)
-    return staged
+    shutil.copytree(
+        directory, output, ignore=shutil.ignore_patterns(*_IGNORED_NAMES), symlinks=True
+    )
+    for file in ignored:
+        staged = output / file.relative_to(directory)
+        staged.unlink()
+        staged.with_name(staged.name + modules.NOTICE_SUFFIX).unlink(missing_ok=True)
+    _place_modules(output, [output / pin.relative_to(directory) for pin in digests], pinned=pinned)
+    return output
 
 
 def _ignored_build_product(directory: Path, relative: Path) -> bool:
@@ -180,110 +167,6 @@ def _ignored_build_product(directory: Path, relative: Path) -> bool:
         ).returncode
         == 0
     )
-
-
-def _measurement_resources(directory: Path, *, pinned: bool) -> dict[Path, bytes | None]:
-    relative = Path("data", "oligo-measurement.wasm")
-    generated = directory / relative
-    marker = generated.with_name(generated.name + DIGEST_SUFFIX)
-    # Historical Git trees can carry their own module. Only discard an explicitly
-    # ignored build product in a local checkout that no longer requests it.
-    if (
-        not marker.exists()
-        and not marker.is_symlink()
-        and (pinned or not _ignored_build_product(directory, relative))
-    ):
-        return {}
-    notice = generated.with_name("rust-standard-library.html")
-    if any(path.is_symlink() for path in (generated.parent, marker, generated, notice)):
-        raise ValueError("The DNA measurement, digest, and notice must be regular plugin files.")
-    if any(path.exists() and not path.is_file() for path in (marker, generated, notice)):
-        raise ValueError("The DNA measurement, digest, and notice must be regular files.")
-
-    if not marker.is_file():
-        return {relative: None}
-    resources: dict[Path, bytes | None] = {}
-    for name in (generated.name, notice.name):
-        installed = files("iki_spec").joinpath(name)
-        if not installed.is_file():
-            raise ValueError(f"iki-spec lacks {name}. Run scripts/build-wasm.sh.")
-        data = installed.read_bytes()
-        if not data:
-            raise ValueError(f"iki-spec's {name} is empty. Run scripts/build-wasm.sh.")
-        resources[relative.with_name(name)] = data
-    expected = marker.read_text("ascii").strip()
-    if re.fullmatch(r"[0-9a-f]{64}", expected) is None:
-        raise ValueError("The DNA measurement marker must hold a SHA-256 digest.")
-    if pinned or _digests_hold_here():
-        module = resources[relative]
-        assert module is not None  # noqa: S101 - populated above
-        actual = hashlib.sha256(module).hexdigest()
-        if actual != expected:
-            raise ValueError(
-                "The DNA measurement in iki-spec differs from the pinned digest. "
-                f"Expected {expected}, actual {actual}."
-            )
-    else:
-        sys.stderr.write(
-            f"iki/dna: using the installed measurement on {platform.system()} "
-            f"{platform.machine()}. Its SHA-256 pin is compared on Linux x86-64, "
-            "the release build platform.\n"
-        )
-    return resources
-
-
-def _annotation_resources(directory: Path) -> dict[Path, bytes | None]:
-    """Stage annotation resources only when the clone pins the installed module. The digest
-    is verified on every host, including for a local checkout."""
-    relative = Path("data/dna-annotation.wasm")
-    generated = directory / relative
-    marker = generated.with_name(generated.name + DIGEST_SUFFIX)
-    if not marker.exists() and not marker.is_symlink():
-        return {}
-    notice = generated.with_name("rust-standard-library.html")
-    paths = (marker, generated, notice)
-    if generated.parent.is_symlink() or any(
-        path.is_symlink() or (path.exists() and not path.is_file()) for path in paths
-    ):
-        raise ValueError(
-            "The DNA annotation module, digest and notice must be regular plugin files."
-        )
-
-    resources: dict[Path, bytes | None] = {}
-    package = files("iki_spec")
-    for path in (generated, notice):
-        installed = package.joinpath(path.name)
-        if not installed.is_file():
-            raise ValueError(
-                f"iki-spec lacks {path.name}. Run scripts/build-dna-annotation-wasm.sh."
-            )
-        resources[relative.with_name(path.name)] = installed.read_bytes()
-    module = resources[relative]
-    assert module is not None  # noqa: S101 - populated above
-    digest = hashlib.sha256(module).hexdigest()
-    expected = marker.read_bytes().strip()
-    if digest.encode("ascii") != expected:
-        raise ValueError(
-            f"{generated.name} in iki-spec differs from the pinned digest. "
-            f"Expected {expected.decode('ascii', errors='backslashreplace')}, actual {digest}."
-        )
-
-    return resources
-
-
-def _stage_resources(directory: Path, output: Path, resources: dict[Path, bytes | None]) -> Path:
-    """Replace or remove the build product in a private copy for both worker distributions."""
-    shutil.copytree(
-        directory, output, ignore=shutil.ignore_patterns(*_IGNORED_NAMES), symlinks=True
-    )
-    for relative, data in resources.items():
-        asset = output / relative
-        # A local build product copied into staging may be read-only.
-        asset.unlink(missing_ok=True)
-        if data is not None:
-            asset.write_bytes(data)
-            asset.chmod(0o644)
-    return output
 
 
 def _built(env: Environment) -> bool:
@@ -396,35 +279,40 @@ def _place_modules(directory: Path, files: Sequence[Path], *, pinned: bool) -> l
 
     Returns the modules it placed, to add to the bundle. Raises :class:`ValueError` naming
     the module where there is none to be had, its digest is empty, or the bytes differ
-    in a pinned build or a native Linux x86-64 development build. A plugin
+    for a bare pin, pinned build or a native Linux x86-64 development build. A plugin
     tracking no digest gets nothing and passes.
     """
     placed: list[Path] = []
     for digest in files:
-        if digest.suffix != DIGEST_SUFFIX:
+        if not digest.name.endswith(".wasm.sha256"):
             continue
         module = digest.with_suffix("")
-        if module.suffix != ".wasm":
-            continue
         relative = module.relative_to(directory).as_posix()
+        notice = module.with_name(module.name + modules.NOTICE_SUFFIX)
+        if any(
+            asset.is_symlink() or (asset.exists() and not asset.is_file())
+            for asset in (module, notice)
+        ):
+            raise ValueError(f"{relative} and its notice must be regular plugin files.")
         want = digest.read_text(encoding="utf-8").split()
         if not want:
             raise ValueError(f"{relative}{DIGEST_SUFFIX} is empty; it holds a SHA-256.")
-        if not module.is_file():
-            carried = modules.module(module.name)
-            if carried is None:
-                raise ValueError(
-                    f"{relative} isn't built and this iki-spec hasn't got it. Install an "
-                    "iki-spec built from Iki's repository, where the module is built with "
-                    "it, or build it in this checkout (see scripts/)."
-                )
-            shutil.copyfile(carried, module)
-            module.chmod(0o644)
-            placed.append(module)
-        made = _sha256(module)
-        if not pinned and not _digests_hold_here():
-            continue
-        if made != want[0]:
+        if re.fullmatch(r"[0-9a-f]{64}", want[0]) is None:
+            raise ValueError(f"{relative}{DIGEST_SUFFIX} must hold a SHA-256 digest.")
+        carried = modules.module(module.name)
+        built = module if module.is_file() else carried
+        if built is None:
+            raise ValueError(
+                f"{relative} isn't built and this iki-spec hasn't got it. Install an "
+                "iki-spec built from Iki's repository, where the module is built with "
+                "it, or build it in this checkout (see scripts/)."
+            )
+        if not built.stat().st_size:
+            raise ValueError(f"{relative} is empty. Rebuild the module before using it.")
+        made = _sha256(built)
+        # A bare pin names the release module. A sha256sum record also allows
+        # these bytes to be mirrored by a local build on another compiler host.
+        if (pinned or len(want) == 1 or _digests_hold_here()) and made != want[0]:
             raise ValueError(
                 f"{relative} isn't the module its digest names: it is {made} and "
                 f"{relative}{DIGEST_SUFFIX} says {want[0]}. Either the module and the "
@@ -433,6 +321,20 @@ def _place_modules(directory: Path, files: Sequence[Path], *, pinned: bool) -> l
                 "the digest is of the Linux x86-64 build, which is what a deployment "
                 "runs, so build the release where it will run."
             )
+        if built != module:
+            shutil.copyfile(built, module)
+            module.chmod(0o644)
+            placed.append(module)
+        if (
+            not notice.is_file()
+            and carried is not None
+            and (built == carried or _sha256(carried) == made)
+        ):
+            notice_from = modules.notice(module.name)
+            if notice_from is not None:
+                shutil.copyfile(notice_from, notice)
+                notice.chmod(0o644)
+                placed.append(notice)
     return placed
 
 

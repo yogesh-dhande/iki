@@ -115,6 +115,7 @@ if [ "$mode" != --check ]; then
   mkdir -p "$(dirname "$output")" "$(dirname "$carried")"
   install -m 0644 "$built" "$output"
   install -m 0644 "$built" "$carried"
+  install -m 0644 "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$carried.notices.html"
 fi
 if [ "$mode" = --build-only ]; then
   exit 0

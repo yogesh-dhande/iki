@@ -41,12 +41,15 @@ cp target/wasm32-unknown-unknown/release/iki_wasm.wasm "$root/spec/src/iki_spec/
 
 # The deployment CLI copies this digest-pinned build from iki-spec into the DNA worker
 # archive. Direct development invocations read the same ignored file in the plugin.
-"$root/scripts/build-oligo-wasm.sh" --with-notice "$root/spec/src/iki_spec/oligo-measurement.wasm"
+mkdir -p "$root/spec/src/iki_spec/modules"
+module="$root/spec/src/iki_spec/modules/oligo-measurement.wasm"
+"$root/scripts/build-oligo-wasm.sh" --with-notice "$module"
+# iki-wasm uses the same toolchain as the measurement module.
+install -m 0644 "$module.notices.html" "$root/spec/src/iki_spec/rust-standard-library.html"
 # The release pin is generated in the Linux x86-64 Docker stage. A source wheel
 # built elsewhere can carry native rustc's Wasm bytes, which can differ by host.
-module="$root/spec/src/iki_spec/oligo-measurement.wasm"
 test -s "$module"
-digest=$(cat "$root/plugins/dna/data/oligo-measurement.wasm.sha256")
+digest=$(cut -d ' ' -f 1 "$root/plugins/dna/data/oligo-measurement.wasm.sha256")
 if [ "${#digest}" -ne 64 ] || ! printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$'; then
   echo "The DNA measurement marker must hold a SHA-256 digest." >&2
   exit 1

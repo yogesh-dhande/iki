@@ -4,7 +4,7 @@ intact LC-MS), or for reduced chains each chain's mean times the copies of it it
 conjugate has (two of each in an IgG, one in a Fab), which a complex of them says; its
 unconjugated share (DAR 0); and its concentration from its A280 with its own measured
 ε280, which its payload adds to. Each run reads its input and writes its output with
-Iki's action helper, iki_action.py, and what every lot calculation shares is in lot.py."""
+Iki's action helper, iki_action.py, and what every lot calculation shares is in iki_runtime.lot."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from typing import Any
 
 import iki_action as iki
-from lot import Lot, by_a280, compute, included
+
+from iki_runtime.lot import Lot, by_a280, compute, included
 
 
 def mean_load(rows: list[Mapping[str, Any]]) -> float | None:
