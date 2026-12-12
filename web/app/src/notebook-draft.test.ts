@@ -131,7 +131,15 @@ describe("autosave", () => {
 
   it("gives a new block the ID Iki made for it", async () => {
     answer(`GET ${DRAFT}`, draft());
-    answer(`PUT ${DRAFT}`, saves());
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      expect(call.query.get("changes_only")).toBe("true");
+      const { body, ...metadata } = saves()(call);
+      return {
+        ...metadata,
+        block_count: body.length,
+        changes: [{ index: 1, block: body[1] }],
+      };
+    });
     const controller = new DraftController(ID, ME);
     await started(controller);
     controller.change([

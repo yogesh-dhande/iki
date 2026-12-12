@@ -4,7 +4,8 @@
  *
  * - **Autosave**: a moment after typing stops (and every few seconds while it doesn't), the
  *   whole document goes to Iki with the draft's edit number and the entry's revision. Iki
- *   appends it to the entry's edit history; the entry's revision doesn't change.
+ *   appends it to the entry's edit history and returns blocks it changed while saving.
+ *   The entry's revision doesn't change.
  * - **Someone else saved meanwhile** (409, or 412 with a newer edit): their save and this
  *   person's typing are merged block by block. Blocks both changed differently are put to
  *   the person, both versions shown; nothing typed is dropped.
@@ -545,20 +546,25 @@ export class DraftController {
     }
     this.set({ saving: true, held });
     try {
-      const saved = unwrap(
+      const receipt = unwrap(
         await iki.PUT("/api/v1/notebook-entries/{ref}/draft", {
           params: {
+            query: { changes_only: true },
             path: { ref: this.entityId },
             header: ifMatch(this.state.revision),
           },
           body: { edit: this.state.edit, body, reason: this.state.reason },
         }),
       );
+      const savedBody = "body" in receipt ? receipt.body : body.slice(0, receipt.block_count);
+      if ("changes" in receipt) {
+        for (const { index, block } of receipt.changes) savedBody[index] = block;
+      }
       this.retries = 0;
       // The IDs Iki gave new blocks go on them, wherever they are in the document now.
       const ids = new Map<string, string>();
       keys.forEach((key, i) => {
-        const block = saved.body[i];
+        const block = savedBody[i];
         if (block) {
           this.lastSaved.set(key, block);
           if (block.block_id) ids.set(key, block.block_id);
@@ -568,16 +574,16 @@ export class DraftController {
         const id = ids.get(b.key);
         return id && b.block_id !== id ? { ...b, block_id: id } : b;
       });
-      this.adopt(saved);
+      this.adopt({ ...receipt, body: savedBody });
       const sentWithIds = body.map((block, i) => {
-        const id = saved.body[i]?.block_id;
-        return id ? { ...block, block_id: id } : block;
+        const id = savedBody[i]?.block_id;
+        return id && id !== block.block_id ? { ...block, block_id: id } : block;
       });
-      const still = this.state.blocks !== sentBlocks || !sameSent(sentWithIds, saved.body);
+      const still = this.state.blocks !== sentBlocks || !sameSent(sentWithIds, savedBody);
       this.set({ blocks, saving: false, dirty: still, savedAt: Date.now(), error: null });
       // An ordinary save leaves record blocks unpinned: the editor's copy says so too, rather
       // than keeping pins Iki no longer has.
-      this.takeDerived(saved.body, new Set(sentBlocks));
+      this.takeDerived(savedBody, new Set(sentBlocks));
       this.keepCopy();
       if (still) this.schedule(draftTiming.quiet);
       else this.idleLater();

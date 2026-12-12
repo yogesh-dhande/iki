@@ -2357,7 +2357,7 @@ main.admin-main {
   margin-bottom: calc(12rem / 13);
 }
 
-.toolbar:not(:has(> .field)) > * {
+.toolbar:not(:has(> .field)) > :where(.button, select) {
   margin-bottom: 0;
 }
 
@@ -3548,7 +3548,10 @@ a.lineage-node:focus-visible {
 }
 
 .record-main {
+  display: flex;
   flex: 999 1 calc(512rem / 13);
+  flex-direction: column;
+  gap: calc(14rem / 13);
   min-width: 0;
 }
 
@@ -3571,10 +3574,9 @@ a.lineage-node:focus-visible {
   margin-top: 0;
 }
 
-/* Its cards apart, as the rail's are. */
-.record-main > * + *,
+/* The columns' gaps set card spacing. */
 .record-main > .card + .card {
-  margin-top: calc(14rem / 13);
+  margin-top: 0;
 }
 
 .record-section {
