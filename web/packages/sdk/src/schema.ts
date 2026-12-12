@@ -26739,9 +26739,9 @@ export interface components {
             results: components["schemas"]["EntityOut"][];
             /**
              * Sent
-             * @description What it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.
+             * @description Links to what it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.
              */
-            sent: components["schemas"]["EntityOut"][];
+            sent: components["schemas"]["SentRecordOut"][];
             /** @description The project serving it; null before it's sent. */
             service: components["schemas"]["ProjectRef"] | null;
             /** Submitted At */
@@ -29254,6 +29254,26 @@ export interface components {
             refs?: {
                 [key: string]: components["schemas"]["RefOut"];
             };
+        };
+        /**
+         * SentRecordOut
+         * @description A record link for a request's shipment. Open the record for its fields and actions.
+         */
+        SentRecordOut: {
+            /** Archived */
+            archived: boolean;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            owner_project: components["schemas"]["ProjectRef"] | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
         };
         /** SequenceViewerOut */
         SequenceViewerOut: {

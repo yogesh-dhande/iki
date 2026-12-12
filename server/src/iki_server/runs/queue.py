@@ -503,10 +503,7 @@ def _claim(
         shortlist = _shortlist(candidates, worker.tier, scope, labels)
         if shortlist is None:
             return None
-        # The plan's few milliseconds would wait on JIT compiling it: Postgres's estimate
-        # of what a lateral join with limits costs sits above where it compiles plans.
         with connection.cursor() as cursor:
-            cursor.execute("SELECT set_config('jit', 'off', true)")
             # Read first, so choosing among a few dozen jobs is planned as that. Were the
             # shortlist part of the choice, its estimate would dwarf the rest, and Postgres
             # could read every queued run for each job it weighs.
@@ -591,9 +588,6 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         # It ended since it was claimed, as when its worker is revoked.
         return None
     claim = claim._replace(job=job)
-    # As when claiming: what it reads would otherwise wait on JIT compiling its plans.
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT set_config('jit', 'off', true)")
     now = job.started_at
     run = job.run
     if not permissions.can(run.requested_by, TIER_ACTIONS[run.tier], run.project):

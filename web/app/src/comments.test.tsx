@@ -13,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   anchorChoices,
   anchorLabel,
+  blockOf,
   bodyOf,
   bodyPieces,
   mentionAt,
@@ -184,6 +185,24 @@ describe("what a comment says", () => {
     });
     expect(body).toEqual([{ block_id: "b1", kind: "record", record_id: PROTEIN_ID }]);
     expect(anchorChoices(body).map((c) => c.label)).toEqual(["The whole record", "Record"]);
+  });
+
+  it("reads a revision's body once, however many of its blocks ask for themselves", () => {
+    const values = {
+      body: [
+        { block_id: "b1", kind: "record", record_id: PROTEIN_ID, caption: null },
+        { block_id: "b2", kind: "heading", text: "Purity", level: 2 },
+      ],
+    };
+    expect(bodyOf(values)).toBe(bodyOf(values));
+    expect(blockOf(values, "b2")).toBe(bodyOf(values)[1]);
+    expect(blockOf(values, "b1")).toEqual({
+      block_id: "b1",
+      kind: "record",
+      record_id: PROTEIN_ID,
+    });
+    expect(blockOf(values, "b3")).toBeUndefined();
+    expect(blockOf(undefined, "b1")).toBeUndefined();
   });
 
   it("cuts a long comment around what was searched for", () => {

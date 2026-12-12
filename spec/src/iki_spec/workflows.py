@@ -31,7 +31,7 @@ from iki_spec.problems import Path
 from iki_spec.values import literal, value_problems
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["Source", "check", "literal", "read_workflow", "source_of"]
@@ -133,13 +133,13 @@ def source_of(workflow: Workflow, actions_: dict[str, Action], ref: str) -> Sour
     return None
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     """Check the plugin's workflows against the actions their steps run."""
     _Rules(semantics).run()
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin

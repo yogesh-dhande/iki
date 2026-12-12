@@ -40,7 +40,7 @@ from iki_spec.model import (
 )
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["check"]
@@ -49,12 +49,12 @@ __all__ = ["check"]
 Node = tuple[str, str]
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     _Rules(semantics).run()
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin

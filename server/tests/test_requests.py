@@ -381,11 +381,16 @@ def test_sending_a_request_shares_it_and_its_samples_with_the_service(lab: Lab) 
     seen = tech.get(f"/entities/{made['id']}").json()
     assert seen["request"]["yours"] == ["service"]
     assert seen["can"]["edit"] is True
+    linked = []
+    link_fields = ("id", "hrid", "title", "type", "archived", "owner_project")
     for s in (first, second):
-        assert tech.get(f"/entities/{s['id']}").status_code == 200
+        reply = tech.get(f"/entities/{s['id']}")
+        assert reply.status_code == 200
+        record = reply.json()
+        linked.append({field: record[field] for field in link_fields})
     problem(tech.get(f"/entities/{kept['id']}"), 404, "not_found")
     two_sides = tech.get(f"/entities/{made['id']}/request").json()
-    assert [e["hrid"] for e in two_sides["sent"]] == [first["hrid"], second["hrid"]]
+    assert two_sides["sent"] == linked
     assert two_sides["results"] == []
 
     # Audited on both sides.
