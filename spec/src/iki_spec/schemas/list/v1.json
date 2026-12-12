@@ -11,8 +11,8 @@
       "const": "iki/v1"
     },
     "kind": {
-      "description": "What the manifest declares: `List`.",
-      "const": "List"
+      "description": "A curated vocabulary. Vocabulary is the preferred name. List is an earlier spelling.",
+      "enum": ["Vocabulary", "List"]
     },
     "name": {
       "description": "The list's name in PascalCase, such as `PurificationMethod`. Elsewhere it is `plugin.Name`, and a field refers to it by it.",
@@ -133,5 +133,24 @@
         ]
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "const": "Vocabulary"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "kind": {
+            "x-iki-since": "0.1"
+          }
+        }
+      }
+    }
+  ]
 }

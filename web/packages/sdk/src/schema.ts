@@ -1395,12 +1395,12 @@ export interface paths {
          *     ``{"field": "downstream", "op": "of", "value": "TUB-000001"}``, or with a ``depth``
          *     and ``edges``: ``{"entity": "TUB-000001", "depth": 5, "edges": ["reference"]}``; and
          *     ``is_set``, whether anything you can read is that way.
-         *     ``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds
-         *     for review now, and records that break a rule they were saved before (one its plugin
-         *     added or changed since, or one a bundle brought). They take a rule's name with ``eq``,
-         *     ``ne`` and ``in``, as ``{"field": "held", "op": "eq", "value": "mass_within_tolerance"}``,
-         *     and ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``
-         *     say which, and why.
+         *     ``review_required`` finds records with an open rule review. ``breaks`` finds records
+         *     that break a rule added or changed since the save, including rules a bundle brought.
+         *     Both take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.
+         *     Each result's ``holds`` and ``breaches`` say which, and why. The earlier filter
+         *     spelling ``held`` remains available, including on a type with a field named
+         *     ``review_required``.
          *     A search may run for 15 seconds: conditions on indexed fields keep it fast.
          */
         post: operations["iki_server_api_entities_search_entities"];
@@ -1915,12 +1915,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Review a hold
-         * @description Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the
-         *     record's `ETag` as `If-Match` and the hold's `review_version` from the same read. If the
-         *     record, hold or deployed rule changed, it answers 412 and you need to read it again.
-         *     It takes a person with one of the rule's lab roles in the record's project, other than
-         *     whoever saved what held it: `holds[].can_review` says whether you may.
+         * Review a record that broke a rule
+         * @description Records the review of a record that broke a rule asking for review (ADR 0127), with
+         *     why it may stand. Send the record's `ETag` as `If-Match` and the review's
+         *     `review_version` from the same read. If the record, its review or the deployed rule
+         *     changed, it answers 412 and you need to read it again. It takes a person with one of the
+         *     rule's lab roles in the record's project, other than whoever saved the values that broke
+         *     it: `holds[].can_review` says whether you may.
          */
         post: operations["iki_server_api_entities_review_hold"];
         delete?: never;
@@ -12749,7 +12750,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -13442,7 +13443,7 @@ export interface components {
             folder?: string | null;
             /**
              * Hold Reason
-             * @description Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.
+             * @description Why to save it though it breaks rules that ask for review, such as a result outside its specification (ADR 0127): it's saved, and needs review. Without it, such a save is refused with `hold_reason_required`.
              */
             hold_reason?: string | null;
             /**
@@ -13517,7 +13518,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -13614,7 +13615,7 @@ export interface components {
             archived?: boolean | null;
             /**
              * Hold Reason
-             * @description As for creating one: why to save values that break rules that hold.
+             * @description As for creating one: why to save values that break rules that ask for review.
              */
             hold_reason?: string | null;
             /**
@@ -13686,7 +13687,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -16519,7 +16520,7 @@ export interface components {
              */
             why_not?: string | null;
         };
-        /** @description `hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it. */
+        /** @description `hold_reason_required` (422): A rule asks for review: save again with a `hold_reason` to keep the values. */
         HoldReasonRequiredProblem: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -19247,7 +19248,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -20734,7 +20735,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -24704,7 +24705,7 @@ export interface components {
             date_rule?: components["schemas"]["DateRuleOut"];
             /** @description What's wrong there, for people. */
             detail: string;
-            /** @description The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it. */
+            /** @description The rule asks for review rather than refusing the save: saving with a `hold_reason` keeps it, and the record needs review. */
             hold?: boolean;
             /** @description For a sheet's `sheet_problems`: what kind of problem it is. */
             kind?: string;
@@ -25021,7 +25022,7 @@ export interface components {
             entry: boolean;
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -28071,7 +28072,7 @@ export interface components {
             };
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -28162,7 +28163,7 @@ export interface components {
             entry: boolean;
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -28304,7 +28305,7 @@ export interface components {
              * @description The fields its message points at.
              */
             fields: string[];
-            /** @description It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`. */
+            /** @description Earlier name for `review_required`. */
             hold?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Key Field
@@ -28336,6 +28337,8 @@ export interface components {
              * @description The fields it reads: an edit is checked against it only if it changes one of them.
              */
             reads: string[];
+            /** @description A save that breaks this rule can stand with a `hold_reason`. The listed roles can review it before the record enters a locking state. */
+            review_required?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Unique
              * @description No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.
@@ -30658,7 +30661,7 @@ export interface components {
             entity: string | null;
             /**
              * Held
-             * @description Rules that hold it for review once saved (ADR 0127): saving needs `hold_reason`.
+             * @description Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`.
              */
             held: string[];
             /** Hrid */
@@ -30698,7 +30701,7 @@ export interface components {
         SheetEditSaveIn: {
             /**
              * Hold Reason
-             * @description Why to save rows that break rules holding records for review (ADR 0127).
+             * @description Why to save rows that break rules that ask for review (ADR 0127).
              */
             hold_reason?: string | null;
             /** @description How the cells were read, for the audit trail. */
@@ -31787,7 +31790,7 @@ export interface components {
         SpreadsheetPreviewOut: {
             /**
              * Counts
-             * @description Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then held for review by a plugin's rule).
+             * @description Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then needing review for a plugin's rule).
              */
             counts: {
                 [key: string]: number;
@@ -32374,6 +32377,11 @@ export interface components {
          * @description One of a state field's states (ADR 0125).
          */
         StateOut: {
+            /**
+             * Blocks Amount
+             * @description This state prevents draws, transfers and splits from the record's amount.
+             */
+            blocks_amount?: boolean | null;
             /** Description */
             description?: string | null;
             /**
@@ -32383,7 +32391,7 @@ export interface components {
             guards?: components["schemas"]["GuardOut"][];
             /**
              * Holds Amount
-             * @description A record in it is held (ADR 0139): none of its amount can be drawn, transferred or split off until its state field is set to a state that doesn't.
+             * @description Earlier name for `blocks_amount`.
              * @default false
              */
             holds_amount: boolean;

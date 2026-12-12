@@ -220,13 +220,13 @@ def held_why(
         assert why is not None  # noqa: S101 - it's held
         return f"Its {through}: {why}" if through else why
     f = states.state_fields_of(entity)[name]
-    if not through:
-        return (
-            f"{entity.hrid} is held by its {f.label.lower()}: none of it can be taken until "
-            "that changes."
-        )
     current = f.states.get(values.get(name) or "")
     said = current.label if current is not None else f.label
+    if not through:
+        return (
+            f"{entity.hrid}'s {f.label.lower()} is {said}, which blocks its amount: none of it "
+            "can be taken until that changes."
+        )
     return f"Its {through}, {entity.hrid}, is {said}: none of it can be taken until that changes."
 
 

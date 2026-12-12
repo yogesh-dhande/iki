@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/analytical_testing
 version: 0.3.0
-title: Analytical testing
+label: Analytical testing
 description: >-
   An analytical core's own request and result for a protein panel: the
   measurements a project asks for, and each signed measurement the core returns.

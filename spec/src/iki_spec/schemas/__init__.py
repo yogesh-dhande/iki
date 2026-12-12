@@ -239,7 +239,7 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         if (
             validator == "enum"
             and isinstance(document, dict)
-            and document.get("kind") == "List"
+            and document.get("kind") in ("List", "Vocabulary")
             and len(path) == 2
             and path[0] == "fields"
         ):

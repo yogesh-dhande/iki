@@ -378,6 +378,8 @@ class _Search:
         """The kind of value a field (or a column every entity has) holds."""
         if name in _COLUMNS:
             return conditions.BUILT_IN[name], None
+        if name == conditions.REVIEW_REQUIRED and name not in (self.rules.fields or {}):
+            return conditions.BUILT_IN["held"], None
         found = self.rules.field(name, path)
         if found is not None and found.type == "state":
             return "enum", found  # As the server's search does for the field's live states.
@@ -450,7 +452,7 @@ class _Search:
     def rule(self, column: str, value: Any, at: Path) -> None:  # noqa: ANN401 - YAML
         """A rule ``held`` or ``breaks`` names: one of the type's that catches records so."""
         assert self.rules.shown is not None  # noqa: S101 - checked first
-        holding = column == "held"
+        holding = column in ("held", conditions.REVIEW_REQUIRED)
         known = [
             r.key
             for r in self.rules.rules_of(self.rules.shown)

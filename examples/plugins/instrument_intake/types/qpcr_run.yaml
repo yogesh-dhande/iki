@@ -43,37 +43,37 @@ fields:
       the uploader's setting on that instrument's PC.
     max_length: 200
     indexed: true
-  experiment_name: { type: string, label: Experiment, max_length: 255, computed: true }
+  experiment_name: { type: string, label: Experiment, max_length: 255, set_by_runs: true }
   experiment_type:
     type: string
     label: Experiment type
     description: Such as Standard Curve or Comparative Cт (ΔΔCт), as the software names it.
     max_length: 100
-    computed: true
-  instrument_type: { type: string, label: Instrument type, max_length: 100, computed: true }
+    set_by_runs: true
+  instrument_type: { type: string, label: Instrument type, max_length: 100, set_by_runs: true }
   instrument_serial:
-    { type: string, label: Instrument serial number, max_length: 100, computed: true }
-  block: { type: string, label: Block, max_length: 100, computed: true }
-  chemistry: { type: string, label: Chemistry, max_length: 50, computed: true }
-  passive_reference: { type: string, label: Passive reference, max_length: 50, computed: true }
+    { type: string, label: Instrument serial number, max_length: 100, set_by_runs: true }
+  block: { type: string, label: Block, max_length: 100, set_by_runs: true }
+  chemistry: { type: string, label: Chemistry, max_length: 50, set_by_runs: true }
+  passive_reference: { type: string, label: Passive reference, max_length: 50, set_by_runs: true }
   cycle_method:
     type: string
     label: Quantification cycle method
     description: Ct, or Crt for relative threshold analysis.
     max_length: 20
-    computed: true
+    set_by_runs: true
   endogenous_control:
     type: string
     label: Endogenous control
     description: A comparative Cт (ΔΔCт) analysis's reference target, such as GAPDH.
     max_length: 255
-    computed: true
+    set_by_runs: true
   reference_sample:
     type: string
     label: Reference sample
     description: A comparative Cт (ΔΔCт) analysis's calibrator, the sample others are relative to.
     max_length: 255
-    computed: true
+    set_by_runs: true
   run_ended:
     type: string
     label: Run ended
@@ -82,20 +82,20 @@ fields:
       abbreviation. Kept as written: an abbreviation such as CST names more than
       one zone.
     max_length: 64
-    computed: true
+    set_by_runs: true
   operator:
     type: string
     label: Operator, as the export states
     description: The user name the instrument's software recorded for the run, if it recorded one.
     max_length: 200
-    computed: true
+    set_by_runs: true
   expired_calibrations:
     type: list
     label: Expired calibrations
     description: The instrument calibrations the export says had expired when the run was analysed.
     items: { type: string, max_length: 100 }
     max_items: 50
-    computed: true
+    set_by_runs: true
   wells:
     type: list
     label: Wells
@@ -103,7 +103,7 @@ fields:
       Each well's result for each target, as the analysis exported it: a
       multiplexed well has a row for each of its reporters.
     max_items: 1536
-    computed: true
+    set_by_runs: true
     items:
       type: row
       fields:
@@ -142,7 +142,7 @@ fields:
     label: Standard curves
     description: Each target's standard curve, as the analysis fitted it.
     max_items: 96
-    computed: true
+    set_by_runs: true
     items:
       type: row
       fields:
