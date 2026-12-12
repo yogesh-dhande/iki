@@ -53,6 +53,7 @@ NAMES = (
     "run-output",
     "setup-input",
     "action-test",
+    "record-test",
     "bundle",
 )
 

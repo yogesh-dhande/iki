@@ -1,4 +1,4 @@
-"""`iki plugin test`: run a plugin's action tests through ``iki-worker run --local`` (ADR 0093)."""
+"""`iki plugin test`: run worker and server-backed author fixtures."""
 
 from __future__ import annotations
 
@@ -32,12 +32,12 @@ LOG_LINES = 20
 def add_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     test = commands.add_parser(
         "test",
-        help="Run a plugin's action tests.",
+        help="Run a plugin's action and record tests.",
         description=(
-            f"Run each action test in the plugin's {action_tests.DIRECTORY}/ directory: make the "
-            "run input the server would, run the action with `iki-worker run --local`, and "
-            "compare what it writes with what the test expects. The commands run on this "
-            "machine, so install what their environments need first."
+            f"Run tests in the plugin's {action_tests.DIRECTORY}/ directory. Action tests run "
+            "commands locally with iki-worker and check what they propose to write. Record "
+            "tests check what Iki actually saves, refuses, signs or sends as notifications "
+            "in a scratch PostgreSQL database."
         ),
     )
     test.add_argument(
@@ -188,6 +188,17 @@ def _run_test(
         plugin_loading.write_text(err, result, loaded.problems, directory, sources, errors, 0)
         return 1
     tests = [t for t in loaded.tests if not args.select or args.select in t.name]
+    records = [t for t in loaded.records if not args.select or args.select in t.name]
+    database = args.database or os.environ.get("IKI_TEST_DATABASE_URL")
+    if records:
+        if not server_tools.available(err):
+            return 1
+        if not database:
+            err.write(
+                "error: record tests need PostgreSQL. Set --database or IKI_TEST_DATABASE_URL "
+                "to a server where your user can create a scratch database.\n"
+            )
+            return 1
     failed = False
     if tests:
         worker = _worker(args.worker, err)
@@ -200,13 +211,18 @@ def _run_test(
                 err.write(f"error: {error}\n")
                 return 1
             failed = not _action_tests(tests, plugin, types, installed, formats, code, worker, out)
-    elif not args.upgrade_from:
+    elif not records and not args.upgrade_from:
         matching = f" matching {args.select}" if args.select else ""
         out.write(
-            f"{plugin.name} has no action tests{matching}. "
-            f"Add them to {action_tests.DIRECTORY}/ (ADR 0093).\n"
+            f"{plugin.name} has no action tests{matching}. No record tests{matching} either. "
+            f"Add them to {action_tests.DIRECTORY}/ (ADRs 0093 and 0386).\n"
         )
         return 1 if args.select else 0
+    if records and database:
+        from iki_cli import record_test
+
+        tested = record_test.run(directory, inputs, records, database, out, err)
+        failed = failed or not tested
     if args.upgrade_from:
         from iki_cli import upgrade_test
 
@@ -218,7 +234,7 @@ def _run_test(
             args.upgrade_from,
             from_lock=args.from_lock,
             source_options=plugin_sources.Options.from_args(args),
-            database=args.database or os.environ.get("IKI_TEST_DATABASE_URL"),
+            database=database,
             rollback=not args.no_rollback,
             out=out,
             err=err,

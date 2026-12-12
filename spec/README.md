@@ -4559,6 +4559,84 @@ The run input has fixed IDs and seed, so a deterministic action writes the
 same every time. Every output is also checked against `run-output/v1`, and
 against the fields and types its action declares it changes.
 
+## Record tests
+
+A `kind: RecordTest` document in `tests/` exercises the installed plugin
+through Iki's server. `iki plugin test` builds the plugin with its resolved
+dependencies and runs the scenarios in a scratch PostgreSQL database.
+Each scenario gets its own project and is rolled back before the next one.
+An action fixture checks the worker's proposal. A record scenario checks
+the effects of a person creating, editing, changing state or signing.
+[ADR 0386](../docs/adr/0386-plugin-record-tests-run-in-the-server.md)
+
+```yaml
+apiVersion: iki/v1
+kind: RecordTest
+name: submit_inspection
+people:
+  analyst: { project_role: editor, roles: [acme/inspections.analyst] }
+  reviewer: { project_role: viewer, roles: [acme/inspections.reviewer] }
+steps:
+  - do: create
+    as: analyst
+    record: inspection
+    type: acme/inspections.Inspection
+    values: { reading: 1 }
+  - do: edit
+    as: analyst
+    record: inspection
+    values: { reading: 0 }
+    expect:
+      error: { code: invalid, rule: positive }
+      revision: 1
+      values: { reading: 1 }
+  - do: state
+    as: analyst
+    record: inspection
+    field: status
+    state: submitted
+    expect:
+      revision: 2
+      author: analyst
+      values: { status: submitted }
+      notifications: { acme/inspections.Inspection.submitted: [reviewer] }
+```
+
+- `name` is unique among the plugin's tests. When omitted, it comes from
+  the filename and, in a multi-document file, the document number. Use
+  `description` to explain the scenario.
+- Give each of `people` an alias, a `project_role` (`admin`, `runner`, `editor`
+  or `viewer`), and any fully qualified lab `roles`.
+- For records that need a review choice, add `review` at the top level.
+  Map the qualified record type to its `procedure` (for example,
+  `acme/inspections.spot_check@1`), `flow` and `binding` of procedure slots to
+  installed lab roles.
+- Each of the ordered `steps` names the person acting in `as` and the
+  `record` by alias. A `create` step introduces the alias, with its qualified
+  `type` and `values`. An `edit` step gives the values to change.
+  Use `{ $record: earlier_alias }` for a reference or `{ $person: reviewer }`
+  for a person field. Both forms also work in expected values.
+- A `state` or `sign` step takes the state `field` and the target `state`.
+  Give a `reason` when the declaration requires it. Create and edit steps
+  can give `hold_reason`. A sign step can give a zero-based `index` for a
+  signature slot. Iki uses synthetic reauthentication with the real signing
+  service. It verifies the record signature without contacting an identity
+  provider.
+- Omit `expect` for an operation that just needs to succeed. To expect a
+  refusal, give `error.code` as `invalid`, `guard_refused`, `forbidden`,
+  `signatures_required` or `refused`. Optionally name the `rule` for invalid
+  values, the `guard` for a refused state change, or a substring of the
+  `message`. Signed transitions can report `refused` with the guard's
+  message.
+- `expect.values` compares just the named fields. `revision` checks the
+  current revision number and `author` checks who wrote it, including
+  after an expected refusal. `signature` checks a sign step's recorded
+  meaning (such as `approval`) and verifies the signature for its actor.
+- `expect.notifications` maps a kind (`plugin.Type.notification_name`) to
+  the exact set of people it told during that step. Use an empty list to
+  assert nobody was told. Iki reads the server's notification audit for that
+  step. Email delivery and background job execution are outside this test.
+
 ## Bundles
 
 A bundle carries entities from one project of one deployment to another,
