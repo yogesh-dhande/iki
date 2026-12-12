@@ -99,7 +99,9 @@ plugins/protein/types/protein.yaml:12:45: error: `Da` isn't a UCUM unit. [unknow
 
 It exits with 0 when the plugin is valid, 1 when there are problems (or
 warnings, with `--strict`), and 2 for a usage mistake. Colors follow
-`NO_COLOR` and `FORCE_COLOR`.
+`NO_COLOR` and `FORCE_COLOR`. A `provisional-key` notice flags a usable
+form that may evolve. It leaves the warning count and `--strict` status
+alone. JSON output lists these diagnostics in `notices`.
 
 ## `iki plugin makemigrations`
 

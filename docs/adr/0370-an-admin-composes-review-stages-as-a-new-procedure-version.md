@@ -29,8 +29,10 @@ only one.
 
 **A parallel stage is a state with several signatures.** A procedure state may declare
 `signatures:`, two to five, instead of `signature:`. Each has a meaning, a label, an
-optional statement and `by`, one of the state's `set_by` slots. All of them must be
-given, by different people, on the same revision. The compiler adds a `distinct` guard
+optional statement and `role`, one of the state's `set_by` slots
+([ADR 0294](0294-a-manifest-says-each-thing-one-way.md)). Iki/v1 also reads the
+earlier spelling `by` and compiles either spelling to the same signature.
+All signatures must be given by different people on the same revision. The compiler adds a `distinct` guard
 for that (`signatures.all(s, s.by != actor.person)`), and each signature is given by
 whoever plays its own slot. The state's `independent_of` applies to every one of its
 signers. An exclusion of `signers: [state]` naming a parallel stage excludes each of

@@ -23627,6 +23627,12 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Format Version
+             * @description Storage layout of the compiled manifest. Older manifests use 1.
+             * @default 1
+             */
+            format_version: number;
+            /**
              * Plugin
              * @description The plugin object in the built manifest.json.
              */
