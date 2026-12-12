@@ -1,6 +1,4 @@
 {% extends "web/card_base.html" %}
-{# The setup link submits as soon as the page is ready, which can cancel an in-flight preload. #}
-{% block head_links %}{% include "_head_links.html" with skip_font_preload=True %}{% endblock %}
 {% block main_class %}page-wizard{% endblock %}
 {% block nav %}{% include "web/_site_header.html" %}{% endblock %}
 {% block content %}
