@@ -166,6 +166,21 @@ def test_the_run_input_is_the_servers(
     assert [p["hrid"] for p in packed["pack"]] == ["RUN-000001", "RUN-000002"]
 
 
+def test_the_template_sends_only_the_storage_value() -> None:
+    directory = Path(__file__).parents[2] / "plugin-template"
+    plugin = load_plugin(directory).plugin
+    assert plugin is not None
+    types = core_plugin().types
+    loaded = action_tests.load_tests(directory, plugin, types)
+    assert loaded.ok, loaded.problems
+    fixture = next(case for case in loaded.tests if case.name == "existing_storage")
+    made = action_tests.run_input(fixture, plugin, types, directory, {}, directory)
+    (sample,) = made["inputs"]["sample"]
+
+    assert sample["id"]
+    assert sample["values"] == {"storage": "Cold room"}
+
+
 @pytest.mark.parametrize(
     ("params", "expected"),
     [({}, "global"), ({"mode": None}, "global"), ({"mode": "local"}, "local")],

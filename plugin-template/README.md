@@ -53,6 +53,20 @@ Iki CLI has, and `iki plugin validate .` refuses a copy that was edited. Compare
 types with `iki.is_a(entity, "iki/protein.Protein")`, which a lab's own subtypes
 pass, never with `entity["type"] ==`.
 
+The sample action declares `reads: [storage]` because its command needs
+the current location. Iki supplies the record ID separately, so the command
+can still identify the sample it updates. When you change the command,
+review the fields in `reads` with its test.
+
+Use a field list when an input carries files or references. Include a file
+field in `reads` if the command needs that file. Use `include` if the
+command needs the record a reference points to. Iki supplies the fields used
+by runtime roles and the references named in `include` alongside the
+explicitly listed fields. An input without `reads` receives its whole
+record, including file values. The
+[storage labels actions](https://github.com/yogesh-dhande/iki/tree/main/examples/plugins/storage_labels/actions)
+read only `storage` from samples that can also reference other records.
+
 To read a compressed file, FASTQ, AIRR rearrangements or HELM, use Iki's plugin
 runtime (`from iki_runtime import fastq, text`) rather than a reader of your own. An
 environment Iki builds installs it when it declares `iki_runtime: true`; an image
