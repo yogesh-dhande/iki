@@ -314,10 +314,11 @@ def _load_all(fetched: list[_Fetched], err: TextIO, hrids: Mapping[str, str] | N
     for item in fetched:
         others = [d for d in directories if d != item.directory]
         result = load_plugin(item.directory, dependencies=others, hrids=hrids)
-        if result.problems:
-            sources = {p.file: item.directory / p.file for p in result.problems if p.file}
+        diagnostics = [*result.problems, *result.notices]
+        if diagnostics:
+            sources = {p.file: item.directory / p.file for p in diagnostics if p.file}
             plugin_loading.write_problems(
-                err, result.problems, item.directory, sources, label=item.label
+                err, diagnostics, item.directory, sources, label=item.label
             )
         if result.plugin is None or result.errors:
             ok = False

@@ -82,6 +82,7 @@
       "additionalProperties": { "$ref": "#/$defs/fileFormat" }
     },
     "writers": {
+      "x-iki-provisional": true,
       "description": "Writers of export formats, by local name in snake_case such as tecan_worklist, which types name as `acme/lab.tecan_worklist` in their `exports` (ADR 0230). Each is a Rust crate in the plugin, built to a WebAssembly module and pinned by its SHA-256 in `<module>.wasm.sha256`; Iki runs it in a sandbox with no network, credentials or imports, for one record or many, each export pinned to its revisions and audited.",
       "type": "object",
       "maxProperties": 64,
