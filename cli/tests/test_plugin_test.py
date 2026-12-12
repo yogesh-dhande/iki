@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from iki_cli import fetch, upgrade_test
+from iki_cli import author_harness, fetch, upgrade_test
 from iki_cli.main import main
 from iki_spec import modules
 from iki_spec.builtin import CORE_DIRECTORY, core_plugin
@@ -663,12 +663,21 @@ fields:
   sample: { type: ref, to: iki/core.Entity }
 """
     )
+    (plugin / "tests").mkdir()
+    record_only = plugin / "tests" / "record.yaml"
+    record_only.write_text(
+        "apiVersion: iki/v1\nkind: RecordTest\n"
+        "people: { maker: { project_role: editor } }\n"
+        "steps:\n"
+        "- { do: create, as: maker, record: sample, type: lab/test_only.Sample, values: {} }\n"
+    )
     for args in (
         ["init", "-q"],
         ["add", "."],
         ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base"],
     ):
         subprocess.run(["git", *args], cwd=tmp_path, check=True)  # noqa: S603, S607
+    record_only.unlink()
     result_type.write_text(
         result_type.read_text()
         .replace("schema_version: 1", "schema_version: 2")
@@ -683,7 +692,7 @@ fields:
         name = "dummy"
         left = False
 
-    monkeypatch.setattr(upgrade_test, "_scratch", lambda *_: Scratch("unused"))
+    monkeypatch.setattr(author_harness, "ScratchDatabase", lambda *_, **__: Scratch("unused"))
     steps = []
 
     def check_core(

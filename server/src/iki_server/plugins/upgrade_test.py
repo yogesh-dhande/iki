@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from iki_server.plugins.harness import HarnessError, deploy
 from iki_server.plugins.operations import same_value
 from iki_spec.builtin import using_core
 from iki_spec.model import Field, included_reference, stored_in_list_table
@@ -47,9 +48,9 @@ def _run(step: str, state_file: Path) -> None:
     state.setdefault("problems", [])
     log = io.StringIO()
     try:
-        _deploy(log)
+        deploy(log)
         {"before": _before, "after": _after, "rollback": _rollback}[step](state)
-    except _StepError as stop:
+    except (HarnessError, _StepError) as stop:
         state["problems"].append(str(stop))
     finally:
         state.setdefault("logs", {})[step] = log.getvalue()
@@ -58,21 +59,6 @@ def _run(step: str, state_file: Path) -> None:
 
 class _StepError(Exception):
     """The step can't go on: the message says why."""
-
-
-def _deploy(log: io.StringIO) -> None:
-    """Migrates and syncs, as a deploy does: one database role, so no grants."""
-    from iki_server.entities import constraints, narrowings
-    from iki_server.plugins import sync
-    from iki_server.plugins.deploy import DeployError, migrate_deployment
-
-    try:
-        report = migrate_deployment(log)
-    except (DeployError, constraints.Clash, narrowings.Unfit) as error:
-        raise _StepError(f"The deploy refused it: {error}") from None
-    except Exception as error:
-        raise _StepError(f"A migration failed: {type(error).__name__}: {error}") from None
-    log.write("".join(f"{line}\n" for line in sync.describe(report.synced)))
 
 
 def _before(state: dict[str, Any]) -> None:
