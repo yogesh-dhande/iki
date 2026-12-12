@@ -550,6 +550,31 @@ def test_a_bundled_database_takes_no_external_options(machine: Machine) -> None:
         external_refused(machine, "are for an external PostgreSQL", **{name: value})
 
 
+def test_preflight_shows_when_release_word_indexes_can_block(machine: Machine) -> None:
+    step = {
+        "action": "replace",
+        "table": "iki__requests_request",
+        "column": "instructions",
+        "name": "instructio_fts_123",
+        "lock": "blocks_reads_and_writes",
+        "lock_timeout_ms": 5_000,
+        "statement_timeout_ms": 60_000,
+    }
+    machine.verdict["physical_plan"] = [step]
+    machine.verdict["warnings"] = [
+        {"code": "word_index_build_timeout", "message": "Large word indexes can time out."}
+    ]
+    out = io.StringIO()
+    assert machine.subject(out).run_command() == 0
+    assert (
+        "Replace word index instructio_fts_123 on iki__requests_request.instructions "
+        "(can block reads and writes, up to 5 s waiting for a lock and 60 s per statement)."
+    ) in out.getvalue()
+    (report,) = machine.paths.state_dir.glob("upgrades/*/preflight.json")
+    assert json.loads(report.read_text())["physical_plan"] == [step]
+    assert "Warning: Large word indexes can time out." in out.getvalue()
+
+
 def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_space(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

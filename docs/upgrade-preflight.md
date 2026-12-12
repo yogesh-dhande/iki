@@ -167,6 +167,22 @@ re-runs the workflow or launches the run again. The list is a warning and
 never changes the verdict. Let those who own the work know, or schedule the
 hop once it's done.
 
+### Word indexes
+
+The `physical_plan` lists word-index builds and their lock and statement
+budgets. On an existing text column, Iki builds an index concurrently
+while the old pods can read and write. Once PostgreSQL says the new index
+is valid, the deployment activates it in the same transaction as the
+plugin guards. The prior index remains available for the old recipe.
+
+See `warnings` for the statement timeout notice. A large build can exceed
+the 60-second statement limit or a lower database limit. In that case
+the upgrade stops before replacing an existing index. Read the migration
+job log for the timeout and affected field. A retry can reuse a valid
+side index or replace one left invalid by an interrupted build.
+[ADR 0384](adr/0384-the-release-owns-word-indexes.md) describes the
+transaction and lock modes.
+
 ### Capacity
 
 Iki measures the source database with `pg_database_size` and uses twice
@@ -185,8 +201,11 @@ for the supported majors and the upgrade procedure.
 
 ## Apply the exact hop
 
-Before applying, confirm the source rollout and capacity still match the
-report. Prepare a fresh, verified recovery point using the
+Before applying, confirm the source rollout still matches the report and the
+measured headroom is still available. The report records the database size and
+the resulting space requirement at the time of preflight. Apply measures the
+size again and requires the supplied headroom to cover the new requirement.
+Prepare a fresh, verified recovery point using the
 [disaster recovery procedure](disaster-recovery.md). Turn on
 [read-only mode](read-only-mode.md) as part of your scheduled change.
 

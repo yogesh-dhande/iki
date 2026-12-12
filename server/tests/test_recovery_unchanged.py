@@ -20,7 +20,7 @@ from iki_server.plugins import baseline, upgrade_preflight
 from iki_server.plugins.deploy import Report
 from iki_server.plugins.management.commands.migrate_deployment import Command
 from iki_server.plugins.models import PluginBaseline
-from iki_spec import migration_api
+from iki_spec import conditions, migration_api
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -103,6 +103,7 @@ def test_redeploying_the_deployed_build_needs_no_recovery_point(
         "unknown_migrations": 0,
         "purges": 0,
         "reversals": 0,
+        "physical_changes": 0,
     }
     assert record.data["key_versions"] == recovery.key_versions()
     finished = AuditEvent.objects.filter(action=recovery.FINISHED).first()
@@ -154,6 +155,7 @@ BEFORE: dict[str, Callable[[pytest.FixtureRequest], None]] = {
         "plugin lockfile",
         "plugin baseline revision",
         "plugin baseline manifests",
+        "word index recipe",
         "migrations since the finish",
         "no finished deployment",
     ],
@@ -179,6 +181,8 @@ def test_any_difference_still_needs_the_verified_point(
         PluginBaseline.objects.filter(pk=1).update(revision="d" * 64)
     elif fact == "plugin baseline manifests":
         PluginBaseline.objects.filter(pk=1).update(manifests={})
+    elif fact == "word index recipe":
+        monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
     elif fact == "migrations since the finish":
         _pending(request)
 

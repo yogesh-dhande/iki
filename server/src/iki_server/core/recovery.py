@@ -24,6 +24,7 @@ from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import restore
 from iki_server.entities import registry
+from iki_server.plugins import physical
 
 # Session lock covers even core migrations that must run outside a transaction.
 DEPLOY_LOCK = 724903700299644210
@@ -210,6 +211,7 @@ def prepare(image: str, operator: str) -> AuditEvent:
                 "source": build,
                 "database": database_identity(),
                 "migration_revision": migration_revision(),
+                "word_indexes": physical.snapshot(),
                 "key_versions": keys,
             },
         )
@@ -250,7 +252,11 @@ def verify(
             raise RecoveryError("The restored copy is at a different migration revision.")
         if key_versions() != found.data["key_versions"]:
             raise RecoveryError("Use the source deployment's key versions when checking the copy.")
-        for check in (restore.schema(), restore.encryption()):
+        for check in (
+            restore.schema(),
+            restore.encryption(),
+            check_word_indexes(found.data),
+        ):
             if not check.ok:
                 raise RecoveryError(f"{check.name}: {'; '.join(check.problems)}")
 
@@ -293,6 +299,22 @@ def verify(
     )
 
 
+def check_word_indexes(marker: dict[str, Any]) -> restore.Check:
+    found = restore.Check("Release word indexes")
+    expected = marker.get("word_indexes")
+    if expected is None:
+        found.note = "The source recovery marker predates word-index evidence."
+        return found
+    was = {index["name"]: index for index in expected}
+    now = {index["name"]: index for index in physical.snapshot()}
+    names = sorted(was.keys() | now.keys())
+    found.checked = len(names)
+    for name in names:
+        if was.get(name) != now.get(name):
+            found.problem(f"Word index {name} differs from the source recovery marker.")
+    return found
+
+
 def read_evidence(filename: str) -> Evidence:
     if not filename:
         raise RecoveryError("No verified recovery point was supplied.")
@@ -333,6 +355,8 @@ def check_evidence(evidence: Evidence) -> AuditEvent:
         raise RecoveryError("The verified recovery point is over 24 hours old.")
     if migration_revision() != found.data["migration_revision"]:
         raise RecoveryError("The deployment's migration revision changed after the recovery point.")
+    if not check_word_indexes(found.data).ok:
+        raise RecoveryError("The deployment's word indexes changed after the recovery point.")
     if AuditEvent.objects.filter(
         action__in=(STARTED, BYPASSED), occurred_at__gte=found.occurred_at
     ).exists():
@@ -364,6 +388,7 @@ def authorize(
     override_reason: str,
     operator: str,
     unchanged: Unchanged | None = None,
+    word_index_plan: list[physical.PhysicalStep] | None = None,
 ) -> AuditEvent | None:
     """Call under the deploy lock, in autocommit, before even core migrations.
 
@@ -373,6 +398,7 @@ def authorize(
     if not MigrationRecorder(connection).applied_migrations():
         return None
     candidate = build_identity(image) if image else {"image_digest": None}
+    plan = [step.model_dump(mode="json") for step in word_index_plan or ()]
     if connection.in_atomic_block or not connection.get_autocommit():
         raise RecoveryError("Run deployment migrations outside a transaction.")
     with audit.cli():
@@ -402,6 +428,7 @@ def authorize(
                         "operator": operator,
                         "reason": override_reason.strip(),
                         "candidate": candidate,
+                        "word_index_plan": plan,
                         "key_versions": key_versions(),
                     },
                 )
@@ -419,6 +446,7 @@ def authorize(
             STARTED,
             data={
                 "candidate": candidate,
+                "word_index_plan": plan,
                 "candidate_key_versions": key_versions(),
                 "recovery": evidence.model_dump(mode="json"),
                 "source": marker.data["source"],
@@ -427,7 +455,9 @@ def authorize(
         )
 
 
-def finish(start: AuditEvent | None, image: str) -> None:
+def finish(
+    start: AuditEvent | None, image: str, *, word_indexes: list[physical.AppliedStep] | None = None
+) -> None:
     if (
         start is not None
         and start.action == UNCHANGED
@@ -444,6 +474,7 @@ def finish(start: AuditEvent | None, image: str) -> None:
                 data={
                     "started": str(start.pk) if start else None,
                     "migration_revision": migration_revision(),
+                    "word_indexes": [item.model_dump(mode="json") for item in word_indexes or ()],
                     "candidate": start.data["candidate"] if start else build_identity(image),
                 },
             )

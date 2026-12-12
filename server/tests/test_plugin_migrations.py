@@ -6,6 +6,7 @@ with ``iki plugin makemigrations`` (as an author would), builds them with
 own, in subprocesses, since the apps can't be installed in this process.
 """
 
+import io
 import json
 import os
 import re
@@ -24,7 +25,9 @@ import psycopg
 import pytest
 from psycopg import sql
 
+from iki_cli.deploy import _Fetched, _migrations_complete
 from iki_spec.builtin import core_plugin
+from iki_spec.lockfile import LockedPlugin
 from iki_spec.validate import load_plugin
 
 TESTS = Path(__file__).parent
@@ -166,6 +169,281 @@ def build(plugins: Path, *names: str) -> Path:
     result = iki("plugin", "build", *names, "--output", output, cwd=plugins)
     assert result.returncode == 0, result.stdout + result.stderr
     return output
+
+
+def test_word_index_recipe_does_not_change_a_plugins_migrations(plugins: Path) -> None:
+    # Recreate a migration a lab already released with the old generator. Then
+    # run the real deploy-build check with two releases' word-index recipes.
+    script = r"""
+import sys
+from iki_spec import conditions, naming
+
+conditions.WORDS_SEARCHED = int(sys.argv[1])
+from iki_codegen import models
+
+if sys.argv[2] == "legacy":
+    indexes = models._indexes
+
+    def legacy_indexes(table, field):
+        if field.type == "text" and field.searchable:
+            name = naming.index_name(table, field.name, "fts")
+            return [
+                f"GinIndex(SearchVector(Left({field.name!r}, 100000), "
+                f"config='simple'), name={name!r})"
+            ]
+        return indexes(table, field)
+
+    models._indexes = legacy_indexes
+    models.HEADER = models.HEADER.replace(
+        "from django.db import models",
+        "from django.contrib.postgres.search import SearchVector\n"
+        "from django.db.models.functions import Left\nfrom django.db import models",
+    )
+
+from iki_cli.main import main
+sys.exit(main(sys.argv[3:]))
+"""
+
+    def run(prefix: int, recipe: str, *args: str) -> None:
+        result = subprocess.run(  # noqa: S603 - our own CLI and Python snippet
+            [sys.executable, "-c", script, str(prefix), recipe, "plugin", *args],
+            cwd=plugins,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    run(100_000, "legacy", "makemigrations", "dna", "--no-input")
+    migrations = plugins / "dna" / "migrations"
+    before = {file.name: file.read_bytes() for file in migrations.glob("*.py")}
+    assert any(b"SearchVector" in content for content in before.values())
+    fetched = _Fetched(LockedPlugin("acme/dna", "active", local="dna"), plugins / "dna")
+    for prefix in (100_000, 99_999):
+        output = plugins.parent / str(prefix)
+        run(prefix, "release", "build", "dna", "--output", str(output))
+        errors = io.StringIO()
+        assert _migrations_complete([fetched], output, errors), errors.getvalue()
+    assert before == {file.name: file.read_bytes() for file in migrations.glob("*.py")}
+
+
+def test_word_indexes_are_reconciled_by_the_release(plugins: Path, database: str) -> None:
+    made("dna", "--no-input", cwd=plugins)
+    app = build(plugins, "dna")
+    code = """
+from django.db import connection, transaction
+from iki_server.plugins import physical, sync
+from iki_spec import conditions
+
+def plan():
+    return [
+        step for step in sync.word_index_plan(online=False)
+        if step.table.startswith("acme__dna_")
+    ]
+with transaction.atomic(), connection.cursor() as cursor:
+    # The current generated migration creates the field, but leaves the index to sync.
+    expected, = plan()
+    assert expected.action == "create", expected
+    assert expected.lock == "blocks_writes"
+    physical.apply(plan())
+    assert plan() == []
+    before = physical.snapshot()
+    # Cutover evidence reads with the system catalog first in the search path.
+    cursor.execute("SET LOCAL search_path = pg_catalog, public")
+    assert physical.snapshot() == before
+
+    # Exact unmarked indexes can be adopted without a rebuild.
+    cursor.execute(sql.SQL("COMMENT ON INDEX {} IS NULL").format(sql.Identifier(expected.name)))
+    adopted, = plan()
+    assert adopted.action == "adopt", adopted
+    assert adopted.lock == "no_data_lock"
+    physical.apply(plan())
+    assert physical.snapshot() == before
+
+    cursor.execute(
+        sql.SQL("ALTER INDEX {} SET (fastupdate = off)").format(sql.Identifier(expected.name))
+    )
+    drift, = plan()
+    assert drift.action == "replace", drift
+    physical.apply(plan())
+    assert physical.snapshot() == before
+
+    # A recipe-only release replaces the same physical index. Re-applying is a no-op.
+    conditions.WORDS_SEARCHED = 99_999
+    changed, = plan()
+    assert changed.action == "replace", changed
+    assert changed.lock == "blocks_reads_and_writes"
+    physical.apply(plan())
+    assert plan() == []
+
+    # Back to the previous release, with exactly the same plugin and migration files.
+    conditions.WORDS_SEARCHED = 100_000
+    physical.apply(plan())
+    assert physical.snapshot() == before
+
+    # A different index at the reserved name must survive an unsuccessful sync.
+    cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(expected.name)))
+    cursor.execute(
+        sql.SQL("CREATE INDEX {} ON {} ({})").format(
+            sql.Identifier(expected.name), sql.Identifier(expected.table),
+            sql.Identifier(expected.column),
+        )
+    )
+    conflict, = plan()
+    assert conflict.action == "conflict"
+    try:
+        physical.apply(plan())
+    except physical.PhysicalError as error:
+        assert expected.name in str(error)
+    else:
+        raise AssertionError("An unowned index was accepted.")
+    assert plan() == [conflict]
+"""
+    migrate(app, database)
+    result = django(
+        app, database, "-c", "import django; django.setup(); from psycopg import sql\n" + code
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_word_index_timeout_swap_and_rollback(database: str, tmp_path: Path) -> None:
+    result = django(
+        tmp_path,
+        database,
+        "-c",
+        """
+import os
+
+import django
+import psycopg
+from psycopg import sql
+
+django.setup()
+
+from django.db import connection, transaction
+from iki_server.plugins import physical
+from iki_spec import conditions
+
+index = physical.WordIndex("test__word_index", "instructions")
+with connection.cursor() as cursor:
+    cursor.execute("CREATE TABLE public.test__word_index (instructions text NOT NULL)")
+    cursor.execute("INSERT INTO public.test__word_index VALUES ('original protocol')")
+    first, = physical.plan([index])
+    assert first.concurrent and first.action == "create"
+prepared = physical.prepare([first])
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), prepared)
+original = physical.snapshot()
+
+def catalog():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT c.relname, c.oid, i.indisvalid FROM pg_class c "
+            "JOIN pg_index i ON i.indexrelid = c.oid WHERE i.indrelid = %s::regclass",
+            [index.table],
+        )
+        return {name: (oid, valid) for name, oid, valid in cursor}
+
+initial_oid, valid = catalog()[index.name]
+assert valid
+old_limit = conditions.WORDS_SEARCHED
+conditions.WORDS_SEARCHED -= 1
+replacement, = physical.plan([index])
+assert replacement.concurrent and replacement.action == "replace"
+
+# Hold an existing writer open. PostgreSQL inserts the side index in the catalog
+# before waiting for this transaction. The lower statement limit must be respected.
+with psycopg.connect(os.environ["IKI_DATABASE_URL"]) as writer, connection.cursor() as cursor:
+    writer.execute("INSERT INTO public.test__word_index VALUES ('in progress')")
+    cursor.execute("SET statement_timeout = '150ms'")
+    try:
+        physical.prepare([replacement])
+    except physical.PhysicalError as error:
+        assert "statement timeout" in str(error), error
+        assert "current word index is still in place" in str(error), error
+    else:
+        raise AssertionError("The concurrent build should have timed out waiting for a writer.")
+    cursor.execute("SHOW statement_timeout")
+    assert cursor.fetchone() == ("150ms",)
+    cursor.execute("RESET statement_timeout")
+    assert catalog()[index.name] == (initial_oid, True)
+    assert catalog()[index.side][1] is False
+    assert physical.snapshot() == original
+
+# Retry cleans up the interrupted build and offers the same plan and approval.
+assert physical.plan([index]) == [replacement]
+prepared = physical.prepare([replacement])
+assert physical.plan([index]) == [replacement]
+assert physical.snapshot() == original
+assert catalog()[index.side][1]
+
+with transaction.atomic(), connection.cursor() as cursor:
+    (changed,) = physical.apply(physical.plan([index], online=False), prepared)
+    assert changed.step == replacement, changed
+    assert catalog()[index.side] == (initial_oid, True)
+    cursor.execute(
+        "SELECT mode FROM pg_locks WHERE relation = %s::regclass "
+        "AND pid = pg_backend_pid() AND granted",
+        [index.table],
+    )
+    assert {mode for (mode,) in cursor} <= {"AccessShareLock"}
+    with psycopg.connect(os.environ["IKI_DATABASE_URL"], autocommit=True) as app:
+        app.execute("SET lock_timeout = '250ms'")
+        app.execute("SELECT * FROM public.test__word_index")
+        app.execute("INSERT INTO public.test__word_index VALUES ('from an old pod')")
+    # A failure of the guarded transaction rolls back the activation, even though
+    # the valid side index was prepared in a separate transaction.
+    transaction.set_rollback(True)
+assert catalog()[index.name] == (initial_oid, True)
+assert physical.snapshot() == original
+assert catalog()[index.side][1]
+
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), prepared)
+assert physical.plan([index]) == []
+assert catalog()[index.side] == (initial_oid, True)
+conditions.WORDS_SEARCHED = old_limit
+reverse = physical.prepare(physical.plan([index]))
+assert catalog()[index.side] == (initial_oid, True)
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), reverse)
+assert catalog()[index.name] == (initial_oid, True)
+assert physical.snapshot() == original
+
+# An object sharing a generated name in the catalog remains out of Iki's ownership.
+with connection.cursor() as cursor:
+    cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier("public", index.side)))
+    cursor.execute(
+        sql.SQL("CREATE INDEX {} ON public.test__word_index (instructions)").format(
+            sql.Identifier(index.side)
+        )
+    )
+conditions.WORDS_SEARCHED -= 2
+(conflict,) = physical.plan([index])
+assert conflict.action == "conflict" and conflict.name == index.side
+before = catalog()
+try:
+    physical.prepare([conflict])
+except physical.PhysicalError as error:
+    assert "object Iki does not own" in str(error), error
+else:
+    raise AssertionError("An unrelated index at the reserved name was accepted.")
+assert catalog() == before
+
+# A logical migration can drop and reintroduce a field with the same name.
+# Its new column needs an index built in that transaction.
+with connection.cursor() as cursor:
+    cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier("public", index.side)))
+prepared = physical.prepare(physical.plan([index]))
+with transaction.atomic(), connection.cursor() as cursor:
+    cursor.execute("ALTER TABLE public.test__word_index DROP COLUMN instructions")
+    cursor.execute("ALTER TABLE public.test__word_index ADD COLUMN instructions text")
+    (created,) = physical.apply(physical.plan([index], online=False), prepared)
+    assert created.step.action == "create" and created.step.lock == "blocks_writes"
+assert physical.plan([index]) == []
+""",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_lab_defined_material_and_aliquot_fields(plugins: Path, database: str) -> None:
@@ -685,8 +963,10 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     procedures = sorted(q for plugin in declared for q in plugin.procedures)
     installed = [line for line in report.splitlines() if line.startswith("  review procedure ")]
     assert installed == [f"  review procedure {q}" for q in procedures]
+    physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
+    assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    once = {*seeded, *installed}
+    once = {*seeded, *installed, *physical}
     assert again.splitlines() == [line for line in report.splitlines() if line not in once]
     result = orm(
         out,
@@ -1238,7 +1518,10 @@ def test_indexing_a_field_adds_search_indexes_after_pg_trgm(lab: Path, database:
     # pg_trgm comes with Iki's anchor (ADR 0296), not one of Iki's own migrations by name.
     assert "('iki_anchors', '0001_iki_0_1')" in migration
     assert "iki_entities" not in migration
-    migrate(build(lab.parent, "lab"), database)
+    assert "SearchVector" not in migration
+    deployed = build(lab.parent, "lab")
+    migrate(deployed, database)
+    assert "create word index" in sync(deployed, database)
     indexes = dict(
         query(
             database,
@@ -2023,6 +2306,68 @@ def test_deploy_requires_matching_live_and_history_renames_in_both_directions(
     deployed(second, database)
     assert "needs matching RenameField operations" in refused(first, database)
     assert "title" in columns(database, "acme__lab_sample__history")
+
+
+def test_an_extension_adopts_its_field_prefix_without_losing_values(
+    lab: Path, database: str
+) -> None:
+    plugins = lab.parent
+    lims = plugins / "lims"
+    (lims / "types").mkdir(parents=True)
+    (lims / "plugin.yaml").write_text(
+        LAB.replace("acme/lab", "acme/lims") + "dependencies:\n  acme/lab: {}\n"
+    )
+    manifest = lims / "types" / "sample.yaml"
+    original = (
+        "apiVersion: iki/v1\nkind: EntityTypeExtension\nadds_to: acme/lab.Sample\n"
+        "fields:\n  external_id: { type: string }\n"
+    )
+    manifest.write_text(original)
+    made("lab", "--no-input", cwd=plugins)
+    made("lims", "--with", "lab", "--no-input", cwd=plugins)
+    first = build_to(plugins, "unprefixed", "lab", "lims")
+    deployed(first, database)
+    orm(
+        first,
+        database,
+        """
+        from iki_server.accounts.models import User
+        from iki_server.entities import services
+        from iki_server.org.models import ProjectMembership, ProjectRole
+        user = User.objects.create_user("a@example.com", "A")
+        ProjectMembership.objects.create(project=project, user=user, role=ProjectRole.ADMIN)
+        record = services.create(
+            user, "acme/lab.Sample", project, {"name": "S1", "external_id": "LIMS-1"}
+        ).entity
+        services.update(user, record, {"external_id": "LIMS-2"}, expected_revision=1)
+        result = None
+        """,
+    )
+
+    manifest.write_text(
+        original.replace("fields:", "field_namespace: plugin\nfields:").replace(
+            "external_id:", "e9_acme_lims_external_id:"
+        )
+    )
+    made("lims", "--with", "lab", "--name", "prefix", cwd=plugins, answers="y\n")
+    migration = (lims / "migrations" / "0002_prefix.py").read_text()
+    assert "part='acme/lims:acme/lab.Sample'" in migration
+    second = build_to(plugins, "prefixed", "lab", "lims")
+    deployed(second, database)
+    assert query(database, "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample") == [
+        ("LIMS-2",)
+    ]
+    assert query(
+        database,
+        "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample__history "
+        "ORDER BY revision",
+    ) == [("LIMS-1",), ("LIMS-2",)]
+
+    deployed(first, database)
+    assert query(database, "SELECT external_id FROM acme__lims__acme__lab_sample") == [("LIMS-2",)]
+    assert query(
+        database, "SELECT external_id FROM acme__lims__acme__lab_sample__history ORDER BY revision"
+    ) == [("LIMS-1",), ("LIMS-2",)]
 
 
 def applied(database: str, app: str) -> list[str]:

@@ -27,7 +27,7 @@ from iki_server.core import recovery
 from iki_server.core.postgresql import version as postgres_version
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import registry
-from iki_server.plugins import deploy, preflight
+from iki_server.plugins import deploy, physical, preflight, sync
 from iki_server.plugins.models import PluginBaseline
 from iki_server.plugins.preflight_types import Report as PluginReport
 from iki_spec import migration_api
@@ -114,6 +114,7 @@ class DeploymentPreflightReport(Contract):
     request: DeploymentPreflightRequest
     verdict: Verdict = "incomplete"
     reasons: list[UpgradeReason] = Field(default_factory=list)
+    warnings: list[UpgradeReason] = Field(default_factory=list)
     source: UpgradeBuild | None = None
     recorded_source_image_digest: Digest | None = None
     loaded_source_plugin_lockfile_sha256: Hash | None = None
@@ -127,6 +128,7 @@ class DeploymentPreflightReport(Contract):
     candidate_plugins: list[UpgradePluginConfiguration] = Field(default_factory=list)
     plugins: list[UpgradePluginOutcome] = Field(default_factory=list)
     migration_plan: list[UpgradeStep] = Field(default_factory=list)
+    physical_plan: list[physical.PhysicalStep] = Field(default_factory=list)
     capacity: CapacityAssessment = Field(default_factory=CapacityAssessment)
     approval: Hash | None = None
 
@@ -371,6 +373,27 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
     forwards = [migration for migration, _ in full if migration.app_label in plugins]
     report.migration_plan.extend(_step(migration, "plugin_forward") for migration in forwards)
     report.migration_plan.append(UpgradeStep(phase="plugin_sync", app="iki_plugins"))
+    report.physical_plan = sync.word_index_plan()
+    if builds := [step for step in report.physical_plan if step.action in ("create", "replace")]:
+        seconds = max(step.statement_timeout_ms for step in builds) / 1000
+        report.warnings.append(
+            UpgradeReason(
+                code="word_index_build_timeout",
+                message=(
+                    f"Large word indexes can take longer than the {seconds:g}-second statement "
+                    "limit. A lower database limit also applies. If a build times out, the "
+                    "upgrade stops and any existing word index stays active."
+                ),
+            )
+        )
+    for step in report.physical_plan:
+        if step.action == "conflict":
+            report.stopped(
+                "refused",
+                "physical_index_conflict",
+                f"Word index {step.name} for {step.table}.{step.column} conflicts with "
+                "an object Iki does not own. Resolve the name conflict before applying.",
+            )
     for migration in forwards:
         if problems := deploy.rename_problems(migration):
             raise deploy.DeployError("\n".join(problems))
@@ -401,10 +424,14 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
         )
 
 
-def _space(report: DeploymentPreflightReport) -> None:
+def _database_size() -> int:
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_database_size(current_database())")
-        database_bytes = int(cursor.fetchone()[0])
+        return int(cursor.fetchone()[0])
+
+
+def _space(report: DeploymentPreflightReport) -> None:
+    database_bytes = _database_size()
     measured = report.request.capacity
     extra = measured.extra_required_bytes if measured else None
     available = measured.available_bytes if measured else None
@@ -436,8 +463,13 @@ def _space(report: DeploymentPreflightReport) -> None:
 
 
 def _signature(report: DeploymentPreflightReport, key: str, database: list[str]) -> str:
+    # Apply recalculates the requirement from the current size before accepting the hop.
+    signed = report.model_dump(
+        mode="json",
+        exclude={"approval": True, "capacity": {"database_bytes", "required_bytes"}},
+    )
     payload = json.dumps(
-        [database, report.model_dump(mode="json", exclude={"approval"})],
+        [database, signed],
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -567,7 +599,7 @@ def unchanged(image: str) -> recovery.Unchanged | None:
         return None  # The deploy refuses it with its reason, after the recovery gate.
     unknown = applied - set(executor.loader.disk_migrations)
     pending = executor.migration_plan(executor.loader.graph.leaf_nodes())
-    if unknown or pending or purges or reversals:
+    if unknown or pending or purges or reversals or sync.word_index_plan():
         return None
     return recovery.Unchanged(
         deployed=last,
@@ -581,22 +613,25 @@ def unchanged(image: str) -> recovery.Unchanged | None:
             "unknown_migrations": 0,
             "purges": 0,
             "reversals": 0,
+            "physical_changes": 0,
         },
     )
 
 
-def guard_apply(filename: str, image: str, *, required: bool, unchanged: bool) -> None:
+def guard_apply(
+    filename: str, image: str, *, required: bool, unchanged: bool
+) -> list[physical.PhysicalStep] | None:
     """Recheck an approved next hop under the session deploy lock, before recovery.
 
     ``unchanged``: :func:`unchanged` proved this run changes nothing, so it's no hop.
     """
     if not MigrationRecorder(connection).applied_migrations():
-        return
+        return None
     if not filename:
         if unchanged:
-            return  # The separate recovery gate records it as unchanged.
+            return []  # The separate recovery gate records it as unchanged.
         if not required and (not image or _last_deployment() is None):
-            return
+            return None
         raise deploy.DeployError(
             "This deployment upgrade needs an approved deployment preflight report."
         )
@@ -629,6 +664,7 @@ def guard_apply(filename: str, image: str, *, required: bool, unchanged: bool) -
         "candidate_anchor",
         "version_path",
         "migration_plan",
+        "physical_plan",
     ):
         if getattr(current, key) != getattr(previous, key):
             raise deploy.DeployError(
@@ -639,3 +675,4 @@ def guard_apply(filename: str, image: str, *, required: bool, unchanged: bool) -
             "Deployment preflight no longer approves this hop. "
             + " ".join(reason.message for reason in current.reasons)
         )
+    return current.physical_plan
