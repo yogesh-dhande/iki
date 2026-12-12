@@ -2143,11 +2143,83 @@ def extension(text: str) -> str:
     return EXTENSION + textwrap.indent(textwrap.dedent(text), "  ")
 
 
-def test_extensions(tmp_path: Path) -> None:
+def test_a_legacy_extension_keeps_its_field_name(tmp_path: Path) -> None:
     result = make(tmp_path, extension("codon_usage: { type: json }\n"), DNA_PIN, with_=(DNA,))
     assert result.problems == []
+    (notice,) = result.notices
+    assert (notice.code, notice.path, notice.severity) == (
+        "extension-field-prefix",
+        ("fields", "codon_usage"),
+        Severity.NOTICE,
+    )
+    assert "`e8_acme_lab_`" in notice.message
+    assert "iki plugin makemigrations" in (notice.hint or "")
     assert result.plugin is not None
-    assert result.plugin.extensions[0].table == "acme__lab__acme__dna_dnasequence"
+    added = result.plugin.extensions[0]
+    assert added.table == "acme__lab__acme__dna_dnasequence"
+    assert set(added.fields) == {"codon_usage"}
+    assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
+
+
+def test_a_prefixed_extension_accepts_its_fields_and_keeps_retired_names(tmp_path: Path) -> None:
+    text = extension(
+        "e8_acme_lab_score: { type: float }\ncodon_usage: { type: json, removed: true }\n"
+    ).replace("fields:", "field_namespace: plugin\nfields:", 1)
+    result = make(tmp_path, text, DNA_PIN, with_=(DNA,))
+    assert result.problems == result.notices == []
+    assert result.plugin is not None
+    added = result.plugin.extensions[0]
+    assert set(added.current_fields) == {"e8_acme_lab_score"}
+    assert added.fields["codon_usage"].removed
+
+
+@pytest.mark.parametrize("field", ["codon_usage", "e13_acme_labtools_codon_usage"])
+def test_a_prefixed_extension_requires_its_plugin_prefix(tmp_path: Path, field: str) -> None:
+    text = extension(f"{field}: {{ type: json }}\n").replace(
+        "fields:", "field_namespace: plugin\nfields:", 1
+    )
+    result = make(tmp_path, text, DNA_PIN, with_=(DNA,))
+    assert only(result, "extension-field-prefix") == (
+        f"`{field}` should start with `e8_acme_lab_`, the extension field prefix for `acme/lab`."
+    )
+    assert result.errors[0].path == ("fields", field)
+
+
+def test_extension_prefixes_do_not_overlap_when_plugin_names_do() -> None:
+    short = naming.extension_field_prefix("acme/lab")
+    long = naming.extension_field_prefix("acme/lab_tools")
+    same_short_name = naming.extension_field_prefix("other/lab")
+    assert (short, long, same_short_name) == (
+        "e8_acme_lab_",
+        "e14_acme_lab_tools_",
+        "e9_other_lab_",
+    )
+    assert all(
+        naming.is_extension_field_name(prefix + "score")
+        for prefix in (short, long, same_short_name)
+    )
+    assert not long.startswith(short)
+
+
+def test_a_base_type_leaves_the_extension_namespace_free(tmp_path: Path) -> None:
+    text = fields("e8_acme_lab_score: { type: float }\n")
+    first_party = make(tmp_path, text, PLUGIN.replace("acme/lab", "iki/dna"))
+    assert only(first_party, "reserved-extension-field-name") == (
+        "`e8_acme_lab_score` uses a namespace reserved for fields added by extensions."
+    )
+    legacy = make(tmp_path, text)
+    assert legacy.ok
+    assert [p.code for p in legacy.notices] == ["reserved-extension-field-name"]
+
+
+def test_first_party_extensions_can_keep_short_field_names(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        extension("codon_usage: { type: json }\n"),
+        DNA_PIN.replace("acme/lab", "iki/protein"),
+        with_=(DNA,),
+    )
+    assert result.problems == result.notices == []
 
 
 def test_extension_fields_cant_clash_with_the_types(tmp_path: Path) -> None:
@@ -2156,7 +2228,7 @@ def test_extension_fields_cant_clash_with_the_types(tmp_path: Path) -> None:
     assert (
         message == "`name` is already a field of `acme/dna.DNASequence` (from `iki/core.Sequence`)."
     )
-    assert result.problems[0].hint == "Choose another name, for example `lab_name`."
+    assert result.problems[0].hint == "Choose a different name beginning with `e8_acme_lab_`."
 
 
 def test_extension_fields_cant_clash_with_other_extensions(tmp_path: Path) -> None:
