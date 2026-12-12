@@ -16,6 +16,12 @@
 # to no team, and it archives; loading the samples again changes nothing; and owner-reset
 # gives a link that replaces the passkey.
 #
+# The move scenario (ADR 0380) boots three times: a personal Iki writes a postdoc's work and
+# starts a move, read-only; a second guest, the lab's Iki, trusts its key with the installer,
+# imports the move, applies it and checks the records, their history and where they're from;
+# then the personal guest again, from its own disk, ends the move with the lab's receipt and
+# is writable again. The host passes the move's folder between them.
+#
 # Two more guests install Iki on an institution's PostgreSQL, one per supported major (17
 # and 18), which runs here in a container with its own CA and the roles a DBA would make:
 # the restore test restores each point on the same major with the same roles; an upgrade
@@ -29,14 +35,15 @@
 # other pinned input comes from its upstream. Uses KVM when this host grants it, and
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
-#   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17 and
-#                                  external-18 (the default: all four)
+#   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
+#                                  external-18 and move (the default: all five; move isn't
+#                                  native, since it needs two machines)
 #   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 native=0
-scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18}
+scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 move}
 if [[ ${1:-} == --native && $# == 1 ]]; then
   if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
         ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
@@ -52,9 +59,12 @@ fi
 work=$(mktemp -d)
 mirror_pid=""
 database=""
+exchange_port=""
+exchange_pid=""
 cleanup() {
   if [[ -n "$mirror_pid" ]]; then kill "$mirror_pid" 2>/dev/null || true; fi
   if [[ -n "$database" ]]; then docker rm --force "$database" >/dev/null 2>&1 || true; fi
+  if [[ -n "$exchange_pid" ]]; then kill "$exchange_pid" 2>/dev/null || true; fi
   if (( native )); then
     sudo rm -rf -- "$work"
   else
@@ -175,13 +185,13 @@ SQL
 
 # Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
 user_data() {
-  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "$native" <<'PY'
+  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "$native" "${exchange_port:-0}" <<'PY'
 import base64
 import shutil
 import sys
 from pathlib import Path
 
-scenario, name, port, root, next_name, native = sys.argv[1:]
+scenario, name, port, root, next_name, native, exchange = sys.argv[1:]
 root_path = Path(root)
 files = {
     "installer.tar.gz": Path(f"{name}.tar.gz"),
@@ -190,7 +200,23 @@ files = {
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
     "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
 }
-if scenario.startswith("external-"):
+if scenario.startswith("move-"):
+    role = scenario.removeprefix("move-")
+    files = {
+        "mirror-ca.crt": Path("mirror-ca.crt"),
+        "installer_vm_move.py": root_path / "scripts/ci/installer_vm_move.py",
+        "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
+        "guest.sh": root_path / "scripts/ci/installer-vm-move.sh",
+    }
+    if role != "end":
+        files |= {
+            "installer.tar.gz": Path(f"{name}.tar.gz"),
+            "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
+        }
+    command = (
+        f"[bash, /var/tmp/iki-installer-drill/guest.sh, {role}, {name}, '{port}', '{exchange}']"
+    )
+elif scenario.startswith("external-"):
     files |= {
         "next.tar.gz": Path(f"{next_name}.tar.gz"),
         "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
@@ -283,9 +309,11 @@ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
   devices=(--device /dev/kvm)
 fi
 minutes=${IKI_INSTALLER_DRILL_MINUTES:-240}
+# A guest booted again keeps its disk (keep-disk): the move scenario's personal Iki.
 guest=(
-  bash -c 'rm -f guest.qcow2 seed.iso && cloud-localds seed.iso user-data meta-data &&
-    qemu-img create -f qcow2 -F qcow2 -b "$1" guest.qcow2 64G >/dev/null && shift &&
+  bash -c 'rm -f seed.iso && cloud-localds seed.iso user-data meta-data &&
+    if [[ -e keep-disk ]]; then rm -f keep-disk; else rm -f guest.qcow2 &&
+      qemu-img create -f qcow2 -F qcow2 -b "$1" guest.qcow2 64G >/dev/null; fi && shift &&
     exec "$@"' guest "$image"
   timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp 8 -m 12G
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng
@@ -317,8 +345,74 @@ boot() {
   [[ "$rc" -eq 0 ]] && grep -q '^IKI_INSTALLER_DRILL_RC=0' "$console"
 }
 
+# The move scenario: the host keeps what one guest hands the next, at 10.0.2.2.
+start_exchange() {
+  mkdir -p "$work/exchange"
+  exchange_port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -IB - "$work/exchange" "$exchange_port" 2> "$work/exchange.log" <<'PY' &
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+root = Path(sys.argv[1])
+
+
+class Exchange(BaseHTTPRequestHandler):
+    def _path(self) -> Path | None:
+        name = self.path.lstrip("/")
+        found = (root / name).resolve()
+        return found if found.is_relative_to(root.resolve()) and name else None
+
+    def do_PUT(self) -> None:
+        path = self._path()
+        if path is None:
+            self.send_error(400)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(201)
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        path = self._path()
+        if path is None or not path.is_file():
+            self.send_error(404)
+            return
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Exchange).serve_forever()
+PY
+  exchange_pid=$!
+}
+
+# move: the personal guest, the lab's guest, then the personal guest again from its disk.
+drill_move() {
+  start_exchange
+  boot move-source || return 1
+  mv guest.qcow2 personal.qcow2
+  boot move-target || return 1
+  mv personal.qcow2 guest.qcow2
+  touch keep-disk
+  boot move-end || return 1
+  kill "$exchange_pid" 2>/dev/null || true
+}
+
 status=0
 for scenario in $scenarios; do
+  if [[ "$scenario" == move ]]; then
+    if drill_move; then
+      echo "IKI_INSTALLER_DRILL_SCENARIO move passed"
+    else
+      echo "IKI_INSTALLER_DRILL_SCENARIO move FAILED"
+      status=1
+    fi
+    continue
+  fi
   case "$scenario" in
     server | personal) ;;
     external-17 | external-18) start_database "${scenario#external-}" ;;

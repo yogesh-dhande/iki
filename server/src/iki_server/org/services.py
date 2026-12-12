@@ -138,13 +138,19 @@ def set_active(user: User, active: bool, *, by: User) -> None:
     if user.is_placeholder:
         from iki_server.scim.tokens import scim_enabled
 
+        address = str(user.imported_identity.get("claimable_by") or "")
         becomes = (
-            "it becomes their account once your identity provider provisions someone with "
-            "that email address"
+            "it becomes their account once your identity provider provisions them"
             if scim_enabled()
-            else "they can sign in once someone with that email address does"
+            else "it becomes their account when they sign in through your identity provider"
+        ) + (
+            f" with {address}, verified, or the ID their identity provider gave them there"
+            if address
+            else " with the ID their identity provider gave them there: nobody verified "
+            "their address"
         )
-        raise Refused(f"{user.email} stands for someone from {user.imported_from}: {becomes}.")
+        who = user.name or str(user.imported_identity.get("email") or user.email)
+        raise Refused(f"{who} stands for someone from {user.imported_from}: {becomes}.")
     with transaction.atomic():
         if not active:
             if user.pk == by.pk:

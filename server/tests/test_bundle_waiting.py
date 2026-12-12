@@ -13,6 +13,7 @@ And a new project that has only its setup so far moves too.
 
 import contextlib
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +25,7 @@ from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from org_world import World
 from test_bundle_amounts import technician
-from test_bundle_imports import _UndoError, applied, upload, world
+from test_bundle_imports import _UndoError, applied, same_people, upload, world
 from test_bundle_notebook_work import drew, elisa_entry, stock, work_of
 from test_bundle_notebooks import lab
 from test_bundle_storage import box_12, ledger, put
@@ -32,7 +33,7 @@ from test_bundle_storage import box_12, ledger, put
 from iki_server.accounts.models import User
 from iki_server.amounts.models import Movement
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export, members, moves, reading
 from iki_server.bundles.models import BundleImport, WaitingRow
 from iki_server.entities import requests, services
 from iki_server.entities.models import Entity, NotebookStepWork, ProjectLink, Request
@@ -44,6 +45,13 @@ from iki_server.storage import services as storage
 from iki_server.storage.models import Place
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["lab", "world"]
 
 WHY = "Moving to the institute's Iki"
@@ -100,7 +108,11 @@ class Bench:
     work: list[dict[str, Any]]
 
 
-def coating_draw(world: World, tmp_path: Path) -> Bench:
+#: What a test checks of two projects while they're still where they were made.
+Check = Callable[[Project, Project], None]
+
+
+def coating_draw(world: World, tmp_path: Path, check: Check | None = None) -> Bench:
     """The ELISA entry is the lab's (the world's project); the capture antibody is the reagent
     inventory's. The scientist draws 24 µL of it for the coating step. Both projects are
     exported whole and everything is undone, as if it was all at Lab A."""
@@ -114,6 +126,8 @@ def coating_draw(world: World, tmp_path: Path) -> Bench:
         antibody = stock(world, "Anti-human IL-6 capture antibody, lot 4471", inventory)
         drew(world, entry, coat, antibody, 24)
         out.update(entry=entry.pk, antibody=antibody.pk, work=work_of(entry.pk))
+        if check is not None:
+            check(world.project, inventory)
         out["elisa"] = whole(world.project, tmp_path / "elisa.tar.gz", world.users["admin"])
         out["inventory"] = whole(inventory, tmp_path / "inventory.tar.gz", world.users["admin"])
         raise _UndoError
@@ -235,7 +249,7 @@ class Sent:
     firing: dict[str, Any]
 
 
-def ranked_request_sent(world: World, tmp_path: Path) -> Sent:
+def ranked_request_sent(world: World, tmp_path: Path, check: Check | None = None) -> Sent:
     """The PK lab sends the core a ranked request for one plasma tube. The core's arrival
     trigger fired for it and skipped, the ranker having no rank for the lab yet, and the
     core's Admin turned it off to rank by hand. Both projects are exported whole."""
@@ -286,6 +300,8 @@ def ranked_request_sent(world: World, tmp_path: Path) -> Sent:
             if k != "trigger_id"
         }
         out["request"] = asked.pk
+        if check is not None:
+            check(lab, core)
         out["lab"] = whole(lab, tmp_path / "lab.tar.gz", admin)
         out["core"] = whole(core, tmp_path / "core.tar.gz", admin)
         raise _UndoError
@@ -324,13 +340,59 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
     assert imported_event()["waiting"]["completed"] >= 2
 
 
+def joined(one: Project, other: Project) -> dict[str, Any]:
+    """What a move of the two (ADR 0380) makes of the rows joining them: the other project
+    each one's members join it to, and the groups they're applied in."""
+    moving = {one.pk, other.pk}
+    joins = {p: moves._joins(p, moving) for p in (one, other)}
+    return {
+        "joins": {p.pk: found for p, found in joins.items()},
+        "order": moves.order_of({p.pk: found for p, found in joins.items()}, {}),
+    }
+
+
+@pytest.mark.usefixtures("lab")
+def test_a_move_applies_a_draws_two_projects_together(world: World, tmp_path: Path) -> None:
+    """The draw is both projects' row: in a move they're applied together, and it's written
+    with both its ends, never left waiting."""
+    seen: dict[str, Any] = {}
+
+    def check(lab: Project, inventory: Project) -> None:
+        seen.update(joined(lab, inventory), lab=lab.pk, inventory=inventory.pk)
+
+    coating_draw(world, tmp_path, check)
+    assert seen["joins"] == {seen["lab"]: {seen["inventory"]}, seen["inventory"]: {seen["lab"]}}
+    assert [set(group) for group in seen["order"]] == [{seen["lab"], seen["inventory"]}]
+
+
+def test_a_move_applies_a_lab_and_the_core_it_asks_together(world: World, tmp_path: Path) -> None:
+    """The request and the core's intake join the lab and the core both ways; the core's
+    trigger fired about the lab's request. One group, applied in one transaction."""
+    seen: dict[str, Any] = {}
+
+    def check(lab: Project, core: Project) -> None:
+        seen.update(joined(lab, core), lab=lab.pk, core=core.pk)
+        firings = next(m for m in members.registered() if m.name == "triggers").joins
+        assert firings is not None
+        seen["firings"] = set(firings(core))
+
+    ranked_request_sent(world, tmp_path, check)
+    assert seen["joins"] == {seen["lab"]: {seen["core"]}, seen["core"]: {seen["lab"]}}
+    assert seen["firings"] == {seen["lab"]}
+    assert [set(group) for group in seen["order"]] == [{seen["lab"], seen["core"]}]
+
+
 # --- Tubes in a core's freezer box --------------------------------------------------------------
 
 
 def told(entity: Any) -> list[dict[str, Any]]:
     """A tube's storage ledger, with whoever did each by their email: a person's account here
-    is the one the import mapped them to."""
-    emails = dict(User.objects.values_list("pk", "email"))
+    is the one the import mapped them to, and a placeholder's address is theirs at the
+    source (ADR 0382)."""
+    emails = {
+        pk: (identity or {}).get("email") or email
+        for pk, email, identity in User.objects.values_list("pk", "email", "imported_identity")
+    }
     return [{**e, "user_id": emails.get(e["user_id"])} for e in ledger(entity)]
 
 

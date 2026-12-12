@@ -3289,7 +3289,7 @@
             "title": "Bundle Import"
           },
           "deployment": {
-            "description": "The trusted deployment the bundle was from.",
+            "description": "The deployment the bundle was from, as people know it (ADR 0380).",
             "title": "Deployment",
             "type": "string"
           },
@@ -17666,6 +17666,12 @@
             "title": "Files",
             "type": "integer"
           },
+          "mapped": {
+            "default": 0,
+            "description": "People the reviewed email mapping says who they are.",
+            "title": "Mapped",
+            "type": "integer"
+          },
           "new": {
             "title": "New",
             "type": "integer"
@@ -17675,7 +17681,7 @@
             "type": "integer"
           },
           "placeholders": {
-            "description": "People nobody here matches by email.",
+            "description": "People nobody here is: a placeholder is made for each (ADR 0382).",
             "title": "Placeholders",
             "type": "integer"
           },
@@ -17710,6 +17716,12 @@
           "skip": {
             "description": "Here already: nothing changes.",
             "title": "Skip",
+            "type": "integer"
+          },
+          "suggested": {
+            "default": 0,
+            "description": "People someone here has the address of, whom no rule matched: the admin confirms it's them by naming them in the mapping.",
+            "title": "Suggested",
             "type": "integer"
           },
           "update": {
@@ -17994,460 +18006,34 @@
             "title": "Id",
             "type": "string"
           },
-          "name": {
-            "description": "The archive's file name, as uploaded.",
-            "title": "Name",
-            "type": "string"
-          },
-          "plan": {
+          "move": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ImportPlan"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be)."
-          },
-          "planned_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Revision of the published plan. Pass this value unchanged when applying it.",
-            "title": "Planned At"
-          },
-          "project": {
-            "format": "uuid",
-            "title": "Project",
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why they applied it.",
-            "title": "Reason",
-            "type": "string"
-          },
-          "requested_by": {
-            "$ref": "#/components/schemas/PersonRef"
-          },
-          "sha256": {
-            "title": "Sha256",
-            "type": "string"
-          },
-          "size": {
-            "title": "Size",
-            "type": "integer"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ImportSource"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where it's from, once it's been read."
-          },
-          "state": {
-            "enum": [
-              "uploading",
-              "scanning",
-              "quarantined",
-              "not_scanned",
-              "planning",
-              "planned",
-              "refused",
-              "applying",
-              "applied",
-              "failed",
-              "discarded"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "trusted_as": {
-            "description": "The trusted deployment its signature is from.",
-            "title": "Trusted As",
-            "type": "string"
-          },
-          "upload": {
-            "description": "Its archive's upload.",
-            "format": "uuid",
-            "title": "Upload",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "project",
-          "state",
-          "error",
-          "requested_by",
-          "name",
-          "sha256",
-          "size",
-          "upload",
-          "source",
-          "trusted_as",
-          "plan",
-          "created_at",
-          "planned_at",
-          "applied_by",
-          "reason",
-          "applied_at"
-        ],
-        "title": "ImportOut",
-        "type": "object"
-      },
-      "ImportOutside": {
-        "properties": {
-          "count": {
-            "description": "The records, files and runs it refers to that aren't in it (ADR 0378).",
-            "title": "Count",
-            "type": "integer"
-          },
-          "first": {
-            "description": "The first 200.",
-            "items": {
-              "$ref": "#/components/schemas/OutsideRef"
-            },
-            "title": "First",
-            "type": "array"
-          },
-          "here": {
-            "description": "How many of them are here.",
-            "title": "Here",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "count",
-          "here",
-          "first"
-        ],
-        "title": "ImportOutside",
-        "type": "object"
-      },
-      "ImportPersonOut": {
-        "properties": {
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "id": {
-            "description": "Their ID where the bundle is from.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "person",
-              "service"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "placeholder": {
-            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until someone with their email does.",
-            "title": "Placeholder",
-            "type": "boolean"
-          },
-          "user": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PersonRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who they are here: someone matched by email, or, once it's applied, their placeholder."
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "name",
-          "email",
-          "user",
-          "placeholder"
-        ],
-        "title": "ImportPersonOut",
-        "type": "object"
-      },
-      "ImportPlan": {
-        "properties": {
-          "applicable": {
-            "description": "Whether it can be applied as planned.",
-            "title": "Applicable",
-            "type": "boolean"
-          },
-          "completes": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ImportCompletes"
-              }
-            ]
-          },
-          "counts": {
-            "$ref": "#/components/schemas/ImportCounts"
-          },
-          "files": {
-            "$ref": "#/components/schemas/ImportFiles"
-          },
-          "not_carried": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "description": "For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.",
-            "title": "Not Carried",
-            "type": "object"
-          },
-          "outside": {
-            "$ref": "#/components/schemas/ImportOutside"
-          },
-          "problems": {
-            "description": "What keeps it from being applied.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Problems",
-            "type": "array"
-          },
-          "sections": {
-            "additionalProperties": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "description": "What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.",
-            "title": "Sections",
-            "type": "object"
-          },
-          "signing_keys": {
-            "description": "The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.",
-            "items": {
-              "$ref": "#/components/schemas/ImportSigningKey"
-            },
-            "title": "Signing Keys",
-            "type": "array"
-          },
-          "types": {
-            "items": {
-              "$ref": "#/components/schemas/ImportType"
-            },
-            "title": "Types",
-            "type": "array"
-          },
-          "waiting": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ImportWaiting"
-              }
-            ]
-          }
-        },
-        "required": [
-          "counts",
-          "types",
-          "files",
-          "outside",
-          "signing_keys",
-          "problems",
-          "applicable"
-        ],
-        "title": "ImportPlan",
-        "type": "object"
-      },
-      "ImportRunRef": {
-        "properties": {
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "progress": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Progress"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid",
-          "status",
-          "progress",
-          "message"
-        ],
-        "title": "ImportRunRef",
-        "type": "object"
-      },
-      "ImportSigningKey": {
-        "properties": {
-          "deployment": {
-            "description": "The deployment it signs for, as the bundle says.",
-            "title": "Deployment",
-            "type": "string"
-          },
-          "key": {
-            "description": "The Ed25519 public key, as signatures name it.",
-            "title": "Key",
-            "type": "string"
-          },
-          "source": {
-            "description": "Whether that's the deployment the bundle is from; otherwise one it vouches for.",
-            "title": "Source",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "key",
-          "deployment",
-          "source"
-        ],
-        "title": "ImportSigningKey",
-        "type": "object"
-      },
-      "ImportSource": {
-        "properties": {
-          "deployment": {
-            "description": "The deployment it's from, as its signature says.",
-            "title": "Deployment",
-            "type": "string"
-          },
-          "exported_at": {
-            "format": "date-time",
-            "title": "Exported At",
-            "type": "string"
-          },
-          "exported_by": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Their name and email address.",
-            "title": "Exported By",
-            "type": "object"
-          },
-          "iki": {
-            "description": "The Iki release that made it.",
-            "title": "Iki",
-            "type": "string"
-          },
-          "project": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Its id, team, name and slug there.",
-            "title": "Project",
-            "type": "object"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "selection": {
-            "title": "Selection",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "deployment",
-          "url",
-          "iki",
-          "exported_at",
-          "exported_by",
-          "reason",
-          "project",
-          "selection"
-        ],
-        "title": "ImportSource",
-        "type": "object"
-      },
-      "ImportStartedOut": {
-        "properties": {
-          "applied_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Applied At"
-          },
-          "applied_by": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PersonRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who confirmed applying it."
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "error": {
-            "description": "Why it was refused or failed, if it was.",
-            "title": "Error",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
+            "description": "The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.",
+            "title": "Move"
           },
           "name": {
             "description": "The archive's file name, as uploaded.",
             "title": "Name",
             "type": "string"
           },
-          "parts": {
-            "description": "Every part of the archive, with where to send it.",
-            "items": {
-              "$ref": "#/components/schemas/PartOut"
-            },
-            "title": "Parts",
-            "type": "array"
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one."
           },
           "plan": {
             "anyOf": [
@@ -18552,6 +18138,589 @@
           "applied_by",
           "reason",
           "applied_at",
+          "people_mapping",
+          "move"
+        ],
+        "title": "ImportOut",
+        "type": "object"
+      },
+      "ImportOutside": {
+        "properties": {
+          "arriving": {
+            "default": 0,
+            "description": "How many of them arrive with the move it's part of.",
+            "title": "Arriving",
+            "type": "integer"
+          },
+          "count": {
+            "description": "The records, files and runs it refers to that aren't in it (ADR 0378).",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "The first 200.",
+            "items": {
+              "$ref": "#/components/schemas/OutsideRef"
+            },
+            "title": "First",
+            "type": "array"
+          },
+          "here": {
+            "description": "How many of them are here.",
+            "title": "Here",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "here",
+          "first"
+        ],
+        "title": "ImportOutside",
+        "type": "object"
+      },
+      "ImportPersonOut": {
+        "properties": {
+          "claimable_by": {
+            "description": "For a placeholder: the address whose verified owner takes it over when they first sign in or are provisioned. Empty: only their ID at their provider does.",
+            "title": "Claimable By",
+            "type": "string"
+          },
+          "email": {
+            "description": "Their address where the bundle is from.",
+            "title": "Email",
+            "type": "string"
+          },
+          "email_typed": {
+            "description": "Their address was typed on a personal install, and nobody verified it.",
+            "title": "Email Typed",
+            "type": "boolean"
+          },
+          "email_verified": {
+            "description": "Whether the identity provider where they're from verified their address.",
+            "title": "Email Verified",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Their ID where the bundle is from.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "service"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "here",
+                  "imported",
+                  "external_id",
+                  "user_name",
+                  "email",
+                  "address",
+                  "mapping"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.",
+            "title": "Matched By"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "placeholder": {
+            "description": "Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).",
+            "title": "Placeholder",
+            "type": "boolean"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Someone here with their address, whom no rule matched: name them in the mapping if it's them."
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who they are here, or, once it's applied, their placeholder."
+          },
+          "why": {
+            "description": "Why, in words.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "email",
+          "email_verified",
+          "email_typed",
+          "user",
+          "placeholder",
+          "matched_by",
+          "why",
+          "suggested",
+          "claimable_by"
+        ],
+        "title": "ImportPersonOut",
+        "type": "object"
+      },
+      "ImportPlan": {
+        "properties": {
+          "applicable": {
+            "description": "Whether it can be applied as planned.",
+            "title": "Applicable",
+            "type": "boolean"
+          },
+          "completes": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportCompletes"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCounts"
+          },
+          "files": {
+            "$ref": "#/components/schemas/ImportFiles"
+          },
+          "not_carried": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.",
+            "title": "Not Carried",
+            "type": "object"
+          },
+          "outside": {
+            "$ref": "#/components/schemas/ImportOutside"
+          },
+          "problems": {
+            "description": "What keeps it from being applied.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "sections": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.",
+            "title": "Sections",
+            "type": "object"
+          },
+          "signing_keys": {
+            "description": "The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.",
+            "items": {
+              "$ref": "#/components/schemas/ImportSigningKey"
+            },
+            "title": "Signing Keys",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/ImportType"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "waiting": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportWaiting"
+              }
+            ]
+          },
+          "warnings": {
+            "description": "What to know before applying it, which doesn't keep it from being applied.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "types",
+          "files",
+          "outside",
+          "signing_keys",
+          "problems",
+          "applicable"
+        ],
+        "title": "ImportPlan",
+        "type": "object"
+      },
+      "ImportRunRef": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "status",
+          "progress",
+          "message"
+        ],
+        "title": "ImportRunRef",
+        "type": "object"
+      },
+      "ImportSigningKey": {
+        "properties": {
+          "deployment": {
+            "description": "The deployment it signs for, as the bundle says.",
+            "title": "Deployment",
+            "type": "string"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That deployment's ID, when the bundle gives it (ADR 0380).",
+            "title": "Deployment Id"
+          },
+          "key": {
+            "description": "The Ed25519 public key, as signatures name it.",
+            "title": "Key",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether that's the deployment the bundle is from; otherwise one it vouches for.",
+            "title": "Source",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "deployment",
+          "source"
+        ],
+        "title": "ImportSigningKey",
+        "type": "object"
+      },
+      "ImportSource": {
+        "properties": {
+          "deployment": {
+            "description": "The environment's name of the deployment it's from, as its signature says. Others may share it: deployment_id tells them apart.",
+            "title": "Deployment",
+            "type": "string"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ID of the deployment it's from, the same across its upgrades and restores (ADR 0380). None for a bundle from a release before it.",
+            "title": "Deployment Id"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "exported_by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Their name and email address.",
+            "title": "Exported By",
+            "type": "object"
+          },
+          "iki": {
+            "description": "The Iki release that made it.",
+            "title": "Iki",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "description": "The deployment as people know it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "project": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its id, team, name and slug there.",
+            "title": "Project",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "selection": {
+            "title": "Selection",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment",
+          "url",
+          "iki",
+          "exported_at",
+          "exported_by",
+          "reason",
+          "project",
+          "selection"
+        ],
+        "title": "ImportSource",
+        "type": "object"
+      },
+      "ImportStartedOut": {
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "applied_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who confirmed applying it."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it was refused or failed, if it was.",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "move": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.",
+            "title": "Move"
+          },
+          "name": {
+            "description": "The archive's file name, as uploaded.",
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Every part of the archive, with where to send it.",
+            "items": {
+              "$ref": "#/components/schemas/PartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one."
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be)."
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revision of the published plan. Pass this value unchanged when applying it.",
+            "title": "Planned At"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why they applied it.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it's from, once it's been read."
+          },
+          "state": {
+            "enum": [
+              "uploading",
+              "scanning",
+              "quarantined",
+              "not_scanned",
+              "planning",
+              "planned",
+              "refused",
+              "applying",
+              "applied",
+              "failed",
+              "discarded"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trusted_as": {
+            "description": "The trusted deployment its signature is from.",
+            "title": "Trusted As",
+            "type": "string"
+          },
+          "upload": {
+            "description": "Its archive's upload.",
+            "format": "uuid",
+            "title": "Upload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "state",
+          "error",
+          "requested_by",
+          "name",
+          "sha256",
+          "size",
+          "upload",
+          "source",
+          "trusted_as",
+          "plan",
+          "created_at",
+          "planned_at",
+          "applied_by",
+          "reason",
+          "applied_at",
+          "people_mapping",
+          "move",
           "parts"
         ],
         "title": "ImportStartedOut",
@@ -21573,6 +21742,32 @@
         "title": "ManagedAssignmentFilters",
         "type": "object"
       },
+      "MappingEntry": {
+        "properties": {
+          "line": {
+            "description": "Its line in the CSV, from 1 for the header.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "source": {
+            "description": "An email address or a person's ID, as the bundle has it.",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "description": "Their email address here.",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "source",
+          "target"
+        ],
+        "title": "MappingEntry",
+        "type": "object"
+      },
       "MappingFilters": {
         "properties": {
           "cursor": {
@@ -21831,7 +22026,7 @@
             "description": "For a token an agent got by acting for you (ADR 0073), your delegation to it. Null otherwise."
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -21841,7 +22036,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -21992,6 +22187,427 @@
         "title": "MetricOut",
         "type": "object"
       },
+      "MoveAbandonIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MoveAbandonIn",
+        "type": "object"
+      },
+      "MoveApplyIn": {
+        "properties": {
+          "plan": {
+            "description": "The move's plan, as you reviewed it.",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Plan",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan",
+          "reason"
+        ],
+        "title": "MoveApplyIn",
+        "type": "object"
+      },
+      "MoveEndIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "description": "The receipt the deployment it moved to gives once every project is applied (GET /move-imports/{id}/receipt there).",
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "required": [
+          "reason",
+          "receipt"
+        ],
+        "title": "MoveEndIn",
+        "type": "object"
+      },
+      "MoveImportIn": {
+        "properties": {
+          "manifest": {
+            "description": "move.json, as signed.",
+            "maxLength": 16777216,
+            "title": "Manifest",
+            "type": "string"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "New names for its projects here, by their slug there: for a name the team has already.",
+            "title": "Names",
+            "type": "object"
+          },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping (ADR 0382) of the source's people to people here: one for all its projects, which each project's import has."
+          },
+          "signature": {
+            "description": "move.json.sig, in base64.",
+            "maxLength": 200,
+            "title": "Signature",
+            "type": "string"
+          },
+          "team": {
+            "description": "The team its new projects are made in.",
+            "format": "uuid",
+            "title": "Team",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest",
+          "signature",
+          "team"
+        ],
+        "title": "MoveImportIn",
+        "type": "object"
+      },
+      "MoveImportOut": {
+        "properties": {
+          "applied_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "The move's ID, the same where it's from.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping of its people, one for all its projects, if it has one."
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.",
+            "title": "Plan"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/MoveImportProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MoveSource"
+          },
+          "state": {
+            "enum": [
+              "importing",
+              "review",
+              "applying",
+              "complete",
+              "stopped",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "team": {
+            "$ref": "#/components/schemas/MovingProject"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "source",
+          "team",
+          "requested_by",
+          "people_mapping",
+          "plan",
+          "projects",
+          "applied_by",
+          "reason",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "MoveImportOut",
+        "type": "object"
+      },
+      "MoveImportProjectOut": {
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its import: read its plan, people and entities there (/imports/{id})."
+          },
+          "depends_on": {
+            "description": "The move's projects it refers to, by their IDs there.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "group": {
+            "description": "Projects of one group are applied together.",
+            "title": "Group",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Its name where it's from.",
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/MovingProject",
+            "description": "The project here it goes into."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source_project": {
+            "description": "Its ID where it's from.",
+            "format": "uuid",
+            "title": "Source Project",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it stopped, or what it waits for.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_project",
+          "name",
+          "slug",
+          "group",
+          "depends_on",
+          "project",
+          "state",
+          "why",
+          "applied_at",
+          "bundle_import"
+        ],
+        "title": "MoveImportProjectOut",
+        "type": "object"
+      },
+      "MoveImportStartedOut": {
+        "properties": {
+          "applied_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "The move's ID, the same where it's from.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "people_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeopleMappingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reviewed email mapping of its people, one for all its projects, if it has one."
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.",
+            "title": "Plan"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/MoveImportProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MoveSource"
+          },
+          "state": {
+            "enum": [
+              "importing",
+              "review",
+              "applying",
+              "complete",
+              "stopped",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "team": {
+            "$ref": "#/components/schemas/MovingProject"
+          },
+          "uploads": {
+            "description": "The archives to send, each in parts, as an upload's; then complete each import (POST /imports/{id}/complete).",
+            "items": {
+              "$ref": "#/components/schemas/MoveUploadOut"
+            },
+            "title": "Uploads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "source",
+          "team",
+          "requested_by",
+          "people_mapping",
+          "plan",
+          "projects",
+          "applied_by",
+          "reason",
+          "created_at",
+          "completed_at",
+          "uploads"
+        ],
+        "title": "MoveImportStartedOut",
+        "type": "object"
+      },
       "MoveIn": {
         "properties": {
           "reason": {
@@ -22075,6 +22691,72 @@
         "title": "MoveItemIn",
         "type": "object"
       },
+      "MoveSource": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deployment": {
+            "description": "Its environment's name, which others may share.",
+            "title": "Deployment",
+            "type": "string"
+          },
+          "deployment_id": {
+            "format": "uuid",
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "The deployment as people know it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "started_by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Started By",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "deployment",
+          "label",
+          "url",
+          "started_by",
+          "reason",
+          "created_at"
+        ],
+        "title": "MoveSource",
+        "type": "object"
+      },
+      "MoveStartIn": {
+        "properties": {
+          "reason": {
+            "description": "Why the work moves: the move, its bundles and the audit log keep it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MoveStartIn",
+        "type": "object"
+      },
       "MoveUnregisteredIn": {
         "additionalProperties": false,
         "properties": {
@@ -22095,6 +22777,51 @@
           "line_id"
         ],
         "title": "MoveUnregisteredIn",
+        "type": "object"
+      },
+      "MoveUploadOut": {
+        "properties": {
+          "bundle_import": {
+            "description": "The import whose archive is to be sent.",
+            "format": "uuid",
+            "title": "Bundle Import",
+            "type": "string"
+          },
+          "file": {
+            "description": "The archive's file name, as the manifest gives it.",
+            "title": "File",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "source_project": {
+            "format": "uuid",
+            "title": "Source Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bundle_import",
+          "source_project",
+          "file",
+          "sha256",
+          "size",
+          "parts"
+        ],
+        "title": "MoveUploadOut",
         "type": "object"
       },
       "MovedOut": {
@@ -22779,6 +23506,30 @@
           "detail",
           "moves"
         ],
+        "type": "object"
+      },
+      "MovingProject": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "title": "MovingProject",
         "type": "object"
       },
       "MySigningOut": {
@@ -28925,6 +29676,156 @@
         "title": "OriginOut",
         "type": "object"
       },
+      "OutgoingMoveOut": {
+        "properties": {
+          "error": {
+            "description": "Why a bundle couldn't be written, if one couldn't.",
+            "title": "Error",
+            "type": "string"
+          },
+          "finish_reason": {
+            "title": "Finish Reason",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "finished_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who ended or abandoned it."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/OutgoingProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "read_only_reason": {
+            "description": "What read-only mode says while the move is under way.",
+            "title": "Read Only Reason",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "description": "What the other deployment reported it applied, when the move ended.",
+            "title": "Receipt",
+            "type": "object"
+          },
+          "sealed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When every bundle was written and the manifest signed.",
+            "title": "Sealed At"
+          },
+          "skipped": {
+            "description": "Projects that stay here: samples.",
+            "items": {
+              "$ref": "#/components/schemas/SkippedProject"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "started_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "state": {
+            "enum": [
+              "exporting",
+              "ready",
+              "failed",
+              "ended",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "reason",
+          "read_only_reason",
+          "error",
+          "started_by",
+          "started_at",
+          "sealed_at",
+          "projects",
+          "skipped",
+          "finished_by",
+          "finished_at",
+          "finish_reason",
+          "receipt"
+        ],
+        "title": "OutgoingMoveOut",
+        "type": "object"
+      },
+      "OutgoingProjectOut": {
+        "properties": {
+          "export": {
+            "$ref": "#/components/schemas/ExportOut",
+            "description": "Its whole-project bundle (ADR 0378)."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "export"
+        ],
+        "title": "OutgoingProjectOut",
+        "type": "object"
+      },
       "OutputErrorOut": {
         "properties": {
           "detail": {
@@ -29192,6 +30093,12 @@
       },
       "OutsideRef": {
         "properties": {
+          "arriving": {
+            "default": false,
+            "description": "For a move's project: whether it's one of the move's other projects' records, which arrive with the move (ADR 0380).",
+            "title": "Arriving",
+            "type": "boolean"
+          },
           "here": {
             "description": "Whether a record, file or run with its ID is here.",
             "title": "Here",
@@ -30786,6 +31693,35 @@
         "title": "Page[MakingOut]",
         "type": "object"
       },
+      "Page_MoveImportOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MoveImportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[MoveImportOut]",
+        "type": "object"
+      },
       "Page_NameableOut_": {
         "properties": {
           "items": {
@@ -31393,6 +32329,35 @@
           "next_cursor"
         ],
         "title": "Page[OriginOut]",
+        "type": "object"
+      },
+      "Page_OutgoingMoveOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutgoingMoveOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[OutgoingMoveOut]",
         "type": "object"
       },
       "Page_OutsideApiOut_": {
@@ -33572,6 +34537,63 @@
           }
         },
         "title": "PartsIn",
+        "type": "object"
+      },
+      "PeopleMappingIn": {
+        "properties": {
+          "csv": {
+            "description": "The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.",
+            "maxLength": 1000000,
+            "title": "Csv",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "The file's name, to show with it.",
+            "maxLength": 255,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "csv"
+        ],
+        "title": "PeopleMappingIn",
+        "type": "object"
+      },
+      "PeopleMappingOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who gave it.",
+            "format": "uuid",
+            "title": "By",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MappingEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "description": "The file's name, as uploaded.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "by",
+          "at",
+          "entries"
+        ],
+        "title": "PeopleMappingOut",
         "type": "object"
       },
       "PeriodParams": {
@@ -48524,7 +49546,7 @@
             "type": "string"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -48534,7 +49556,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -51035,6 +52057,26 @@
         "title": "SignedChangeOut",
         "type": "object"
       },
+      "SignedManifestOut": {
+        "properties": {
+          "manifest": {
+            "description": "move.json, as signed.",
+            "title": "Manifest",
+            "type": "string"
+          },
+          "signature": {
+            "description": "Its Ed25519 signature, in base64: move.json.sig.",
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest",
+          "signature"
+        ],
+        "title": "SignedManifestOut",
+        "type": "object"
+      },
       "SignedOnOut": {
         "description": "Records a signature was given on (ADR 0333), as it names them.",
         "properties": {
@@ -51396,6 +52438,31 @@
           "why"
         ],
         "title": "SkippedOut",
+        "type": "object"
+      },
+      "SkippedProject": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "why": {
+            "const": "sample",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "why"
+        ],
+        "title": "SkippedProject",
         "type": "object"
       },
       "SlotOut": {
@@ -57143,7 +58210,7 @@
             "type": "boolean"
           },
           "email": {
-            "description": "For service accounts, an address that receives no mail.",
+            "description": "For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).",
             "title": "Email",
             "type": "string"
           },
@@ -57153,7 +58220,7 @@
             "type": "string"
           },
           "imported_from": {
-            "description": "A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).",
+            "description": "A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).",
             "title": "Imported From",
             "type": "string"
           },
@@ -85830,7 +86897,7 @@
     },
     "/api/v1/imports/{import_id}/people": {
       "get": {
-        "description": "Matched by email to someone here, or a placeholder who can't sign in.",
+        "description": "Each matched to someone here by what their identity provider vouched for, or by the\nreviewed email mapping, or else a placeholder who can't sign in (ADR 0382).",
         "operationId": "iki_server_api_bundles_import_people",
         "parameters": [
           {
@@ -85985,6 +87052,274 @@
           }
         ],
         "summary": "Who the bundle's people are here",
+        "tags": [
+          "bundles"
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/people-mapping": {
+      "delete": {
+        "description": "Plans it again without one (202).",
+        "operationId": "iki_server_api_bundles_remove_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Take away an import's email mapping",
+        "tags": [
+          "bundles"
+        ]
+      },
+      "put": {
+        "description": "Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and\nplans it again (202): the new plan has a new ``planned_at``. Each line maps one of the\nbundle's people to an account here, or names the address that takes over their\nplaceholder; the plan says what each line does, and what keeps it from being applied.",
+        "operationId": "iki_server_api_bundles_set_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Say who an import's people are here",
         "tags": [
           "bundles"
         ]
@@ -89516,6 +90851,1899 @@
         "summary": "What's assigned to you",
         "tags": [
           "work"
+        ]
+      }
+    },
+    "/api/v1/move-imports": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "iki_server_api_moves_list_move_imports",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MoveImportOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Moves from other deployments",
+        "tags": [
+          "moves"
+        ]
+      },
+      "post": {
+        "description": "Checks the manifest's signature with the key this deployment trusts for where it's\nfrom (IKI_BUNDLE_TRUSTED_KEYS), makes a project for each of its projects in the team (or\nfinds the one an earlier import of it went into), and starts an import of each bundle\n(201). Send each archive's parts, then complete each import: each is planned. Importing\nthe same manifest again resumes it (200). Needs an Org Admin, a member of the team, and a\ntoken's admin scope.",
+        "operationId": "iki_server_api_moves_import_move",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportStartedOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportStartedOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Import a move from another deployment",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}": {
+      "get": {
+        "description": "Where each of its projects stands, with its import and plan.",
+        "operationId": "iki_server_api_moves_get_move_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A move here",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/abandon": {
+      "post": {
+        "description": "Discards the imports of its projects not applied. What's applied stays, as the record\nof it.",
+        "operationId": "iki_server_api_moves_abandon_move_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveAbandonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Stop importing a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/apply": {
+      "post": {
+        "description": "Applies its projects' plans as reviewed, in the manifest's order, each all or\nnothing, and a group of projects that refer to each other together (202). One that\nstops stops what needs it, not the rest. If a plan changed since the review, nothing is\napplied (409, ``stale_plan``).",
+        "operationId": "iki_server_api_moves_apply_move_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Apply a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/people-mapping": {
+      "delete": {
+        "description": "Plans each project's import not applied yet again without one (202).",
+        "operationId": "iki_server_api_moves_remove_move_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Take away a move's email mapping",
+        "tags": [
+          "moves"
+        ]
+      },
+      "put": {
+        "description": "Gives the move a reviewed email mapping (ADR 0382), replacing any it had: one for all\nits projects. Each project's import not applied yet is planned again with it (202), so\nthe move's ``plan`` changes: review the plans again before applying them.",
+        "operationId": "iki_server_api_moves_set_move_people_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Say who a move's people are here",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/receipt": {
+      "get": {
+        "description": "For the deployment it's from to end the move with, once every project is applied.",
+        "operationId": "iki_server_api_moves_move_receipt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "What this deployment applied of a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/move-imports/{move_id}/retry": {
+      "post": {
+        "description": "Plans again each project not applied; one whose archive didn't arrive, or was refused,\ngets a new import, whose archive is to be sent again. What's applied stays.",
+        "operationId": "iki_server_api_moves_retry_move_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveImportStartedOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Plan a move's projects again",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/moves": {
+      "get": {
+        "description": "Newest first.",
+        "operationId": "iki_server_api_moves_list_moves",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_OutgoingMoveOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "This deployment's moves",
+        "tags": [
+          "moves"
+        ]
+      },
+      "post": {
+        "description": "Puts this deployment in read-only mode, naming the move, and writes a whole-project\nbundle of each project but samples in the background (202). Once they're all written,\nthe move's manifest is signed: read the move until it's ready. Needs an Org Admin who\nis the Admin of every project, and a token's admin scope.",
+        "operationId": "iki_server_api_moves_start_move",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutgoingMoveOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Start moving this deployment",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/moves/{move_id}": {
+      "get": {
+        "operationId": "iki_server_api_moves_get_move",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutgoingMoveOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A move from here",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/moves/{move_id}/abandon": {
+      "post": {
+        "description": "This deployment leaves read-only mode and keeps its work. Allowed while it's\nread-only, which is how that ends.",
+        "operationId": "iki_server_api_moves_abandon_move",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveAbandonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutgoingMoveOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Abandon a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/moves/{move_id}/end": {
+      "post": {
+        "description": "Once the deployment it moved to applied every project, as its receipt says: this one\nleaves read-only mode. Allowed while it's read-only, which is how that ends.",
+        "operationId": "iki_server_api_moves_end_move",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveEndIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutgoingMoveOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "End a move",
+        "tags": [
+          "moves"
+        ]
+      }
+    },
+    "/api/v1/moves/{move_id}/manifest": {
+      "get": {
+        "description": "move.json and its signature, once every bundle is written: they go with the bundles\nto the deployment the work moves to.",
+        "operationId": "iki_server_api_moves_move_manifest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "move_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Move Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedManifestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A move's signed manifest",
+        "tags": [
+          "moves"
         ]
       }
     },
