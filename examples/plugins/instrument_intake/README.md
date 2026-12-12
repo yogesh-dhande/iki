@@ -41,7 +41,8 @@ The import refuses a file that isn't a results export. It also refuses an
 export with a well outside A1 to P24, two results for one well and target, or a
 number it can't read, and names the line. It never shortens a value to fit a
 field. Before reading, the import checks that the file's SHA-256 matches the one
-the record holds.
+the record holds. The action's `reads` lists `results_file` and
+`source_sha256`, so the worker receives just the export and its expected digest.
 
 ## Try the example
 
