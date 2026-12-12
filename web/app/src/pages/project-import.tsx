@@ -6,9 +6,9 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useId, useState, type SubmitEvent } from "react";
 
-import { iki, problemOf, useApiMutation, type Project } from "../api";
+import { iki, problemOf, queryClient, useApiMutation, type Project } from "../api";
 import { useRefreshWhenDone } from "../refreshed-when";
 import { formatDateTime, formatSize } from "../entities";
 import { required, useForm } from "../forms";
@@ -34,6 +34,8 @@ import {
   type Action,
   type Import,
 } from "./project-imports";
+
+type Person = Schemas["ImportPersonOut"];
 import { BUNDLE_IMPORT_STATE } from "../status-words";
 
 const ACTIONS: Record<Action, string> = {
@@ -252,7 +254,11 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
               ? done
                 ? `: ${plural(c.placeholders, "was", "were")} nobody here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
                 : `: ${plural(c.placeholders, "is", "are")} nobody here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
-              : ", each matched by email to someone here"}
+              : ", each someone here"}
+            {c.mapped ? `; ${plural(c.mapped, "is", "are")} named by the mapping` : ""}
+            {!done && c.suggested
+              ? `; ${plural(c.suggested, "has", "have")} an address someone here has, unverified: name them in the mapping if it’s them`
+              : ""}
           </li>
         </ul>
       </section>
@@ -356,16 +362,27 @@ function Entities({ made }: { made: Import }) {
   );
 }
 
+const MATCHED_BY: Record<NonNullable<Person["matched_by"]>, string> = {
+  here: "The same account",
+  imported: "From an earlier import",
+  external_id: "Their ID at their identity provider",
+  user_name: "Their sign-in name",
+  email: "A verified email address",
+  address: "The same service account",
+  mapping: "The mapping",
+};
+
 function People({ made }: { made: Import }) {
   const list = useInfiniteQuery(peopleQuery(made));
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const done = made.state === "applied";
   return (
     <section className="card">
       <h3 className="section-title">People</h3>
       <p className="muted">
-        Their records keep who made each change. Someone with the same email address here is them;
-        anyone else becomes a placeholder who can’t sign in, until someone with their email address
-        joins.
+        Their records keep who made each change, as it was recorded. Someone here is them when their
+        identity provider gave them the same ID, or verified the same email address there and here;
+        anyone else becomes a placeholder who can’t sign in, until the person it stands for does.
       </p>
       <PageState list={list} />
       {rows.length ? (
@@ -384,15 +401,29 @@ function People({ made }: { made: Import }) {
                   {p.name}
                   {p.kind === "service" ? <span className="muted"> (service account)</span> : null}
                 </td>
-                <td>{p.email}</td>
+                <td>
+                  {p.email}
+                  {p.kind === "person" ? (
+                    <>
+                      <br />
+                      <span className="muted">
+                        {p.email_verified
+                          ? "Verified where it’s from"
+                          : p.email_typed
+                            ? "Typed on a personal install, not verified"
+                            : "Not verified where it’s from"}
+                      </span>
+                    </>
+                  ) : null}
+                </td>
                 <td>
                   {p.user && !p.placeholder ? (
                     p.user.name
                   ) : (
-                    <span className="muted">
-                      {made.state === "applied" ? "Their placeholder" : "A placeholder"}
-                    </span>
+                    <span className="muted">{done ? "Their placeholder" : "A placeholder"}</span>
                   )}
+                  {p.matched_by ? <Badge muted>{MATCHED_BY[p.matched_by]}</Badge> : null}
+                  {p.why ? <p className="muted">{p.why}</p> : null}
                 </td>
               </tr>
             ))}
@@ -410,7 +441,111 @@ function People({ made }: { made: Import }) {
           </Button>
         </div>
       ) : null}
+      <PeopleMapping made={made} />
     </section>
+  );
+}
+
+/** The reviewed email mapping (ADR 0382): who people are here when no identity provider
+ * vouched for it, such as a personal install's owner. Changing it plans the import again. */
+function PeopleMapping({ made }: { made: Import }) {
+  const id = useId();
+  const { say } = useMessages();
+  const [error, setError] = useState("");
+  const mapping = made.people_mapping;
+  const editable = made.state === "planned" || made.state === "failed";
+  const send = useApiMutation(async (file: File | null) => {
+    const planning = file
+      ? unwrap(
+          await iki.PUT("/api/v1/imports/{import_id}/people-mapping", {
+            params: { path: { import_id: made.id } },
+            body: { csv: await file.text(), name: file.name },
+          }),
+        )
+      : unwrap(
+          await iki.DELETE("/api/v1/imports/{import_id}/people-mapping", {
+            params: { path: { import_id: made.id } },
+          }),
+        );
+    // Planning again: the old plan's pages go, and the new plan's are read once it's planned.
+    queryClient.setQueryData(importQuery(made.id).queryKey, planning);
+    return planning;
+  });
+  function change(file: File | null) {
+    setError("");
+    send.mutate(file, {
+      onSuccess: () => {
+        say(
+          file
+            ? `Planning the import again with ${file.name}.`
+            : "Planning the import again without a mapping.",
+        );
+      },
+      onError: (failed) => {
+        const problem = problemOf(failed);
+        const details = (problem.errors ?? []).map((e) => e.detail).join(" ");
+        setError(details ? details : problem.detail);
+      },
+    });
+  }
+  if (!mapping && !editable) return null;
+  return (
+    <div className="stack">
+      <h4>Email mapping</h4>
+      {mapping ? (
+        <p>
+          {mapping.name || "A mapping"}: {plural(mapping.entries.length, "line", "lines")}, given{" "}
+          <RelativeTime value={mapping.at} />.
+        </p>
+      ) : null}
+      {editable ? (
+        <>
+          <div className={error ? "field field-invalid" : "field"}>
+            <label htmlFor={`${id}-mapping`}>
+              {mapping ? "Replace the mapping" : "Upload a mapping"}
+            </label>
+            <input
+              id={`${id}-mapping`}
+              type="file"
+              accept=".csv,text/csv"
+              disabled={send.isPending}
+              aria-invalid={error ? "true" : undefined}
+              aria-describedby={error ? `${id}-error` : `${id}-help`}
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                event.target.value = "";
+                if (chosen) change(chosen);
+              }}
+            />
+            {error ? (
+              <p className="field-error" id={`${id}-error`}>
+                {error}
+              </p>
+            ) : (
+              <p className="field-help" id={`${id}-help`}>
+                A CSV file whose first line is <code>source,target</code>: each source is an email
+                address or person ID from the bundle, and each target their email address here. Use
+                it when someone’s address wasn’t verified on both sides, such as a personal
+                install’s owner. Iki plans the import again with it.
+              </p>
+            )}
+          </div>
+          {mapping ? (
+            <div className="actions">
+              <Button
+                busy={send.isPending}
+                busyText="Removing…"
+                onClick={() => {
+                  change(null);
+                }}
+              >
+                Remove the mapping
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
   );
 }
 

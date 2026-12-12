@@ -28,16 +28,26 @@ Rules 2 and 3 match names, which an organization can give to someone else,
 so they link only an active account: a deactivated person's address may now
 be a colleague's. When two accounts answer to the same rule, the provider's
 data is ambiguous, and nobody is linked.
+
+A placeholder (ADR 0096) is claimed by the same ladder, read against what the
+deployment its records came from knew of the person (ADR 0382): an ID the same
+provider (the same issuer) gave them there, then an address both providers
+verified, or one an admin named for them when reviewing the import. An address
+nobody verified, such as the one a personal install's owner typed, claims
+nothing. The bundle's own import plan matches people by this ladder too
+(:mod:`iki_server.bundles.people`).
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from allauth.socialaccount.models import SocialAccount
 from django.db.models import Q
 
-from iki_server.accounts.models import IdentityProvider, User
+from iki_server.accounts.models import IdentityProvider, Kind, User
 from iki_server.accounts.oidc import ENTRA_HOSTS
 
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -142,3 +152,66 @@ def provisioned_by_address(email: str) -> bool:
         .filter(Q(email=email) | Q(scim_user_name=email))
         .exists()
     )
+
+
+def identified_at(issuer: str, ids: Iterable[str]) -> Q:
+    """People here with one of ``ids`` at the provider whose issuer this is: the subject they
+    sign in with, Entra's object ID, SCIM's ``externalId`` (from the enabled provider), or a
+    placeholder's ID where it was imported from. Deactivated people too: an ID isn't reused."""
+    wanted = sorted({i for i in ids if i})
+    if not issuer or not wanted:
+        return Q(pk__in=[])
+    signed_in = SocialAccount.objects.filter(
+        provider__in=IdentityProvider.objects.filter(issuer=issuer).values("provider_id")
+    )
+    found = Q(pk__in=signed_in.filter(uid__in=wanted).values("user_id"))
+    if entra_tenant(issuer) is not None:
+        lowered = sorted({i.lower() for i in wanted})
+        found |= Q(pk__in=signed_in.filter(extra_data__id_token__oid__in=lowered).values("user_id"))
+    if IdentityProvider.objects.filter(is_enabled=True, issuer=issuer).exists():
+        found |= Q(scim_external_id__in=wanted)
+    return found | _any(_has_id(issuer, one) for one in wanted)
+
+
+def _has_id(issuer: str, one: str) -> Q:
+    """A placeholder whose source knew them by ``one`` at ``issuer``."""
+    return Q(imported_identity__contains={"identities": [{"issuer": issuer, "ids": [one]}]})
+
+
+def placeholder_for(
+    provider: IdentityProvider | None, ids: Iterable[str], email: str, email_verified: bool
+) -> Link | None:
+    """The placeholder (ADR 0096) a person signing in or being provisioned is, by the
+    strongest rule that names exactly one (ADR 0382): an ID ``provider`` gave them where the
+    placeholder's records came from, then an address ``provider`` verified that the source's
+    provider verified too, or that an admin named for them. Never an unverified address."""
+    placeholders = User.objects.filter(kind=Kind.PERSON, is_active=False).exclude(imported_from="")
+    wanted = sorted({i for i in ids if i})
+    rules: list[tuple[MatchedBy, Q | None]] = [
+        (
+            "external_id",
+            _any(_has_id(provider.issuer, one) for one in wanted)
+            if provider is not None and wanted
+            else None,
+        ),
+        (
+            "email",
+            Q(imported_identity__claimable_by__iexact=email) if email and email_verified else None,
+        ),
+    ]
+    for matched_by, rule in rules:
+        if rule is None:
+            continue
+        found = list(placeholders.filter(rule)[:2])
+        if len(found) == 1:
+            return Link(found[0], matched_by)
+        if found:
+            return None  # ambiguous: two placeholders answer to it
+    return None
+
+
+def _any(conditions: Iterable[Q]) -> Q:
+    found = Q(pk__in=[])
+    for condition in conditions:
+        found |= condition
+    return found

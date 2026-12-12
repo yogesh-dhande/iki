@@ -24,7 +24,7 @@ from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 from org_world import World
 from test_bundle_amounts import technician
-from test_bundle_imports import _UndoError, applied, upload, world
+from test_bundle_imports import _UndoError, applied, same_people, upload, world
 from test_bundle_notebook_work import drew, elisa_entry, stock, work_of
 from test_bundle_notebooks import lab
 from test_bundle_storage import box_12, ledger, put
@@ -44,6 +44,13 @@ from iki_server.storage import services as storage
 from iki_server.storage.models import Place
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["lab", "world"]
 
 WHY = "Moving to the institute's Iki"
@@ -329,8 +336,12 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
 
 def told(entity: Any) -> list[dict[str, Any]]:
     """A tube's storage ledger, with whoever did each by their email: a person's account here
-    is the one the import mapped them to."""
-    emails = dict(User.objects.values_list("pk", "email"))
+    is the one the import mapped them to, and a placeholder's address is theirs at the
+    source (ADR 0382)."""
+    emails = {
+        pk: (identity or {}).get("email") or email
+        for pk, email, identity in User.objects.values_list("pk", "email", "imported_identity")
+    }
     return [{**e, "user_id": emails.get(e["user_id"])} for e in ledger(entity)]
 
 

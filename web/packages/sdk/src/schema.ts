@@ -3341,12 +3341,40 @@ export interface paths {
         };
         /**
          * Who the bundle's people are here
-         * @description Matched by email to someone here, or a placeholder who can't sign in.
+         * @description Each matched to someone here by what their identity provider vouched for, or by the
+         *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0382).
          */
         get: operations["iki_server_api_bundles_import_people"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{import_id}/people-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who an import's people are here
+         * @description Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and
+         *     plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
+         *     bundle's people to an account here, or names the address that takes over their
+         *     placeholder; the plan says what each line does, and what keeps it from being applied.
+         */
+        put: operations["iki_server_api_bundles_set_people_mapping"];
+        post?: never;
+        /**
+         * Take away an import's email mapping
+         * @description Plans it again without one (202).
+         */
+        delete: operations["iki_server_api_bundles_remove_people_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -16438,13 +16466,19 @@ export interface components {
             entities: number;
             /** Files */
             files: number;
+            /**
+             * Mapped
+             * @description People the reviewed email mapping says who they are.
+             * @default 0
+             */
+            mapped: number;
             /** New */
             new: number;
             /** People */
             people: number;
             /**
              * Placeholders
-             * @description People nobody here matches by email.
+             * @description People nobody here is: a placeholder is made for each (ADR 0382).
              */
             placeholders: number;
             /**
@@ -16480,6 +16514,12 @@ export interface components {
              * @description Here already: nothing changes.
              */
             skip: number;
+            /**
+             * Suggested
+             * @description People someone here has the address of, whom no rule matched: the admin confirms it's them by naming them in the mapping.
+             * @default 0
+             */
+            suggested: number;
             /**
              * Update
              * @description Here from an earlier import: their newer revisions are added.
@@ -16630,6 +16670,8 @@ export interface components {
              * @description The archive's file name, as uploaded.
              */
             name: string;
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -16691,8 +16733,26 @@ export interface components {
         };
         /** ImportPersonOut */
         ImportPersonOut: {
-            /** Email */
+            /**
+             * Claimable By
+             * @description For a placeholder: the address whose verified owner takes it over when they first sign in or are provisioned. Empty: only their ID at their provider does.
+             */
+            claimable_by: string;
+            /**
+             * Email
+             * @description Their address where the bundle is from.
+             */
             email: string;
+            /**
+             * Email Typed
+             * @description Their address was typed on a personal install, and nobody verified it.
+             */
+            email_typed: boolean;
+            /**
+             * Email Verified
+             * @description Whether the identity provider where they're from verified their address.
+             */
+            email_verified: boolean;
             /**
              * Id
              * Format: uuid
@@ -16704,15 +16764,27 @@ export interface components {
              * @enum {string}
              */
             kind: "person" | "service";
+            /**
+             * Matched By
+             * @description The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.
+             */
+            matched_by: ("here" | "imported" | "external_id" | "user_name" | "email" | "address" | "mapping") | null;
             /** Name */
             name: string;
             /**
              * Placeholder
-             * @description Nobody here is them: a placeholder who can't sign in stands for them, until someone with their email does.
+             * @description Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).
              */
             placeholder: boolean;
-            /** @description Who they are here: someone matched by email, or, once it's applied, their placeholder. */
+            /** @description Someone here with their address, whom no rule matched: name them in the mapping if it's them. */
+            suggested: components["schemas"]["PersonRef"] | null;
+            /** @description Who they are here, or, once it's applied, their placeholder. */
             user: components["schemas"]["PersonRef"] | null;
+            /**
+             * Why
+             * @description Why, in words.
+             */
+            why: string;
         };
         /** ImportPlan */
         ImportPlan: {
@@ -16858,6 +16930,8 @@ export interface components {
              * @description Every part of the archive, with where to send it.
              */
             parts: components["schemas"]["PartOut"][];
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -18305,6 +18379,24 @@ export interface components {
              */
             status?: ("planned" | "pending" | "needs_reassignment" | "completed")[];
         };
+        /** MappingEntry */
+        MappingEntry: {
+            /**
+             * Line
+             * @description Its line in the CSV, from 1 for the header.
+             */
+            line: number;
+            /**
+             * Source
+             * @description An email address or a person's ID, as the bundle has it.
+             */
+            source: string;
+            /**
+             * Target
+             * @description Their email address here.
+             */
+            target: string;
+        };
         /** MappingFilters */
         MappingFilters: {
             /**
@@ -18440,7 +18532,7 @@ export interface components {
             delegation: components["schemas"]["MeDelegationOut"] | null;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -18450,7 +18542,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -23035,6 +23127,41 @@ export interface components {
              * @description The parts to sign again; all of them if left out.
              */
             numbers?: number[] | null;
+        };
+        /** PeopleMappingIn */
+        PeopleMappingIn: {
+            /**
+             * Csv
+             * @description The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.
+             */
+            csv: string;
+            /**
+             * Name
+             * @description The file's name, to show with it.
+             * @default
+             */
+            name: string;
+        };
+        /** PeopleMappingOut */
+        PeopleMappingOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * By
+             * Format: uuid
+             * @description Who gave it.
+             */
+            by: string;
+            /** Entries */
+            entries: components["schemas"]["MappingEntry"][];
+            /**
+             * Name
+             * @description The file's name, as uploaded.
+             */
+            name: string;
         };
         /** PeriodParams */
         PeriodParams: {
@@ -29234,7 +29361,7 @@ export interface components {
             description: string;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -29244,7 +29371,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -33141,7 +33268,7 @@ export interface components {
             active: boolean;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -33151,7 +33278,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -48622,6 +48749,176 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_bundles_set_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_bundles_remove_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

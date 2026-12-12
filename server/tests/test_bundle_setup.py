@@ -24,7 +24,7 @@ from django.test import override_settings
 from django.utils import timezone
 from org_world import World
 from test_bundle_history import plasmid
-from test_bundle_imports import SOURCE, applied, run_tasks, upload, world
+from test_bundle_imports import SOURCE, applied, run_tasks, same_people, upload, world
 from test_spreadsheet_imports import change, committed, previewed, seen, started
 from workbook_files import xlsx
 
@@ -53,6 +53,13 @@ from iki_server.spreadsheets.models import SavedMapping, SpreadsheetImport
 from iki_spec.model import Keeps
 
 pytestmark = [pytest.mark.django_db, pytest.mark.wasm]
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 COMPUTE = "acme/protein.compute_properties"

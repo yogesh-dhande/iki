@@ -352,7 +352,7 @@ def _collect(
         by_entity.setdefault(r.entity_id, []).append(r)
     signature_lines = [_signature(s) for s in signed]
     lines = {
-        "people.ndjson": (_person(u) for u in User.objects.filter(pk__in=people).order_by("pk")),
+        "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
         "entries.ndjson": (
@@ -804,6 +804,30 @@ def _json(value: Any) -> Any:  # noqa: ANN401 - a column's value
     return value
 
 
+def _people(people: Iterable[uuid.UUID]) -> Iterator[dict[str, Any]]:
+    """Each person, and how this deployment knows them (ADR 0382): what its identity
+    provider vouched for, so where they're imported can tell who they are there."""
+    from allauth.socialaccount.models import SocialAccount
+
+    from iki_server.accounts.models import IdentityProvider
+    from iki_server.setup.models import PersonalPasskey
+
+    users = list(
+        User.objects.filter(pk__in=people).select_related("email_verified_by").order_by("pk")
+    )
+    pks = [u.pk for u in users]
+    providers = {p.provider_id: p for p in IdentityProvider.objects.all()}
+    enabled = next((p for p in providers.values() if p.is_enabled), None)
+    accounts: dict[uuid.UUID, list[SocialAccount]] = {}
+    for account in SocialAccount.objects.filter(user_id__in=pks).order_by("pk"):
+        accounts.setdefault(account.user_id, []).append(account)
+    owners = set(
+        PersonalPasskey.objects.filter(owner_id__in=pks).values_list("owner_id", flat=True)
+    )
+    for user in users:
+        yield _identified(user, accounts.get(user.pk, []), providers, enabled, user.pk in owners)
+
+
 def _person(user: User) -> dict[str, Any]:
     return {
         "id": str(user.pk),
@@ -811,6 +835,66 @@ def _person(user: User) -> dict[str, Any]:
         "email": user.email,
         "name": user.name,
     }
+
+
+def _identified(
+    user: User,
+    accounts: list[Any],
+    providers: dict[str, Any],
+    enabled: Any,  # noqa: ANN401 - the enabled IdentityProvider, or None
+    passkey_owner: bool,
+) -> dict[str, Any]:
+    """A person's line, with what vouches for who they are (ADR 0382)."""
+    line = _person(user)
+    if user.kind == Kind.SERVICE:
+        return line
+    if user.is_placeholder:
+        # Who its source knew them as, passed on as that source vouched for it.
+        known = user.imported_identity
+        line["email"] = known.get("email") or user.email
+        for key in ("email_verified_by", "email_typed", "identities"):
+            if known.get(key):
+                line[key] = known[key]
+        return line
+    if user.email_verified_by is not None:
+        line["email_verified_by"] = {
+            "issuer": user.email_verified_by.issuer,
+            "protocol": user.email_verified_by.protocol,
+        }
+    elif passkey_owner:
+        line["email_typed"] = True
+    identities: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def at(issuer: str, protocol: str) -> dict[str, Any]:
+        return identities.setdefault(
+            (issuer, protocol), {"issuer": issuer, "protocol": protocol, "ids": []}
+        )
+
+    from iki_server.accounts import linking
+
+    for account in accounts:
+        provider = providers.get(account.provider)
+        if provider is None or not account.uid:
+            continue
+        found = at(provider.issuer, provider.protocol)
+        ids = {str(account.uid)}
+        if not provider.is_saml:
+            data = account.extra_data or {}
+            claims = {**data.get("id_token", {}), **data.get("userinfo", {}), "sub": account.uid}
+            ids |= linking.from_oidc(claims, provider).ids
+        found["ids"] = sorted({*found["ids"], *ids})
+    if enabled is not None and (user.scim_external_id or user.scim_user_name):
+        found = at(enabled.issuer, "scim")
+        if user.scim_external_id:
+            found["ids"] = sorted({*found["ids"], user.scim_external_id})
+        if user.scim_user_name:
+            found["user_name"] = user.scim_user_name
+    kept = [
+        {**i, "ids": i["ids"][:10]} for i in identities.values() if i["ids"] or i.get("user_name")
+    ]
+    if kept:
+        line["identities"] = kept[:20]
+    return line
 
 
 def _agent(agent: Agent) -> dict[str, Any]:

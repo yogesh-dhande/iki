@@ -2577,6 +2577,16 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("cell", name=re.compile("ABL1")).wait_for()
     assert_clean(page)
 
+    # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
+    # plans it again.
+    mapping = tmp_path / "people.csv"
+    mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")
+    page.get_by_label("Upload a mapping").set_input_files(str(mapping))
+    page.get_by_text("people.csv: 1 line, given").wait_for(timeout=60_000)
+    page.get_by_text("Nothing in it conflicts with what’s here").wait_for(timeout=60_000)
+    page.get_by_role("button", name="Remove the mapping").wait_for()
+    assert_clean(page)
+
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
     page.get_by_role("button", name="Import", exact=True).click()

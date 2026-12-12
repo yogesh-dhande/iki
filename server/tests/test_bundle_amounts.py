@@ -132,7 +132,7 @@ def test_an_amount_arrives_with_its_ledger_as_it_was(world: World, tmp_path: Pat
 
     # Each movement as it was: its ID, its time, what it names, how and why, and by whom.
     here = ledger(source["antibody"])
-    priya = User.objects.get(email="priya.raman@lab-a.example")
+    priya = User.objects.get(imported_identity__email="priya.raman@lab-a.example")
     assert priya.imported_from == "test" and not priya.is_active
     mapped = {"user_id": priya.pk}
     assert [{**m, "agent_id": None} for m in here] == [

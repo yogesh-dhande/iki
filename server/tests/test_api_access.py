@@ -2994,6 +2994,16 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/imports/{import_id}/entities", bundle_import("/entities"), row(404)),
     ("GET", "/imports/{import_id}/people", bundle_import("/people"), row(404)),
     (
+        "PUT",
+        "/imports/{import_id}/people-mapping",
+        bundle_import(
+            "/people-mapping",
+            {"csv": "source,target\npriya@laptop.example.com,p.sharma@institute.example.org\n"},
+        ),
+        row(404),
+    ),
+    ("DELETE", "/imports/{import_id}/people-mapping", bundle_import("/people-mapping"), row(404)),
+    (
         "POST",
         "/imports/{import_id}/apply",
         bundle_import(

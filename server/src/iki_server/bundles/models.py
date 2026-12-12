@@ -158,6 +158,11 @@ class BundleImport(models.Model):
     )
     reason = models.TextField(blank=True, default="")
     applied_at = models.DateTimeField(null=True, blank=True)
+    #: The reviewed email mapping an admin gave it (ADR 0382): who some of the bundle's people
+    #: are here. ``entries``, each a CSV line's ``line`` number, ``source`` (an email address
+    #: or a person's ID in the bundle) and ``target`` (an address here); who gave it
+    #: (``by``), when (``at``), and the file's ``name``. Empty: none.
+    people_mapping = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "iki_bundle_import"
@@ -218,8 +223,9 @@ class ImportEntity(models.Model):
 
 
 class ImportPerson(models.Model):
-    """Someone a bundle's records name, and who they are here: matched by email, or, when
-    nobody here has it, a placeholder made as the import is applied."""
+    """Someone a bundle's records name, and who they are here (ADR 0382): matched by what
+    their identity provider vouched for, by the reviewed email mapping, or else a
+    placeholder made as the import is applied."""
 
     id = models.BigAutoField(primary_key=True)
     bundle_import = models.ForeignKey(BundleImport, on_delete=models.CASCADE, related_name="+")
@@ -227,10 +233,28 @@ class ImportPerson(models.Model):
     kind = models.CharField(max_length=16, db_comment="person or service.")
     name = models.CharField(max_length=200)
     email = models.CharField(max_length=254)
-    #: Who they are here, when someone has their email; None means a placeholder.
+    #: Who they are here; None means a placeholder, made as the import is applied.
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    #: How the source knew them, as the bundle says (ADR 0382): the provider that verified
+    #: their address (``email_verified_by``), whether it was typed on a personal install
+    #: (``email_typed``), and their IDs at providers (``identities``).
+    identity = models.JSONField(default=dict, blank=True)
+    #: The rule that says who they are here: ``here`` (the bundle is from this deployment),
+    #: ``imported`` (an earlier import from the same deployment), ``external_id``,
+    #: ``user_name``, ``email``, ``address`` (a service account's), ``mapping``; blank for a
+    #: placeholder nobody named.
+    matched_by = models.CharField(max_length=16, blank=True, default="")
+    #: Why, in words, for the admin reviewing the plan.
+    why = models.TextField(blank=True, default="")
+    #: Someone here with their address, whom no rule matched: the admin confirms it's them by
+    #: naming them in the mapping.
+    suggested = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    #: For a placeholder: the address whose verified owner takes it over, if any.
+    claimable_by = models.CharField(max_length=254, blank=True, default="")
 
     class Meta:
         db_table = "iki_bundle_import_person"

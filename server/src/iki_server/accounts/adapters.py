@@ -271,25 +271,43 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
                 if not verified and linking.provisioned_by_address(email):
                     # Only the address could link them, and the provider doesn't vouch for it.
                     raise sign_in_error(request, "email_unverified", email=email)
-                placeholder = (
-                    email_owners.filter(kind=Kind.PERSON).exclude(imported_from="").first()
-                )
-                if placeholder is None and email_owners.exists():
-                    raise sign_in_error(request, "email_in_use", email=email)
+                # Someone a bundle's records named (ADR 0096), by what the provider vouches
+                # for: the same ID it gave them where they came from, or a verified address
+                # that one claims (ADR 0382).
+                claim = linking.placeholder_for(provider, vouched.ids, email, verified)
+                others = email_owners.exclude(pk=claim.account.pk) if claim else email_owners
+                if others.exists():
+                    held = others.filter(kind=Kind.PERSON).exclude(imported_from="").exists()
+                    raise sign_in_error(
+                        request,
+                        "email_unverified" if held and not verified else "email_in_use",
+                        email=email,
+                    )
                 if scim_enabled() and not setting_up:
                     raise sign_in_error(request, "not_provisioned", email=email)
-                if placeholder is not None:
-                    if not verified:
-                        raise sign_in_error(request, "email_unverified", email=email)
-                    # Someone a bundle's records named (ADR 0096): they're this person.
-                    claim_placeholder(placeholder)
+                if claim is not None:
+                    placeholder = claim.account
+                    claim_placeholder(placeholder, claim.matched_by)
                     sociallogin.connect(request, placeholder)
                     user = placeholder
                 else:
                     user = sociallogin.user
-        if sociallogin.is_existing and (user.email, user.name) != (email, name):
-            user.email, user.name = email, name
-            user.save(update_fields=["email", "name"])
+        # Who vouches for their address now (ADR 0382): this provider, if it verified it;
+        # or still whoever did, SCIM included, if it hasn't changed.
+        verified_by = (
+            provider
+            if identity.vouched.email_verified
+            else (user.email_verified_by if user.email == email else None)
+        )
+        if sociallogin.is_existing and (user.email, user.name, user.email_verified_by) != (
+            email,
+            name,
+            verified_by,
+        ):
+            user.email, user.name, user.email_verified_by = email, name, verified_by
+            user.save(update_fields=["email", "name", "email_verified_by"])
+        elif not sociallogin.is_existing:
+            user.email_verified_by = verified_by
         request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
 
     def on_authentication_error(

@@ -57,6 +57,16 @@ class _UndoError(Exception):
     pass
 
 
+def same_people(world: World) -> None:
+    """The world's people sign in at Lab A and here through the same identity provider,
+    which verified their addresses: an import matches them by it (ADR 0382)."""
+    from test_signatures import provider
+
+    User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
+        email_verified_by=provider()
+    )
+
+
 def bundle_of(
     world: World, tmp_path: Path, make: Callable[[], list[Any]], *, source: str | None = None
 ) -> Path:
@@ -443,7 +453,13 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     assert [(r.number, r.reason) for r in revisions] == [(1, "From the LIMS"), (2, "Named")]
     chemist = revisions[0].user
     assert chemist is not None and chemist.is_placeholder and not chemist.is_active
-    assert (chemist.email, chemist.imported_from) == ("rosalind@lab-a.example", "test")
+    # Nobody vouched for her address there, so it's kept as hers there, and claims nothing
+    # here (ADR 0382).
+    assert (chemist.imported_identity["email"], chemist.imported_from) == (
+        "rosalind@lab-a.example",
+        "test",
+    )
+    assert chemist.email.endswith("@placeholders.iki.invalid")
     assert revisions[1].user_id == admin.pk
     assert [r.created_at.isoformat() for r in revisions] == [
         r["created_at"] for r in sorted(kinase_line["revisions"], key=lambda r: r["number"])
@@ -700,7 +716,7 @@ def test_the_people_a_record_names_come_with_it(world: World, tmp_path: Path) ->
     assert done["state"] == "applied", done
     (row,) = entities_of(api, done)
     here = api.get(f"/entities/{row['hrid_here']}").json()
-    placeholder = User.objects.get(email="rosalind@lab-a.example")
+    placeholder = User.objects.get(imported_identity__email="rosalind@lab-a.example")
     assert not placeholder.is_active
     values = here["values"]
     assert values["analyst"] == str(world.users["editor"].pk)

@@ -16,7 +16,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
-from iki_server.accounts.models import User, claim_placeholder
+from iki_server.accounts import linking
+from iki_server.accounts.models import IdentityProvider, User, claim_placeholder
 from iki_server.audit import log as audit
 from iki_server.org.models import Project, Team, TeamMembership, TeamRole
 from iki_server.org.services import Refused
@@ -121,13 +122,26 @@ def provision(profile: Profile) -> User:
     if not profile.user_name:
         raise invalid("userName is required.")
     email = _email(profile)
+    provider = IdentityProvider.objects.filter(is_enabled=True).first()
     with transaction.atomic():
+        # Someone a bundle's records named (ADR 0096), by what the identity provider says:
+        # the ID it gave them where they came from, or an address one claims (ADR 0382).
+        # The address SCIM provisions is one the provider vouches for.
+        claim = linking.placeholder_for(
+            provider, [profile.external_id] if profile.external_id else [], email, True
+        )
         matching = User.objects.filter(Q(email=email) | Q(scim_user_name=profile.user_name))
+        if claim is not None:
+            matching |= User.objects.filter(pk=claim.account.pk)
         if profile.active is False:
             _lock_projects_of(matching)
         matches = list(matching.select_for_update())
-        if len(matches) > 1 or any(
-            user.is_provisioned or user.is_service_account for user in matches
+        if (
+            len(matches) > 1
+            or any(user.is_provisioned or user.is_service_account for user in matches)
+            or any(
+                user.is_placeholder and user != getattr(claim, "account", None) for user in matches
+            )
         ):
             raise conflict(f"A person with userName or email {email} already exists.")
         adopted = bool(matches)
@@ -135,14 +149,14 @@ def provision(profile: Profile) -> User:
         if not adopted:
             user.set_unusable_password()
         user.email = email
+        user.email_verified_by = provider
         user.scim_user_name = profile.user_name
         user.scim_external_id = profile.external_id or ""
         user.scim_name = _names(profile)
         user.name = _full_name(user.scim_name) or user.name
         user.provisioned_at = timezone.now()
-        if user.is_placeholder:
-            # Someone a bundle's records named (ADR 0096): the identity provider says who.
-            claim_placeholder(user)
+        if claim is not None and user == claim.account:
+            claim_placeholder(user, claim.matched_by)
         was_active = user.is_active
         user.is_active = True if not adopted else was_active
         user.save()
@@ -175,6 +189,9 @@ def update(user: User, profile: Profile) -> User:
             user.scim_external_id = profile.external_id
         if profile.email is not None:
             user.email = _email(profile, fallback=user.email)
+            if user.email != before["email"]:
+                # The provider vouches for the address it provisions (ADR 0382).
+                user.email_verified_by = IdentityProvider.objects.filter(is_enabled=True).first()
         names = _names(profile)
         if names:
             user.scim_name = {**user.scim_name, **names}
@@ -191,7 +208,7 @@ def update(user: User, profile: Profile) -> User:
             if taken.exists():
                 raise conflict("Another person already has that userName or email.")
             try:
-                user.save(update_fields=list(_PROFILE_FIELDS))
+                user.save(update_fields=[*_PROFILE_FIELDS, "email_verified_by"])
             except IntegrityError as error:
                 raise conflict("Another person already has that userName or email.") from error
             audit.record("user.updated", target=user, data=changes)

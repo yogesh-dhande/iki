@@ -2410,9 +2410,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0012_waiting_rows`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0011_people_across_providers`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0013_people_mapping`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -4609,7 +4609,7 @@ Its selection may be the whole project
 It's a `.tar.gz`:
 
 ```text
-people.ndjson      # each person a record names, matched by email where it's imported
+people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0382)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
@@ -4653,6 +4653,15 @@ collections.ndjson # a whole project's instrument collection rules: each with it
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
+
+A person's line says how the source knew them
+([ADR 0382](../docs/adr/0382-people-move-by-what-their-identity-provider-vouched-for.md)):
+the provider that verified their address (`email_verified_by`), whether a
+personal install's owner typed it (`email_typed`), and the IDs providers gave
+them (`identities`). The importing deployment matches them by an ID the same
+provider gave them, then by an address verified on both sides; anyone else by
+the email mapping its admin reviews, or as a placeholder. A line from before
+these fields counts as unverified.
 
 ## YAML
 

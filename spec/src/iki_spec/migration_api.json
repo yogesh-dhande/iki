@@ -6,10 +6,10 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
-        "iki_accounts": "0010_user_time_zone",
+        "iki_accounts": "0011_people_across_providers",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0006_via_calculation",
-        "iki_bundles": "0012_waiting_rows",
+        "iki_bundles": "0013_people_mapping",
         "iki_core": "0011_backup_copy_health",
         "iki_entities": "0057_imported_step_work",
         "iki_files": "0017_collection_imports",

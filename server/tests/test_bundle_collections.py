@@ -23,7 +23,7 @@ from django.db import transaction
 from django.test import override_settings
 from django.utils import timezone
 from org_world import World
-from test_bundle_imports import SOURCE, applied, run_tasks, upload, world
+from test_bundle_imports import SOURCE, applied, run_tasks, same_people, upload, world
 from test_workers import ROOMY, WorkerClient
 
 from iki_server.audit.models import AuditEvent
@@ -41,6 +41,13 @@ from iki_server.files.collection_models import (
 from iki_server.files.models import Upload
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 SHARE = r"\\lab-nas01\plate-reader\exports"
