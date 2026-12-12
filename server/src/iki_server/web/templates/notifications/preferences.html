@@ -19,6 +19,7 @@
           <label class="row-title" for="delivery-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">{{ kind.label }}</label>
           {% if kind.description %}<span class="row-meta">{{ kind.description }}</span>{% endif %}
           {% if kind.required %}<span class="row-meta">Its plugin requires it, so it’s always shown in Iki.</span>{% endif %}
+          {% if kind.extension_plugin %}<span class="row-meta">The {{ kind.extension_plugin }} plugin adds it. It’s sent only in projects whose Admins turn it on.</span>{% endif %}
         </div>
         <div class="row-actions">
           <select id="delivery-{{ forloop.parentloop.counter }}-{{ forloop.counter }}" name="delivery:{{ kind.key }}">

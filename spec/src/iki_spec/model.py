@@ -2164,6 +2164,8 @@ class Extension:
     #: Guards it adds to the extended type's states (ADR 0320): by state field, then state,
     #: then name. Each is checked as the type's own guards are, after them.
     guards: dict[str, dict[str, dict[str, Guard]]] = field(default_factory=dict)
+    #: Notifications this plugin adds, keyed by their local names (ADR 0387).
+    notifications: dict[str, TypeNotification] = field(default_factory=dict)
 
     @property
     def table(self) -> str:
@@ -3137,6 +3139,11 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, Service) and getattr(value, f.name) is None)
             and not (f.name == "annotations" and not getattr(value, f.name))
             and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
+            and not (
+                isinstance(value, Extension)
+                and f.name == "notifications"
+                and not value.notifications
+            )
             and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
             and not (isinstance(value, Action) and f.name == "holds" and not value.holds)
             and not (isinstance(value, Action) and f.name == "checks" and not value.checks)
@@ -3309,6 +3316,9 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         "guards": {
                             f: {st: _guards(g) for st, g in states.items()}
                             for f, states in (e.get("guards") or {}).items()
+                        },
+                        "notifications": {
+                            n: _notification(x) for n, x in (e.get("notifications") or {}).items()
                         },
                     }
                 )

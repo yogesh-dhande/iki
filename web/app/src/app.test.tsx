@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "@ikisci/sdk";
 
 import { queryClient } from "./api";
-import { entity } from "./entity-fixtures";
+import { entity, PROTEIN } from "./entity-fixtures";
 import { useEventStream } from "./event-stream";
 import { createAppRouter } from "./router";
 import {
@@ -908,6 +908,96 @@ describe("members", () => {
 });
 
 describe("settings", () => {
+  const POLICY = `/api/v1/projects/${PROJECT.id}/notification-policy`;
+  const RULE = {
+    kind: "iki/protein.Protein.acme/qa.needs_review",
+    label: "Needs review",
+    description: null,
+    declared_by: "iki/protein.Protein",
+    extension_plugin: "acme/qa",
+    when: "When its Status changes to In review",
+    only_some: false,
+    tells: ["Everyone with the Reviewer role in its project", "Its creator"],
+    required: true,
+    enabled: false,
+  } satisfies Schemas["ProjectNotificationRuleOut"];
+
+  it("turns on a notification a plugin adds to another plugin's type", async () => {
+    signedIn();
+    onProjectPage();
+    answer("GET /api/v1/entity-types", page([PROTEIN]));
+    answer(`GET ${POLICY}`, ({ query }: Sent) =>
+      query.get("cursor") === "next"
+        ? page([RULE])
+        : {
+            items: [{ ...RULE, kind: "iki/protein.Protein.acme/qa.closed", label: "Closed" }],
+            next_cursor: "next",
+          },
+    );
+    answer(`PATCH ${POLICY}`, { kind: RULE.kind, enabled: true });
+
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const setting = await screen.findByRole("region", { name: "Notifications from plugins" });
+    const needsReview = await within(setting).findByRole("checkbox", { name: "Needs review" });
+    expect(within(setting).getByRole("checkbox", { name: "Closed" })).toBeVisible();
+    expect(needsReview).not.toBeChecked();
+    expect(needsReview).toHaveAccessibleDescription(
+      "When its Status changes to In review. Tells everyone with the Reviewer role in its " +
+        "project and its creator. The acme/qa plugin adds it to proteins. Its plugin requires " +
+        "it, so once it’s on, it’s always shown in Iki.",
+    );
+    await user.click(needsReview);
+    expect(await screen.findByText("Turned on “Needs review” in Kinase Atlas.")).toBeVisible();
+    expect(needsReview).toBeChecked();
+    expect(needsReview).toHaveFocus();
+    expect(calls("PATCH")).toEqual([
+      expect.objectContaining({ body: { kind: RULE.kind, enabled: true } }),
+    ]);
+  });
+
+  it("shows why a notification didn't turn on, and leaves it off", async () => {
+    signedIn();
+    onProjectPage();
+    answer(`GET ${POLICY}`, page([RULE]));
+    answer(
+      `PATCH ${POLICY}`,
+      problem(409, "refused", "Restore the project to change which notifications it sends."),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const needsReview = await screen.findByRole("checkbox", { name: "Needs review" });
+    await user.click(needsReview);
+    const refusal = "Restore the project to change which notifications it sends.";
+    expect(
+      (await screen.findAllByRole("alert")).find((alert) => alert.textContent === refusal),
+    ).toBeVisible();
+    expect(needsReview).toHaveAccessibleDescription(new RegExp(`^${refusal}`));
+    expect(needsReview).not.toBeChecked();
+  });
+
+  it("shows an archived project's plugin notifications without changing them", async () => {
+    signedIn();
+    onProjectPage({ archived: true });
+    answer(
+      `GET ${POLICY}`,
+      page([RULE, { ...RULE, kind: `${RULE.kind}_2`, label: "Closed", enabled: true }]),
+    );
+    await renderApp("/projects/kinase-atlas/settings/");
+    const setting = await screen.findByRole("region", { name: "Notifications from plugins" });
+    expect(within(setting).queryByRole("checkbox")).toBeNull();
+    const rows = within(setting).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent(/Needs review.*Off/);
+    expect(rows[1]).toHaveTextContent(/Closed.*On/);
+    expect(setting).toHaveTextContent("Restore the project to change them.");
+  });
+
+  it("shows no plugin notifications card when no plugin adds one", async () => {
+    signedIn();
+    onProjectPage();
+    await renderApp("/projects/kinase-atlas/settings/");
+    expect(await screen.findByRole("heading", { name: "Sharing" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Notifications from plugins" })).toBeNull();
+  });
+
   it("asks before archiving, then shows the project archived", async () => {
     signedIn();
     onProjectPage();

@@ -66,6 +66,19 @@ def check(
     return _Selector(s, entity_type, when, source, at, noun).run()
 
 
+def fields_in_scope(
+    s: CheckerContext, entity_type: EntityType
+) -> dict[str, tuple[Field, EntityType]]:
+    """The type's fields and the fields this plugin adds to it or to a parent."""
+    every = dict(s.all_fields(entity_type))
+    chain = {entity_type.qualified_name, *(t.qualified_name for t in s.ancestors(entity_type))}
+    for extension in s.plugin.extensions:
+        if extension.adds_to in chain:
+            for name, f in extension.fields.items():
+                every.setdefault(name, (f, entity_type))
+    return {n: row for n, row in every.items() if not row[0].removed}
+
+
 class _Selector:
     def __init__(
         self,
@@ -82,14 +95,8 @@ class _Selector:
         self.source = source
         self.at = at
         self.noun = noun
-        every = dict(s.all_fields(entity_type))
-        # A plugin's extensions of the type, or of a parent, add fields its records have.
-        chain = {entity_type.qualified_name, *(t.qualified_name for t in s.ancestors(entity_type))}
-        for extension in s.plugin.extensions:
-            if extension.adds_to in chain:
-                for name, f in extension.fields.items():
-                    every.setdefault(name, (f, entity_type))
-        self.every = {n: f for n, (f, _) in every.items() if not f.removed}
+        every = fields_in_scope(s, entity_type)
+        self.every = {n: f for n, (f, _) in every.items()}
         self.owners = {n: owner for n, (_, owner) in every.items()}
 
     def add(

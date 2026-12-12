@@ -2870,6 +2870,21 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         fixed("/me/notification-settings", {"kinds": {"project.added": "in_app"}}),
         row(200),
     ),
+    (
+        "GET",
+        "/projects/{project_id}/notification-policy",
+        project("/notification-policy"),
+        visible(403, admin=200),
+    ),
+    (
+        "PATCH",
+        "/projects/{project_id}/notification-policy",
+        project(
+            "/notification-policy",
+            {"kind": "acme/protein.Protein.acme/prediction.prediction_changed", "enabled": True},
+        ),
+        visible(403, admin=200),
+    ),
     # Watching a record (ADR 0129) takes reading it; what you can't read is 404.
     ("GET", "/entities/{ref}/watch", sample_watch("S-watch"), readers(200)),
     ("PUT", "/entities/{ref}/watch", sample_watch("S-watched", {"mode": "watching"}), readers(200)),

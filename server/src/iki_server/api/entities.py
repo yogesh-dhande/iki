@@ -773,12 +773,15 @@ class TypeNotificationOut(EventSelectorOut):
     )
     label: str
     description: str | None
-    declared_by: str = Field(description="The type that declares it: this one or a parent.")
+    declared_by: str = Field(description="The type it is declared on: this one or a parent.")
+    extension_plugin: str | None = Field(
+        None, description="The plugin adding it through a type extension (ADR 0387)."
+    )
     when: str = Field(description="When it's sent, in words: its selector's events.")
     only_some: bool = Field(description="Whether only records its conditions find send it.")
     tells: list[str] = Field(description="Whom it tells, in words.")
     email: bool = Field(description="Whether it's emailed unless someone chooses otherwise.")
-    required: bool = Field(description="Whether nobody can turn it off in Iki.")
+    required: bool = Field(description="Whether recipients always see it in Iki when it sends.")
 
 
 class RequestTypeOut(Schema):
