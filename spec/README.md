@@ -43,7 +43,13 @@ and worked examples. Keep action entry points, environment requirements, setup
 scripts and data an installed action reads outside those directories. The server
 archive and worker image carry the same runtime files. [Distribution details](../docs/adr/0219-plugin-archives-and-worker-images-use-the-same-runtime-files.md)
 
-Every manifest starts with `apiVersion: iki/v1` and a `kind`.
+Every manifest starts with `apiVersion: iki/v1` and a `kind`. Iki reads each kind
+only from its own directory. An `apiVersion: iki/…` document anywhere else in
+the plugin is a `misplaced-manifest` error, so a misspelt directory can't leave
+a manifest out without a word. The exceptions are action tests under `tests/`,
+fixtures under `tests/data/`, worked examples under `examples/`, hidden
+directories and `node_modules/`.
+`iki plugin validate` ends by counting what it loaded of each kind, by directory.
 
 ```yaml
 apiVersion: iki/v1
@@ -4636,7 +4642,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
 | `yaml-syntax`, `yaml-duplicate-key`, `yaml-alias`, `yaml-merge-key`, `yaml-tag`, `yaml-key` | The YAML itself |
 | `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
-| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `not-a-directory` | Where manifests are |
+| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `misplaced-manifest`, `not-a-directory` | Where manifests are |
 | `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind` | A manifest's header |
 | `missing-iki`, `iki-version`, `iki-range`; `deprecated-key` (warning), `provisional-key` (notice) | The Iki it works with |
 | `schema` | Anything the JSON Schemas catch |

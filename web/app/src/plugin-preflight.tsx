@@ -100,6 +100,30 @@ function ReportDetails({ report }: { report: Report }) {
           ) : null}
         </div>
       ))}
+      {report.waiting.length > 0 ? (
+        <div>
+          <h3>Work waiting on the current commit</h3>
+          <p>
+            These were asked for at the plugin’s current commit and haven’t run yet. They run only
+            the code they were asked for, so once a new commit is deployed they stop with the
+            reason, to be re-run or launched again. This doesn’t block deployment.
+          </p>
+          <ul>
+            {report.waiting.map((item) => (
+              <li key={JSON.stringify([item.kind, item.subject, item.message])}>
+                <code>{item.subject}</code>
+                <p>{item.message}</p>
+                {item.examples.length > 0 ? (
+                  <p>
+                    {item.count > item.examples.length ? "Examples: " : ""}
+                    {item.examples.join(", ")}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <button type="button" className="button" onClick={download}>
         Download report (JSON)
       </button>

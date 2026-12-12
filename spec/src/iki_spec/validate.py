@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import keyword
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -124,7 +125,7 @@ from iki_spec.model import (
 from iki_spec.problems import Location, Path, Problem, Severity, describe_path
 from iki_spec.values import field_kind_with_article, pattern_problems, takes_default, value_problems
 from iki_spec.writers import manifest as writer_manifest
-from iki_spec.yamlsource import Document, parse_documents, read_documents
+from iki_spec.yamlsource import MAX_BYTES, Document, parse_documents, read_documents
 
 __all__ = [
     "Result",
@@ -166,6 +167,15 @@ DIRECTORIES = {
     "ReviewProcedure": "procedures",
     "Starter": "starters",
 }
+
+#: Where a plugin's action tests are (ADR 0093): `iki plugin test` reads and checks them.
+TESTS_DIR = "tests"
+#: Where a plugin keeps Iki documents on purpose that nothing loads, so they aren't looked in
+#: for manifests out of place: what its own tests read, and its worked examples (README "A
+#: plugin").
+UNREAD = frozenset({(TESTS_DIR, "data"), ("examples",)})
+#: A plugin's dependencies installed beside it, such as a component's packages.
+DEPENDENCY_TREES = frozenset({"node_modules"})
 
 MAX_IDENTIFIER = naming.MAX_IDENTIFIER
 
@@ -723,7 +733,93 @@ def _read(root: FilePath) -> _Loaded:
     )
     # Each action's uses of an outside API, with the API as the plugin declares it.
     loaded.plugin = apis.resolve(loaded.plugin)
+    _misplaced(root, checker)
     return loaded
+
+
+def _misplaced(root: FilePath, checker: _Checker) -> None:
+    """Reports each Iki document (``apiVersion: iki/…``) where nothing reads it: outside the
+    directories its kind is read from, such as a workflow under a misspelt `worklfows/` or a
+    type beside plugin.yaml. Else the plugin would be valid without it, and nobody told.
+
+    Documents in those directories are checked as they're read, `wrong-file` among them, and
+    action tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees,
+    `tests/data`, which a plugin's tests read, and the worked examples in a top-level
+    `examples/` aren't looked in."""
+    read_from = set(DIRECTORIES.values())
+    for here, directories, names in os.walk(root):
+        at = FilePath(here).relative_to(root).parts
+        directories[:] = sorted(
+            d
+            for d in directories
+            if not d.startswith(".")
+            and d not in DEPENDENCY_TREES
+            and not (not at and d in read_from)
+            and (*at, d) not in UNREAD
+        )
+        for name in sorted(names):
+            path = FilePath(here) / name
+            if path.suffix not in (".yaml", ".yml") or (not at and name in PLUGIN_FILES):
+                continue
+            for document in _iki_documents(root, path):
+                kind = _kind(document)
+                if at[:1] == (TESTS_DIR,) and kind == "ActionTest":
+                    continue
+                message, hint = _misplaced_message(kind)
+                checker.add(
+                    "misplaced-manifest",
+                    message,
+                    document,
+                    ("kind",) if kind else (),
+                    hint=hint,
+                )
+
+
+def _iki_documents(root: FilePath, path: FilePath) -> list[Document]:
+    """The Iki documents in a YAML file that isn't read as a manifest, if any. Its other
+    problems are someone else's: it may be any tool's YAML."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
+            return []
+        if b"iki/" not in path.read_bytes():
+            return []
+    except OSError:
+        return []
+    documents, _ = read_documents(path, _rel(root, path))
+    return [
+        d
+        for d in documents
+        if isinstance(d.data, dict)
+        and isinstance(version := d.data.get("apiVersion"), str)
+        and version.startswith("iki/")
+    ]
+
+
+def _misplaced_message(kind: str | None) -> tuple[str, str]:
+    if kind in DIRECTORIES:
+        place = DIRECTORIES[kind]
+        return (
+            f"Iki reads {_kind_phrase_plural(kind)} only from files under {place}/, so it "
+            "doesn't read this one.",
+            f"Move it to a file under {place}/.",
+        )
+    if kind == "Plugin":
+        return (
+            "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
+            "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
+        )
+    if kind == "ActionTest":
+        return (
+            f"`iki plugin test` reads action tests only from files under {TESTS_DIR}/, so it "
+            "doesn't read this one.",
+            f"Move it to a file under {TESTS_DIR}/.",
+        )
+    what = f"`{kind}` documents" if kind else "Iki documents without a `kind`"
+    return (
+        f"Nothing in a plugin reads {what}, so Iki doesn't read this one.",
+        "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+        "worked example under examples/.",
+    )
 
 
 def _include_groups(every: Sequence[_Loaded]) -> groups.Index:

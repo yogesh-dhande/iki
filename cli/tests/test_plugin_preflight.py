@@ -138,3 +138,37 @@ def test_bad_preflight_inputs_and_refusals(
     manifest.write_text("missing manifest")
     assert main(["plugin", "preflight", str(manifest)]) == 2
     assert "manifest" in capsys.readouterr().err.lower()
+
+
+def test_work_waiting_on_the_plugin_is_a_warning(
+    manifest: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("IKI_URL", "https://lab.example")
+    message = (
+        "1 workflow step awaiting approval to run `acme/dna.translate` at commit "
+        "0123456789ab. Approved after this plugin's commit changes, a step fails with "
+        "`action_changed`, and its workflow is re-run."
+    )
+    report = {
+        **REPORT,
+        "blocking": False,
+        "types": [],
+        "waiting": [
+            {
+                "kind": "step_awaiting_approval",
+                "subject": "acme/dna.translate",
+                "message": message,
+                "blocking": False,
+                "sampled": False,
+                "count": 1,
+                "examples": ["WF-000004 step translate"],
+            }
+        ],
+    }
+    monkeypatch.setattr(Client, "request", lambda *a, **k: report)
+    assert main(["plugin", "preflight", str(manifest)]) == 0
+    output = capsys.readouterr().out
+    assert "Work waiting on this plugin's current commit" in output
+    assert f"Warning  acme/dna.translate  {message}" in output
+    assert "Examples: WF-000004 step translate" in output
+    assert output.endswith("No blocking findings.\n")
