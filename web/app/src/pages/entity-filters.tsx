@@ -98,10 +98,25 @@ export function SearchBox({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
+  // The search it last sent, and the one the page last gave it. The box stays the one box
+  // as the search changes, so a pause in typing doesn't take it from under the typist:
+  // only a search from elsewhere (going back, a saved search, the filters cleared) puts
+  // its text in the box. Its own comes back after the typist may have typed on.
+  const [sent, setSent] = useState(value);
+  const [given, setGiven] = useState(value);
+  if (value !== given) {
+    setGiven(value);
+    if (value !== sent) {
+      setSent(value);
+      setText(value);
+    }
+  }
   useSettled(
     text,
     (q) => {
-      if (q.trim() !== value.trim()) onSearch(q.trim());
+      if (q.trim() === value.trim()) return;
+      setSent(q.trim());
+      onSearch(q.trim());
     },
     text,
   );

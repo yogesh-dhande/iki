@@ -182,6 +182,96 @@ def test_types_hold_only_types(tmp_path: Path) -> None:
     assert only(result, "wrong-file").startswith("Files under types/ hold entity types")
 
 
+def test_a_manifest_out_of_place_is_reported_not_skipped(tmp_path: Path) -> None:
+    """A type under a misspelt directory, or beside plugin.yaml, would leave the plugin valid
+    without it. It's an error, saying where Iki reads it from."""
+    result = make(tmp_path, {"tpyes/assay.yaml": TYPE, "batch.yaml": BATCH})
+    assert codes(result) == ["misplaced-manifest", "misplaced-manifest"]
+    batch, assay = result.problems
+    assert (batch.file, assay.file) == ("batch.yaml", "tpyes/assay.yaml")
+    assert assay.message == (
+        "Iki reads entity types only from files under types/, so it doesn't read this one."
+    )
+    assert assay.hint == "Move it to a file under types/."
+    assert assay.location is not None and assay.location.line == 2  # its `kind`
+
+
+def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) -> None:
+    """A directory named examples/ deeper in the plugin is scanned like any other."""
+    result = make(tmp_path, {"docs/examples/assay.yaml": TYPE})
+    (problem,) = result.problems
+    assert (problem.code, problem.file) == ("misplaced-manifest", "docs/examples/assay.yaml")
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "message", "hint"),
+    [
+        (
+            "docs/plugin.yaml",
+            PLUGIN,
+            "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
+            "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
+        ),
+        (
+            "fixtures/weigh.yaml",
+            "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "`iki plugin test` reads action tests only from files under tests/, so it doesn't "
+            "read this one.",
+            "Move it to a file under tests/.",
+        ),
+        (
+            "compute.yaml",
+            "apiVersion: iki/v1\nkind: EnvironmentBinding\nenvironment: acme/lab.tools\n",
+            "Nothing in a plugin reads `EnvironmentBinding` documents, so Iki doesn't read "
+            "this one.",
+            "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+            "worked example under examples/.",
+        ),
+        (
+            "tests/workflow.yaml",
+            "apiVersion: iki/v1\nkind: Workflow\nname: weigh\n",
+            "Iki reads workflows only from files under workflows/, so it doesn't read this one.",
+            "Move it to a file under workflows/.",
+        ),
+    ],
+)
+def test_each_kind_out_of_place_says_where_it_belongs(
+    tmp_path: Path, path: str, text: str, message: str, hint: str
+) -> None:
+    result = make(tmp_path, {path: text})
+    (problem,) = result.problems
+    assert (problem.code, problem.file, problem.message, problem.hint) == (
+        "misplaced-manifest",
+        path,
+        message,
+        hint,
+    )
+
+
+def test_only_iki_documents_out_of_place_are_reported(tmp_path: Path) -> None:
+    """Other tools' YAML, action tests where they're read, fixtures under tests/data, worked
+    examples under a top-level examples/, and hidden and dependency directories are left
+    alone, whatever they hold."""
+    result = make(
+        tmp_path,
+        {
+            "types/assay.yaml": TYPE,
+            "environment.yml": "name: tools\ndependencies: [python=3.13]\n",
+            "ci.yaml": "base: &base { image: iki/worker }\njob: { <<: *base }\n",
+            "tests/weigh.yaml": "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "tests/data/plugin/plugin.yaml": PLUGIN,
+            "tests/data/plugin/types/assay.yaml": TYPE,
+            "examples/intake/workflows/intake.yaml": "apiVersion: iki/v1\nkind: Workflow\n",
+            "examples/assay.yaml": TYPE,
+            ".github/iki.yaml": TYPE,
+            "web/node_modules/pkg/type.yaml": TYPE,
+            "README.yaml": "apiVersion: v1\nkind: ConfigMap\n",
+        },
+    )
+    assert codes(result) == []
+    assert result.plugin is not None and set(result.plugin.types) == {"acme/lab.Assay"}
+
+
 @pytest.mark.parametrize(
     ("text", "code", "message"),
     [

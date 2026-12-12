@@ -15,16 +15,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import fetch as fetching
-from iki_cli import plugin_loading, server_tools, upgrade_preflight, workers
-from iki_cli.fetch import FetchError, fetch
+from iki_cli import (
+    plugin_loading,
+    plugin_sources,
+    server_tools,
+    upgrade_preflight,
+    upgrade_test,
+    workers,
+)
+from iki_cli.fetch import FetchError
 from iki_codegen import REGISTRY
 from iki_codegen import build as build_apps
 from iki_codegen.build import with_hosts
 from iki_spec import compute as compute_spec
 from iki_spec import naming, plugin_runtime
-from iki_spec.lockfile import FILENAME, Lock, LockedPlugin, load_lock, lock_to_dict
-from iki_spec.model import Plugin
+from iki_spec.lockfile import FILENAME, Lock, LockedPlugin, lock_to_dict
+from iki_spec.model import Plugin, plugin_from_dict
 from iki_spec.validate import load_plugin, read_settings
 from iki_spec.yamlsource import read_documents
 
@@ -64,6 +70,12 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Where to write the plugins, for the image's /opt/iki/plugins.",
     )
     build.add_argument(
+        "--baseline",
+        type=Path,
+        metavar="FILE",
+        help="Check schema versions against the deployed export_plugin_baseline JSON.",
+    )
+    build.add_argument(
         "--workers",
         type=Path,
         metavar="DIRECTORY",
@@ -88,34 +100,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         metavar="DIRECTORY",
         help=f"Where the worker image builds environments (default: {workers.ENVIRONMENTS}).",
     )
-    build.add_argument(
-        "--allow-local",
-        action="store_true",
-        help="Accept plugins from local directories (development only).",
-    )
-    build.add_argument(
-        "--test-only",
-        action="store_true",
-        help="Accept Iki's example, template and test plugin sources for a CI or live test.",
-    )
-    build.add_argument(
-        "--mirror",
-        action="append",
-        default=[],
-        metavar="URL",
-        help=(
-            "A mirror of Iki's repository to fetch Iki's own plugins (iki/...) from, rather "
-            "than Iki's repository: the deployment's plugins.mirrors. Repeat for several, "
-            "tried in order. Each plugin must be at the commit its lockfile pins, with a tree "
-            "Iki's repository has had."
-        ),
-    )
-    build.add_argument(
-        "--cache",
-        type=Path,
-        metavar="DIRECTORY",
-        help="Where to keep fetched repositories (default: ~/.cache/iki/git).",
-    )
+    plugin_sources.add_source_options(build)
     build.set_defaults(handler=run_build)
     upgrade_preflight.add_command(commands)
     deploy.set_defaults(handler=lambda _args: _help(deploy))
@@ -148,30 +133,22 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     err = sys.stderr
     if not server_tools.available(err):
         return 1
-    file: Path = args.deployment
-    if file.is_dir():
-        file = file / FILENAME
-    mirrors: list[str] = list(dict.fromkeys(args.mirror))
-    for url in mirrors:
-        why = fetching.check_mirror(url, fetching.PROTOCOLS)
-        if why is not None:
-            err.write(f"error: --mirror {why}.\n")
+    options = plugin_sources.Options.from_args(args)
+    lock = plugin_sources.read_lock(args.deployment, options, err)
+    if lock is None:
+        return 1
+    deployed: dict[str, Plugin] = {}
+    if args.baseline is not None:
+        try:
+            deployed = _deployed(args.baseline)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            err.write(
+                f"error: {args.baseline}: cannot read the deployed plugin baseline: {error}.\n"
+            )
             return 1
-    result = load_lock(file, mirrors=mirrors, test_only=args.test_only)
-    if result.lock is None or not result.ok:
-        plugin_loading.write_problems(err, result.problems, file.parent, {str(file): file})
-        return 1
-    lock = result.lock
-    if lock.has_local and not args.allow_local:
-        names = ", ".join(p.name for p in lock.plugins if p.local is not None)
-        err.write(
-            f"error: {names} come(s) from a local directory, which is only for development. "
-            "Pin them with `git` and `sha`, or pass --allow-local.\n"
-        )
-        return 1
     with tempfile.TemporaryDirectory(prefix="iki-deploy-") as tmp:
         workspace = Path(tmp)
-        fetched = _fetch_all(lock, workspace / "sources", args.cache, mirrors, out, err)
+        fetched = _fetch_all(lock, workspace / "sources", options, out, err)
         if fetched is None:
             return 1
         # Validate the files runners will actually receive, including every entry point,
@@ -197,6 +174,12 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
             or not _load_all(fetched, err, lock.hrids)
             or not _detached_alone(fetched, err)
         ):
+            return 1
+        version_problems = upgrade_test.version_problems(
+            deployed, (item.plugin for item in fetched if item.plugin is not None)
+        )
+        if version_problems:
+            err.writelines(f"error: {problem}\n" for problem in version_problems)
             return 1
         settings = _settings(lock, fetched, err)
         if settings is None or not _setups_call_no_apis(fetched, settings, err):
@@ -260,11 +243,25 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     return 0
 
 
+def _deployed(path: Path) -> dict[str, Plugin]:
+    snapshot = json.loads(path.read_text("utf-8"))
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("revision"), str):
+        raise ValueError("expected a snapshot from iki-server export_plugin_baseline")
+    manifests = snapshot.get("manifests")
+    if not isinstance(manifests, dict):
+        raise ValueError("the snapshot must contain a map of deployed plugin manifests")
+    plugins = {}
+    for name, data in manifests.items():
+        if not isinstance(data, dict) or data.get("name") != name:
+            raise ValueError(f"invalid plugin manifest for {name}")
+        plugins[name] = plugin_from_dict(data)
+    return plugins
+
+
 def _fetch_all(
     lock: Lock,
     into: Path,
-    cache: Path | None,
-    mirrors: Sequence[str],
+    options: plugin_sources.Options,
     out: TextIO,
     err: TextIO,
 ) -> list[_Fetched] | None:
@@ -273,7 +270,7 @@ def _fetch_all(
         if entry.state == "purged":
             continue  # not built: the deploy drops its tables (ADR 0092)
         try:
-            got = fetch(entry, lock.directory, into, cache=cache, mirrors=mirrors)
+            got = plugin_sources.fetch_entry(entry, lock, into, options)
         except FetchError as error:
             err.write(f"error: {error}\n")
             return None
@@ -285,23 +282,8 @@ def _fetch_all(
     return fetched
 
 
-def _declared_name(directory: Path) -> str | None:
-    documents, _ = read_documents(directory / "plugin.yaml", "plugin.yaml")
-    data = documents[0].data if documents else None
-    name = data.get("name") if isinstance(data, dict) else None
-    return name if isinstance(name, str) else None
-
-
 def _load_all(fetched: list[_Fetched], err: TextIO, hrids: Mapping[str, str] | None = None) -> bool:
     """Load and check each plugin, with the others and the deployment's HRID prefixes."""
-    for item in fetched:
-        declared = _declared_name(item.directory)
-        if declared is not None and declared != item.entry.name:
-            err.write(
-                f"error: the lockfile's {item.entry.name} is the plugin `{declared}` "
-                f"({item.label}). Check its `name` or `path`.\n"
-            )
-            return False
     directories = [f.directory for f in fetched]
     missing = plugin_loading.missing_dependencies(directories)
     if missing:

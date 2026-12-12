@@ -159,6 +159,14 @@ assessment, including a refusal. The CLI and management command use these exit c
 | 1    | `refused`                       | Resolve the reported findings before scheduling the hop  |
 | 2    | `incomplete` or a command error | Supply the missing measurements or retry the check       |
 
+Each plugin's report also lists, under `waiting`, the work asked for at a
+commit this hop changes. That covers workflow steps still to start or
+awaiting approval, and runs awaiting approval. Each runs only the code it was
+asked for, so after the hop it fails with `action_changed`, and its owner
+re-runs the workflow or launches the run again. The list is a warning and
+never changes the verdict. Let those who own the work know, or schedule the
+hop once it's done.
+
 ### Capacity
 
 Iki measures the source database with `pg_database_size` and uses twice

@@ -807,6 +807,165 @@ def test_an_unknown_step_isnt_found(world: World) -> None:
     problem(api_as(world, "runner").post(path, {}), 404, "not_found")
 
 
+# --- What an approval covers ----------------------------------------------------------------------
+
+
+def test_a_step_whose_action_changed_since_the_workflow_started_fails(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step runs the code its workflow started with, approved or not: once its plugin has
+    moved on, it fails rather than run other code (ADR 0079's 2026-12-11 amendment)."""
+    body = reviewing(world)  # started at the plugin's local code, its weighing awaiting approval
+    run = WorkflowRun.objects.get(pk=body["id"])
+    pins = run.spec["tiers"]
+    assert pins["weigh"] == {
+        "action": "acme/protein.compute_properties",
+        "tier": "backend",
+        "sha": "",
+    }
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "b" * 40)  # an upgrade
+
+    approved = decide(world, body, "runner", "approve", "Alignment looks right.")
+    assert approved.status_code == 200, approved.content
+    out = approved.json()
+    assert out["status"] == "failed"
+    assert steps(out) == {"align": "succeeded", "weigh": "failed"}
+    message = (
+        "`acme/protein.compute_properties` changed since this workflow started (commit local "
+        "code → bbbbbbbbbbbb), so it didn't run. Re-run the workflow to run it as it is now, "
+        "with its approvals asked again."
+    )
+    assert out["steps"][1]["error"] == {"code": "action_changed", "message": message}
+    assert out["steps"][1]["decision"]["approved"] is True  # the approval is kept on record
+    assert out["error"] == {
+        "code": "step_failed",
+        "step": "weigh",
+        "message": f"Step `weigh` didn't succeed. {message}",
+    }
+    assert not ActionRun.objects.filter(workflow_step="weigh").exists()
+
+
+def test_a_step_still_to_start_fails_if_its_action_changed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = started(world)
+    pod = worker(world)
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "c" * 40)
+    weigh(pod)  # its run was launched at the start, and runs the code it was launched with
+    run_tasks()
+    out = get(world, body)
+    assert steps(out) == {"weigh": "succeeded", "align": "failed"}
+    assert out["steps"][1]["error"]["code"] == "action_changed"
+    assert (
+        "`acme/protein.align_pair` changed since this workflow started"
+        in (out["steps"][1]["error"]["message"])
+    )
+    assert not ActionRun.objects.filter(workflow_step="align").exists()
+
+
+def test_a_workflow_stored_before_steps_were_pinned_runs_its_steps(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workflow saved in format 1 before its steps carried a commit (ADR 0383) has nothing
+    to hold them to: they run the code installed, as then, and preflight doesn't list them."""
+    from iki_server.plugins import preflight
+
+    body = reviewing(world)
+    run = WorkflowRun.objects.get(pk=body["id"])
+    tiers = {
+        i: {k: v for k, v in pin.items() if k != "sha"} for i, pin in run.spec["tiers"].items()
+    }
+    WorkflowRun.objects.filter(pk=run.pk).update(spec={**run.spec, "tiers": tiers})
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "b" * 40)  # an upgrade
+
+    assert preflight.waiting("acme/protein", "b" * 40) == []
+    approved = decide(world, body, "runner", "approve").json()
+    assert steps(approved) == {"align": "succeeded", "weigh": "running"}
+    assert ActionRun.objects.get(workflow=run, workflow_step="weigh").plugin_sha == "b" * 40
+
+
+def test_a_rerun_pins_what_runs_again_and_keeps_where_it_came_from(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Re-running is the fresh decision: its steps still to run are pinned to the code
+    installed now, and approved again; those carried over keep what they ran. The re-run
+    runs the workflow as it was, so it keeps the original's version and commit."""
+    body = reviewing(world)
+    original = WorkflowRun.objects.get(pk=body["id"])
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "b" * 40)
+    decide(world, body, "runner", "approve")
+    assert get(world, body)["status"] == "failed"
+
+    made = api_as(world, "editor").post(f"/workflow-runs/{body['hrid']}/rerun", {})
+    assert made.status_code == 201, made.content
+    again = made.json()
+    rerun = WorkflowRun.objects.get(pk=again["id"])
+    assert (rerun.plugin_version, rerun.plugin_sha) == (
+        original.plugin_version,
+        original.plugin_sha,
+    )
+    assert rerun.plugin_sha == ""  # not the commit installed now
+    assert rerun.spec["workflow"] == original.spec["workflow"]
+    assert rerun.spec["tiers"]["align"] == original.spec["tiers"]["align"]  # carried over
+    assert rerun.spec["tiers"]["weigh"]["sha"] == "b" * 40
+    assert steps(again) == {"align": "succeeded", "weigh": "awaiting_approval"}
+
+    approved = decide(world, again, "runner", "approve").json()
+    assert steps(approved) == {"align": "succeeded", "weigh": "running"}
+    launched = ActionRun.objects.get(workflow=rerun, workflow_step="weigh")
+    assert launched.plugin_sha == "b" * 40
+
+
+def test_preflight_names_work_waiting_on_the_plugins_commit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deploying a new commit of a plugin fails the work asked for at the old one when its
+    turn comes. Preflight warns of it, naming it, without blocking."""
+    from test_run_approvals import as_agent
+
+    from iki_server.entities import registry
+    from iki_server.plugins import preflight
+    from iki_server.runs import approvals
+
+    body = reviewing(world)  # its weighing awaits approval
+    editor = api_as(world, "editor")
+    query, target = protein(editor, world.project, "dyn"), protein(editor, world.project, "wnt")
+    second = start(editor, world, {"query": query["id"], "target": target["id"]}).json()
+    assert steps(second) == {"weigh": "running", "align": "waiting"}  # its alignment is to start
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", approvals.APPROVAL_TIERS | {"backend"})
+    (held,) = as_agent(world)
+
+    # The same commit changes nothing.
+    assert preflight.waiting("acme/protein", "") == []
+    assert preflight.waiting("acme/other", None) == []
+    found = {(f.kind, f.subject): f for f in preflight.waiting("acme/protein", "e" * 40)}
+    assert set(found) == {
+        ("run_awaiting_approval", "acme/protein.compute_properties"),
+        ("step_awaiting_approval", "acme/protein.compute_properties"),
+        ("step_not_started", "acme/protein.align_pair"),
+    }
+    run = found["run_awaiting_approval", "acme/protein.compute_properties"]
+    assert (run.count, run.examples, run.blocking) == (1, [held.hrid], False)
+    assert run.message == (
+        "1 run of `acme/protein.compute_properties` awaiting approval, asked for at local "
+        "code. Approved after this plugin's commit changes, a run ends with `action_changed`, "
+        "to be launched again."
+    )
+    step = found["step_awaiting_approval", "acme/protein.compute_properties"]
+    assert (step.count, step.examples) == (1, [f"{body['hrid']} step weigh"])
+    assert "a step fails with `action_changed`, and its workflow is re-run" in step.message
+    later = found["step_not_started", "acme/protein.align_pair"]
+    assert later.examples == [f"{second['hrid']} step align"]
+    assert "`action_changed` when its turn comes" in later.message
+
+    # A plugin's report carries them as a warning: they never block.
+    plugins = registry.plugins()
+    report = preflight.compare(plugins, plugins, "lock", plugins["acme/protein"], commit="e" * 40)
+    assert report.waiting == sorted(found.values(), key=lambda f: (f.kind, f.subject))
+    assert not report.blocking
+    assert report.as_dict()["waiting"][0]["kind"] == "run_awaiting_approval"
+
+
 # --- Re-running ----------------------------------------------------------------------------------
 
 

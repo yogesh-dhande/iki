@@ -2271,7 +2271,9 @@ def test_an_upgrade_keeps_the_samples_and_rolls_back(versioned: Path, _postgres_
         lines[0],
     )
     assert header is not None, lines[0]
-    assert lines[1] == "  ok      each type whose fields changed has a higher schema_version"
+    assert (
+        lines[1] == "  ok      each type whose record contract changed has a higher schema_version"
+    )
     assert lines[2].startswith("  ok      migrated to the earlier commit and made the samples")
     assert lines[3].startswith("  ok      upgraded: the samples and their history are intact")
     assert lines[4].startswith("  ok      rolled back: the samples have their values")
@@ -2280,6 +2282,89 @@ def test_an_upgrade_keeps_the_samples_and_rolls_back(versioned: Path, _postgres_
             "SELECT datname FROM pg_database WHERE datname = %s", [header.group(1)]
         ).fetchall()
     assert left == []  # the scratch database is dropped
+
+
+@pytest.mark.parametrize("external", [False, True], ids=["base-commit", "baseline-lock"])
+def test_an_upgrade_uses_each_sides_dependency_versions(
+    lab: Path, _postgres_url: str, external: bool
+) -> None:
+    repo = lab.parent
+    provider = (repo.parent if external else repo) / "provider"
+    (provider / "types").mkdir(parents=True)
+    provider_yaml = provider / "plugin.yaml"
+    provider_yaml.write_text(LAB.replace("acme/lab", "acme/provider"))
+    material = provider / "types/material.yaml"
+    material.write_text(
+        "apiVersion: iki/v1\nkind: EntityType\nname: Material\nschema_version: 1\n"
+        "hrid: { prefix: MAT }\nfields:\n  code: { type: string, required: true }\n"
+    )
+    dependency = 'dependencies: { acme/provider: { types: { Material: "==1" } } }\n'
+    (lab / "plugin.yaml").write_text(LAB + dependency)
+    (lab / "types/sample.yaml").write_text(
+        SAMPLE + "  material: { type: ref, to: acme/provider.Material }\n"
+    )
+    action = WEIGH.replace('schema_version: ">=1"', 'schema_version: ">=1", include: [material]')
+    for folder, file, content in (
+        ("actions", "weigh.yaml", action),
+        ("environments", "tools.yaml", TOOLS),
+        (
+            "tests",
+            "weighed.yaml",
+            WEIGHED.replace("inputs:", "upgrade: true\ninputs:")
+            + "      included: { material: [{ values: { code: M1 } }] }\n",
+        ),
+    ):
+        (lab / folder).mkdir()
+        (lab / folder / file).write_text(content)
+    (lab / "weigh.py").touch()
+    (lab / "requirements.txt").touch()
+
+    def lock(name: str, directory: Path) -> Path:
+        file = repo / name
+        file.write_text(
+            "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n"
+            f"  - {{ name: acme/provider, state: active, local: {directory} }}\n"
+        )
+        return file
+
+    made(provider, "--no-input", cwd=repo)
+    candidate = lock("candidate.lock.yaml", provider)
+    made(lab, "--lock", candidate, "--allow-local", "--no-input", cwd=repo)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "add", "lab", *([] if external else ["provider"]))
+    git(repo, "commit", "-q", "-m", "v1")
+    older: list[str] = []
+    if external:
+        deployed = repo.parent / "deployed-provider"
+        shutil.copytree(provider, deployed)
+        older = ["--from-lock", str(lock("baseline.lock.yaml", deployed))]
+    args = ["--lock", str(candidate), "--allow-local", "-k", "none"]
+    changed = material.read_text() + "  notes: { type: text }\n"
+    if not external:
+        material.write_text(changed)
+        refused = upgrade(lab, _postgres_url, *args)
+        assert refused.returncode == 1
+        assert "acme/provider.Material changed (added notes)" in refused.stdout
+    material.write_text(changed.replace("schema_version: 1", "schema_version: 2"))
+    provider_yaml.write_text(provider_yaml.read_text().replace("1.0.0", "1.1.0"))
+    (lab / "plugin.yaml").write_text(
+        LAB.replace("1.0.0", "1.1.0") + dependency.replace("==1", "==2")
+    )
+    made(provider, "--no-input", cwd=repo)
+
+    if external:
+        missing = upgrade(lab, _postgres_url, *args)
+        assert missing.returncode == 1
+        assert "which isn't at the base commit" in missing.stderr
+        assert "--from-lock" in missing.stderr
+    result = upgrade(lab, _postgres_url, *args, *older)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "with 1 sample(s)" in result.stdout
+        and "Using fixtures marked upgrade in the earlier" in result.stdout
+    )
+    assert "upgraded: the samples and their history are intact" in result.stdout
+    assert "rolled back: the samples have their values" in result.stdout
 
 
 @pytest.mark.parametrize("earlier_marked", [False, True])
@@ -2344,7 +2429,10 @@ def test_a_type_that_changes_needs_a_higher_schema_version(
     made("lab", "--name", "notes", "--no-input", cwd=versioned.parent)
     result = upgrade(versioned, _postgres_url, "-k", "none")
     assert result.returncode == 1
-    assert "  FAILED  each type whose fields changed has a higher schema_version" in result.stdout
+    assert (
+        "  FAILED  each type whose record contract changed has a higher schema_version"
+        in result.stdout
+    )
     assert (
         "acme/lab.Sample changed (added notes; changed name's max_length), and its "
         "schema_version is still 1. Increase it to 2: plugins that depend on acme/lab pin its "
@@ -2368,7 +2456,10 @@ def test_how_a_field_is_shown_isnt_a_new_schema(versioned: Path, _postgres_url: 
     made("lab", "--name", "count_index", "--no-input", cwd=versioned.parent)
     result = upgrade(versioned, _postgres_url, "-k", "none", "--no-rollback")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "  ok      each type whose fields changed has a higher schema_version" in result.stdout
+    assert (
+        "  ok      each type whose record contract changed has a higher schema_version"
+        in result.stdout
+    )
     # The index is a migration, and the plugin is still 1.0.0.
     assert (
         "Note: the migrations changed, and acme/lab's version is still 1.0.0. Increase it when you "
