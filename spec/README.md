@@ -57,7 +57,7 @@ kind: Plugin
 name: acme/proteins # namespace/name; types are acme/proteins.Name, tables acme__proteins_name
 version: 3.0.0 # semantic version other plugins can require (deployments pin the git commit)
 iki: ">=0.1,<0.3" # required: the Iki releases it works with; others refuse it
-title: Proteins
+label: Proteins
 license: Apache-2.0
 homepage: https://github.com/acme/iki-proteins # https only: where to read about it
 dependencies:
@@ -70,6 +70,43 @@ dependencies:
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
+
+### Version keys
+
+Each version answers a different compatibility question.
+[ADR 0383](../docs/adr/0383-plugin-contracts-keep-their-meaning-across-releases.md)
+describes how long Iki reads each contract.
+
+<!-- plugin-version-table:start -->
+
+| Scope                | Key              | What the version means                                                                                                                                                                                                                                               |
+| -------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All source manifests | `apiVersion`     | The spec version this manifest follows.                                                                                                                                                                                                                              |
+| Plugin               | `iki`            | The Iki releases the plugin works with, as comparisons with release numbers separated by commas, such as `>=0.1,<0.3`. Required. A deployment on any other release refuses it, and a manifest key added after the earliest release it admits is an error (ADR 0293). |
+| Plugin               | `version`        | The plugin's release, as a semantic version such as `1.4.0`. Other plugins can constrain this version. Deployments pin the git commit.                                                                                                                               |
+| Starter              | `version`        | Its release, as a semantic version such as `1.0.0`: what a project's Admin previews and applies.                                                                                                                                                                     |
+| Review procedure     | `version`        | Its version, a whole number from 1. Records pin it, so a published version's states, flows and slots never change: change them in a new version.                                                                                                                     |
+| Entity type          | `schema_version` | Increase it whenever the fields change. Other plugins' dependencies and actions name the versions they work with. Inheritance: `own`. Not inherited: each type's own.                                                                                                |
+| Field group          | `schema_version` | Increase it whenever its fields or rules change, and the schema version of each type including it. Another plugin that includes it pins the version its tables have.                                                                                                 |
+| Vocabulary           | `schema_version` | Increase it whenever the fields change. Other plugins' dependencies and actions name the versions they work with.                                                                                                                                                    |
+
+<!-- plugin-version-table:end -->
+
+### Earlier source spellings
+
+Iki still accepts the v1 spellings below and gives a notice when a plugin
+declares one. Use one spelling for each setting. Both spellings compile to
+the same declaration ([ADR 0389](../docs/adr/0389-plugin-names-distinguish-review-holds-and-amounts.md)).
+
+| Declaration                     | Preferred spelling     | Earlier spelling    |
+| ------------------------------- | ---------------------- | ------------------- |
+| Plugin name people see          | `label`                | `title`             |
+| Curated vocabulary              | `kind: Vocabulary`     | `kind: List`        |
+| A field set by runs             | `set_by_runs: true`    | `computed: true`    |
+| Fields from a group set by runs | `set_by_runs: [field]` | `computed: [field]` |
+| Rule requiring review           | `review_required`      | `hold`              |
+| State restricting amounts       | `blocks_amount`        | `holds_amount`      |
+| Trigger or notification event   | `event`                | `on`                |
 
 ### Plugin dependency versions
 
@@ -248,7 +285,14 @@ identity: [sequence] # what makes two entities the same: registered once
 fields:
   sequence: { type: string, format: protein_sequence, required: true, immutable: true }
   molecular_weight:
-    { type: quantity, unit: u, display_unit: ku, computed: true, indexed: true, registry: derived }
+    {
+      type: quantity,
+      unit: u,
+      display_unit: ku,
+      set_by_runs: true,
+      indexed: true,
+      registry: derived,
+    }
   ec_number: { type: string, pattern: "^[0-9]+(\\.[0-9n-]+){3}$", registry: fact }
   uniprot_accession: { type: string, pattern: "^[A-Z0-9]{6,10}$" } # where it came from
   gene: { type: string, max_length: 100, indexed: true } # each project's own
@@ -395,7 +439,7 @@ rules:
 includes:
   - group: iki/qc.TestResult
     immutable: [test, method, kind, unit] # true for all of them
-    computed: [reported, outcome] # set by this type's actions, so not required
+    set_by_runs: [reported, outcome] # set by this type's actions, so not required
     refines:
       test: { label: Attribute, indexed: true }
 fields:
@@ -700,7 +744,7 @@ rules:
     label: Purity in specification
     check: record.purity >= 95.0
     message: Purity {{ record.purity }}% is below its specification, at least 95%.
-    hold: { reviewed_by: [qa] }
+    review_required: { reviewed_by: [qa] }
   reviewer_isnt_analyst:
     check: record.reviewer != record.analyst
     when: record.reviewer != null && record.analyst != null
@@ -747,13 +791,16 @@ rules:
   between `{{` and `}}`. A record reads as its HRID, and a date as the day.
   `fields` are what it points at, in forms and in the API's errors
   (`#/values/<field>`); without it, the fields its check reads.
-- A rule that `hold`s keeps a save that breaks it, rather than refuse it, as
-  a result out of its specification must be kept: whoever saves says why
+- A rule with `review_required` keeps a failing save pending independent
+  review. Whoever saves says why the out-of-specification result may stand
   (`hold_reason`, or the API answers `hold_reason_required`), and the record
   is held until someone with one of its `reviewed_by` lab roles, other than
   whoever saved it, reviews it, with a reason of their own. A run's results
   and a bulk import hold with the run as their reason. A held record can't be
-  set to a state that locks it. Only a `check` holds (`rule-kind`).
+  set to a state that locks it. Only a `check` can require review
+  (`rule-kind`). Search uses `review_required` to find open rule reviews
+  (`held` in earlier clients). If a type declares a field of that name,
+  search uses the field and `held` continues to find rule reviews.
 - `unique` fields: no two of a project's records have the same values of all
   of them, of the record's own fields. With `within: registry`, no two
   entries in a registry, of the entries' fields (`registry: fact` or
@@ -776,7 +823,7 @@ rules:
   so a record saved before a rule was added can still change elsewhere.
   When a plugin is deployed with new or changed rules, its records are
   checked again: those that break one are listed on them, and org admins are
-  told; a rule that holds holds them, by Iki. A bundle's records are checked
+  told. Iki creates a pending review if the rule requires one. A bundle's records are checked
   as they're brought, as they were.
 - A check reads a reference at the revision the record pinned with
   `reference_revisions`, which maps the reference to an `int` field holding
@@ -1036,8 +1083,9 @@ fields:
   saved again once unlocked. A bundle's records are worked out again as
   they're brought.
 
-`computed: true` is a value Iki or an action's runs set, such as one an RDKit
-script works out, or one read from another record.
+Use `set_by_runs: true` for a value Iki or an action run sets, such as one an
+RDKit script works out. Use `computed.cel` for a value Iki derives from fields
+at save time.
 
 The [construct review example](../examples/plugins/construct_review/README.md)
 adds a state field to an Assembly subtype. Its guards check the current product
@@ -1276,14 +1324,14 @@ by one matcher, so the same keys fire on exactly the same changes
 ([ADR 0312](../docs/adr/0312-triggers-and-notifications-select-events-the-same-way.md)):
 
 ```yaml
-on: changed # or a list: [created, changed]
+event: changed # or a list: [created, changed]
 field: status # or a list; ref.field for a field of a record it refers to
 from: [reviewed] # with one field: only out of these values
 to: [released] # with one field: only into these
 where: { field: due_on, op: gte, value_from: now }
 ```
 
-- `on` is the event: `created` (a record is made), `changed` (edited, or set
+- `event` selects: `created` (a record is made), `changed` (edited, or set
   to another state: a state change is a change of its field), or a list of
   them. A trigger also takes `registered` (once for each new registry entry
   of a type with an identity, by the record that registered it: ADR 0115),
@@ -1335,7 +1383,7 @@ notifications:
   in_review:
     label: Submitted for review
     description: QA hears when an analyst submits a sample's results.
-    on: changed
+    event: changed
     field: status
     to: in_review
     notify: { roles: [qa], watchers: true }
@@ -1344,7 +1392,7 @@ notifications:
       body_template: "[[ protein ]], lot [[ lot or 'not given' ]]."
   rejected:
     label: Rejected
-    on: changed
+    event: changed
     field: status
     from: [approved, released]
     to: rejected
@@ -1352,13 +1400,13 @@ notifications:
     required: true
 ```
 
-- `on`, `field`, `to`, `from` and `where` say when it's sent, as
-  [Selecting events](#selecting-events) says: `on: created` or
-  `on: changed`, or both. A `ref.field` tells of every record referring to
+- `event`, `field`, `to`, `from` and `where` say when it's sent, as
+  [Selecting events](#selecting-events) says: `event: created` or
+  `event: changed`, or both. A `ref.field` tells of every record referring to
   the one that changed, up to 1,000, in every project. A request type
   ([Requests between projects](#requests-between-projects)) can also say
-  `on: received`, as it's sent, which notifies only `roles`, held in the
-  service's project (`notification-recipients`); or `on: released`, as
+  `event: received`, as it's sent, which notifies only `roles`, held in the
+  service's project (`notification-recipients`); or `event: released`, as
   each result of it is released back, which tells whom it names in the
   project that asked, of the request and the result, if they can read both
   ([ADR 0142](../docs/adr/0142-a-request-tells-its-service-and-the-project-that-asked.md)).
@@ -1485,7 +1533,7 @@ service:
   request:
     service_fields: [project_rank] # the service's, besides its parent's
 fields:
-  project_rank: { type: int, computed: true }
+  project_rank: { type: int, set_by_runs: true }
 ```
 
 - A result's `request` names a request type, or a subtype of one
@@ -1522,7 +1570,7 @@ another record, split into aliquots, or adjusted to what it was found to be,
 with a reason. Each change is a movement of the record's ledger, with who
 made it, how, when and why; two people drawing at once take turns. It isn't
 one of the record's values, so it isn't in its revisions, and a state that
-locks the record doesn't stop it being drawn. A state that `holds_amount`
+locks the record doesn't stop it being drawn. A state that `blocks_amount`
 does, and so does a hold that blocks it ([Holds](#holds)). What's moved into a record can't change what it is: a record a state
 locks takes only material in that same state, and a record whose amount is
 of one entity (`material`) takes only that entity's.
@@ -1543,7 +1591,7 @@ fields:
     initial: received
     states:
       received: { label: Received, set_by: [analyst] }
-      quarantined: { label: Quarantined, set_by: [qa], reason: required, holds_amount: true }
+      quarantined: { label: Quarantined, set_by: [qa], reason: required, blocks_amount: true }
 ```
 
 - `unit` measures how much there is of something: a volume, a mass, an
@@ -1631,7 +1679,7 @@ fields:
 - A record has one amount: a subtype has its parent's (`amount-twice`).
   A type with an identity has none (`amount-on-identity`): each project
   has one record of each entry, which isn't a thing in the lab.
-- `holds_amount: true` on a state stops any of the amount being drawn,
+- `blocks_amount: true` on a state stops any of the amount being drawn,
   transferred or split off while the record's in it, as a quarantine does.
   It can still be adjusted. Only a type with an amount has a state that
   holds it (`holds-without-amount`), or an abstract type whose subtypes each
@@ -1773,7 +1821,7 @@ holds:
   import that sets them is refused, and so is an action that updates them
   (`updates-hold`), so one search,
   `on_hold eq true`, finds every held record. A trigger or notification selects a hold
-  as any change: `on: changed`, `field: on_hold`, `to: true`.
+  as any change: `event: changed`, `field: on_hold`, `to: true`.
 - A hold isn't a state: a held record keeps its states and can be edited, reviewed and
   set to them, so a released lot put on hold is still released, and can be rejected
   while it's held.
@@ -1790,20 +1838,21 @@ holds:
   webhook events `entity.put_on_hold` and `entity.hold_lifted` say so. MCP has
   `hold_entity` and `lift_entity_hold`; the Python SDK `entities.hold` and
   `entities.lift_hold`.
-- A rule's hold ([Rules](#rules)) is another thing: a record a rule holds for review,
-  in its `holds`, and the webhook event `entity.held`.
+- A rule's `review_required` ([Rules](#rules)) creates a pending review, recorded in
+  `holds` and the `entity.held` webhook. A state with `blocks_amount: true` prevents
+  draws, transfers, and splits while the record is in that state.
 
 ### Lab lists
 
-A list is a vocabulary the lab curates, such as purification methods or
-deviation categories (ADR 0270). It's a manifest of its own kind,
-`kind: List` (ADR 0295), in `types/`. Its entities are the list's options,
-and a field that refers to it is an ordinary reference, which forms show as
-a dropdown of its options:
+A vocabulary is a set of choices the lab curates, such as purification methods
+or deviation categories (ADR 0270). Declare it with `kind: Vocabulary` in `types/`.
+Its entities are the options, and a field that refers to it is an ordinary
+reference. Forms show the reference as a dropdown of options. Use `type: list`
+for an array-valued field.
 
 ```yaml
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: PurificationMethod
 label: Purification method
 schema_version: 1
@@ -1900,7 +1949,8 @@ kind: EntityTypeExtension
 adds_to: iki/protein.ProteinStructure
 field_namespace: plugin
 fields:
-  e15_acme_prediction_plddt_mean: { type: float, computed: true, indexed: true, min: 0, max: 100 }
+  e15_acme_prediction_plddt_mean:
+    { type: float, set_by_runs: true, indexed: true, min: 0, max: 100 }
 ```
 
 Extension fields can't be `required` (existing entities, and the owning
@@ -3014,7 +3064,7 @@ A trigger is automation: it runs an action by itself when a record of a type
 (or a subtype) is made (`created`), registered as a new registry entry
 (`registered`) or changed (`changed`), on that record (ADR 0080); when a
 request arrives at a service (`received`); or on a schedule (`schedule`). It
-says which in `on`, and narrows it with `field`, `to`, `from` and `where`, as
+says which in `event`, and narrows it with `field`, `to`, `from` and `where`, as
 a type's notifications do ([Selecting events](#selecting-events)). Its other
 keys follow its event: `type`, `input` and `related` for a record's events,
 `type` and `input` for a request's arrival, `schedule` and `timezone` for a
@@ -3033,7 +3083,7 @@ apiVersion: iki/v1
 kind: Trigger
 name: number_new_chains
 label: Number each new antibody chain
-on: created
+event: created
 type: AntibodyChain
 action: number_chains # the plugin's own; a dependency's in full, such as iki/antibody.number_chains
 input: protein # which input takes the entity; left out when only one can
@@ -3047,7 +3097,7 @@ it:
 
 ```yaml
 # acme/nanobodies, which lists iki/antibody and iki/protein under `dependencies`
-on: created
+event: created
 type: Nanobody # extends iki/protein.Protein
 action: iki/antibody.number_chains
 ```
@@ -3065,13 +3115,13 @@ it to some states. One trigger can fire on more than one event, and `field`
 narrows only the change:
 
 ```yaml
-on: changed
+event: changed
 type: Sample
 field: status
 from: [reviewed]
 to: released
 ---
-on: [created, changed] # each new sample, and each change to its concentration
+event: [created, changed] # each new sample, and each change to its concentration
 type: Sample
 field: concentration
 ```
@@ -3095,7 +3145,7 @@ second record. The
 is one.
 
 ```yaml
-on: changed
+event: changed
 type: Protein
 field: [sequence, organism]
 ```
@@ -3114,7 +3164,7 @@ the firing fails and says why, and an input that isn't optional with
 nothing related skips the run.
 
 ```yaml
-on: changed
+event: changed
 type: Donor
 field: consent
 to: withdrawn
@@ -3147,7 +3197,7 @@ project sent it, so, as a schedule's, its runs are launched as a service
 account the Admin who turns it on chooses, on their authority.
 
 ```yaml
-on: received
+event: received
 type: SequencingRequest
 action: rank_requests
 input: requests
@@ -3168,7 +3218,7 @@ going. An Admin turning it on picks the service account it runs as.
 apiVersion: iki/v1
 kind: Trigger
 name: fetch_hemoglobin_nightly
-on: schedule
+event: schedule
 schedule: 0 3 * * * # 03:00 each day
 timezone: Europe/Zurich
 action: fetch_proteins

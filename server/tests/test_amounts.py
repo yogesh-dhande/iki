@@ -77,6 +77,16 @@ def test_an_amount_outside_the_ledgers_precision_is_refused(
     assert wording in errors(response)["#/amount"]
 
 
+def test_amount_blocking_states_expose_both_metadata_names(world: World) -> None:
+    found = api_as(world, "viewer").get(f"/entity-types/{SAMPLE}").json()
+    custody = next(field for field in found["fields"] if field["name"] == "custody")
+    states = {state["name"]: state for state in custody["states"]}
+    assert states["quarantined"]["blocks_amount"] is True
+    assert states["quarantined"]["holds_amount"] is True
+    assert states["in_lab"]["blocks_amount"] is False
+    assert states["in_lab"]["holds_amount"] is False
+
+
 def test_a_records_amount_is_recorded_and_drawn(world: World) -> None:
     api = api_as(world)
     hook = make(world, "https://hooks.example.com/ledger", ["entity.amount_moved"])

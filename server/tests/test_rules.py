@@ -74,7 +74,7 @@ def test_a_type_lists_its_rules_and_what_forms_check_them_against(world: World) 
         ["purity"],
         ["purity"],
     )
-    assert purity["hold"] == {"reviewed_by": ["acme/protein.qa"]}
+    assert purity["review_required"] == purity["hold"] == {"reviewed_by": ["acme/protein.qa"]}
     assert rules["one_per_well"]["unique"] == ["plate", "well"]
     assert rules["one_per_well"]["while"] == {"field": "stored", "states": ["true"]}
     assert rules["one_at_a_time"]["no_overlap"] == {
@@ -1301,6 +1301,10 @@ def test_a_search_finds_what_rules_hold_and_break_and_says_which(world: World) -
     records = caught(world)
     held = {"field": "held", "op": "is_set", "value": True}
     assert found(world, held) == ["Held"]
+    assert found(world, {**held, "field": "review_required"}) == ["Held"]
+    assert found(
+        world, {"field": "review_required", "op": "eq", "value": "purity_in_specification"}
+    ) == ["Held"]
     assert found(world, {"field": "held", "op": "eq", "value": "purity_in_specification"}) == [
         "Held"
     ]

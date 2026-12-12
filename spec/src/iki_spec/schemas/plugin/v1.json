@@ -25,9 +25,18 @@
     },
     "title": {
       "description": "The plugin's name as people see it, such as `Protein tools`. Defaults to its name.",
-      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label",
+      "x-iki-preferred-key": "label"
     },
-    "description": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description" },
+    "label": {
+      "description": "The plugin's visible name. Defaults to its qualified name.",
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label",
+      "x-iki-since": "0.1",
+      "x-iki-source-alias": "title"
+    },
+    "description": {
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+    },
     "license": {
       "description": "The plugin's license, as an SPDX expression such as `Apache-2.0` or `LicenseRef-Acme-Internal`.",
       "type": "string",
@@ -519,5 +528,12 @@
         "$ref": "#/$defs/locator"
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "not": {
+        "required": ["title", "label"]
+      }
+    }
+  ]
 }

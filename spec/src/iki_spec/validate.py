@@ -144,6 +144,7 @@ KINDS = {
     "EntityType": "entity-type",
     "EntityTypeExtension": "entity-type-extension",
     "List": "list",
+    "Vocabulary": "list",
     "FieldGroup": "field-group",
     "Action": "action",
     "Environment": "environment",
@@ -159,6 +160,7 @@ DIRECTORIES = {
     "EntityType": TYPES_DIR,
     "EntityTypeExtension": TYPES_DIR,
     "List": TYPES_DIR,
+    "Vocabulary": TYPES_DIR,
     "FieldGroup": groups.DIRECTORY,
     "Action": "actions",
     "Environment": "environments",
@@ -1044,7 +1046,7 @@ def _manifests(
                 usable.append(document)
             elif (
                 invalid_types is not None
-                and kind in ("EntityType", "List")
+                and kind in ("EntityType", "List", "Vocabulary")
                 and isinstance(name := document.data.get("name"), str)
             ):
                 invalid_types.add(name)
@@ -1124,6 +1126,7 @@ def _kind_phrase(document: Document) -> str:
         "EntityType": "an entity type",
         "EntityTypeExtension": "an extension",
         "List": "a lab list",
+        "Vocabulary": "a lab list",
         "FieldGroup": "a field group",
         "Action": "an action",
         "Environment": "an environment",
@@ -1140,6 +1143,7 @@ def _kind_phrase_plural(kind: str) -> str:
         "EntityType": "entity types",
         "EntityTypeExtension": "extensions",
         "List": "lab lists",
+        "Vocabulary": "lab lists",
         "FieldGroup": "field groups",
         "Action": "actions",
         "Environment": "environments",
@@ -1233,6 +1237,16 @@ def _schema_ok(document: Document, checker: _Checker) -> bool:
         )
     if not issues:
         _versioned_keys(schema, document, checker)
+        if document.data["kind"] == "List":
+            checker.add(
+                "legacy-source-spelling",
+                "`List` uses an earlier spelling. Use `Vocabulary` in new declarations.",
+                document,
+                ("kind",),
+                severity=Severity.NOTICE,
+            )
+        elif document.data["kind"] == "Vocabulary":
+            document.data["kind"] = "List"
     return not issues
 
 

@@ -13,6 +13,7 @@ __all__ = [
     "MAX_CONDITIONS",
     "MAX_DEPTH",
     "OPERATORS",
+    "REVIEW_REQUIRED",
     "SORTABLE",
     "WORDS_SEARCHED",
     "operators",
@@ -117,3 +118,6 @@ BUILT_IN: Mapping[str, str] = {
     "held": "rule",
     "breaks": "rule",
 }
+
+#: Preferred filter for open rule reviews. An existing field of this name wins.
+REVIEW_REQUIRED = "review_required"

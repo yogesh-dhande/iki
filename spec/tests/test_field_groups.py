@@ -135,6 +135,14 @@ def test_an_include_narrows_what_the_type_takes(tmp_path: Path) -> None:
     # Set by the type's actions, so no person gives them at create.
     assert all(f[n].computed and not f[n].required for n in ("test", "kind", "value"))
 
+    preferred = lab(
+        tmp_path,
+        **{"types/measurement.yaml": computed.replace("computed: true", "set_by_runs: true")},
+    )
+    assert preferred.ok and preferred.plugin == result.plugin
+    assert any(n.path[-1] == "computed" for n in result.notices)
+    assert all(n.path[-1] != "computed" for n in preferred.notices)
+
 
 def test_a_row_has_its_groups_fields_before_its_own(tmp_path: Path) -> None:
     result = lab(tmp_path)

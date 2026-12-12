@@ -161,7 +161,7 @@ def _fields(fields: Mapping[str, Field], types: Mapping[str, EntityType]) -> Non
 
 
 def _field(f: Field, types: Mapping[str, EntityType]) -> None:
-    if f.type not in (*FIELD_TYPES, "state"):
+    if f.type not in FIELD_TYPES:
         raise ValueError(f"Unknown field type {f.type!r}.")
     if f.format and f.format not in FORMATS:
         raise ValueError(f"Unknown field format {f.format!r}.")

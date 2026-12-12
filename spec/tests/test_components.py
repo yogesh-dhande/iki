@@ -357,6 +357,7 @@ def test_a_search_finds_what_rules_caught_by_the_rules_name(tmp_path: Path) -> N
 
     assert ruled("{ field: held, op: is_set, value: true }").errors == []
     assert ruled("{ field: held, op: eq, value: signal_in_range }").errors == []
+    assert ruled("{ field: review_required, op: eq, value: signal_in_range }").errors == []
     assert ruled("{ field: breaks, op: in, value: [well_named] }").errors == []
     assert only(ruled("{ field: held, op: eq, value: well_named }"), "unknown-rule") == (
         "`acme/lab.Readout` has no rule `well_named` that holds its records for review."

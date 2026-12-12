@@ -1428,9 +1428,9 @@
       }
     },
     "notification": {
-      "description": "One notification: what sends it (`on`, narrowed by `field`, `to`, `from` and `where`, as a trigger's are: ADR 0312), whom it tells (`notify`), and what people's settings call it.",
+      "description": "One notification: what sends it (`event`, narrowed by `field`, `to`, `from` and `where`, as a trigger's are: ADR 0312), whom it tells (`notify`), and what people's settings call it.",
       "type": "object",
-      "required": ["label", "on", "notify"],
+      "required": ["label", "notify"],
       "properties": {
         "label": {
           "description": "What people's settings and the type's page call it, such as `A sample is in review`.",
@@ -1456,7 +1456,28 @@
               "description": "An event of a record of its type.",
               "enum": ["created", "changed"]
             }
-          }
+          },
+          "x-iki-preferred-key": "event"
+        },
+        "event": {
+          "description": "What sends it: a record made (`created`), a record edited or set to another state (`changed`), or both; for a request, its arriving at a service (`received`), which tells the service, or one of its results released back (`released`), which tells the project that asked (ADR 0142, ADR 0312).",
+          "type": ["string", "array"],
+          "if": {
+            "type": "string"
+          },
+          "then": {
+            "enum": ["created", "changed", "received", "released"]
+          },
+          "else": {
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "description": "An event of a record of its type.",
+              "enum": ["created", "changed"]
+            }
+          },
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "on"
         },
         "where": {
           "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
@@ -1521,11 +1542,24 @@
         }
       },
       "if": {
-        "properties": {
-          "on": {
-            "enum": ["received", "released"]
+        "anyOf": [
+          {
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "enum": ["received", "released"]
+              }
+            }
+          },
+          {
+            "required": ["on"],
+            "properties": {
+              "on": {
+                "enum": ["received", "released"]
+              }
+            }
           }
-        }
+        ]
       },
       "then": {
         "title": "a notification `on: received` or `on: released`",
@@ -1547,7 +1581,24 @@
           }
         }
       },
-      "unevaluatedProperties": false
+      "unevaluatedProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": ["on", "event"]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "required": ["on"]
+            },
+            {
+              "required": ["event"]
+            }
+          ]
+        }
+      ]
     },
     "cellRefinement": {
       "description": "What one inherited cell of a list's rows takes in this type's records. Each part left out is its parent's.",

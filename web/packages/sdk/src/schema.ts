@@ -1395,12 +1395,12 @@ export interface paths {
          *     ``{"field": "downstream", "op": "of", "value": "TUB-000001"}``, or with a ``depth``
          *     and ``edges``: ``{"entity": "TUB-000001", "depth": 5, "edges": ["reference"]}``; and
          *     ``is_set``, whether anything you can read is that way.
-         *     ``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds
-         *     for review now, and records that break a rule they were saved before (one its plugin
-         *     added or changed since, or one a bundle brought). They take a rule's name with ``eq``,
-         *     ``ne`` and ``in``, as ``{"field": "held", "op": "eq", "value": "mass_within_tolerance"}``,
-         *     and ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``
-         *     say which, and why.
+         *     ``review_required`` finds records with an open rule review. ``breaks`` finds records
+         *     that break a rule added or changed since the save, including rules a bundle brought.
+         *     Both take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.
+         *     Each result's ``holds`` and ``breaches`` say which, and why. The earlier filter
+         *     spelling ``held`` remains available, including on a type with a field named
+         *     ``review_required``.
          *     A search may run for 15 seconds: conditions on indexed fields keep it fast.
          */
         post: operations["iki_server_api_entities_search_entities"];
@@ -27474,7 +27474,7 @@ export interface components {
              * @description The fields its message points at.
              */
             fields: string[];
-            /** @description It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`. */
+            /** @description Earlier name for `review_required`. */
             hold?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Key Field
@@ -27506,6 +27506,8 @@ export interface components {
              * @description The fields it reads: an edit is checked against it only if it changes one of them.
              */
             reads: string[];
+            /** @description A save that breaks this rule can stand with a `hold_reason`. The listed roles can review it before the record enters a locking state. */
+            review_required?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Unique
              * @description No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.
@@ -31516,6 +31518,11 @@ export interface components {
          * @description One of a state field's states (ADR 0125).
          */
         StateOut: {
+            /**
+             * Blocks Amount
+             * @description This state prevents draws, transfers and splits from the record's amount.
+             */
+            blocks_amount?: boolean | null;
             /** Description */
             description?: string | null;
             /**
@@ -31525,7 +31532,7 @@ export interface components {
             guards?: components["schemas"]["GuardOut"][];
             /**
              * Holds Amount
-             * @description A record in it is held (ADR 0139): none of its amount can be drawn, transferred or split off until its state field is set to a state that doesn't.
+             * @description Earlier name for `blocks_amount`.
              * @default false
              */
             holds_amount: boolean;

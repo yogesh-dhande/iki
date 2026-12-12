@@ -9304,6 +9304,7 @@ RuleOut = TypedDict(
         'no_overlap': 'NotRequired[OverlapOut | None]',
         'plugin': 'str',
         'reads': 'list[str]',
+        'review_required': 'NotRequired[HoldRuleOut | None]',
         'unique': 'NotRequired[list[str]]',
         'when': 'NotRequired[str | None]',
         'while': 'NotRequired[WhileOut | None]',
@@ -11254,10 +11255,12 @@ class StateIn(TypedDict):
 
 class StateOut(TypedDict):
     """One of a state field's states (ADR 0125)."""
+    #: This state prevents draws, transfers and splits from the record's amount.
+    blocks_amount: NotRequired[bool | None]
     description: NotRequired[str | None]
     #: Conditions on setting the field to it, besides `set_by` (ADR 0128): each must be true. `can.states` says, for a record, whether one refuses you.
     guards: NotRequired[list[GuardOut]]
-    #: A record in it is held (ADR 0139): none of its amount can be drawn, transferred or split off until its state field is set to a state that doesn't.
+    #: Earlier name for `blocks_amount`.
     holds_amount: NotRequired[bool]
     label: str
     #: Locks the record against value edits, archiving, restoring and moving. An unsigned lock may declare a reasoned correction through `on_edit`.

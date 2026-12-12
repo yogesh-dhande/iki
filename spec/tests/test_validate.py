@@ -93,6 +93,58 @@ def only(result: Result, code: str) -> str:
     return found[0].message
 
 
+def test_preferred_plugin_vocabulary_and_field_spellings_keep_their_meaning(tmp_path: Path) -> None:
+    vocabulary = """\
+apiVersion: iki/v1
+kind: List
+name: Method
+schema_version: 1
+options: [{ code: pcr, label: PCR }]
+"""
+    assay = fields("score: { type: float, computed: true }")
+    files = {"types/method.yaml": vocabulary, "types/assay.yaml": assay}
+    previous = make(tmp_path, files, PLUGIN + "title: Lab\n")
+    preferred = make(
+        tmp_path,
+        {
+            "types/method.yaml": vocabulary.replace("kind: List", "kind: Vocabulary"),
+            "types/assay.yaml": assay.replace("computed: true", "set_by_runs: true"),
+        },
+        PLUGIN + "label: Lab\n",
+    )
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert {(n.code, n.path) for n in previous.notices} == {
+        ("legacy-source-spelling", ("title",)),
+        ("legacy-source-spelling", ("kind",)),
+        ("legacy-source-spelling", ("fields", "score", "computed")),
+    }
+    assert preferred.notices == []
+    assert (
+        schemas.check(
+            "manifest",
+            {"apiVersion": "iki/v1", "kind": "Vocabulary", "name": "Method", "schema_version": 1},
+        )
+        == []
+    )
+
+
+def test_a_nested_preferred_spelling_carries_its_release_requirement(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("score: { type: float, set_by_runs: true }"),
+        PLUGIN.replace(">=0.1", ">=0.0"),
+    )
+    (problem,) = result.problems
+    assert (problem.code, problem.path) == ("iki-range", ("fields", "score", "set_by_runs"))
+
+
+def test_preferred_name_cannot_be_combined_with_its_earlier_spelling(tmp_path: Path) -> None:
+    result = make(tmp_path, TYPE, PLUGIN + "label: Lab\ntitle: Lab\n")
+    assert not result.ok
+
+
 # --- The first-party style examples ------------------------------------------------------------
 
 
@@ -1795,7 +1847,7 @@ referred_by:
 notifications:
   due:
     label: Due
-    on: created
+    event: created
     where: { field: due_on, op: gte, value: '{{ now }}' }
     notify: { creator: true }
     message: { title: 'Sample {{ hrid }}', body: '{{ name or "Untitled" }}' }
@@ -2678,8 +2730,8 @@ def test_the_manifest_schema_dispatches_on_kind() -> None:
     issues = schemas.check("manifest", {"apiVersion": "iki/v1", "kind": "Nope"})
     assert [i.message for i in issues] == [
         "`kind` can't be `Nope`. Choose one of: `Plugin`, `EntityType`, `EntityTypeExtension`, "
-        "`List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, `Component`, "
-        "`ActionTest`, "
+        "`Vocabulary`, `List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
+        "`Component`, `ActionTest`, "
         "`ReviewProcedure`, `Starter`."
     ]
 
@@ -3317,6 +3369,16 @@ notifications:
 
 def declared(body: str = NOTIFICATIONS) -> str:
     return people(BASE.replace("due: due_on", "due: due_on\n" + body.rstrip("\n")))
+
+
+def test_notification_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
+    previous = make(tmp_path, declared(), ROLES)
+    preferred = make(tmp_path, declared(NOTIFICATIONS.replace("    on:", "    event:")), ROLES)
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert sum(notice.path[-1] == "on" for notice in previous.notices) == 5
+    assert all(notice.path[-1] != "on" for notice in preferred.notices)
 
 
 def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
