@@ -28,8 +28,7 @@ Historical migrations and their archived hashes are preserved. The deployment
 schema editor preserves their Django state while leaving recognized word-index
 DDL to sync, including on a fresh install and on reversal. Sync adopts matching
 legacy indexes already present in a database. Future generated migrations leave
-the word index to sync, including when a
-field starts or stops being searchable. Trigram indexes and constraints
+the word index to sync, including when a field starts or stops being searchable. Trigram indexes and constraints
 continue through the existing migration mechanism.
 
 Sync compares the expected word indexes with the PostgreSQL catalog. It
