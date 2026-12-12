@@ -36,6 +36,6 @@ rules:
     within: registry
     message: Another compound is this vendor's catalogue number already.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
 exports:
   - { export: compound, structure: molfile }

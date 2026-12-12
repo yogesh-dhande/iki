@@ -160,7 +160,7 @@ EVERYWHERE = """
   - slot: entity.tab
     type: Assay
     label: Plate
-    search: { where: { field: assay, op: eq, value: "{{ entity }}" }, sort: well }
+    search: { where: { field: assay, op: eq, value_from: entity }, sort: well }
   - { slot: search.results, label: Plate map }
   - { slot: project.page, label: Readouts, search: { sort: read_at, descending: true } }
   - slot: person.home
@@ -168,7 +168,7 @@ EVERYWHERE = """
     search:
       where:
         all:
-          - { field: created_by, op: eq, value: "{{ me }}" }
+          - { field: created_by, op: eq, value_from: me }
           - { field: signal, op: gt, value: 0.5 }"""
 
 
@@ -436,9 +436,20 @@ def test_me_is_a_person(tmp_path: Path) -> None:
         assert codes(found) == ["unknown-context"], value
 
 
+def test_explicit_search_context_preserves_the_compiled_filter(tmp_path: Path) -> None:
+    old = made(tmp_path, search('{ field: created_by, op: eq, value: "{{ me }}" }'))
+    new = made(tmp_path, search("{ field: created_by, op: eq, value_from: me }"))
+    assert old.errors == new.errors == []
+    assert old.plugin is not None and new.plugin is not None
+    assert old.plugin.components == new.plugin.components
+    (notice,) = [p for p in old.notices if p.code == "legacy-source-spelling"]
+    assert notice.path[-1] == "value"
+    assert not any(p.code == "legacy-source-spelling" for p in new.notices)
+
+
 def test_a_persons_home_is_theirs(tmp_path: Path) -> None:
     everything = "[{ slot: person.home, search: { sort: well } }]"
-    assert "its search names them" in only(
+    assert "must name its viewer" in only(
         made(tmp_path, many(slots=everything)), "home-not-personal"
     )
 

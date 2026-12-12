@@ -52,7 +52,18 @@
       "maxProperties": 100,
       "propertyNames": {
         "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-      }
+      },
+      "x-iki-preferred-key": "literal_params"
+    },
+    "literal_params": {
+      "description": "Literal action parameter values, by name. A leading dollar is literal. Omitted parameters take their defaults.",
+      "type": "object",
+      "maxProperties": 100,
+      "propertyNames": {
+        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      },
+      "x-iki-since": "0.1",
+      "x-iki-source-alias": "params"
     },
     "annotations": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations"
@@ -198,5 +209,12 @@
       "description": "A key for tools, such as `x-acme-reviewed`: kept in the file, ignored by Iki, and dropped from the build (ADR 0293)."
     }
   },
-  "unevaluatedProperties": false
+  "unevaluatedProperties": false,
+  "allOf": [
+    {
+      "not": {
+        "required": ["params", "literal_params"]
+      }
+    }
+  ]
 }

@@ -1785,6 +1785,74 @@ def test_display_titles_combine_fields_and_text(tmp_path: Path) -> None:
     assert make(tmp_path, text).problems == []
 
 
+def test_explicit_engines_preserve_compiled_type_declarations(tmp_path: Path) -> None:
+    legacy = (
+        fields("name: { type: string }\ndue_on: { type: date }\nassay: { type: ref, to: Assay }\n")
+        + """
+display: { title: '{{ name or hrid }}' }
+referred_by:
+  assays: { type: Assay, field: assay, where: 'record.name != null' }
+notifications:
+  due:
+    label: Due
+    on: created
+    where: { field: due_on, op: gte, value: '{{ now }}' }
+    notify: { creator: true }
+    message: { title: 'Sample {{ hrid }}', body: '{{ name or "Untitled" }}' }
+"""
+    )
+    explicit = (
+        legacy.replace(" title:", " title_template:")
+        .replace(" body:", " body_template:")
+        .replace("{{ name or hrid }}", "[[ name or hrid ]]")
+        .replace("{{ hrid }}", "[[ hrid ]]")
+        .replace('{{ name or "Untitled" }}', '[[ name or "Untitled" ]]')
+        .replace("where: 'record.name", "where_cel: 'record.name")
+        .replace("value: '{{ now }}'", "value_from: now")
+    )
+    old = make(tmp_path, legacy)
+    new = make(tmp_path, explicit)
+    assert old.problems == new.problems == []
+    assert old.plugin is not None and new.plugin is not None
+    assert plugin_to_dict(old.plugin) == plugin_to_dict(new.plugin)
+    notices = {p.path for p in old.notices if p.code == "legacy-source-spelling"}
+    assert notices == {
+        ("display", "title"),
+        ("referred_by", "assays", "where"),
+        ("notifications", "due", "where", "value"),
+        ("notifications", "due", "message", "title"),
+        ("notifications", "due", "message", "body"),
+    }
+    assert not any(p.code == "legacy-source-spelling" for p in new.notices)
+
+
+def test_display_alias_has_the_authored_location(tmp_path: Path) -> None:
+    result = make(
+        tmp_path, fields("name: { type: string }\n") + "display: { title_template: '[[ nme ]]' }\n"
+    )
+    assert "names `nme`" in only(result, "display-title")
+    assert result.problems[0].path == ("display", "title_template")
+    assert result.problems[0].location is not None
+
+
+def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n")
+        + "display: { title: '{{ name }}', title_template: '[[ name ]]' }\n",
+    )
+    assert not result.ok
+
+
+def test_legacy_title_brackets_are_literal(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n") + "display: { title: '[[sample]] {{ name }}' }\n",
+    )
+    assert result.plugin is not None and result.problems == []
+    assert result.plugin.types["acme/lab.Assay"].display_title == "[[sample]] {{ name }}"
+
+
 # --- Subtypes and references ---------------------------------------------------------------------
 
 
@@ -3563,7 +3631,7 @@ def test_work_items_require_one_request_and_cannot_be_results(
             'value: "{{ now }}" }',
             'value: "{{ me }}" }',
             "event-where",
-            "`{{ now }}`",
+            "`value_from: now`",
         ),
         (
             "{ field: result, op: in, value: [fail] }",

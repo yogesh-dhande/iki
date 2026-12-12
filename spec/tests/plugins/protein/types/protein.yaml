@@ -60,7 +60,7 @@ fields:
     computed: true
     schema: { type: array, items: { type: [number, "null"], minimum: -4.5, maximum: 4.5 } }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
   viewers: [{ viewer: sequence, sequence: sequence, tracks: [{ field: hydropathy }] }]
 exports:
   - { export: protein, sequence: sequence, description: description, organism: organism }

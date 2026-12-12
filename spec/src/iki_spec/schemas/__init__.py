@@ -85,8 +85,15 @@ def _validator(name: str, part: str | None = None) -> Draft202012Validator:
 
 #: The keywords a schema property says how it's versioned with (ADR 0293): the release it
 #: came in, that it's deprecated (with `x-iki-deprecated-since` and `x-iki-use`), and that
-#: it's provisional, so a minor release may change it.
-MARKS = ("x-iki-since", "deprecated", "x-iki-provisional")
+#: it's provisional, so a minor release may change it. Source aliases tell the
+#: author the preferred spelling and compile it to the existing stored key.
+MARKS = (
+    "x-iki-since",
+    "deprecated",
+    "x-iki-provisional",
+    "x-iki-preferred-key",
+    "x-iki-source-alias",
+)
 
 
 class Mark:
