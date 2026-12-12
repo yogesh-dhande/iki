@@ -80,6 +80,13 @@ def _print_report(report: PluginPreflightOut, out: TextIO) -> None:
             if finding["examples"]:
                 out.write(" Examples: " + ", ".join(finding["examples"]))
             out.write("\n")
+    waiting = report.get("waiting", [])
+    if waiting:
+        out.write("\nWork waiting on this plugin's current commit\n")
+    for finding in waiting:
+        out.write(f"  Warning  {finding['subject']}  {finding['message']}\n")
+        if finding["examples"]:
+            out.write("    Examples: " + ", ".join(finding["examples"]) + "\n")
     if any(row["sampled"] for row in report["types"]):
         out.write("\nSample coverage is incomplete. Deployment requires review.\n")
     elif report["blocking"]:

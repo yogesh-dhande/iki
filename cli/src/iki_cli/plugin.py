@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import TextIO
 
-from iki_cli import plugin_loading, server_tools
+from iki_cli import plugin_loading, plugin_sources, server_tools
 from iki_codegen import build as build_apps
 from iki_spec import API_VERSION, action_helper, naming
 from iki_spec.validate import check_settings_values, load_plugin
@@ -55,6 +55,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         metavar="FILE",
         help="Also check a deployment's values for this plugin's settings (a YAML mapping).",
     )
+    plugin_sources.add_author_options(validate)
     validate.add_argument(
         "--format",
         choices=("text", "json", "github"),
@@ -115,6 +116,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         help="A plugin this one depends on, directly or not. Repeat for each.",
     )
     makemigrations.add_argument("--name", help="A name for the migration.")
+    plugin_sources.add_author_options(makemigrations)
     makemigrations.add_argument(
         "--check",
         action="store_true",
@@ -202,8 +204,15 @@ def run_vendor(args: argparse.Namespace, out: TextIO | None = None) -> int:
 
 def run_validate(args: argparse.Namespace, out: TextIO | None = None) -> int:
     out = out or sys.stdout
+    with plugin_sources.author_inputs(args, sys.stderr) as inputs:
+        if inputs is None:
+            return 1
+        return _validate(args, inputs, out)
+
+
+def _validate(args: argparse.Namespace, inputs: plugin_sources.Inputs, out: TextIO) -> int:
     directory: Path = args.directory
-    result = load_plugin(directory, dependencies=args.dependencies)
+    result = load_plugin(directory, dependencies=inputs.dependencies, hrids=inputs.hrids)
     problems = list(result.problems)
     sources: dict[str, Path] = {p.file: directory / p.file for p in problems if p.file}
     if args.settings is not None and result.plugin is not None:
@@ -259,9 +268,16 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
 def run_makemigrations(args: argparse.Namespace) -> int:
     if not server_tools.available(sys.stderr):
         return 1
+    with plugin_sources.author_inputs(args, sys.stderr) as inputs:
+        if inputs is None:
+            return 1
+        return _makemigrations(args, inputs)
+
+
+def _makemigrations(args: argparse.Namespace, inputs: plugin_sources.Inputs) -> int:
     directory: Path = args.directory
-    dependencies: list[Path] = args.dependencies
-    result = plugin_loading.load(directory, dependencies, sys.stderr)
+    dependencies = inputs.dependencies
+    result = plugin_loading.load(directory, dependencies, sys.stderr, hrids=inputs.hrids)
     if result is None:
         return 1
     plugin = result.plugin
@@ -269,7 +285,7 @@ def run_makemigrations(args: argparse.Namespace) -> int:
     plugins = [(plugin, directory)]
     for dependency in dependencies:
         loaded = plugin_loading.load(
-            dependency, [d for d in dependencies if d != dependency], sys.stderr
+            dependency, [d for d in dependencies if d != dependency], sys.stderr, hrids=inputs.hrids
         )
         if loaded is None:
             return 1
@@ -289,9 +305,10 @@ def run_makemigrations(args: argparse.Namespace) -> int:
                 Path(tmp),
                 migrations={p.name: d / "migrations" for p, d in plugins},
                 sources={p.name: d for p, d in plugins},
+                hrids=inputs.hrids,
             )
         except ValueError as error:
-            sys.stderr.write(f"error: {error}. Pass it with --with.\n")
+            sys.stderr.write(f"error: {error}. Check the dependencies in --lock or --with.\n")
             return 1
         built = Path(tmp) / naming.package(plugin.name) / "migrations"
         before = {f.name for f in built.glob("*.py")}

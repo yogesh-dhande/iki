@@ -45,6 +45,7 @@ const report = {
       ],
     },
   ],
+  waiting: [] as unknown[],
 };
 
 function file(contents = JSON.stringify(manifest)) {
@@ -100,6 +101,39 @@ describe("plugin schema preflight", () => {
     await user.click(screen.getByRole("button", { name: "Run preflight" }));
     expect(await screen.findByText(name)).toBeVisible();
     expect(calls("POST", endpoint)).toHaveLength(1);
+  });
+
+  it("warns of work waiting on the plugin's current commit without blocking", async () => {
+    const user = userEvent.setup();
+    const message =
+      "2 workflow steps awaiting approval to run `acme/dna.translate` at commit 0123456789ab. " +
+      "Approved after this plugin's commit changes, a step fails with `action_changed`, " +
+      "and its workflow is re-run.";
+    answer("POST " + path, {
+      ...report,
+      blocking: false,
+      types: [],
+      waiting: [
+        {
+          kind: "step_awaiting_approval",
+          subject: "acme/dna.translate",
+          message,
+          blocking: false,
+          sampled: false,
+          count: 2,
+          examples: ["WF-000004 step translate", "WF-000007 step translate"],
+        },
+      ],
+    });
+    render(<PluginPreflight plugin={plugin} />);
+    await user.upload(screen.getByLabelText("Proposed plugin manifest"), file());
+    await user.click(screen.getByRole("button", { name: "Run preflight" }));
+    expect(await screen.findByText(/No blocking findings/)).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Work waiting on the current commit" }),
+    ).toBeVisible();
+    expect(screen.getByText(message)).toBeVisible();
+    expect(screen.getByText("WF-000004 step translate, WF-000007 step translate")).toBeVisible();
   });
 
   it("keeps a sample without matches distinct from a complete check", async () => {

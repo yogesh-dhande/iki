@@ -75,10 +75,13 @@ def test_marked_plasmid_samples_upgrade_from_the_initial_schema(
     source = ROOT / "plugins" / "plasmid_sequencing"
     plugin = tmp_path / "plasmid_sequencing"
     shutil.copytree(source, plugin)
+    dependencies = [
+        shutil.copytree(directory, tmp_path / directory.name) for directory in FIRST_PARTY[source]
+    ]
     git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "add", "plasmid_sequencing")
+    git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "Initial schema")
-    checked = upgrade(plugin, _postgres_url, *withs(FIRST_PARTY[source]), "-k", "none")
+    checked = upgrade(plugin, _postgres_url, *withs(tuple(dependencies)), "-k", "none")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "Using fixtures marked upgrade in the earlier plugin" in checked.stdout
     assert "rolled back: the samples have their values" in checked.stdout

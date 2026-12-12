@@ -145,6 +145,9 @@ _FINAL = {
     # It can't go where its template says, such as a project with no Slurm account there.
     "unplaceable": RunStatus.FAILED,
     "plugin_detached": RunStatus.CANCELLED,
+    # Approved, but its plugin moved on since it was asked for (ADR 0079's 2026-12-11
+    # amendment): it runs what was approved or nothing.
+    "action_changed": RunStatus.FAILED,
 }
 
 #: The permission running on each tier needs, as launching it did.
