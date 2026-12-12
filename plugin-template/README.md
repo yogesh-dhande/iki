@@ -133,7 +133,31 @@ Omit `params` to use the default location. For a lab that prints storage labels,
 the worked lesson includes the extension, setting, workflow and trigger to copy
 and adapt. [Storage labels](https://github.com/yogesh-dhande/iki/tree/main/examples/plugins/storage_labels)
 
+## Use another plugin
+
+If a workflow uses an action from another plugin, list the releases you
+support in `plugin.yaml`. The same range covers the provider's lab roles,
+review procedures and components.
+
+```yaml
+dependencies:
+  acme/tools: { version: ">=1.2,<2" }
+```
+
+Check out the commit pinned by your deployment and run
+`iki plugin validate . --with ../tools`. Pass that directory to your tests
+and CI too. This example accepts stable 1.x releases from 1.2.0 onward.
+Omit `version` to accept any release. Keep separate `types` constraints and
+exact `groups` pins for the types and field groups you use.
+[Dependency versions](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#plugin-dependency-versions)
+
 ## Change an installed plugin
+
+Run `iki plugin test . --upgrade-from REF` with the deployed commit as
+`REF`. If you break a public contract, such as adding a required action
+input, keep the old action alongside a new one or raise the plugin's
+major version (minor for 0.x). Publish a changed review procedure under
+a new procedure version.
 
 Keep the committed migrations. Increase a type's `schema_version` when its
 fields change, generate the next migration with `iki plugin makemigrations .`,

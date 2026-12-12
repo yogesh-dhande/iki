@@ -30,7 +30,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from iki_cli import plugin_loading
 from iki_codegen import build as build_apps
-from iki_spec import action_tests, naming
+from iki_spec import action_tests, naming, providers
 from iki_spec.builtin import using_core
 from iki_spec.model import BUILTIN_TYPES, EntityType, Field, Plugin, included_reference
 from iki_spec.yamlsource import read_documents
@@ -103,6 +103,10 @@ def run(
         if earlier_core is not None:
             shutil.copytree(checkout / _CORE_APP, earlier_build / _CORE_APP.name)
         if _built(directory, dependencies, work / "build-current", err) is None:
+            return False
+        if breaks := list(providers.upgrade_problems(earlier, plugin)):
+            out.write("  FAILED  plugin release compatibility\n")
+            out.write("".join(f"          {problem}\n" for problem in breaks))
             return False
         sample_source = "earlier"
         current = _samples(directory, plugin, types, marked_only=True)

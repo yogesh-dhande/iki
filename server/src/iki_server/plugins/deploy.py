@@ -92,7 +92,7 @@ from iki_server.plugins.operations import (
     RenameEntityType,
 )
 from iki_server.plugins.preflight_types import Report as PreflightReport
-from iki_spec import migration_api, naming, releases
+from iki_spec import migration_api, naming, providers, releases
 from iki_spec.effective import identity_signature
 from iki_spec.model import Plugin
 
@@ -281,6 +281,8 @@ def deployment_plan() -> tuple[
 def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
     """Check the candidate against the database before the deploy makes its first change."""
     if not any(_could_be_plugin(app) for app, _ in applied):
+        if problems := list(providers.problems({}, registry.plugins())):
+            raise DeployError("\n".join(problems))
         return  # Fresh installation. Its sync will record the first baseline.
     with preflight.read_snapshot():
         reports = plugin_reports(applied)
@@ -315,6 +317,8 @@ def plugin_reports(
     ):
         raise DeployError("\n".join(rehashed))
     proposed = registry.plugins()
+    if problems := list(providers.problems(current, proposed)):
+        raise DeployError("\n".join(problems))
     if shadowed := list(integrity.shadowed_history(current, proposed)):
         raise DeployError("\n".join(shadowed))
     return [

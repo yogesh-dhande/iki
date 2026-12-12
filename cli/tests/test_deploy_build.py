@@ -985,3 +985,37 @@ def test_a_deployment_settles_two_plugins_with_one_hrid_prefix(
     assert manifest["types"]["globex/reagents.Buffer"]["hrid_prefix"] == "GBUF"
     recorded = json.loads((out / "iki_installed_plugins" / "lock.json").read_text())
     assert recorded["lock"]["hrids"] == {"globex/reagents.Buffer": "GBUF"}
+
+
+@pytest.mark.usefixtures("allow_file")
+def test_build_checks_provider_release_at_the_locked_commit(
+    tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = deployment(tmp_path, upstream[1])
+    consumer = directory / "protein"
+    shutil.copytree(upstream[0] / "plugins/protein", consumer)
+    manifest = consumer / "plugin.yaml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "  acme/dna:", "  iki/core: { version: '>=0.1' }\n  acme/dna:\n    version: '>=2'"
+        )
+    )
+    lock = directory / "plugins.lock.yaml"
+    lock.write_text(
+        lock.read_text().split("  - name: acme/protein")[0]
+        + "  - {name: acme/protein, local: ./protein, state: active}\n"
+    )
+    output = tmp_path / "built"
+    cmd = ["deploy", "build", str(directory), "-o", str(output), "--allow-local"]
+    assert main(cmd) == 1
+    assert (
+        "acme/protein requires acme/dna >=2, but the selected version is 1.2.0"
+        in capsys.readouterr().err
+    )
+    assert not output.exists()
+    manifest.write_text(manifest.read_text().replace("version: '>=2'", "version: '>=1,<2'"))
+    assert main(cmd) == 0
+    record = json.loads((output / "iki_installed_plugins/lock.json").read_text())
+    assert record["plugins"][0]["sha"] == upstream[1]
+    built = json.loads((output / "iki_plugin_acme__protein/manifest.json").read_text())
+    assert built["plugin"]["dependency_versions"] == {"acme/dna": ">=1,<2", "iki/core": ">=0.1"}

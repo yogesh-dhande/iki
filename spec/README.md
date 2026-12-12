@@ -49,7 +49,7 @@ Every manifest starts with `apiVersion: iki/v1` and a `kind`.
 apiVersion: iki/v1
 kind: Plugin
 name: acme/proteins # namespace/name; types are acme/proteins.Name, tables acme__proteins_name
-version: 3.0.0 # semantic version, for people (deployments pin the git commit)
+version: 3.0.0 # semantic version other plugins can require (deployments pin the git commit)
 iki: ">=0.1,<0.3" # required: the Iki releases it works with; others refuse it
 title: Proteins
 license: Apache-2.0
@@ -64,6 +64,32 @@ dependencies:
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
+
+### Plugin dependency versions
+
+If your plugin uses actions, lab roles, review procedures or components
+from another plugin, declare the provider releases you have tested in
+`plugin.yaml`. For example, a workflow using an action from `acme/tools`
+can accept compatible 1.x updates starting at 1.2.
+
+```yaml
+dependencies:
+  acme/tools:
+    version: ">=1.2,<2"
+    types: { Sample: ">=3" }
+```
+
+All comparisons apply together. Use `==`, `!=`, `>=`, `>`, `<=` or `<`.
+Missing minor and patch numbers mean zero. Ranges exclude prereleases
+and ignore build metadata. Omitting `version` accepts any provider release.
+Type schema constraints and exact group versions still apply.
+
+Pass each dependency with `--with` when validating. Deploy build checks the
+versions at the commits in the lockfile. Preflight checks unchanged callers
+too. For a mismatch, pin a compatible commit or test the new release before
+updating the range. If you publish a breaking change, raise the major
+version (minor for 0.x). Run `iki plugin test --upgrade-from REF` to check
+the [provider contracts](../docs/adr/0385-plugins-can-constrain-a-providers-release.md).
 
 ### Names
 

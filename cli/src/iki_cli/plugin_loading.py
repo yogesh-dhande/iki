@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_spec import API_VERSION
+from iki_spec import API_VERSION, naming
 from iki_spec.lockfile import redact_credentials
 from iki_spec.model import Plugin
 from iki_spec.problems import Problem, Severity
@@ -53,7 +53,7 @@ def missing_dependencies(directories: Sequence[Path]) -> list[str]:
         f"{name} needs the {dependency} plugin: give its directory too."
         for name, dependencies in declared.items()
         for dependency in dependencies
-        if dependency not in declared
+        if dependency != naming.CORE and dependency not in declared
     ]
 
 

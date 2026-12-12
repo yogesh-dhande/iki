@@ -108,3 +108,30 @@ def test_invalid_compiled_candidate_is_refused(path: list[str], value: Any) -> N
     node[path[-1]] = value
     with pytest.raises(ValueError, match=r"."):
         read(data)
+
+
+def test_preflight_checks_ranges_from_both_sides_of_the_dependency() -> None:
+    from iki_server.plugins import candidate
+
+    provider = Plugin("acme/tools", "1.2.0", iki=">=0.1")
+    consumer = Plugin(
+        "acme/lab",
+        "2.0.0",
+        iki=">=0.1",
+        dependencies={provider.name: {}},
+        dependency_versions={provider.name: ">=1.2,<2"},
+    )
+    installed = {provider.name: provider, consumer.name: consumer}
+    with pytest.raises(ValueError, match="acme/lab requires acme/tools"):
+        candidate.read(
+            provider.name, plugin_to_dict(replace(provider, version="2.0.0")), installed=installed
+        )
+    data = plugin_to_dict(consumer)
+    with pytest.raises(ValueError, match="missing"):
+        candidate.read(consumer.name, data, installed={})
+    data["dependency_versions"][provider.name] = "^1"
+    with pytest.raises(ValueError, match="stable plugin releases"):
+        candidate.read(consumer.name, data, installed=installed)
+    data["dependency_versions"] = {"acme/other": ">=1"}
+    with pytest.raises(ValueError, match="declared dependency"):
+        candidate.read(consumer.name, data, installed=installed)

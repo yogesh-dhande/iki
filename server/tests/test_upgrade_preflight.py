@@ -453,3 +453,29 @@ def test_framework_version_refusal_still_reports_the_major(
     report = upgrade.assess(proposal, TARGET)
     assert report.verdict == "refused"
     assert report.postgres_major == 14
+
+
+def test_a_provider_break_is_refused_before_migrations(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deployed = registry.plugins()
+    provider = deployed["acme/protein"]
+    consumer = deployed["acme/prediction"]
+    proposed = {
+        **deployed,
+        provider.name: replace(provider, version="3.1.0", roles={}),
+        consumer.name: replace(consumer, dependency_versions={provider.name: ">=3,<4"}),
+    }
+    monkeypatch.setattr(registry, "plugins", lambda: proposed)
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "refused", report
+    assert "removed role acme/protein.qa" in report.reasons[0].message
+    assert "release 4.0.0" in report.reasons[0].message
+    assert not report.approval
+    proposed[provider.name] = replace(provider, version="4.0.0")
+    report = upgrade.assess(proposal, TARGET)
+    assert report.verdict == "refused"
+    assert "acme/prediction requires acme/protein >=3,<4" in report.reasons[0].message
+    with pytest.raises(deploy.DeployError, match="acme/prediction requires acme/protein"):
+        deploy.migrate_deployment()
