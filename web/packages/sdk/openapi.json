@@ -23208,6 +23208,72 @@
         "title": "NotebookAutosaveIn",
         "type": "object"
       },
+      "NotebookAutosaveOut": {
+        "properties": {
+          "block_count": {
+            "description": "Number of blocks in the saved draft.",
+            "minimum": 0,
+            "title": "Block Count",
+            "type": "integer"
+          },
+          "changes": {
+            "description": "Blocks whose saved content differs from the request, in document order.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookSavedBlock"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "correction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookCorrectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
+          },
+          "edit": {
+            "description": "The draft version. Send it as edit on autosave and checkpoint.",
+            "title": "Edit",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "needs_signing_checkpoint": {
+            "description": "Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.",
+            "title": "Needs Signing Checkpoint",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "Whether autosaves are waiting for a checkpoint.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "The current entity revision. Its ETag is the write precondition.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "edit",
+          "pending",
+          "needs_signing_checkpoint",
+          "correction",
+          "block_count",
+          "changes"
+        ],
+        "title": "NotebookAutosaveOut",
+        "type": "object"
+      },
       "NotebookBlockChangeOut": {
         "properties": {
           "block_id": {
@@ -23922,8 +23988,8 @@
           "edit",
           "pending",
           "needs_signing_checkpoint",
-          "body",
-          "correction"
+          "correction",
+          "body"
         ],
         "title": "NotebookDraftOut",
         "type": "object"
@@ -25189,6 +25255,80 @@
           "rows"
         ],
         "title": "NotebookResultTable",
+        "type": "object"
+      },
+      "NotebookSavedBlock": {
+        "properties": {
+          "block": {
+            "discriminator": {
+              "mapping": {
+                "checklist": "#/components/schemas/ChecklistBlock",
+                "file": "#/components/schemas/FileBlock",
+                "image": "#/components/schemas/ImageBlock",
+                "mention": "#/components/schemas/MentionBlock",
+                "prompt": "#/components/schemas/PromptBlock",
+                "prose": "#/components/schemas/ProseBlock",
+                "record": "#/components/schemas/RecordBlock",
+                "section": "#/components/schemas/SectionBlock",
+                "step": "#/components/schemas/ProtocolStepBlock",
+                "table": "#/components/schemas/ResultTableBlock",
+                "working_table": "#/components/schemas/WorkingTableBlock",
+                "working_values": "#/components/schemas/WorkingValuesBlock"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProseBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ChecklistBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBlock"
+              },
+              {
+                "$ref": "#/components/schemas/FileBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProtocolStepBlock"
+              },
+              {
+                "$ref": "#/components/schemas/PromptBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ResultTableBlock"
+              },
+              {
+                "$ref": "#/components/schemas/MentionBlock"
+              },
+              {
+                "$ref": "#/components/schemas/RecordBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingTableBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingValuesBlock"
+              }
+            ],
+            "title": "Block"
+          },
+          "index": {
+            "description": "The zero-based position in the saved draft.",
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "block"
+        ],
+        "title": "NotebookSavedBlock",
         "type": "object"
       },
       "NotebookSavedEditOut": {
@@ -90264,7 +90404,7 @@
         ]
       },
       "put": {
-        "description": "Append the edit with its actor and changed block IDs. The entity's numbered\nrevision stays fixed until checkpoint. If the draft changed, 409 includes its current\nedit number. If the entity revision changed, this answers 412 with its current ETag.",
+        "description": "Append the edit with its actor and changed block IDs. The entity's numbered\nrevision stays fixed until checkpoint. If the draft changed, 409 includes its current\nedit number. If the entity revision changed, this answers 412 with its current ETag.\n\nWith changes_only, take the first block_count blocks of the request and use changes\nto replace or append blocks by index. This gives the saved body without echoing it.",
         "operationId": "iki_server_api_notebooks_save_notebook_draft",
         "parameters": [
           {
@@ -90293,6 +90433,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "in": "query",
+            "name": "changes_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Changes Only",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -90310,7 +90460,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotebookDraftOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotebookDraftOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotebookAutosaveOut"
+                    }
+                  ],
+                  "title": "Response"
                 }
               }
             },

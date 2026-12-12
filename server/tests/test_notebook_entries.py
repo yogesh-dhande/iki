@@ -202,6 +202,41 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     assert [e["id"] for e in body_matches] == [entry["id"]]
 
 
+def test_autosave_can_return_only_the_blocks_iki_changed(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Notebook for September", body=[section(), prose("Original")])
+    url = draft_path(entry)
+    initial = response(editor.get(url + "/draft"))
+    body = [initial["body"][0], {**initial["body"][1], "prose": [{"text": "Edited"}]}, prose("New")]
+
+    compact = editor.put(
+        url + "/draft?changes_only=true",
+        {"edit": initial["edit"], "body": body},
+        headers=seen(initial["revision"]),
+    )
+    receipt = response(compact)
+    resumed = editor.get(url + "/draft")
+    saved = response(resumed)
+    assert compact["ETag"] == resumed["ETag"]
+    assert receipt == {
+        **{key: value for key, value in saved.items() if key != "body"},
+        "block_count": 3,
+        "changes": [{"index": 2, "block": saved["body"][2]}],
+    }
+    assert saved["body"][1]["prose"][0]["text"] == "Edited"
+    assert saved["body"][2]["block_id"]
+
+    again = response(
+        editor.put(
+            url + "/draft?changes_only=true",
+            {"edit": saved["edit"], "body": saved["body"]},
+            headers=seen(saved["revision"]),
+        )
+    )
+    assert again["edit"] == saved["edit"]
+    assert again["changes"] == []
+
+
 @pytest.mark.parametrize(
     "block",
     [

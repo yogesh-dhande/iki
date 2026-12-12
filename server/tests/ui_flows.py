@@ -3,9 +3,10 @@ its page and does that page's everyday interactions, in any engine. The checks i
 test_browser_performance hold what they measure to the budgets."""
 
 from collections.abc import Callable
+from urllib.parse import urlsplit
 
 from browser_performance import Watched
-from playwright.sync_api import Frame
+from playwright.sync_api import Frame, Response
 
 #: The tube searched for: one of the archive's 12,000, by its HRID.
 TUBE = "TUB-9003001234"
@@ -95,15 +96,21 @@ def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
     phrase = "Replicates agreed."
     before = block.text_content() or ""
 
-    def write() -> None:
+    def write() -> Response:
         # As a person writes, till the draft it saves as they go is saved.
         with page.expect_response(
-            lambda r: r.url.endswith("/draft") and r.request.method == "PUT", timeout=15_000
+            lambda r: urlsplit(r.url).path.endswith("/draft") and r.request.method == "PUT",
+            timeout=15_000,
         ) as draft:
             page.keyboard.type(f" {phrase}", delay=60)
-        assert draft.value.ok, draft.value.status
+        saved = draft.value
+        assert saved.ok, saved.status
+        return saved
 
-    w.act("Typing in a notebook block", write)
+    receipt = w.act("Typing in a notebook block", write).json()
+    assert receipt["block_count"] == 200
+    assert receipt["changes"] == []
+    assert "body" not in receipt
     after = block.text_content() or ""
     assert len(after) >= len(before) + len(phrase), (before, after)
     assert phrase in after.replace("\N{NO-BREAK SPACE}", " "), after

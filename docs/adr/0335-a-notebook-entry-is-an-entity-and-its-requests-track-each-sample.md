@@ -156,8 +156,12 @@ The `part_of` field still expresses the parent entry within the same project and
 continues to be part of the signed content.
 
 Autosaves append document snapshots and changed block IDs to the entry's edit history.
-They carry a separate version from the entity revision. The editor requests a checkpoint
-after idle, on demand, or before submission or signing. A pending autosave prevents
+They carry a separate version from the entity revision. The editor requests only blocks
+the server changed relative to the submitted document, such as blocks it gave IDs.
+It applies those changes by position to its submitted copy. A full draft is still
+available to clients that request it and when opening or reconciling an entry.
+The editor requests a checkpoint after idle, on demand, or before submission or
+signing. A pending autosave prevents
 signing until the author checkpoints it and the signer reviews the resulting revision.
 The procedure's independence checks count each contributing editor.
 

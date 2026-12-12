@@ -3825,6 +3825,9 @@ export interface paths {
          * @description Append the edit with its actor and changed block IDs. The entity's numbered
          *     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
          *     edit number. If the entity revision changed, this answers 412 with its current ETag.
+         *
+         *     With changes_only, take the first block_count blocks of the request and use changes
+         *     to replace or append blocks by index. This gives the saved body without echoing it.
          */
         put: operations["iki_server_api_notebooks_save_notebook_draft"];
         post?: never;
@@ -19009,6 +19012,46 @@ export interface components {
              */
             reason: string;
         };
+        /** NotebookAutosaveOut */
+        NotebookAutosaveOut: {
+            /**
+             * Block Count
+             * @description Number of blocks in the saved draft.
+             */
+            block_count: number;
+            /**
+             * Changes
+             * @description Blocks whose saved content differs from the request, in document order.
+             */
+            changes: components["schemas"]["NotebookSavedBlock"][];
+            /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
+            correction: components["schemas"]["NotebookCorrectionOut"] | null;
+            /**
+             * Edit
+             * @description The draft version. Send it as edit on autosave and checkpoint.
+             */
+            edit: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Needs Signing Checkpoint
+             * @description Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.
+             */
+            needs_signing_checkpoint: boolean;
+            /**
+             * Pending
+             * @description Whether autosaves are waiting for a checkpoint.
+             */
+            pending: boolean;
+            /**
+             * Revision
+             * @description The current entity revision. Its ETag is the write precondition.
+             */
+            revision: number;
+        };
         /** NotebookBlockChangeOut */
         NotebookBlockChangeOut: {
             /**
@@ -19818,6 +19861,16 @@ export interface components {
              * @description The qualified record type name.
              */
             type: string;
+        };
+        /** NotebookSavedBlock */
+        NotebookSavedBlock: {
+            /** Block */
+            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
+            /**
+             * Index
+             * @description The zero-based position in the saved draft.
+             */
+            index: number;
         };
         /** NotebookSavedEditOut */
         NotebookSavedEditOut: {
@@ -50937,7 +50990,9 @@ export interface operations {
     };
     iki_server_api_notebooks_save_notebook_draft: {
         parameters: {
-            query?: never;
+            query?: {
+                changes_only?: boolean;
+            };
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
@@ -50961,7 +51016,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookDraftOut"];
+                    "application/json": components["schemas"]["NotebookDraftOut"] | components["schemas"]["NotebookAutosaveOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
