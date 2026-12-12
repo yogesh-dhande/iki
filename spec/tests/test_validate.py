@@ -20,7 +20,7 @@ from iki_spec.model import (
     plugin_from_dict,
     plugin_to_dict,
 )
-from iki_spec.problems import Location, Problem, Severity
+from iki_spec.problems import Location, Severity
 from iki_spec.validate import (
     Result,
     check_settings_text,
@@ -83,18 +83,12 @@ def fields(text: str) -> str:
     return TYPE + "fields:\n" + textwrap.indent(textwrap.dedent(text), "  ")
 
 
-def codes(result: Result, *, provisional: bool = False) -> list[str]:
-    """The problems' codes; without the warnings that a key a test uses is provisional, which
-    `test_a_lab_plugin_is_told_a_key_is_provisional` checks, unless `provisional`."""
-    return [p.code for p in problems(result, provisional=provisional)]
-
-
-def problems(result: Result, *, provisional: bool = False) -> list[Problem]:
-    return [p for p in result.problems if provisional or p.code != "provisional-key"]
+def codes(result: Result) -> list[str]:
+    return [p.code for p in result.problems]
 
 
 def only(result: Result, code: str) -> str:
-    found = problems(result, provisional=code == "provisional-key")
+    found = result.problems
     assert [p.code for p in found] == [code], [(p.code, p.message) for p in result.problems]
     return found[0].message
 
@@ -115,7 +109,7 @@ def test_example_plugins_are_valid() -> None:
     }
 
     protein = load_plugin(PROTEIN, dependencies=[DNA])
-    assert problems(protein) == []  # its sample type draws by purpose, a provisional key
+    assert protein.problems == []  # its sample type draws by purpose, a provisional key
     prediction = load_plugin(PREDICTION, dependencies=[PROTEIN, DNA])
     assert prediction.problems == []
 
@@ -186,6 +180,96 @@ def test_plugin_yaml_holds_only_the_plugin(tmp_path: Path) -> None:
 def test_types_hold_only_types(tmp_path: Path) -> None:
     result = make(tmp_path, PLUGIN)
     assert only(result, "wrong-file").startswith("Files under types/ hold entity types")
+
+
+def test_a_manifest_out_of_place_is_reported_not_skipped(tmp_path: Path) -> None:
+    """A type under a misspelt directory, or beside plugin.yaml, would leave the plugin valid
+    without it. It's an error, saying where Iki reads it from."""
+    result = make(tmp_path, {"tpyes/assay.yaml": TYPE, "batch.yaml": BATCH})
+    assert codes(result) == ["misplaced-manifest", "misplaced-manifest"]
+    batch, assay = result.problems
+    assert (batch.file, assay.file) == ("batch.yaml", "tpyes/assay.yaml")
+    assert assay.message == (
+        "Iki reads entity types only from files under types/, so it doesn't read this one."
+    )
+    assert assay.hint == "Move it to a file under types/."
+    assert assay.location is not None and assay.location.line == 2  # its `kind`
+
+
+def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) -> None:
+    """A directory named examples/ deeper in the plugin is scanned like any other."""
+    result = make(tmp_path, {"docs/examples/assay.yaml": TYPE})
+    (problem,) = result.problems
+    assert (problem.code, problem.file) == ("misplaced-manifest", "docs/examples/assay.yaml")
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "message", "hint"),
+    [
+        (
+            "docs/plugin.yaml",
+            PLUGIN,
+            "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
+            "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
+        ),
+        (
+            "fixtures/weigh.yaml",
+            "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "`iki plugin test` reads action tests only from files under tests/, so it doesn't "
+            "read this one.",
+            "Move it to a file under tests/.",
+        ),
+        (
+            "compute.yaml",
+            "apiVersion: iki/v1\nkind: EnvironmentBinding\nenvironment: acme/lab.tools\n",
+            "Nothing in a plugin reads `EnvironmentBinding` documents, so Iki doesn't read "
+            "this one.",
+            "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+            "worked example under examples/.",
+        ),
+        (
+            "tests/workflow.yaml",
+            "apiVersion: iki/v1\nkind: Workflow\nname: weigh\n",
+            "Iki reads workflows only from files under workflows/, so it doesn't read this one.",
+            "Move it to a file under workflows/.",
+        ),
+    ],
+)
+def test_each_kind_out_of_place_says_where_it_belongs(
+    tmp_path: Path, path: str, text: str, message: str, hint: str
+) -> None:
+    result = make(tmp_path, {path: text})
+    (problem,) = result.problems
+    assert (problem.code, problem.file, problem.message, problem.hint) == (
+        "misplaced-manifest",
+        path,
+        message,
+        hint,
+    )
+
+
+def test_only_iki_documents_out_of_place_are_reported(tmp_path: Path) -> None:
+    """Other tools' YAML, action tests where they're read, fixtures under tests/data, worked
+    examples under a top-level examples/, and hidden and dependency directories are left
+    alone, whatever they hold."""
+    result = make(
+        tmp_path,
+        {
+            "types/assay.yaml": TYPE,
+            "environment.yml": "name: tools\ndependencies: [python=3.13]\n",
+            "ci.yaml": "base: &base { image: iki/worker }\njob: { <<: *base }\n",
+            "tests/weigh.yaml": "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "tests/data/plugin/plugin.yaml": PLUGIN,
+            "tests/data/plugin/types/assay.yaml": TYPE,
+            "examples/intake/workflows/intake.yaml": "apiVersion: iki/v1\nkind: Workflow\n",
+            "examples/assay.yaml": TYPE,
+            ".github/iki.yaml": TYPE,
+            "web/node_modules/pkg/type.yaml": TYPE,
+            "README.yaml": "apiVersion: v1\nkind: ConfigMap\n",
+        },
+    )
+    assert codes(result) == []
+    assert result.plugin is not None and set(result.plugin.types) == {"acme/lab.Assay"}
 
 
 @pytest.mark.parametrize(
@@ -446,7 +530,7 @@ def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path
     can't make plural is refused until its manifest says the plural."""
     library = TYPE.replace("name: Assay\n", "name: Assay\nlabel: Sequencing library\n")
     result = make(tmp_path, library)
-    [problem] = problems(result)
+    [problem] = result.problems
     assert (problem.code, problem.message, problem.hint, problem.path) == (
         "label-plural-needed",
         "“Sequencing library” would be counted as “Sequencing librarys”, which isn't its plural.",
@@ -460,7 +544,7 @@ def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path
     assert declared.plugin.types["acme/lab.Assay"].label_plural == "Sequencing libraries"
     # A type with no label is named by its name, and so is the problem.
     box = TYPE.replace("Assay", "Box").replace("ASY", "BOX")
-    assert [(p.code, p.path) for p in problems(make(tmp_path, box))] == [
+    assert [(p.code, p.path) for p in make(tmp_path, box).problems] == [
         ("label-plural-needed", ("name",))
     ]
     # A lab list's options are counted by its plural too.
@@ -1914,14 +1998,16 @@ def test_a_deprecated_key_is_warned_of_with_what_to_use(
 def test_a_lab_plugin_is_told_a_key_is_provisional(tmp_path: Path) -> None:
     typed = TYPE
     result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n")
-    assert "provisional-key" in codes(result, provisional=True)
-    warning = next(p for p in result.problems if p.code == "provisional-key")
-    assert warning.severity is Severity.WARNING
-    assert warning.message.startswith("`service.work_item` is provisional: a minor release of Iki")
+    # This example also has a real error: Assay never declares service.request.
+    assert codes(result) == ["work-item-request-not-a-request"]
+    (notice,) = result.notices
+    assert notice.code == "provisional-key"
+    assert notice.severity is Severity.NOTICE
+    assert notice.message.startswith("`service.work_item` is provisional: a minor release of Iki")
     # Iki's own plugins are released with Iki, and move with the key.
     own = PLUGIN.replace("acme/lab", "iki/requests")
     result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n", own)
-    assert "provisional-key" not in codes(result, provisional=True)
+    assert result.notices == []
 
 
 def test_annotations_and_x_keys_are_kept_and_ignored(tmp_path: Path) -> None:
@@ -3211,7 +3297,7 @@ fields:
 
 def test_a_result_has_the_request_reference_iki_makes(tmp_path: Path) -> None:
     result = make(tmp_path, requests(result=REVIEWED_RESULT), ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     t = result.plugin.types["acme/lab.AssayResult"]
     request = t.fields["request"]
@@ -3267,7 +3353,7 @@ refines:
 """
     files = requests(result=REVIEWED_RESULT + own) | {"types/purity.yaml": own_request}
     result = make(tmp_path, files, ROLES)
-    assert problems(result) == [], problems(result)
+    assert result.problems == [], result.problems
     assert result.plugin is not None
     purity = result.plugin.types["acme/lab.PurityResult"]
     assert "request" not in purity.fields  # its parent's, narrowed
@@ -3348,7 +3434,7 @@ service:
 
 def test_work_items_round_trip_without_a_release_policy(tmp_path: Path) -> None:
     result = make(tmp_path, requests() | {"types/work_item.yaml": WORK_ITEM}, ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.types["acme/lab.WorkItem"]
     assert found.service.work_item is not None and found.service.work_item.of == "request"
@@ -4134,7 +4220,7 @@ draws:
   purposes: { qa_sampling: { drawn_by: [qa] } }
 """
     result = make(tmp_path, parent + child, ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     built = plugin_from_dict(plugin_to_dict(result.plugin))
     assert built.types["acme/lab.Assay"].draws.purposes == {

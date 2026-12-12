@@ -20,6 +20,9 @@ def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def broken(tmp_path: Path) -> Path:
     plugin = tmp_path / "protein"
     shutil.copytree(PLUGINS / "protein", plugin)
+    # The diagnostic comparisons use the one warning on the sample type.
+    shutil.rmtree(plugin / "workflows")
+    (plugin / "components" / "board.yaml").unlink()
     types = plugin / "types" / "protein.yaml"
     types.write_text(types.read_text().replace("unit: u,", "unit: Da,"))
     return plugin
@@ -28,22 +31,37 @@ def broken(tmp_path: Path) -> Path:
 def test_valid_plugins_pass(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["plugin", "validate", str(PLUGINS / "protein"), "--with", str(PLUGINS / "dna")])
     assert code == 0
-    # Its samples draw by purpose, a provisional key: a lab plugin is told (ADR 0293).
-    assert capsys.readouterr().out.endswith(
-        "✓ acme/protein 3.0.0 is valid: 31 entity types, 0 extensions, 0 settings, 13 actions, "
-        "1 environment, 6 workflows, 10 triggers, 2 components, 0 writers, with 1 warning.\n"
-    )
+    # One draw purpose, four workflow step keys and three component slots produce notices.
+    out = capsys.readouterr().out
+    assert out.count("[provisional-key]") == 8
+    assert out.splitlines()[-11:] == [
+        "✓ acme/protein 3.0.0 is valid. It loaded:",
+        "  plugin.yaml    0 settings, 3 lab roles, 0 writers",
+        "  types/         29 entity types, 2 lab lists, 0 extensions",
+        "  groups/        1 field group",
+        "  actions/       13 actions",
+        "  environments/  1 environment",
+        "  workflows/     6 workflows",
+        "  triggers/      10 triggers",
+        "  components/    2 components",
+        "  procedures/    1 review procedure",
+        "  starters/      1 starter",
+    ]
 
 
 def test_the_summary_counts_a_plugins_writers(capsys: pytest.CaptureFixture[str]) -> None:
     example = Path(__file__).parents[2] / "examples" / "plugins" / "liquid_handling"
     # The example's version moves with every change to it; the counts are what's tested.
     version = yaml.safe_load((example / "plugin.yaml").read_text())["version"]
-    assert main(["plugin", "validate", str(example)]) == 0
-    assert capsys.readouterr().out == (
-        f"✓ acme/liquid_handling {version} is valid: 2 entity types, 0 extensions, 0 settings, "
-        "0 actions, 0 environments, 0 workflows, 0 triggers, 0 components, 1 writer.\n"
-    )
+    assert main(["plugin", "validate", str(example), "--strict"]) == 0
+    out = capsys.readouterr().out
+    assert "notice: `writers` is provisional:" in out
+    assert out.splitlines()[-11:-7] == [
+        f"✓ acme/liquid_handling {version} is valid. It loaded:",
+        "  plugin.yaml    0 settings, 0 lab roles, 1 writer",
+        "  types/         2 entity types, 0 lab lists, 0 extensions",
+        "  groups/        0 field groups",
+    ]
 
 
 def test_the_dev_clusters_plugins_are_valid_together(capsys: pytest.CaptureFixture[str]) -> None:
@@ -64,11 +82,9 @@ def test_validates_the_current_directory_by_default(
 ) -> None:
     monkeypatch.chdir(PLUGINS / "dna")
     assert main(["plugin", "validate"]) == 0
-    assert (
-        "✓ acme/dna 1.2.0 is valid: 4 entity types, 0 extensions, 2 settings, 0 actions, "
-        "0 environments, 0 workflows, 0 triggers, 0 components, 0 writers."
-        in capsys.readouterr().out
-    )
+    out = capsys.readouterr().out
+    assert "✓ acme/dna 1.2.0 is valid. It loaded:\n" in out
+    assert "  types/         4 entity types, 0 lab lists, 0 extensions\n" in out
 
 
 def test_problems_show_where_and_how_to_fix_them(
@@ -85,14 +101,14 @@ def test_problems_show_where_and_how_to_fix_them(
         "    |                                             ^",
         "  hint: `u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.",
         "",
-        "protein/types/sample.yaml:12:3: warning: `draws.purposes` is provisional: a minor "
+        "protein/types/sample.yaml:12:3: notice: `draws.purposes` is provisional: a minor "
         "release of Iki may change its shape, with a codemod and a release note. "
         "[provisional-key]",
         " 12 |   purposes: { qa_sampling: { drawn_by: [qa] } }",
         "    |   ^",
         "  hint: Use it if you need it, and read each release's notes before upgrading.",
         "",
-        "1 error and 1 warning in protein.",
+        "1 error in protein.",
     ]
 
 
@@ -122,8 +138,17 @@ def test_warnings_pass_unless_strict(tmp_path: Path, capsys: pytest.CaptureFixtu
     out = capsys.readouterr().out
     assert "warning: `api_key` looks like a secret." in out
     assert out.endswith(
-        "✓ acme/lab 1.0.0 is valid: 0 entity types, 0 extensions, 1 setting, 0 actions, "
-        "0 environments, 0 workflows, 0 triggers, 0 components, 0 writers, with 1 warning.\n"
+        "✓ acme/lab 1.0.0 is valid, with 1 warning. It loaded:\n"
+        "  plugin.yaml    1 setting, 0 lab roles, 0 writers\n"
+        "  types/         0 entity types, 0 lab lists, 0 extensions\n"
+        "  groups/        0 field groups\n"
+        "  actions/       0 actions\n"
+        "  environments/  0 environments\n"
+        "  workflows/     0 workflows\n"
+        "  triggers/      0 triggers\n"
+        "  components/    0 components\n"
+        "  procedures/    0 review procedures\n"
+        "  starters/      0 starters\n"
     )
     assert main(["plugin", "validate", str(plugin), "--strict"]) == 1
 
@@ -149,7 +174,14 @@ def test_json_output(broken: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert report["valid"] is False
     assert report["plugin"] is None
     assert report["errors"] == 1
-    assert [p for p in report["problems"] if p["code"] != "provisional-key"] == [
+    assert report["warnings"] == 0
+    (notice,) = report["notices"]
+    assert (notice["code"], notice["severity"], notice["path"]) == (
+        "provisional-key",
+        "notice",
+        ["draws", "purposes"],
+    )
+    assert report["problems"] == [
         {
             "code": "unknown-unit",
             "severity": "error",
@@ -179,6 +211,11 @@ def test_json_output(broken: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "workflows": [],
         "triggers": [],
         "components": [],
+        "groups": [],
+        "procedures": [],
+        "starters": [],
+        "roles": [],
+        "writers": [],
     }
 
 
@@ -192,11 +229,11 @@ def test_github_annotations(
         "::error file=protein/types/protein.yaml,line=13,col=45,title=unknown-unit::"
         "`Da` isn't a UCUM unit.%0A`u` is the unified atomic mass unit (the dalton); "
         "`g/mol` is molar mass.",
-        "::warning file=protein/types/sample.yaml,line=12,col=3,title=provisional-key::"
+        "::notice file=protein/types/sample.yaml,line=12,col=3,title=provisional-key::"
         "`draws.purposes` is provisional: a minor release of Iki may change its shape, with a "
         "codemod and a release note.%0AUse it if you need it, and read each release's notes "
         "before upgrading.",
-        "1 error and 1 warning in protein.",
+        "1 error in protein.",
     ]
 
 
@@ -222,3 +259,35 @@ def test_colors_when_asked(
 def test_plugin_alone_prints_its_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["plugin"]) == 0
     assert "validate" in capsys.readouterr().out
+
+
+def test_a_misplaced_manifest_fails_and_the_counts_show_what_was_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workflow under a misspelt directory is an error, not a plugin valid without it."""
+    plugin = tmp_path / "lab"
+    shutil.copytree(PLUGINS / "protein", plugin)
+    (plugin / "workflows").rename(plugin / "worklfows")
+    monkeypatch.chdir(tmp_path)
+    assert main(["plugin", "validate", "lab", "--with", str(PLUGINS / "dna")]) == 1
+    out = capsys.readouterr().out
+    misplaced = [line for line in out.splitlines() if "[misplaced-manifest]" in line]
+    assert len(misplaced) == 6
+    assert misplaced[0].startswith("lab/worklfows/")
+    assert ": error: Iki reads workflows only from files under workflows/" in misplaced[0]
+    assert "  hint: Move it to a file under workflows/." in out
+    assert out.endswith("6 errors in lab.\n")
+
+    (plugin / "worklfows").rename(plugin / "workflows")
+    assert main(["plugin", "validate", "lab", "--with", str(PLUGINS / "dna")]) == 0
+    assert "  workflows/     6 workflows\n" in capsys.readouterr().out
+
+
+def test_json_lists_what_was_loaded_of_each_kind(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["plugin", "validate", str(PLUGINS / "protein"), "--with", str(PLUGINS / "dna")]
+    assert main([*args, "--format", "json"]) == 0
+    loaded = json.loads(capsys.readouterr().out)["plugin"]
+    assert len(loaded["workflows"]) == 6
+    assert (len(loaded["groups"]), len(loaded["procedures"]), len(loaded["starters"])) == (1, 1, 1)
+    assert len(loaded["roles"]) == 3
+    assert loaded["writers"] == []

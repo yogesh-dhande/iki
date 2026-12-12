@@ -43,7 +43,13 @@ and worked examples. Keep action entry points, environment requirements, setup
 scripts and data an installed action reads outside those directories. The server
 archive and worker image carry the same runtime files. [Distribution details](../docs/adr/0219-plugin-archives-and-worker-images-use-the-same-runtime-files.md)
 
-Every manifest starts with `apiVersion: iki/v1` and a `kind`.
+Every manifest starts with `apiVersion: iki/v1` and a `kind`. Iki reads each kind
+only from its own directory. An `apiVersion: iki/…` document anywhere else in
+the plugin is a `misplaced-manifest` error, so a misspelt directory can't leave
+a manifest out without a word. The exceptions are action tests under `tests/`,
+fixtures under `tests/data/`, worked examples under `examples/`, hidden
+directories and `node_modules/`.
+`iki plugin validate` ends by counting what it loaded of each kind, by directory.
 
 ```yaml
 apiVersion: iki/v1
@@ -2375,9 +2381,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0011_imported_events`, iki_core `0011_backup_copy_health`, iki_entities `0056_imported_comment_versions`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0008_sql_uuidv7`, iki_reviews `0004_review_imports`, iki_runs `0069_project_calendar`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0011_imported_events`, iki_core `0011_backup_copy_health`, iki_entities `0056_imported_comment_versions`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -3566,27 +3572,42 @@ validator refuses one that needs a later Iki.
 
 ### When each key came, and when it goes
 
+[ADR 0383](../docs/adr/0383-plugin-contracts-keep-their-meaning-across-releases.md) records the support
+window for source YAML, compiled and stored declarations, action run
+documents, component events, migration operations and writer ABIs. These
+contracts have separate version identifiers. Within `iki/v1`, forms
+remain readable and stable declarations keep their meaning. Incompatible
+source changes go in `iki/v2`. Iki keeps the preceding reader through
+the end of the first LTS line that ships the successor. The longer
+windows for retained records and migrations are in the ADR.
+
 The published schemas say how each key is versioned, and the validator
 checks a plugin's keys against its `iki:`:
 
 - **`x-iki-since`.** A key added after its kind's first release says the
   release it came in, such as `x-iki-since: "0.3"`. A plugin that uses it
-  while `iki:` admits an earlier release is refused (`iki-range`): it says
-  it loads on an Iki that doesn't know the key. Raise `iki:` to start at
-  the key's release.
+  while `iki:` admits an earlier release is refused (`iki-range`).
+  Raise `iki:` to start at the key's release.
 - **`deprecated`.** A deprecated key has `deprecated: true`, the release
   that deprecated it (`x-iki-deprecated-since`) and what to write instead
-  (`x-iki-use`). It works for one more minor release, and using it is a
-  warning (`deprecated-key`) that names the replacement. Editors that read
-  the schemas strike it through.
-- **`x-iki-provisional`.** A provisional key may change shape in a minor
-  release, with a codemod and a release note, before a second plugin has
-  tried it. A lab plugin that uses one is warned (`provisional-key`). They
-  are an entity type's `stock_catalogue`, `service.work_item` and `draws.purposes`.
+  (`x-iki-use`). The validator's `deprecated-key` warning names the change
+  and its replacement. Editors that read the schemas strike it through.
+  The key remains readable in v1.
+- **`x-iki-provisional`.** A provisional form is still gathering evidence
+  for a stable contract. A minor release can introduce a revised shape
+  with a codemod and release note while earlier v1 declarations remain
+  readable. Lab plugins get a `provisional-key` notice outside the
+  validator's `problems` list and warning count. The forms are a
+  type's `stock_catalogue`, `service.work_item` and `draws.purposes`,
+  workflow steps' `when`, `each` and `approval`, the plugin's Wasm
+  `writers`, and the component slots `search.results`, `project.page`
+  and `person.home`.
 
-Nothing in `iki/v1` is deprecated yet, and no provisional key may change,
-until `iki plugin upgrade` can rewrite a plugin's manifests for it. A REST
-operation that's deprecated says so in the OpenAPI document and in its
+The first deprecation or provisional shape change ships the `iki plugin
+upgrade` runner, its codemod, an upgrade test and release notes together
+([ADR 0293](../docs/adr/0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)).
+The runner is planned and there are no deprecated v1 source forms yet.
+A deprecated REST operation also has an OpenAPI deprecation marker and
 `Deprecation` and `Sunset` response headers.
 
 ### Annotations and `x-` keys
@@ -4595,9 +4616,9 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
 | `yaml-syntax`, `yaml-duplicate-key`, `yaml-alias`, `yaml-merge-key`, `yaml-tag`, `yaml-key` | The YAML itself |
 | `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
-| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `not-a-directory` | Where manifests are |
+| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `misplaced-manifest`, `not-a-directory` | Where manifests are |
 | `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind` | A manifest's header |
-| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key`, `provisional-key` (warnings) | The Iki it works with |
+| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key` (warning), `provisional-key` (notice) | The Iki it works with |
 | `schema` | Anything the JSON Schemas catch |
 | `unqualified-name`, `reserved-namespace`, `unqualified-dependency`, `unqualified-reference`, `reserved-name`, `name-too-long`, `duplicate-table`, `column-conflict` | Names |
 | `unknown-role`; `duplicate-role-label` (warning) | Lab roles |

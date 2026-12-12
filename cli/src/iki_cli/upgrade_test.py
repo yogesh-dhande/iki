@@ -32,7 +32,18 @@ from iki_cli import plugin_loading
 from iki_codegen import build as build_apps
 from iki_spec import action_tests, naming
 from iki_spec.builtin import using_core
-from iki_spec.model import BUILTIN_TYPES, EntityType, Field, Plugin, included_reference
+from iki_spec.model import (
+    BUILTIN_TYPES,
+    Amount,
+    EntityType,
+    Field,
+    Plugin,
+    Refinement,
+    ReviewSpec,
+    Rule,
+    Storage,
+    included_reference,
+)
 from iki_spec.yamlsource import read_documents
 
 #: How much of a failing step's log is shown.
@@ -149,8 +160,8 @@ def run(
                 )
             unversioned = _unversioned(earlier, plugin)
             out.write(
-                f"  {'ok    ' if not unversioned else 'FAILED'}  each type whose fields changed "
-                "has a higher schema_version\n"
+                f"  {'ok    ' if not unversioned else 'FAILED'}  each type whose record contract "
+                "changed has a higher schema_version\n"
             )
             if unversioned:
                 out.write("".join(f"          {p}\n" for p in unversioned))
@@ -187,7 +198,7 @@ _SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
-    """Each type whose entities may hold something new without a higher schema_version."""
+    """Version problems for changed record contracts and field groups."""
     out = []
     for name, now in current.types.items():
         then = earlier.types.get(name)
@@ -221,7 +232,7 @@ def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
             )
             continue
         changes = _field_changes(before.fields, group.fields)
-        if before.rules != group.rules:
+        if _rules(before.rules) != _rules(group.rules):
             changes.append("changed its rules")
         if changes and group.schema_version == before.schema_version:
             out.append(
@@ -235,12 +246,74 @@ def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
 
 def _changes(then: EntityType, now: EntityType) -> list[str]:
     out = _field_changes(then.current_fields, now.current_fields)
-    out += [
-        f"changed its {attr}"
-        for attr in ("extends", "abstract", "identity")
-        if getattr(then, attr) != getattr(now, attr)
-    ]
+    old, new = _contract(then), _contract(now)
+    out += [f"changed its {attr}" for attr in old if old[attr] != new[attr]]
     return out
+
+
+def _contract(declared: EntityType) -> dict[str, Any]:
+    """Behavior declared by this type, apart from its own fields."""
+    return {
+        "extends": declared.extends,
+        "abstract": declared.abstract,
+        "identity": declared.identity,
+        "refines": _refinements(declared.refines),
+        "rules": _rules(declared.rules),
+        "review": _review(declared.review),
+        "holds": declared.holds,
+        "storage": _storage(declared.storage),
+        "amount": _amount(declared.amount),
+    }
+
+
+def _refinements(refines: Mapping[str, Refinement]) -> dict[str, dict[str, Any]]:
+    out = {}
+    for name, refinement in refines.items():
+        semantic = dataclasses.replace(
+            refinement, label=None, description=None, fields={}, roles={}, cells={}
+        )
+        fields = {key: _held(value) for key, value in refinement.fields.items()}
+        roles = {key: dataclasses.replace(role, label="") for key, role in refinement.roles.items()}
+        cells = _refinements(refinement.cells)
+        if semantic != Refinement() or fields or roles or cells:
+            out[name] = {"constraints": semantic, "fields": fields, "roles": roles, "cells": cells}
+    return out
+
+
+def _rules(rules: Mapping[str, Rule]) -> dict[str, Rule]:
+    return {
+        name: dataclasses.replace(rule, label="", description=None, message="", fields=(), reads=())
+        for name, rule in rules.items()
+    }
+
+
+def _review(review: ReviewSpec | None) -> ReviewSpec | None:
+    if review is None:
+        return None
+    return dataclasses.replace(
+        review,
+        label="",
+        guards={
+            name: dataclasses.replace(
+                guard,
+                guard=dataclasses.replace(guard.guard, message="", description=None, reads=()),
+            )
+            for name, guard in review.guards.items()
+        },
+        inherited=False,
+    )
+
+
+def _storage(storage: Storage | None) -> Storage | None:
+    return dataclasses.replace(storage, label=None) if storage is not None else None
+
+
+def _amount(amount: Amount | None) -> Amount | None:
+    return (
+        dataclasses.replace(amount, label="", description=None, display_unit=None)
+        if amount is not None
+        else None
+    )
 
 
 def _field_changes(old: Mapping[str, Field], new: Mapping[str, Field]) -> list[str]:
