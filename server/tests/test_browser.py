@@ -2589,7 +2589,9 @@ def test_importing_a_bundle_and_reading_its_plan(
 
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
-    before = page.get_by_role("region", name="Before it came here At test", exact=True)
+    before = page.get_by_role(
+        "region", name=f"Before it came here At {identity.label()}", exact=True
+    )
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
