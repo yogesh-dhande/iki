@@ -6,7 +6,7 @@ description: >-
   When the engineer marks an instrument's calibration as failed, run Equipment's
   own trace over its signed service history, instrument uses and prior impact
   cases in this project.
-on: changed
+event: changed
 type: iki/equipment.Instrument
 field: calibration
 to: failed
