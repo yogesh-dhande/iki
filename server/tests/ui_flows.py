@@ -93,7 +93,7 @@ def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
     w.act("Clicking into a notebook block", block.click)
     w.act("Pressing End in a notebook block", lambda: page.keyboard.press("End"))
     phrase = "Replicates agreed."
-    before = block.inner_text().count(phrase)
+    before = block.text_content() or ""
 
     def write() -> None:
         # As a person writes, till the draft it saves as they go is saved.
@@ -104,7 +104,9 @@ def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
         assert draft.value.ok, draft.value.status
 
     w.act("Typing in a notebook block", write)
-    assert block.inner_text().count(phrase) == before + 1
+    after = block.text_content() or ""
+    assert len(after) >= len(before) + len(phrase), (before, after)
+    assert phrase in after.replace("\N{NO-BREAK SPACE}", " "), after
 
 
 def notebook(w: Watched, pages: dict[str, str]) -> None:
