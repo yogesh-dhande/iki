@@ -11,7 +11,7 @@ from typing import Any, TextIO
 from iki_spec import API_VERSION
 from iki_spec.lockfile import redact_credentials
 from iki_spec.model import Plugin
-from iki_spec.problems import Problem
+from iki_spec.problems import Problem, Severity
 from iki_spec.validate import Result, load_plugin
 from iki_spec.yamlsource import read_documents
 
@@ -86,7 +86,7 @@ def write_text(
     errors: int,
     warnings: int,
 ) -> None:
-    style = write_problems(out, problems, directory, sources)
+    style = write_problems(out, [*problems, *result.notices], directory, sources)
     out.write(_summary(result, errors, warnings, color=style.on) + "\n")
 
 
@@ -101,6 +101,7 @@ def write_problems(
     """Each problem the way compilers print them. ``label`` names files instead of their paths."""
     style = _Style(out)
     lines_cache: dict[str, list[str]] = {}
+    colors = {Severity.ERROR: "1;31", Severity.WARNING: "1;33", Severity.NOTICE: "1;36"}
     for problem in problems:
         if label is not None:
             where = f"{label}/{problem.file}" if problem.file else label
@@ -108,7 +109,8 @@ def write_problems(
             where = _display_path(directory, problem.file, sources)
         if problem.location:
             where += f":{problem.location.line}:{problem.location.column}"
-        level = style("error", "1;31") if problem.is_error else style("warning", "1;33")
+        color = colors[problem.severity]
+        level = style(problem.severity, color)
         out.write(
             f"{style(where, '1')}: {level}: {problem.message} {style(f'[{problem.code}]', '2')}\n"
         )
@@ -121,7 +123,7 @@ def write_problems(
                 gutter = " " * len(number)
                 caret = " " * (problem.location.column - 1) + "^"
                 out.write(f" {style(number, '2')} | {source}\n")
-                out.write(f" {gutter} | {style(caret, '1;31' if problem.is_error else '1;33')}\n")
+                out.write(f" {gutter} | {style(caret, color)}\n")
         if problem.hint:
             out.write(f"  {style('hint', '1;36')}: {problem.hint}\n")
         out.write("\n")
@@ -181,8 +183,8 @@ def write_github(
     errors: int,
     warnings: int,
 ) -> None:
-    for problem in problems:
-        level = "error" if problem.is_error else "warning"
+    for problem in (*problems, *result.notices):
+        level = problem.severity
         properties = [f"title={_escape_property(problem.code)}"]
         if problem.file:
             properties.insert(
@@ -232,6 +234,7 @@ def write_json(
         "errors": sum(p.is_error for p in problems),
         "warnings": sum(not p.is_error for p in problems),
         "problems": [p.as_dict() for p in problems],
+        "notices": [notice.as_dict() for notice in result.notices],
     }
     json.dump(document, out, indent=2, ensure_ascii=False)
     out.write("\n")
