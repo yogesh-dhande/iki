@@ -254,23 +254,38 @@ fields:
   gene: { type: string, max_length: 100, indexed: true } # each project's own
   source: { type: ref, to: iki/core.Entity } # any entity
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
 ```
 
-| Key                     | Meaning                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                  | PascalCase. Elsewhere the type is `plugin.Name`; in the same plugin, `Name` is enough.                                                                                                 |
-| `label`, `label_plural` | What people see. Default: the name split into words, and that plus "s". A label ending in s, x, z, ch, sh or a consonant and "y" says its plural.                                      |
-| `schema_version`        | A whole number from 1. Dependencies and actions name the versions they work with.                                                                                                      |
-| `extends`               | A parent type. Entities of this type are also entities of the parent, with its fields.                                                                                                 |
-| `abstract`              | Only subtypes have entities. Abstract types have no `hrid`; every concrete type must have one.                                                                                         |
-| `hrid`                  | Human-readable IDs: a 2–8 character prefix (capitals and digits), zero-padded to `digits` (3–12). The prefix is a default a deployment can override ([HRID prefixes](#hrid-prefixes)). |
-| `identity`              | Fields that make an entity the same as another. Each must be `immutable`, and one `required`. See below.                                                                               |
-| `display.title`         | Text with `{{ a or b or "text" }}` parts, naming fields or `hrid`.                                                                                                                     |
-| `display.viewers`       | Iki's own viewers, each a tab on its entities' pages, configured by naming fields. See Viewers.                                                                                        |
-| `includes`              | Field groups whose fields its records have as its own: see Field groups.                                                                                                               |
-| `refines`               | Narrows fields it inherits: see What a subtype inherits.                                                                                                                               |
-| `roles`                 | The field playing each role Iki knows: `residues`, `formula`, and the row cells `atom_loss` and `polydisperse`. See Roles.                                                             |
+| Key                      | Meaning                                                                                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                   | PascalCase. Elsewhere the type is `plugin.Name`; in the same plugin, `Name` is enough.                                                                                                 |
+| `label`, `label_plural`  | What people see. Default: the name split into words, and that plus "s". A label ending in s, x, z, ch, sh or a consonant and "y" says its plural.                                      |
+| `schema_version`         | A whole number from 1. Dependencies and actions name the versions they work with.                                                                                                      |
+| `extends`                | A parent type. Entities of this type are also entities of the parent, with its fields.                                                                                                 |
+| `abstract`               | Only subtypes have entities. Abstract types have no `hrid`; every concrete type must have one.                                                                                         |
+| `hrid`                   | Human-readable IDs: a 2–8 character prefix (capitals and digits), zero-padded to `digits` (3–12). The prefix is a default a deployment can override ([HRID prefixes](#hrid-prefixes)). |
+| `identity`               | Fields that make an entity the same as another. Each must be `immutable`, and one `required`. See below.                                                                               |
+| `display.title_template` | Text with `[[ a or b or "text" ]]` parts, naming fields or `hrid`.                                                                                                                     |
+| `display.viewers`        | Iki's own viewers, each a tab on its entities' pages, configured by naming fields. See Viewers.                                                                                        |
+| `includes`               | Field groups whose fields its records have as its own: see Field groups.                                                                                                               |
+| `refines`                | Narrows fields it inherits: see What a subtype inherits.                                                                                                                               |
+| `roles`                  | The field playing each role Iki knows: `residues`, `formula`, and the row cells `atom_loss` and `polydisperse`. See Roles.                                                             |
+
+### Expression engines
+
+| Where it appears                                        | What it evaluates                                                              |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `where` in events and component searches                | Structured conditions. Set `value` for a literal or `value_from` for context.  |
+| `where_cel` on referrer sets and evidence               | A CEL predicate over the named record or member.                               |
+| `message` in rules, guards and launch checks            | Text with CEL inside `{{ }}`.                                                  |
+| `title_template`, `label_template`, and `body_template` | Display text with `[[ field or "text" ]]` parts.                               |
+| Trigger `literal_params`                                | Literal action parameter values, including strings with a leading dollar.      |
+| Workflow bindings                                       | Typed references such as `$inputs.sample` and `$steps.align.metrics.identity`. |
+
+Existing v1 spellings continue to compile with their original meaning.
+Validation gives a notice for an earlier spelling. Use one spelling per
+setting. See [ADR 0388](../docs/adr/0388-plugin-keys-identify-their-expression-engine.md).
 
 ### Roles
 
@@ -850,7 +865,7 @@ referred_by:
   investigations:
     type: iki/qc.OOSInvestigation # its subtypes too
     field: lot # a ref, or a list of refs, that can name this type
-    where: record.archived != true # optional, over the referring record
+    where_cel: record.resolution != "invalidated" # optional, over the referring record
   certificates:
     type: CertificateOfAnalysis
     field: lot
@@ -858,7 +873,7 @@ referred_by:
 ```
 
 - A set is the records of its `type` whose `field` names the record, from
-  every project, oldest first, those its `where` is true of. Each has `id`,
+  every project, oldest first, those its `where_cel` is true of. Each has `id`,
   `hrid`, `type`, `revision`, `archived`, `final` (its review is in a final
   state; false for a type without a review), `values` (references as IDs) and
   `states`. A set with a `revision` adds `referred_revision`, and
@@ -867,7 +882,7 @@ referred_by:
   unblock anything.
 - A set is inherited by subtypes. The validator checks its type, that its
   field is a reference that can name this type, its `revision` field and its
-  `where`, and that a guard reads only sets its type has.
+  `where_cel`, and that a guard reads only sets its type has.
 - A guard's message names only the members whoever reads it can open. Iki
   counts the others after it ("Iki also counted 1 record in a project you
   can't open."), never saying what they are. Write messages to read well with
@@ -950,10 +965,10 @@ released:
       label: Certificate of analysis
       description: The certificates of analysis issued for it in Iki, finally signed.
       referrers: issued_certificates
-      where: member.final && !member.archived
+      where_cel: member.final && !member.archived
 ```
 
-- `referrers` names one of the type's `referred_by` sets. `where`, if given,
+- `referrers` names one of the type's `referred_by` sets. `where_cel`, if given,
   is a CEL condition over each of its records as `member`, read as a guard
   reads it in `referrers` (its `final`, `archived`, `values`, `revision`).
   `label` and `description` say what they are on the signing page.
@@ -1265,7 +1280,7 @@ on: changed # or a list: [created, changed]
 field: status # or a list; ref.field for a field of a record it refers to
 from: [reviewed] # with one field: only out of these values
 to: [released] # with one field: only into these
-where: { field: due_on, op: gte, value: "{{ now }}" }
+where: { field: due_on, op: gte, value_from: now }
 ```
 
 - `on` is the event: `created` (a record is made), `changed` (edited, or set
@@ -1293,7 +1308,7 @@ where: { field: due_on, op: gte, value: "{{ now }}" }
 - `where` keeps only the records a search's conditions find, as the event
   leaves them, on the type's own fields, as a component's `search` takes
   them ([Components that show many entities](#components-that-show-many-entities));
-  `{{ now }}` is the moment it fires, for date and datetime fields
+  `value_from: now` uses the moment it fires, for date and datetime fields
   (`event-where`, `unknown-operator`, `search-too-big`).
 
 The two differ only in what fires for whom. A notification tells of each
@@ -1325,8 +1340,8 @@ notifications:
     to: in_review
     notify: { roles: [qa], watchers: true }
     message:
-      title: "{{ hrid }} is in review"
-      body: "{{ protein }}, lot {{ lot or 'not given' }}."
+      title_template: "[[ hrid ]] is in review"
+      body_template: "[[ protein ]], lot [[ lot or 'not given' ]]."
   rejected:
     label: Rejected
     on: changed
@@ -1352,7 +1367,7 @@ notifications:
   record's project are told (`unknown-role`); `creator`; `watchers`, those
   who watch the record; and `actor`, the person who made the change, who
   isn't told otherwise.
-- `message` has a `title` (200 characters) and `body` (1000) in the display
+- `message` has a `title_template` (200 characters) and `body_template` (1000) in the display
   title's template language: field names, `hrid`, strings and `or`
   (`notification-message`). States show their label, people their name,
   references their HRID only to someone who can read them. Without one it
@@ -3022,7 +3037,7 @@ on: created
 type: AntibodyChain
 action: number_chains # the plugin's own; a dependency's in full, such as iki/antibody.number_chains
 input: protein # which input takes the entity; left out when only one can
-params: { scheme: imgt } # values; a string starting with `$` is written `$$`
+literal_params: { scheme: imgt }
 ```
 
 The action is the plugin's own, by name, or a declared dependency's, in full
@@ -3556,14 +3571,14 @@ entities: { type: Booking, fields: [instrument, starts_at, ends_at], limit: 500 
 slots:
   - slot: entity.tab # an instrument's bookings, on its page
     type: Instrument
-    search: { where: { field: instrument, op: eq, value: "{{ entity }}" }, sort: starts_at }
+    search: { where: { field: instrument, op: eq, value_from: entity }, sort: starts_at }
   - slot: search.results # "Show as" in the grid of bookings: the grid's own search
     label: Calendar
   - slot: project.page # a section of the project's page
     search: { sort: starts_at }
   - slot: person.home # a section of each person's home: the time booked for them
     label: Your bookings
-    search: { where: { field: booked_by, op: eq, value: "{{ me }}" } }
+    search: { where: { field: booked_by, op: eq, value_from: me } }
 ```
 
 | Slot             | What it's given                                                                       |
@@ -3571,11 +3586,11 @@ slots:
 | `entity.tab`     | the entity whose page it is; with a `search`, what that finds in the entity's project |
 | `search.results` | what the grid's search finds, as the person set it; it declares no search             |
 | `project.page`   | what its `search` finds in the project; the section shows once it finds something     |
-| `person.home`    | what its `search` finds in every project the person reads; it names `{{ me }}`        |
+| `person.home`    | what its `search` finds in every project the person reads; it names `value_from: me`  |
 
 A tab for `iki/core.Entity` is on every record's page, wherever its search
 finds something for that record, as a measurement's evidence is on whatever
-was measured (ADR 0237). Its search names the record with `{{ entity }}`
+was measured (ADR 0237). Its search names the record with `value_from: entity`
 (`tab-on-every-record`), and a record it finds nothing for has no such tab.
 The component's tab for a nearer type of the record's, if it has one, is
 used instead:
@@ -3585,18 +3600,19 @@ entities: { type: InstrumentUse, fields: [result, measurement_at], limit: 1000 }
 slots:
   - slot: entity.tab # an instrument's uses
     type: Instrument
-    search: { where: { field: instrument, op: eq, value: "{{ entity }}" } }
+    search: { where: { field: instrument, op: eq, value_from: entity } }
   - slot: entity.tab # any record measured on one: a QC deliverable, an assay result
     type: iki/core.Entity
-    search: { where: { field: result, op: eq, value: "{{ entity }}" } }
+    search: { where: { field: result, op: eq, value_from: entity } }
 ```
 
 A search is the API's, of `entities.type`: `where` conditions on its fields
 and `hrid`, `created_by`, `created_at` and `updated_at`, at most 20, 4
 levels deep, and a field to `sort` by, with `descending: true` for the
-latest first. `{{ entity }}` is the entity whose
-page it is, for a reference to its type; `{{ me }}` is whoever reads it, for
-`created_by`, `assigned` or a field naming people; `{{ now }}` is now, for a date or datetime field. Iki's server runs it, as the person may read, and the element
+latest first. Use `value_from: entity` for a reference to the record on the tab.
+Use `value_from: me` for `created_by`, `assigned` or a field naming people.
+Use `value_from: now` for a date or datetime field. Iki's server runs the
+search with the person's permissions, and the element
 gets the results as its `entities` property: `items`, each with `id`,
 `hrid`, `title`, `type`, `revision`, `project`, the fields declared in
 `values` and the entities those fields name in `refs`, a page at a time.

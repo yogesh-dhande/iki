@@ -10,10 +10,10 @@ slots:
   - slot: entity.tab
     type: acme/dna.DNASequence
     label: Proteins it encodes
-    search: { where: { field: encoded_by, op: eq, value: "{{ entity }}" }, sort: name }
+    search: { where: { field: encoded_by, op: eq, value_from: entity }, sort: name }
   - { slot: search.results, label: Board }
   - { slot: project.page, label: Protein board, search: { sort: name } }
   - slot: person.home
     label: Proteins you added
-    search: { where: { field: created_by, op: eq, value: "{{ me }}" }, sort: name }
+    search: { where: { field: created_by, op: eq, value_from: me }, sort: name }
 events: { select: { type: Protein } }
