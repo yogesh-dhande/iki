@@ -673,6 +673,9 @@ describe("a working table", () => {
     await user.keyboard("@HEK");
     const choices = await screen.findByRole("listbox", { name: "Choose a record" });
     await within(choices).findByRole("option", { name: /HEK293 lysate/ });
+    await waitFor(() => {
+      expect(choices).toHaveAttribute("aria-busy", "false");
+    });
     await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(cell(table, 1, "Reagent")).toHaveTextContent("HEK293 lysate");
@@ -705,10 +708,11 @@ describe("a working table", () => {
     }));
     await user.click(cell(table, 2, "Reagent"));
     await user.keyboard("@HEK");
-    await within(await screen.findByRole("listbox", { name: "Choose a record" })).findByRole(
-      "option",
-      { name: /HEK293 lysate/ },
-    );
+    const secondChoices = await screen.findByRole("listbox", { name: "Choose a record" });
+    await within(secondChoices).findByRole("option", { name: /HEK293 lysate/ });
+    await waitFor(() => {
+      expect(secondChoices).toHaveAttribute("aria-busy", "false");
+    });
     await user.keyboard("{Enter}");
     expect(
       await screen.findByText(

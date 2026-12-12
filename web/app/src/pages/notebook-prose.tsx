@@ -59,18 +59,28 @@ const UNKNOWN: MentionShown = { name: "@", hrid: null, open: false };
 /** Fills a mention's element in the editable text: what it shows is never typed in. */
 export function fillMention(el: HTMLElement, shown: MentionShown): void {
   const doc = el.ownerDocument;
-  const name = doc.createElement("span");
-  name.className = "nb-mention-name";
-  name.textContent = shown.name;
-  const parts: Node[] = [name];
-  if (shown.hrid && shown.hrid !== shown.name) {
-    const hrid = doc.createElement("span");
-    hrid.className = "nb-mention-id";
-    hrid.textContent = shown.hrid;
-    parts.push(doc.createTextNode(" "), hrid);
+  // Keep the press target in place if the draft's references arrive during a click.
+  let name = el.firstElementChild;
+  if (!name) {
+    name = doc.createElement("span");
+    name.className = "nb-mention-name";
+    el.append(name);
   }
-  el.replaceChildren(...parts);
-  el.dataset["open"] = shown.open ? "true" : "false";
+  if (name.textContent !== shown.name) name.textContent = shown.name;
+  let hrid = name.nextElementSibling;
+  if (shown.hrid && shown.hrid !== shown.name) {
+    if (!hrid) {
+      hrid = doc.createElement("span");
+      hrid.className = "nb-mention-id";
+      name.after(" ", hrid);
+    }
+    if (hrid.textContent !== shown.hrid) hrid.textContent = shown.hrid;
+  } else if (hrid) {
+    name.nextSibling?.remove();
+    hrid.remove();
+  }
+  const open = shown.open ? "true" : "false";
+  if (el.dataset["open"] !== open) el.dataset["open"] = open;
 }
 
 function mentionNode(id: string, shown: MentionShown, doc: Document): HTMLElement {
