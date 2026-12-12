@@ -276,7 +276,7 @@ def test_a_misplaced_manifest_fails_and_the_counts_show_what_was_read(
     assert misplaced[0].startswith("lab/worklfows/")
     assert ": error: Iki reads workflows only from files under workflows/" in misplaced[0]
     assert "  hint: Move it to a file under workflows/." in out
-    assert out.endswith("6 errors and 1 warning in lab.\n")
+    assert out.endswith("6 errors in lab.\n")
 
     (plugin / "worklfows").rename(plugin / "workflows")
     assert main(["plugin", "validate", "lab", "--with", str(PLUGINS / "dna")]) == 0
