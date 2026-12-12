@@ -98,6 +98,7 @@ from iki_spec.model import (
     PINNED_FIELDS,
     EntityType,
     Field,
+    entered_unit_field,
     names_people,
     stored_in_list_table,
 )
@@ -1776,22 +1777,23 @@ def current_values(entity: Model) -> dict[str, Any]:
 
 
 def titles_of(entities: Sequence[Entity]) -> dict[Any, str]:
-    """Each record's display title, from its current values, by ID."""
+    """Each record's display title by ID, reading only the fields its type names."""
     from iki_spec import titles
 
-    values = current_values_of(entities)
-    types = registry.types()
+    templates = {e.type: registry.effective(e.type).display_title for e in entities}
+    only = {}
+    for name, template in templates.items():
+        fields = shape(name).current_fields
+        named = titles.fields_in(template) & fields.keys()
+        only[name] = named | {
+            unit for field in named if (unit := entered_unit_field(fields[field])) is not None
+        }
+    values = current_values_of(entities, only=only)
     out = {}
     for e in entities:
-        fields = shape(e.type).fields()
-        shown = {n: to_json(fields[n], v) for n, v in values.get(e.pk, {}).items() if n in fields}
-        entity_type = types.get(e.type)
-        template = (
-            registry.effective(entity_type.qualified_name).display_title
-            if entity_type is not None
-            else None
-        )
-        out[e.pk] = titles.render(template, shown, e.hrid, fields)
+        fields = shape(e.type).current_fields
+        shown = {n: to_json(fields[n], v) for n, v in values[e.pk].items()}
+        out[e.pk] = titles.render(templates[e.type], shown, e.hrid, fields)
     return out
 
 

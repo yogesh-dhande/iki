@@ -107,7 +107,7 @@ function RecordList({
   project,
   releases,
 }: {
-  records: readonly (Ref | Entity)[];
+  records: readonly (Ref | TwoSides["sent"][number])[];
   label: string;
   /** For references, the project they're in: the request's. */
   project?: string | undefined;
