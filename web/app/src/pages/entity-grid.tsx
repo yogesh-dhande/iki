@@ -914,9 +914,10 @@ export function EntityGrid({
   return (
     <>
       <div className="list-toolbar">
-        {/* Keyed apart from the filters beside it: two siblings keyed "" are one to React. */}
+        {/* Keyed apart from the filters beside it: two siblings keyed "" are one to React.
+            One box however the search changes, so it keeps the typist's focus. */}
         <SearchBox
-          key={`q:${search.q ?? ""}`}
+          key="search"
           value={search.q ?? ""}
           placeholder={
             type?.fields.some((f) => f.assignment)

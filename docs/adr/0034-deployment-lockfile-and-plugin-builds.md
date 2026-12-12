@@ -151,3 +151,12 @@ that validated environments need.
   that can be reversed: `RunPython` and `RunSQL` with a reverse.
 - Plugin migrations applied before Iki kept copies can't be rolled back
   automatically. Only development databases have them.
+
+## Amendment of 2026-12-11 — author commands use deployment pins
+
+`iki plugin validate`, `makemigrations` and `test` accept a deployment's
+`PluginLock` with `--lock`. They use the same Git fetch, verification and
+cache as `iki deploy build`. They start with the plugin directory under
+development and fetch the dependency closure it needs. Action test input
+types can bring in fixture plugins through the same resolver. Upgrade
+tests resolve the candidate and baseline separately (ADR 0094).

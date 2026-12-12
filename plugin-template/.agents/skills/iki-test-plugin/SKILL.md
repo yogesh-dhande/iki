@@ -9,7 +9,7 @@ Use an Iki CLI and `iki-worker` that match the deployment. `iki plugin test` run
 
 ## Run the plugin checks
 
-Set `SKILL_DIR` to the directory containing this file and `PLUGIN` to the plugin directory. Export `IKI_WORKER` as the worker executable if it is outside `PATH`. The template runs on its own. When you add dependencies, pass each directory, including transitive dependencies, with `--with`.
+Set `SKILL_DIR` to the directory containing this file and `PLUGIN` to the plugin directory. Export `IKI_WORKER` as the worker executable if it is outside `PATH`. The template runs on its own. With dependencies, pass the deployment's `PluginLock` once to the script, as `--lock path/to/plugins.lock.yaml`. It resolves the transitive dependencies for each command. Use `--with` for an explicit local copy outside that lock.
 
 ```sh
 sh "$SKILL_DIR/scripts/check-plugin.sh" "$PLUGIN"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -22,9 +22,10 @@ def load(
     out: TextIO,
     *,
     historical: bool = False,
+    hrids: Mapping[str, str] | None = None,
 ) -> Result | None:
     """The plugin, or None after printing why it can't be built."""
-    result = load_plugin(directory, dependencies=dependencies, historical=historical)
+    result = load_plugin(directory, dependencies=dependencies, historical=historical, hrids=hrids)
     if result.plugin is not None:
         return result
     problems = list(result.problems)
@@ -40,15 +41,28 @@ def defaults(plugin: Plugin) -> dict[str, Any]:
     }
 
 
+def declaration(file: Path) -> tuple[str | None, tuple[str, ...]]:
+    """A plugin's name and the names it depends on. The full loader diagnoses bad manifests."""
+    documents, _ = read_documents(file, "plugin.yaml")
+    data = documents[0].data if documents else None
+    if not isinstance(data, dict) or not isinstance(name := data.get("name"), str):
+        return None, ()
+    dependencies = data.get("dependencies")
+    required = (
+        tuple(sorted(n for n in dependencies if isinstance(n, str)))
+        if isinstance(dependencies, dict)
+        else ()
+    )
+    return name, required
+
+
 def missing_dependencies(directories: Sequence[Path]) -> list[str]:
     """Plugins the given ones depend on but that weren't given, from each plugin.yaml."""
-    declared: dict[str, list[str]] = {}
+    declared = {}
     for directory in directories:
-        documents, _ = read_documents(directory / "plugin.yaml", "plugin.yaml")
-        data = documents[0].data if documents else None
-        if isinstance(data, dict) and isinstance(data.get("name"), str):
-            dependencies = data.get("dependencies")
-            declared[data["name"]] = sorted(dependencies) if isinstance(dependencies, dict) else []
+        name, needs = declaration(directory / "plugin.yaml")
+        if name is not None:
+            declared[name] = needs
     return [
         f"{name} needs the {dependency} plugin: give its directory too."
         for name, dependencies in declared.items()

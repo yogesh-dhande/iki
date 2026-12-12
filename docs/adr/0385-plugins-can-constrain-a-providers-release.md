@@ -47,8 +47,9 @@ whole proposal, including unchanged consumers. For providers with a range
 they compare the deployed and proposed contracts from older to newer, even
 on rollback. Deployment preflight refuses an incompatible dependency with
 `plugin_dependency_incompatible`. Acknowledging record findings cannot
-override it. A provider's `iki plugin test --upgrade-from` checks its own
-earlier commit even without consumers.
+override it. `iki plugin test --upgrade-from` checks the plugin's own
+earlier commit even without consumers. It also checks ranged dependencies
+against the earlier sources from the base commit or `--from-lock`.
 
 A break requires the next major release or later, or at least the next
 minor while the major is zero. The diagnostic names the change and suggests

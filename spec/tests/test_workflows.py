@@ -110,6 +110,27 @@ effects:
   creates: [{ type: Readout, derived_from: [thing] }]
 runs_on: { tier: backend, environment: tools }
 command: [python, ./run.py]
+---
+apiVersion: iki/v1
+kind: Action
+name: collect
+params:
+  scores: { type: list, items: { type: float }, min_items: 1, required: true }
+  extra_scores: { type: list, items: { type: float } }
+effects:
+  creates: [{ type: Readout }]
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
+---
+apiVersion: iki/v1
+kind: Action
+name: import_scores
+params:
+  source: { type: file, required: true }
+effects:
+  creates: [{ type: Readout }]
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
 """
 
 HEAD = """\
@@ -272,6 +293,48 @@ def test_a_workflow_needs_steps(tmp_path: Path) -> None:
     assert "`steps` is missing" in only(make(tmp_path, HEAD), "schema")
 
 
+def test_v1_workflow_inputs_still_read_action_only_keys(tmp_path: Path) -> None:
+    head = (
+        HEAD
+        + """\
+  others:
+    type: Assay
+    cardinality: many
+    derived_from: { input: assay, edges: [aliquot] }
+    from_project: true
+    include: [related]
+    reads: [score]
+"""
+    )
+    result = make(tmp_path, flow("s: { action: split, inputs: { assay: $inputs.assay } }", head))
+    assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
+        ("workflow-input-ignored", ("inputs", "others", key))
+        for key in ("derived_from", "from_project", "include", "reads")
+    ]
+    assert all(p.hint for p in result.notices)
+    assert result.plugin is not None
+    put = result.plugin.workflows["pipeline"].inputs["others"]
+    assert put.cardinality == "many"
+    assert put.derived_from is None and not put.from_project and not put.include and not put.reads
+
+
+@pytest.mark.parametrize("extra", ["reads: score", "unknown_key: true"])
+def test_workflow_input_schema_still_checks_values_and_unknown_keys(
+    tmp_path: Path, extra: str
+) -> None:
+    head = HEAD + f"  other: {{ type: Assay, {extra} }}\n"
+    result = make(tmp_path, flow("s: { action: split, inputs: { assay: $inputs.assay } }", head))
+    assert codes(result) == ["schema"]
+
+
+def test_a_legacy_workflow_input_key_is_accepted_alongside_a_typo(tmp_path: Path) -> None:
+    head = HEAD + "  other: { type: Assay, reads: [score], typo: true }\n"
+    result = make(tmp_path, flow("s: { action: split, inputs: { assay: $inputs.assay } }", head))
+    assert only(result, "schema") == "`typo` isn't allowed here in `inputs.other`."
+    assert result.errors[0].path == ("inputs", "other", "typo")
+
+
 @pytest.mark.parametrize("ref", ["steps.m.created", "$steps.m.created.acme/lab/extra.Readout"])
 def test_a_reference_has_one_of_three_forms(tmp_path: Path, ref: str) -> None:
     result = make(tmp_path, flow(f"t: {{ action: total, inputs: {{ readout: {ref} }} }}"))
@@ -302,6 +365,9 @@ def test_a_step_runs_one_of_the_plugins_actions(tmp_path: Path) -> None:
 def test_a_step_says_where_each_input_comes_from(tmp_path: Path) -> None:
     result = make(tmp_path, flow("s: { action: split }"))
     assert "`split` needs `assay`" in only(result, "workflow-input-missing")
+    assert (
+        result.errors[0].hint == "Wire `assay` to a source that supplies `acme/lab.Assay` entities."
+    )
     # An optional input can be left out: `describe`'s `note` is.
     assert make(tmp_path, flow("d: { action: describe, inputs: { thing: $inputs.assay } }")).ok
 
@@ -309,6 +375,14 @@ def test_a_step_says_where_each_input_comes_from(tmp_path: Path) -> None:
 def test_a_step_gives_each_required_param(tmp_path: Path) -> None:
     result = make(tmp_path, flow("m: { action: measure, inputs: { assay: $inputs.assay } }"))
     assert "the param `mode`" in only(result, "workflow-param-missing")
+    assert result.errors[0].hint == "Give `mode` a value or wire it to a workflow param."
+
+
+def test_null_does_not_supply_a_required_file_param(tmp_path: Path) -> None:
+    result = make(tmp_path, flow("i: { action: import_scores, params: { source: null } }"))
+    assert "needs the param `source`" in only(result, "workflow-param-missing")
+    assert result.errors[0].path == ("steps", "i", "params", "source")
+    assert result.errors[0].hint
 
 
 def test_a_step_names_only_its_actions_inputs_and_params(tmp_path: Path) -> None:
@@ -320,6 +394,18 @@ def test_a_step_names_only_its_actions_inputs_and_params(tmp_path: Path) -> None
     """
     result = make(tmp_path, flow(steps))
     assert codes(result) == ["workflow-unknown-input", "workflow-unknown-param"]
+    hints = {p.code: p.hint for p in result.errors}
+    assert hints["workflow-unknown-input"] == "Did you mean `assay`?"
+    assert hints["workflow-unknown-param"] == "Did you mean `depth`?"
+
+
+def test_an_unknown_input_has_a_hint_even_when_the_action_has_no_inputs(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        flow("c: { action: collect, inputs: { sample: $inputs.assay }, params: { scores: [1] } }"),
+    )
+    assert "has no input `sample`" in only(result, "workflow-unknown-input")
+    assert result.errors[0].hint == "Remove `sample` or wire an input declared by the action."
 
 
 def test_a_steps_param_value_fits_the_param(tmp_path: Path) -> None:
@@ -366,6 +452,10 @@ def test_a_reference_is_of_the_type_the_input_takes(tmp_path: Path) -> None:
     message = only(result, "workflow-wrong-type")
     assert "`$inputs.assay` is `acme/lab.Assay`" in message
     assert "takes `acme/lab.Readout`" in message
+    assert (
+        result.errors[0].hint
+        == "Wire `readout` to a source of `acme/lab.Readout` or one of its subtypes."
+    )
 
 
 def test_many_cant_go_where_one_is_taken(tmp_path: Path) -> None:
@@ -490,6 +580,37 @@ def test_a_workflows_param_must_fit_where_it_goes(tmp_path: Path, param: str, sa
     """
     result = make(tmp_path, flow(steps, HEAD + f"params:\n  {param}\n"))
     assert says in only(result, "workflow-wrong-type")
+    assert result.errors[0].hint
+
+
+def test_a_required_list_param_needs_items_the_action_can_take(tmp_path: Path) -> None:
+    head = HEAD + "params:\n  labels: { type: list, items: { type: string } }\n"
+    result = make(
+        tmp_path, flow("c: { action: collect, params: { scores: $params.labels } }", head)
+    )
+    message = only(result, "workflow-wrong-type")
+    assert "items are each a `string`" in message
+    assert "items are each a `float`" in message
+    assert result.errors[0].hint
+
+
+@pytest.mark.parametrize(
+    ("param", "params"),
+    [
+        ("items: { type: int }, required: true", "{ scores: $params.values }"),
+        ("items: { type: string }, default: []", "{ scores: [1], extra_scores: $params.values }"),
+        (
+            "items: { type: string }, min_items: 1",
+            "{ scores: [1], extra_scores: $params.values }",
+        ),
+    ],
+)
+def test_list_param_wiring_still_passes_when_the_step_can_launch(
+    tmp_path: Path, param: str, params: str
+) -> None:
+    head = HEAD + f"params:\n  values: {{ type: list, {param} }}\n"
+    result = make(tmp_path, flow(f"c: {{ action: collect, params: {params} }}", head))
+    assert result.problems == []
 
 
 def test_a_param_reference_names_a_workflow_param(tmp_path: Path) -> None:
