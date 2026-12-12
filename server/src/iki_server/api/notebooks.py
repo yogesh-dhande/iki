@@ -18,6 +18,7 @@ from pydantic import (
     StrictInt,
     StrictStr,
     StringConstraints,
+    TypeAdapter,
 )
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
@@ -443,7 +444,7 @@ class NotebookCorrectionOut(Schema):
     )
 
 
-class NotebookDraftOut(Schema):
+class _NotebookDraftState(Schema):
     id: UUID
     revision: int = Field(
         description="The current entity revision. Its ETag is the write precondition."
@@ -455,11 +456,29 @@ class NotebookDraftOut(Schema):
         "or submit, even with nothing pending: it pins the record blocks, working tables and "
         "files the signature covers. True while autosaves are pending."
     )
-    body: list[NotebookBlock]
     correction: NotebookCorrectionOut | None = Field(
         description="Set when the entry has been locked and its lock was lifted, as when "
         "review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
     )
+
+
+class NotebookDraftOut(_NotebookDraftState):
+    body: list[NotebookBlock]
+
+
+class NotebookSavedBlock(Schema):
+    index: int = Field(ge=0, description="The zero-based position in the saved draft.")
+    block: NotebookBlock
+
+
+class NotebookAutosaveOut(_NotebookDraftState):
+    block_count: int = Field(ge=0, description="Number of blocks in the saved draft.")
+    changes: list[NotebookSavedBlock] = Field(
+        description="Blocks whose saved content differs from the request, in document order."
+    )
+
+
+_NOTEBOOK_BLOCK: TypeAdapter[NotebookBlock] = TypeAdapter(NotebookBlock)
 
 
 class NotebookAutosaveIn(_Closed):
@@ -840,7 +859,7 @@ def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -
 
 @router.put(
     "/notebook-entries/{ref}/draft",
-    response=NotebookDraftOut,
+    response=NotebookDraftOut | NotebookAutosaveOut,
     summary="Autosave a notebook draft",
     openapi_extra=preconditions.changes(),
 )
@@ -851,12 +870,17 @@ def save_notebook_draft(
     payload: NotebookAutosaveIn,
     response: HttpResponse,
     if_match: IfMatch = None,
+    changes_only: bool = False,
 ) -> dict[str, Any]:
     """Append the edit with its actor and changed block IDs. The entity's numbered
     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
-    edit number. If the entity revision changed, this answers 412 with its current ETag."""
+    edit number. If the entity revision changed, this answers 412 with its current ETag.
+
+    With changes_only, take the first block_count blocks of the request and use changes
+    to replace or append blocks by index. This gives the saved body without echoing it.
+    """
     body = [stored(block) for block in payload.body]
-    return _change(
+    saved = _change(
         request,
         ref,
         response,
@@ -870,6 +894,19 @@ def save_notebook_draft(
             reason=payload.reason,
         ),
     )
+    if not changes_only:
+        return saved
+    saved_body = saved.pop("body")
+    return {
+        **saved,
+        "block_count": len(saved_body),
+        "changes": [
+            {"index": index, "block": block}
+            for index, block in enumerate(saved_body)
+            if index >= len(payload.body)
+            or payload.body[index] != _NOTEBOOK_BLOCK.validate_python(block)
+        ],
+    }
 
 
 class NotebookFileAttach(_Closed):

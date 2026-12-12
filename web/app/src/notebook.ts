@@ -512,7 +512,8 @@ export function sameSent(mine: readonly ServerBlock[], iki: readonly ServerBlock
 /** Two blocks with the same content, whatever their IDs, and whatever Iki worked out on a
  * working table's save. */
 export function sameContent(a: ServerBlock | undefined, b: ServerBlock | undefined): boolean {
-  if (!a || !b) return a === b;
+  if (a === b) return true;
+  if (!a || !b) return false;
   return JSON.stringify(canonical(withoutId(a))) === JSON.stringify(canonical(withoutId(b)));
 }
 
