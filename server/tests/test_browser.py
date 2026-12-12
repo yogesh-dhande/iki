@@ -253,7 +253,8 @@ _REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to acces
 
 # Firefox reports NS_BINDING_ABORTED (0x804B0002) as a console error for a font load.
 _FIREFOX_FONT_ABORT = re.compile(
-    r'\[JavaScript Error: "downloadable font: download failed \([^\n]*\): '
+    r'\[JavaScript Error: "downloadable font: download failed '
+    r'\(font-family: "(?P<family>[^"\n]+)" [^\n]*\): '
     r'status=2152398850 source: (?P<url>\S+)"\]'
 )
 
@@ -505,11 +506,53 @@ def test_a_live_route_still_reports_its_handler_error(open_as: Any) -> None:
         page.title()
 
 
+def assert_no_page_errors(page: Page) -> None:
+    """No CSP violations or unresolved browser errors."""
+    assert page.evaluate("window.__cspViolations") == [], page.url
+    errors = PAGE_ERRORS[page]
+    aborts = [
+        (message, match["url"], match["family"])
+        for message in errors
+        if (match := _FIREFOX_FONT_ABORT.fullmatch(message))
+    ]
+    if aborts:
+        # Firefox can cancel a font load at navigation even after its request finished.
+        # Resolve an unpaired abort only when the current document received those bytes
+        # and finished loading the family successfully. Resource timing includes cached loads.
+        observed = len(errors)
+        try:
+            page.wait_for_function("() => document.fonts.ready.then(() => true)").dispose()
+        except PlaywrightTimeoutError:
+            pass  # The original error still needs to be reported.
+        else:
+            reloaded = set(
+                page.evaluate(
+                    """
+                    aborts => aborts.filter(([message, url, family]) => {
+                      const result = performance.getEntriesByName(url, "resource").at(-1);
+                      if (!result?.decodedBodySize
+                        || !(result.responseStatus >= 200 && result.responseStatus < 300
+                          || result.responseStatus === 304)) return false;
+                      const faces = [...document.fonts].filter(
+                        face => face.family.replace(/^["']|["']$/g, "") === family,
+                      );
+                      return faces.some(face => face.status === "loaded")
+                        && faces.every(face => face.status !== "error");
+                    }).map(([message]) => message)
+                    """,
+                    aborts,
+                )
+            )
+            errors[:observed] = [
+                message for message in errors[:observed] if message not in reloaded
+            ]
+    assert errors == [], (page.url, FAILED_REQUESTS.get(page))
+
+
 def assert_clean(page: Page) -> None:
     """No CSP violations, no errors, and nothing axe finds against WCAG 2.2 AA, in every
     engine (Firefox's reads of ARIA's element properties: see conftest)."""
-    assert page.evaluate("window.__cspViolations") == [], page.url
-    assert PAGE_ERRORS[page] == [], (page.url, FAILED_REQUESTS.get(page))
+    assert_no_page_errors(page)
     # Mid-fade text has less contrast than it ends up with: check the end state, once it's
     # drawn, and still settled then.
     page.wait_for_function(FADES_DONE)
