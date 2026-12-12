@@ -99,20 +99,27 @@ def check_word_index() -> None:
             )
             return {mode for (mode,) in cursor.fetchall()}
 
-    def build(action: str, lock: str) -> None:
+    def build(action: str) -> None:
+        (step,) = (step for step in sync.word_index_plan() if step.name == index.name)
+        assert step.action == action and step.concurrent, step
+        prepared = physical.prepare([step])
         with transaction.atomic():
-            (step,) = (step for step in sync.word_index_plan() if step.name == index.name)
-            assert step.name == index.name and step.action == action, step
-            (build,) = physical.apply([step])
-            assert lock in locks(), f"{step.describe()}: expected {lock}, held {locks()}"
-            budget_ms = 5_000
-            sys.stdout.write(
-                f"{step.describe()} on {rows:,} text rows: {build.elapsed_ms:.1f} ms "
-                f"of {budget_ms:,} ms, {lock} through commit.\n"
+            (activation,) = (
+                item for item in sync.word_index_plan(online=False) if item.name == index.name
             )
-            assert build.elapsed_ms <= budget_ms, (
-                f"{step.describe()}: budget {budget_ms} ms, measured {build.elapsed_ms:.1f} ms"
+            (build,) = physical.apply([activation], prepared)
+            held = locks()
+            assert held <= {"AccessShareLock"}, (
+                f"{step.describe()}: expected no table locks blocking data access, held {held}"
             )
+        budget_ms = 5_000
+        sys.stdout.write(
+            f"{step.describe()} on {rows:,} text rows: {build.elapsed_ms:.1f} ms "
+            f"of {budget_ms:,} ms.\n"
+        )
+        assert build.elapsed_ms <= budget_ms, (
+            f"{step.describe()}: budget {budget_ms} ms, measured {build.elapsed_ms:.1f} ms"
+        )
 
     with connection.cursor() as cursor:
         cursor.execute(
@@ -124,7 +131,7 @@ def check_word_index() -> None:
         assert rows >= 5_000, f"{index.name}: expected at least 5,000 text rows, found {rows}"
         cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(index.name)))
 
-    build("create", "ShareLock")
+    build("create")
     with pytest.MonkeyPatch.context() as recipe:
         recipe.setattr(conditions, "WORDS_SEARCHED", 99_999)
-        build("replace", "AccessExclusiveLock")
+        build("replace")

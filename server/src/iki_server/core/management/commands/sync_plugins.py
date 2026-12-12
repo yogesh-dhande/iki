@@ -9,6 +9,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from iki_server.audit import log as audit
+from iki_server.core import recovery
 from iki_server.entities import constraints, narrowings, targets
 from iki_server.plugins import physical, sync
 from iki_server.reviews import sync as reviews
@@ -28,14 +29,16 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
-            with audit.cli():
-                report = sync.sync(analyst)
+            with recovery.deploy_lock(), audit.cli():
+                indexes = physical.prepare(sync.word_index_plan())
+                report = sync.sync(analyst, word_indexes=indexes)
         except (
             constraints.Clash,
             narrowings.Unfit,
             targets.Mismatch,
             reviews.Changed,
             physical.PhysicalError,
+            recovery.RecoveryError,
         ) as error:
             raise CommandError(str(error)) from None
         for line in sync.describe(report):

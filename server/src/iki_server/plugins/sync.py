@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -149,10 +149,12 @@ def _start_past_records(cursor: Any, prefix: str, name: str) -> None:  # noqa: A
 
 
 @transaction.atomic
-def sync(analyst_role: str | None = None) -> Report:
+def sync(
+    analyst_role: str | None = None, *, word_indexes: Mapping[str, physical.Prepared] | None = None
+) -> Report:
     """Runs every step in one transaction, within the caller's transaction if it has one."""
     holds.lock_rule_deploy(shared=False)
-    report = Report(word_indexes=physical.apply(word_index_plan()))
+    report = Report()
     with connection.cursor() as cursor:
         prefixes = sorted(_prefixes())
         here = hrids.existing(hrids.sequence_name(p) for p in prefixes)
@@ -201,6 +203,8 @@ def sync(analyst_role: str | None = None) -> Report:
                 cursor.execute(statement)
             report.analyst = analyst_role
         baseline.keep()
+    # The slow builds on committed columns already ran. Keep catalog changes at the end.
+    report.word_indexes = physical.apply(word_index_plan(online=False), word_indexes)
     return report
 
 
@@ -388,13 +392,14 @@ def _tables() -> Iterable[tuple[str, type[models.Model], dict[str, Field], str]]
             )
 
 
-def word_index_plan() -> list[physical.PhysicalStep]:
-    return physical.plan(
+def word_index_plan(*, online: bool = True) -> list[physical.PhysicalStep]:
+    wanted = (
         physical.WordIndex(model._meta.db_table, _column(model, f.name))
         for _, model, fields, _ in _tables()
         for f in fields.values()
         if f.type == "text" and f.searchable and not f.removed
     )
+    return physical.plan(wanted, online=online)
 
 
 def _added_cell_tables() -> Iterable[tuple[type[models.Model], str, dict[str, Field]]]:
