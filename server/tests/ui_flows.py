@@ -15,8 +15,13 @@ PAGE_ROWS = 100
 
 #: The grid has drawn its first records.
 GRID_READY = "() => !!document.querySelector('[role=row][aria-rowindex=\"2\"] a.grid-id')"
-FOUND = f"""() => [...document.querySelectorAll('[role=row] a.grid-id')]
-  .some((a) => a.textContent === '{TUBE}')"""
+#: The grid shows what a search for the whole of TUBE found: the address has it, and the
+#: rows are its results, not an earlier search's kept until they came (aria-busy). The tube
+#: is among an earlier, shorter search's results too.
+FOUND = f"""() => new URL(location.href).searchParams.get('q') === '{TUBE}'
+  && !!document.querySelector('[role=table]:not([aria-busy])')
+  && [...document.querySelectorAll('[role=row] a.grid-id')]
+    .some((a) => a.textContent === '{TUBE}')"""
 PAST_ROW_250 = """() => [...document.querySelectorAll('[role=row][aria-rowindex]')]
   .some((row) => Number(row.getAttribute('aria-rowindex')) >= 250)"""
 HEADING_IS = "(text) => () => document.querySelector('h1')?.textContent.includes(text)"

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from iki_cli import upgrade_test
+from iki_cli import fetch, upgrade_test
 from iki_cli.main import main
 from iki_spec import modules
 from iki_spec.builtin import CORE_DIRECTORY, core_plugin
@@ -159,6 +159,82 @@ def manifest(path: Path, name: str, *dependencies: str) -> Path:
         )
     )
     return path
+
+
+def test_author_commands_read_the_pinned_dependency_closure(
+    plugin: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repository = tmp_path / "sources"
+    dna = repository / "dna"
+    shutil.copytree(PLUGINS / "dna", dna)
+    metadata = dna / "plugin.yaml"
+    metadata.write_text(metadata.read_text() + "\ndependencies: { lab/standards: {} }\n")
+    manifest(repository / "standards", "lab/standards")
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pins"],
+    ):
+        subprocess.run(["git", *args], cwd=repository, check=True)  # noqa: S603, S607
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()  # noqa: S607
+    metadata.write_text("The working tree has no usable manifest.\n")
+    url = "https://plugins.example.invalid/standards.git"
+    config = tmp_path / "gitconfig"
+    config.write_text(f'[url "{repository.as_uri()}"]\n\tinsteadOf = {url}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setattr(fetch, "PROTOCOLS", ("file", "https"))
+    lock = tmp_path / "plugins.lock.yaml"
+    lock.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "iki/v1",
+                "kind": "PluginLock",
+                "plugins": [
+                    {"name": name, "state": "active", "sha": sha, "git": url, "path": path}
+                    for name, path in (
+                        ("acme/protein", "absent"),
+                        ("lab/unused", "absent"),
+                        ("acme/dna", "dna"),
+                        ("lab/standards", "standards"),
+                    )
+                ],
+            }
+        )
+    )
+    with_lock = [str(plugin), "--lock", str(lock), "--cache", str(tmp_path / "cache")]
+    assert main(["plugin", "validate", *with_lock, "--format", "json"]) == 0
+    caught = capsys.readouterr()
+    validated = json.loads(caught.out)
+    assert validated["valid"]
+    assert any(notice["code"] == "provisional-key" for notice in validated["notices"])
+    loaded = validated["plugin"]
+    assert len(loaded["roles"]) == 3
+    assert (len(loaded["groups"]), len(loaded["procedures"]), len(loaded["starters"])) == (1, 1, 1)
+    assert loaded["writers"] == []
+    assert f"Resolved acme/dna at {sha} from {url} (dna)" in caught.err
+    assert f"Resolved lab/standards at {sha}" in caught.err
+    assert "lab/unused" not in caught.err and "acme/protein" not in caught.err
+    assert main(["plugin", "validate", *with_lock]) == 0
+    text = capsys.readouterr().out
+    assert text.index("[provisional-key]") < text.index("It loaded:")
+    assert "  groups/        1 field group\n" in text
+    assert text.endswith("  starters/      1 starter\n")
+
+    fixture(plugin, PROPERTIES)
+    updated = {"updates": {"protein": [{"entity": "x", "values": {"molecular_weight": 374.5}}]}}
+    answer(
+        plugin,
+        MKV={"output": {**OUTPUT, **updated}},
+        P99999={"code": 1, "log": "::error No such accession: P99999\n"},
+    )
+    assert main(["plugin", "test", *with_lock]) == 0
+    assert "2 passed" in capsys.readouterr().out
+    assert main(["plugin", "test", *with_lock, "--with", str(repository / "standards")]) == 1
+    assert "lab/standards is supplied more than once" in capsys.readouterr().err
 
 
 def test_first_party_test_from_plugin_directory_finds_transitive_dependencies(
