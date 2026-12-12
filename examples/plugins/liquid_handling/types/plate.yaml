@@ -18,4 +18,4 @@ fields:
     max_length: 64
     description: The labware definition's name, such as 96 Well Corning Flat.
   wells: { type: enum, values: [plate_96, plate_384], required: true }
-display: { title: "{{ label }}" }
+display: { title_template: "[[ label ]]" }
