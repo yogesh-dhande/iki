@@ -10,9 +10,8 @@ from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.entities import access, lists, registry, services
 from iki_server.entities.models import Entity
-from iki_server.entities.values import shape, to_json
+from iki_server.entities.values import shape
 from iki_spec import titles
-from iki_spec.model import entered_unit_field
 
 
 def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
@@ -123,26 +122,13 @@ def lookup(
             record_of[record.entry_id] = record
             if record.owner_project_id in preferred:
                 record_in[(record.entry_id, record.owner_project_id)] = record
-    titled = [
-        e
-        for e in {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}.values()
-        if _template(e.type) is not None
-    ]
-    only = {}
-    for type_name in {e.type for e in titled}:
-        fields = shape(type_name).current_fields
-        named_fields = titles.fields_in(_template(type_name)) & fields.keys()
-        only[type_name] = named_fields | {
-            unit for name in named_fields if (unit := entered_unit_field(fields[name])) is not None
-        }
-    titled_values = services.current_values_of(titled, only=only)
+    displayed = {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}
+    titled = services.titles_of(list(displayed.values()))
 
     def ref(e: Entity, shown_by: Entity) -> dict[str, Any]:
-        fields = shape(shown_by.type).current_fields
-        shown = {n: to_json(fields[n], v) for n, v in titled_values.get(shown_by.pk, {}).items()}
         out = {
             "hrid": e.hrid,
-            "title": title(shown_by, shown),
+            "title": titled[shown_by.pk] if shown_by.pk in titled else title(shown_by, {}),
             "type": e.type,
             # Archived as the record it's shown by is: itself, or an identity's record of it.
             "archived": shown_by.archived_at is not None,

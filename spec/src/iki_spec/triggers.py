@@ -30,12 +30,12 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from iki_spec import cron, effective, schemas, selectors
-from iki_spec import validate as _validate
 from iki_spec.model import Action, EventSelector, Related, Trigger, qualify
 from iki_spec.problems import Path
 from iki_spec.values import literal, value_problems
 
 if TYPE_CHECKING:
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["check", "read_trigger"]
@@ -86,14 +86,14 @@ def taking(trigger: Trigger, action: Action, is_a: Any) -> list[str]:  # noqa: A
     ]
 
 
-def check(semantics: _validate._Semantics) -> dict[str, Trigger]:
+def check(semantics: CheckerContext) -> dict[str, Trigger]:
     """Check the plugin's triggers against its types and actions. Returns them with the
     input each gives its entity to filled in, where it was left out and one input fits."""
     return _Rules(semantics).run()
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin
