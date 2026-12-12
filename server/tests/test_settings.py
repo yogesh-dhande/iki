@@ -98,9 +98,9 @@ def test_production_uses_the_connection_pool_and_verified_tls() -> None:
 @pytest.mark.django_db
 def test_connections_never_jit_compile_their_plans() -> None:
     """A large project's permission filters make Postgres estimate a few-row query's cost
-    in the millions, and it spent 3 s compiling the unread count that every page asks for.
-    Each pooled connection that compiled plans also kept growing, until the dev cluster's
-    database ran out of memory."""
+    in the millions, and it spent 3 s compiling the unread count that every page asks for
+    (ADR 0381). Each pooled connection that compiled plans also kept growing, until the dev
+    cluster's database ran out of memory."""
     from django.db import connection
 
     with connection.cursor() as cursor:

@@ -30,7 +30,7 @@ from iki_spec.model import EntityType, EventSelector, Field
 from iki_spec.problems import Path, Severity
 
 if TYPE_CHECKING:
-    from iki_spec.validate import _Semantics
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["NOW", "VALUED_TYPES", "check", "now_of"]
@@ -52,7 +52,7 @@ def now_of(value: Any) -> bool:  # noqa: ANN401 - JSON
 
 
 def check(
-    s: _Semantics,
+    s: CheckerContext,
     entity_type: EntityType,
     when: EventSelector,
     source: Document,
@@ -69,7 +69,7 @@ def check(
 class _Selector:
     def __init__(
         self,
-        s: _Semantics,
+        s: CheckerContext,
         entity_type: EntityType,
         when: EventSelector,
         source: Document,
