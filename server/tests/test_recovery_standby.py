@@ -210,7 +210,10 @@ def test_managed_publisher_can_check_policy_without_reading_protected_settings(
         with pytest.raises(ValueError, match="managed source administrator"):
             standby_transport.grant_publisher_policy_check(cursor, publisher, provider)
         cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(source_admin)))
+        cursor.execute("SET LOCAL search_path = public")
         standby_transport.grant_publisher_policy_check(cursor, publisher, provider)
+        cursor.execute("SHOW search_path")
+        assert cursor.fetchone() == ("pg_catalog, pg_temp",)
         cursor.execute("""
             SELECT pg_get_userbyid(proowner), pronargs, prorettype = 'boolean'::regtype,
                 prosecdef, proconfig

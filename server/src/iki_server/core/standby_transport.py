@@ -120,6 +120,8 @@ def check_source(connection: Connection, provider: str | None) -> None:
 
 def grant_publisher_policy_check(cursor: Cursor, publisher: str, provider: str) -> None:
     """Install the source administrator's narrow policy check in the login transaction."""
+    # The SQL body resolves names at creation as well as running with its own search path.
+    cursor.execute("SET LOCAL search_path = pg_catalog, pg_temp")
     cursor.execute("""
         SELECT NOT (
             rolsuper
