@@ -1043,6 +1043,39 @@ def _complete_intakes(
     return said
 
 
+def _request_joins(project: Project) -> set[uuid.UUID]:
+    """For a move (ADR 0380): the services the project sent requests to, and the projects
+    that sent it requests. Each request's rows are both bundles', so the two are applied
+    together and it's written whole, never left waiting."""
+    sent = (
+        Request.objects.filter(entity__owner_project=project)
+        .exclude(service=project)
+        .values_list("service_id", flat=True)
+    )
+    received = (
+        Request.objects.filter(service=project)
+        .exclude(entity__owner_project=project)
+        .values_list("entity__owner_project_id", flat=True)
+    )
+    return {*sent, *received}
+
+
+def _intake_joins(project: Project) -> set[uuid.UUID]:
+    """For a move (ADR 0380): the projects the project's service takes requests from, and
+    the services that take its requests: each source's row is both projects'."""
+    sources = (
+        IntakeSource.objects.filter(intake__project=project)
+        .exclude(project=project)
+        .values_list("project_id", flat=True)
+    )
+    services = (
+        IntakeSource.objects.filter(project=project)
+        .exclude(intake__project=project)
+        .values_list("intake__project_id", flat=True)
+    )
+    return {*sources, *services}
+
+
 members.register(
     members.Member(
         name=REQUESTS,
@@ -1051,6 +1084,7 @@ members.register(
         plan=_plan_requests,
         apply=_apply_requests,
         complete=_complete_requests,
+        joins=_request_joins,
     )
 )
 members.register(
@@ -1061,5 +1095,6 @@ members.register(
         plan=_plan_intakes,
         apply=_apply_intakes,
         complete=_complete_intakes,
+        joins=_intake_joins,
     )
 )

@@ -20,6 +20,7 @@ from test_bundle_history import (
     moved,
     plasmid,
     reimported,
+    same_editor,
     two_bundles,
 )
 from test_bundle_imports import SOURCE, applied, bundle_of, run_tasks, upload, world
@@ -60,7 +61,7 @@ def test_comments_arrive_with_their_history_and_go_on_here(world: World, tmp_pat
         "diverged": 0,
     }
     prep = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
-    maria = User.objects.get(email="maria.chen@lab-a.example")
+    maria = User.objects.get(imported_identity__email="maria.chen@lab-a.example")
     editor = world.users["editor"]
     api = Api(world.browser("viewer"))
     (thread,) = api.every(f"/entities/{prep.pk}/comment-threads")
@@ -161,6 +162,7 @@ def test_a_message_changed_on_both_sides_stays_as_it_is_here(world: World, tmp_p
     def then(made: list[Any]) -> None:
         comments.change_message(made[2], world.users["editor"], EDITED)
 
+    same_editor(world)
     one, two = two_bundles(world, tmp_path, first, then)
     api = Api(world.browser("admin"))
     applied(api, upload(api, world.project, one))

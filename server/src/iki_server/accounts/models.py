@@ -49,6 +49,11 @@ class UserManager(BaseUserManager["User"]):
 #: vouches for.
 SERVICE_ACCOUNT_DOMAIN = "service-accounts.iki.invalid"
 
+#: A placeholder whose address nobody vouched for gets an address under this reserved domain
+#: (RFC 2606): a typed address must neither claim someone's records nor keep the address's
+#: owner from signing in (ADR 0382).
+PLACEHOLDER_DOMAIN = "placeholders.iki.invalid"
+
 
 class Kind(models.TextChoices):
     PERSON = "person", "Person"
@@ -92,8 +97,24 @@ class User(AbstractBaseUser):
     #: The SCIM name parts (``givenName``, ``familyName``, ...) the name is built from.
     scim_name = models.JSONField(default=dict, blank=True)
     #: A placeholder's: the deployment their records were imported from (ADR 0096). They
-    #: can't sign in until someone with their email does, and takes them over.
+    #: can't sign in until the person they stand for does, and takes them over (ADR 0382).
     imported_from = models.CharField(max_length=100, blank=True, default="")
+    #: A placeholder's: who the deployment it was imported from knew them as (ADR 0382):
+    #: ``deployment`` and ``source_id``, their ``email`` there, the provider that verified it
+    #: (``email_verified_by``: ``issuer`` and ``protocol``), whether it was typed on a personal
+    #: install and never verified (``email_typed``), their IDs at providers
+    #: (``identities``: ``issuer``, ``protocol``, ``ids``, ``user_name``), and the address
+    #: whose verified owner takes it over (``claimable_by``), if any. Kept once it's claimed.
+    imported_identity = models.JSONField(default=dict, blank=True)
+    #: The identity provider that vouches for their current address: it verified it when they
+    #: last signed in, or provisioned it over SCIM. None: nobody here did (ADR 0382).
+    email_verified_by = models.ForeignKey(
+        "IdentityProvider",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -345,13 +366,22 @@ class IdentityProvider(models.Model):
         )
 
 
-def claim_placeholder(user: User) -> None:
+def claim_placeholder(user: User, matched_by: str) -> None:
     """The person a placeholder stood for signs in, or is provisioned: the account, and the
-    records imported under it, are theirs (ADR 0096)."""
+    records imported under it, are theirs (ADR 0096). ``matched_by`` is the rule that said
+    who they are (:mod:`iki_server.accounts.linking`, ADR 0382).
+
+    The placeholder's row becomes their account: nothing imported under it is rewritten, so
+    its signatures and history read as they were recorded."""
     from iki_server.audit import log as audit
 
     source = user.imported_from
     user.imported_from = ""
     user.is_active = True
     user.save(update_fields=["imported_from", "is_active"])
-    audit.record("user.placeholder_claimed", actor=user, target=user, data={"from": source})
+    audit.record(
+        "user.placeholder_claimed",
+        actor=user,
+        target=user,
+        data={"from": source, "matched_by": matched_by},
+    )

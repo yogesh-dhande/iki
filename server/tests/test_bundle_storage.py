@@ -124,7 +124,10 @@ def test_a_record_arrives_where_it_was_with_whoever_has_it(world: World, tmp_pat
     done = applied(api, made_import, reason="Moving the strain collection to the institute")
     assert done["state"] == "applied", done
 
-    people = {u.email: u for u in User.objects.filter(email__endswith="@lab-a.example")}
+    people = {
+        u.imported_identity["email"]: u
+        for u in User.objects.filter(imported_identity__email__endswith="@lab-a.example")
+    }
     priya, marcus = people["priya.raman@lab-a.example"], people["marcus.webb@lab-a.example"]
     assert priya.is_placeholder and marcus.is_placeholder
     # The grids and places as they were, the stock with Marcus, its custodian here too.
