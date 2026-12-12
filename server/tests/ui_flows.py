@@ -83,25 +83,34 @@ def records(w: Watched, pages: dict[str, str]) -> None:
     )
 
 
-def notebook(w: Watched, pages: dict[str, str]) -> None:
+def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
     """The archive's long notebook entry: 200 blocks at its 121st revision. Write in one of
-    its blocks, then switch to its History and Audit trail tabs."""
+    its blocks and wait for the draft to save."""
     page = w.page
     w.open("Long notebook entry (200 blocks)", pages["notebook entry"], NOTEBOOK_READY)
     block = page.get_by_role("textbox", name="Text").nth(49)
     block.scroll_into_view_if_needed()
     w.act("Clicking into a notebook block", block.click)
     w.act("Pressing End in a notebook block", lambda: page.keyboard.press("End"))
+    phrase = "Replicates agreed."
+    before = block.inner_text().count(phrase)
 
     def write() -> None:
         # As a person writes, till the draft it saves as they go is saved.
         with page.expect_response(
             lambda r: r.url.endswith("/draft") and r.request.method == "PUT", timeout=15_000
         ) as draft:
-            page.keyboard.type(" Replicates agreed.", delay=60)
+            page.keyboard.type(f" {phrase}", delay=60)
         assert draft.value.ok, draft.value.status
 
     w.act("Typing in a notebook block", write)
+    assert block.inner_text().count(phrase) == before + 1
+
+
+def notebook(w: Watched, pages: dict[str, str]) -> None:
+    """Write in the long entry, then switch to its History and Audit trail tabs."""
+    edit_notebook(w, pages)
+    page = w.page
     w.act(
         "Switching to a record's History tab",
         lambda: page.get_by_role("link", name="History", exact=True).click(),

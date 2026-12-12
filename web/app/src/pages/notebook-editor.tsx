@@ -12,16 +12,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   createContext,
-  Fragment,
+  memo,
   useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Button as AriaButton,
@@ -112,6 +114,7 @@ import type { FileRow } from "../files";
 
 /** The entry's project: what's in it comes first when mentioning. */
 const ProjectContext = createContext("");
+const NO_TYPES: readonly EntityType[] = [];
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif"];
 
@@ -273,7 +276,7 @@ export function NotebookEditor({
   title,
   actions,
   outcomes,
-  types = [],
+  types = NO_TYPES,
   stepActions,
 }: {
   draft: DraftSnapshot;
@@ -294,8 +297,12 @@ export function NotebookEditor({
   const { say } = useMessages();
   const client = useQueryClient();
   const blocks = draft.blocks;
+  const entry = useMemo(
+    () => ({ entryId: controller.entityId, types, controller }),
+    [types, controller],
+  );
   const handles = useRef(new Map<string, ProseHandle>());
-  const focusers = useRef(new Map<string, (at?: "start" | "end") => void>());
+  const focusers = useRef(new Map<string, FocusBlock>());
   const [focusKey, setFocusKey] = useState<{ key: string; at: "start" | "end" } | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [slash, setSlash] = useState<Slash | null>(null);
@@ -787,11 +794,51 @@ export function NotebookEditor({
     }
   }, [draft.loaded, trailing]); // eslint-disable-line react-hooks/exhaustive-deps -- when it's needed
 
-  const groups = grouped(blocks);
+  const groups = useMemo(() => grouped(blocks), [blocks]);
   const statusId = `${id}-status`;
 
+  const blockActions: BlockActions = {
+    registerProse: (key, handle) => {
+      if (handle) handles.current.set(key, handle);
+      else handles.current.delete(key);
+    },
+    registerFocus: (key, focus) => {
+      if (focus) focusers.current.set(key, focus);
+      else focusers.current.delete(key);
+    },
+    update,
+    writeProse: (key, spans) => {
+      setSlash(/^\/[\p{L} ]{0,20}$/u.test(textOf(spans)) ? { key, index: 0 } : null);
+      update(key, (b) => (b.kind === "prose" ? { ...b, prose: spans } : b));
+    },
+    proseKeys,
+    blockKeys,
+    pickSlash: (key, kind) => {
+      setSlash(null);
+      add(kind, key, key);
+    },
+    insertAfter,
+    remove,
+    move,
+    toggleMethod,
+    addFiles,
+    cancelUpload: (key) => {
+      remove(key);
+      say("Upload cancelled.");
+    },
+    mentionToBlock,
+    replaceFile: setReplacingFile,
+    showVersions: setVersionsOf,
+  };
+  // Block event handlers need the latest document and editor state even when their
+  // own block has stayed the same. Publish actions only after React commits them.
+  const actionsRef = useRef(blockActions);
+  useLayoutEffect(() => {
+    actionsRef.current = blockActions;
+  });
+
   return (
-    <EntryContext.Provider value={{ entryId: controller.entityId, types, draft, controller }}>
+    <EntryContext.Provider value={entry}>
       <ProjectContext.Provider value={projectId}>
         <ReferencesContext.Provider value={references}>
           <WorkingContext.Provider value={working}>
@@ -973,84 +1020,24 @@ export function NotebookEditor({
                     </div>
                     <div className="nb-blocks">
                       {group.blocks.map((block) => (
-                        <Fragment key={block.key}>
-                          <EditableBlock
-                            block={block}
-                            fileContext={fileContext}
-                            outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
-                            stepActions={
-                              block.kind === "step" && block.block_id && stepActions
-                                ? stepActions(block.block_id)
-                                : undefined
-                            }
-                            upload={uploads.get(block.key)}
-                            held={draft.held.includes(block.key)}
-                            first={blocks[0]?.key === block.key}
-                            lastBlock={last?.key === block.key}
-                            only={blocks.length === 1}
-                            slash={slash?.key === block.key ? slash.index : null}
-                            registerProse={(handle) => {
-                              if (handle) handles.current.set(block.key, handle);
-                              else handles.current.delete(block.key);
-                            }}
-                            registerFocus={(focus) => {
-                              if (focus) focusers.current.set(block.key, focus);
-                              else focusers.current.delete(block.key);
-                            }}
-                            onChange={(make) => {
-                              update(block.key, make);
-                            }}
-                            onProseChange={(spans) => {
-                              const text = textOf(spans);
-                              setSlash(
-                                /^\/[\p{L} ]{0,20}$/u.test(text)
-                                  ? { key: block.key, index: 0 }
-                                  : null,
-                              );
-                              update(block.key, (b) =>
-                                b.kind === "prose" ? { ...b, prose: spans } : b,
-                              );
-                            }}
-                            onProseKeys={(keys) =>
-                              block.kind === "prose" ? proseKeys(block, keys) : false
-                            }
-                            onBlockKeys={(event) => blockKeys(event, block.key)}
-                            onSlashPick={(kind) => {
-                              setSlash(null);
-                              add(kind, block.key, block.key);
-                            }}
-                            onInsertAfter={(made) => {
-                              insertAfter(block.key, made);
-                            }}
-                            onRemove={() => {
-                              remove(block.key);
-                            }}
-                            onMove={(by) => {
-                              move(block.key, by);
-                            }}
-                            onToggleMethod={() => {
-                              toggleMethod(block.key);
-                            }}
-                            onFiles={(files) => {
-                              addFiles(files, block.key);
-                            }}
-                            onCancelUpload={() => {
-                              remove(block.key);
-                              say("Upload cancelled.");
-                            }}
-                            onMentionToBlock={(recordId) => {
-                              mentionToBlock(block.key, recordId);
-                            }}
-                            onReplaceFile={() => {
-                              setReplacingFile(block.key);
-                            }}
-                            onFileVersions={() => {
-                              setVersionsOf(block.key);
-                            }}
-                            canMoveUp={blocks[0]?.key !== block.key}
-                            canMoveDown={last?.key !== block.key}
-                          />
-                        </Fragment>
+                        <EditableBlock
+                          key={block.key}
+                          block={block}
+                          fileContext={fileContext}
+                          outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
+                          stepActions={
+                            block.kind === "step" && block.block_id && stepActions
+                              ? stepActions(block.block_id)
+                              : undefined
+                          }
+                          upload={uploads.get(block.key)}
+                          held={draft.held.includes(block.key)}
+                          first={blocks[0]?.key === block.key}
+                          lastBlock={last?.key === block.key}
+                          only={blocks.length === 1}
+                          slash={slash?.key === block.key ? slash.index : null}
+                          actions={actionsRef}
+                        />
                       ))}
                     </div>
                   </div>
@@ -1298,7 +1285,29 @@ function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enab
   );
 }
 
-interface EditableProps {
+type FocusBlock = (at?: "start" | "end") => void;
+type ChangeBlock = (b: Block) => Block;
+
+interface BlockActions {
+  registerProse: (key: string, handle: ProseHandle | null) => void;
+  registerFocus: (key: string, focus: FocusBlock | null) => void;
+  update: (key: string, make: ChangeBlock) => void;
+  writeProse: (key: string, spans: Span[]) => void;
+  proseKeys: (block: Extract<Block, { kind: "prose" }>, keys: ProseKeys) => boolean;
+  blockKeys: (event: KeyboardEvent, key: string) => boolean;
+  pickSlash: (key: string, kind: Addable) => void;
+  insertAfter: (key: string, block: Block) => void;
+  remove: (key: string) => void;
+  move: (key: string, by: -1 | 1) => void;
+  toggleMethod: (key: string) => void;
+  addFiles: (files: File[], key: string) => void;
+  cancelUpload: (key: string) => void;
+  mentionToBlock: (key: string, recordId: string) => void;
+  replaceFile: (key: string) => void;
+  showVersions: (key: string) => void;
+}
+
+interface BlockDetails {
   block: Block;
   fileContext?: NotebookFileContext | undefined;
   /** A protocol step's outcome, where it's known. */
@@ -1311,9 +1320,12 @@ interface EditableProps {
   lastBlock: boolean;
   only: boolean;
   slash: number | null;
+}
+
+interface EditableProps extends BlockDetails {
   registerProse: (handle: ProseHandle | null) => void;
-  registerFocus: (focus: ((at?: "start" | "end") => void) | null) => void;
-  onChange: (make: (b: Block) => Block) => void;
+  registerFocus: (focus: FocusBlock | null) => void;
+  onChange: (make: ChangeBlock) => void;
   onProseChange: (spans: Span[]) => void;
   onProseKeys: (keys: ProseKeys) => boolean;
   onBlockKeys: (event: KeyboardEvent) => boolean;
@@ -1329,12 +1341,61 @@ interface EditableProps {
   /** A file block's: another file in its place, or the files it held before. */
   onReplaceFile: () => void;
   onFileVersions: () => void;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
 }
 
-function EditableBlock(props: EditableProps) {
-  const { block, held, upload } = props;
+const EditableBlock = memo(function EditableBlock({
+  actions,
+  ...details
+}: BlockDetails & { actions: RefObject<BlockActions> }) {
+  const { block, held, upload } = details;
+  const { key } = block;
+  const props: EditableProps = {
+    ...details,
+    registerProse: (handle) => {
+      actions.current.registerProse(key, handle);
+    },
+    registerFocus: (focus) => {
+      actions.current.registerFocus(key, focus);
+    },
+    onChange: (make) => {
+      actions.current.update(key, make);
+    },
+    onProseChange: (spans) => {
+      actions.current.writeProse(key, spans);
+    },
+    onProseKeys: (keys) => block.kind === "prose" && actions.current.proseKeys(block, keys),
+    onBlockKeys: (event) => actions.current.blockKeys(event, key),
+    onSlashPick: (kind) => {
+      actions.current.pickSlash(key, kind);
+    },
+    onInsertAfter: (made) => {
+      actions.current.insertAfter(key, made);
+    },
+    onRemove: () => {
+      actions.current.remove(key);
+    },
+    onMove: (by) => {
+      actions.current.move(key, by);
+    },
+    onToggleMethod: () => {
+      actions.current.toggleMethod(key);
+    },
+    onFiles: (files) => {
+      actions.current.addFiles(files, key);
+    },
+    onCancelUpload: () => {
+      actions.current.cancelUpload(key);
+    },
+    onMentionToBlock: (recordId) => {
+      actions.current.mentionToBlock(key, recordId);
+    },
+    onReplaceFile: () => {
+      actions.current.replaceFile(key);
+    },
+    onFileVersions: () => {
+      actions.current.showVersions(key);
+    },
+  };
   const id = useId();
   const problem = blockProblem(block);
   const noteId = `${id}-note`;
@@ -1380,7 +1441,7 @@ function EditableBlock(props: EditableProps) {
       ) : null}
     </div>
   );
-}
+});
 
 function BlockMenu(props: EditableProps) {
   const { block } = props;
@@ -1413,10 +1474,7 @@ function BlockMenu(props: EditableProps) {
         <Menu
           className="menu"
           aria-label={`Actions for this ${label}`}
-          disabledKeys={[
-            ...(props.canMoveUp ? [] : ["up"]),
-            ...(props.canMoveDown ? [] : ["down"]),
-          ]}
+          disabledKeys={[...(props.first ? ["up"] : []), ...(props.lastBlock ? ["down"] : [])]}
           onAction={(key) => {
             if (key === "up") props.onMove(-1);
             if (key === "down") props.onMove(1);
