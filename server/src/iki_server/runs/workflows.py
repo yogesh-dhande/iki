@@ -699,12 +699,15 @@ def _launch(
     action = catalog.action(declared.action)
     now = timezone.now()
     step.started_at = now
+    # A workflow stored before steps were pinned (format 1 without `sha`, ADR 0383) has no
+    # commit to hold its steps to: they run the code installed, as they did then.
+    pinned = run.spec.get("tiers", {}).get(step.step, {}).get("sha")
     changed = (
         None
-        if action is None
+        if action is None or pinned is None
         else services.changed_since(
             action.qualified_name,
-            run.spec.get("tiers", {}).get(step.step, {}).get("sha", ""),
+            pinned,
             since="this workflow started",
             then="Re-run the workflow to run it as it is now, with its approvals asked again.",
         )

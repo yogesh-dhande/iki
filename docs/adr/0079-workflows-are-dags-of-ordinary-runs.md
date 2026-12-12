@@ -199,3 +199,9 @@ has no commit, so its check lists all such work for the plugin.
 
 A plugin from a local directory has no commit. Its work is compared as local
 code, as ADR 0047 leases it.
+
+The pin is an optional `sha` in each step's entry of the workflow's stored
+spec, so the stored layout stays format 1 (ADR 0383). A workflow saved before
+its steps carried one has nothing to hold them to. Its steps run the code
+installed when their turn comes, as they did then, and preflight doesn't list
+them.

@@ -242,7 +242,9 @@ def waiting(plugin: str, commit: str | None) -> list[Finding]:
     for workflow, step, state in steps.values_list("workflow", "step", "state"):
         hrid, tiers = pins[workflow]
         pin = tiers.get(step) or {}
-        action, sha = str(pin.get("action", "")), str(pin.get("sha", ""))
+        if "sha" not in pin:  # started before steps were pinned: it runs the code installed
+            continue
+        action, sha = str(pin.get("action", "")), str(pin["sha"])
         if not action.startswith(f"{plugin}.") or (commit is not None and sha == commit):
             continue
         kind = (

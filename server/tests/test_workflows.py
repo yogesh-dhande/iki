@@ -863,6 +863,27 @@ def test_a_step_still_to_start_fails_if_its_action_changed(
     assert not ActionRun.objects.filter(workflow_step="align").exists()
 
 
+def test_a_workflow_stored_before_steps_were_pinned_runs_its_steps(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workflow saved in format 1 before its steps carried a commit (ADR 0383) has nothing
+    to hold them to: they run the code installed, as then, and preflight doesn't list them."""
+    from iki_server.plugins import preflight
+
+    body = reviewing(world)
+    run = WorkflowRun.objects.get(pk=body["id"])
+    tiers = {
+        i: {k: v for k, v in pin.items() if k != "sha"} for i, pin in run.spec["tiers"].items()
+    }
+    WorkflowRun.objects.filter(pk=run.pk).update(spec={**run.spec, "tiers": tiers})
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "b" * 40)  # an upgrade
+
+    assert preflight.waiting("acme/protein", "b" * 40) == []
+    approved = decide(world, body, "runner", "approve").json()
+    assert steps(approved) == {"align": "succeeded", "weigh": "running"}
+    assert ActionRun.objects.get(workflow=run, workflow_step="weigh").plugin_sha == "b" * 40
+
+
 def test_a_rerun_pins_what_runs_again_and_keeps_where_it_came_from(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
