@@ -21,6 +21,10 @@
     "description": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
     },
+    "field_namespace": {
+      "description": "Set to `plugin` to require this plugin's prefix on its active extension fields. Iki keeps accepting older v1 extensions that omit this option.",
+      "const": "plugin"
+    },
     "fields": {
       "description": "The fields to add, by name.",
       "type": "object",

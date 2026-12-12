@@ -2164,6 +2164,68 @@ def test_deploy_requires_matching_live_and_history_renames_in_both_directions(
     assert "title" in columns(database, "acme__lab_sample__history")
 
 
+def test_an_extension_adopts_its_field_prefix_without_losing_values(
+    lab: Path, database: str
+) -> None:
+    plugins = lab.parent
+    lims = plugins / "lims"
+    (lims / "types").mkdir(parents=True)
+    (lims / "plugin.yaml").write_text(
+        LAB.replace("acme/lab", "acme/lims") + "dependencies:\n  acme/lab: {}\n"
+    )
+    manifest = lims / "types" / "sample.yaml"
+    original = (
+        "apiVersion: iki/v1\nkind: EntityTypeExtension\nadds_to: acme/lab.Sample\n"
+        "fields:\n  external_id: { type: string }\n"
+    )
+    manifest.write_text(original)
+    made("lab", "--no-input", cwd=plugins)
+    made("lims", "--with", "lab", "--no-input", cwd=plugins)
+    first = build_to(plugins, "unprefixed", "lab", "lims")
+    deployed(first, database)
+    orm(
+        first,
+        database,
+        """
+        from iki_server.accounts.models import User
+        from iki_server.entities import services
+        from iki_server.org.models import ProjectMembership, ProjectRole
+        user = User.objects.create_user("a@example.com", "A")
+        ProjectMembership.objects.create(project=project, user=user, role=ProjectRole.ADMIN)
+        record = services.create(
+            user, "acme/lab.Sample", project, {"name": "S1", "external_id": "LIMS-1"}
+        ).entity
+        services.update(user, record, {"external_id": "LIMS-2"}, expected_revision=1)
+        result = None
+        """,
+    )
+
+    manifest.write_text(
+        original.replace("fields:", "field_namespace: plugin\nfields:").replace(
+            "external_id:", "e9_acme_lims_external_id:"
+        )
+    )
+    made("lims", "--with", "lab", "--name", "prefix", cwd=plugins, answers="y\n")
+    migration = (lims / "migrations" / "0002_prefix.py").read_text()
+    assert "part='acme/lims:acme/lab.Sample'" in migration
+    second = build_to(plugins, "prefixed", "lab", "lims")
+    deployed(second, database)
+    assert query(database, "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample") == [
+        ("LIMS-2",)
+    ]
+    assert query(
+        database,
+        "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample__history "
+        "ORDER BY revision",
+    ) == [("LIMS-1",), ("LIMS-2",)]
+
+    deployed(first, database)
+    assert query(database, "SELECT external_id FROM acme__lims__acme__lab_sample") == [("LIMS-2",)]
+    assert query(
+        database, "SELECT external_id FROM acme__lims__acme__lab_sample__history ORDER BY revision"
+    ) == [("LIMS-1",), ("LIMS-2",)]
+
+
 def applied(database: str, app: str) -> list[str]:
     rows = query(database, "SELECT name FROM django_migrations WHERE app = %s ORDER BY id", app)
     return [r[0] for r in rows]
