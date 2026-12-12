@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from iki_spec import schemas
-from iki_spec import validate as _validate
 from iki_spec.model import (
     Action,
     ApiCredential,
@@ -34,6 +33,7 @@ from iki_spec.model import (
 from iki_spec.problems import Path, Severity
 
 if TYPE_CHECKING:
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = [
@@ -226,13 +226,13 @@ def short(value: Any, limit: int = 1000) -> Any:  # noqa: ANN401 - JSON
 # --- Rules -------------------------------------------------------------------------------------
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     """Check the plugin's outside APIs, and its actions' uses of them."""
     _Rules(semantics).run()
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin

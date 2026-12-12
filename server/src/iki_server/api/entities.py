@@ -33,7 +33,7 @@ from django.db import transaction
 from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
-from pydantic import ConfigDict, ValidationError, field_serializer
+from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer
 
 from iki_server.accounts.models import User
 from iki_server.amounts import eligibility
@@ -448,7 +448,9 @@ class RowOut(Schema):
     roles: list[RowRoleOut] = Field(description="What each role's rows take, in order.")
 
 
-class FieldOut(Schema):
+# The catalog and action specs construct these as dictionaries. Validate directly
+# from those dictionaries instead of resolving each field through Django's adapter.
+class FieldOut(BaseModel):
     name: str
     label: str
     description: str | None
@@ -1109,7 +1111,7 @@ class HoldCan(Schema):
     lift_why_not: str | None = Field(description="Why you may not lift its hold.")
 
 
-class EntityCan(Schema):
+class EntityCan(BaseModel):
     edit: bool = Field(
         description="Change it, archive or restore it: false for everyone when its plugin is "
         "detached, or while a state locks it."
@@ -1519,7 +1521,8 @@ class RecalculationOut(Schema):
     )
 
 
-class EntityOut(Schema):
+# The record readers supply a dictionary, including for each item in a search.
+class EntityOut(BaseModel):
     amendment_chain: NotebookAmendmentChain | None = None
     needs_recalculation: list[RecalculationOut] = Field(
         default_factory=list,
@@ -2489,6 +2492,8 @@ def type_flow(
 
 
 def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
+    if not entities:
+        return []
     # Their projects, for their states' and signatures' checks: one read for the page.
     prefetch_related_objects(entities, "owner_project")
     # Read these versions before the values. A concurrent change may show newer values
@@ -3402,9 +3407,7 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         then=tuple((t.field, t.descending) for t in payload.then),
     )
     with _searching(indexed_joins=payload.project is not None), access.projects_read_now(me):
-        rows, cursor = search.page(
-            search.queryset(me, wanted), wanted, payload.cursor, payload.limit
-        )
+        rows, cursor = search.result_page(me, wanted, payload.cursor, payload.limit)
         return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 
 

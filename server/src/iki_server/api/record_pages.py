@@ -155,7 +155,9 @@ def _component_tabs(me: User, entity: Entity) -> list[dict[str, str]]:
 
 def _lineage(me: User, entity: Entity) -> tuple[int | None, dict[str, Any] | None]:
     try:
-        preview = graph.record_graph(me, entity, graph.GraphParams(project=None, up=1, down=1))
+        preview = graph.record_graph(
+            me, entity, graph.GraphParams(project=None, up=1, down=1), preview=True
+        )
     except Problem as error:
         if error.code != "search_too_slow":
             raise

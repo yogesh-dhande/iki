@@ -822,7 +822,11 @@ const entityRoute = createRoute({
       // An HRID that several of the reader's projects have a record of: the page asks
       // which, as an answer rather than an error.
       context.queryClient.query(recordPageQuery(params.ref, deps.project)).then(
-        () => null,
+        // The parts its Overview draws for its type, loaded with it (ADR 0381).
+        async (page) => {
+          await (await entityPages()).loadParts(page.type);
+          return null;
+        },
         (error: unknown) => {
           const records = choicesIn(error);
           if (records) return records;
@@ -830,6 +834,10 @@ const entityRoute = createRoute({
         },
       ),
       context.queryClient.query(typesQuery),
+      // The router loads its routes' own components before drawing them, but RecordPages
+      // is drawn by EntityOrChoice. Unloaded, it would suspend as the page is first drawn,
+      // and React reveals what a fallback stood for no sooner than 300 ms after it.
+      RecordPages.preload?.(),
     ]);
     return { choices };
   },
