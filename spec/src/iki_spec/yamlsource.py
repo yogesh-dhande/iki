@@ -57,6 +57,14 @@ class Document:
     start: Location
     values: dict[Path, Location] = field(default_factory=dict)
     keys: dict[Path, Location] = field(default_factory=dict)
+    source_aliases: dict[Path, Path] = field(default_factory=dict)
+
+    def authored_path(self, path: Path) -> Path:
+        """Map a normalized path back to the key the author wrote."""
+        for size in range(len(path), 0, -1):
+            if (authored := self.source_aliases.get(path[:size])) is not None:
+                return (*authored, *path[size:])
+        return path
 
     def locate(self, path: Path, *, key: bool = False) -> Location:
         """Where `path` is, or its nearest ancestor that exists."""

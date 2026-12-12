@@ -322,20 +322,20 @@ class Watched:
         self.page.goto(path, wait_until="commit")
         self.measured.loads[name] = self.usable_after(self.painted(ready))
 
-    def act(
+    def act[T](
         self,
         name: str,
-        action: Callable[[], object],
+        action: Callable[[], T],
         *,
         ready: str | None = None,
         frame: Frame | Callable[[], Frame] | None = None,
         loaded: str | None = None,
-    ) -> None:
+    ) -> T:
         """Does ``action`` as a person would and measures its interactions and the longest
         task they caused. With ``ready``, the content it brings (in ``frame``, if it's
         there) is a load named ``loaded``, timed from the action."""
         since = self.clock()
-        action()
+        result = action()
         if ready is not None:
             within = frame() if callable(frame) else frame
             shown = self.painted(ready, within) if within else self.painted(ready)
@@ -346,6 +346,7 @@ class Watched:
         longest = self.longest_task(since)
         if longest[0] >= self.measured.long_tasks.get(name, (0.0, ""))[0]:
             self.measured.long_tasks[name] = longest
+        return result
 
     def count(self, name: str, selector: str, bound: int) -> None:
         """How many of ``selector`` the page has rendered, against ``bound``."""

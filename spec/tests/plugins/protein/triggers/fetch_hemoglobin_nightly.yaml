@@ -6,4 +6,4 @@ on: schedule
 schedule: 0 3 * * *
 timezone: Europe/Zurich
 action: fetch_proteins
-params: { accession: P69905 }
+literal_params: { accession: P69905 }

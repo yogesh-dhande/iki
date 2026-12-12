@@ -170,7 +170,7 @@ fields:
             label: Certificate of analysis
             description: The certificates of analysis issued for it in Iki, finally signed.
             referrers: issued_certificates
-            where: member.final && !member.archived
+            where_cel: member.final && !member.archived
         guards:
           not_on_hold:
             description: A held lot is looked into first, and its hold lifted, before it's put to use.

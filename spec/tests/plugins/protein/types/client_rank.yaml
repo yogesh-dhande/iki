@@ -9,4 +9,4 @@ fields:
   project_slug: { type: string, required: true, max_length: 100 }
   rank: { type: int, required: true }
 display:
-  title: "{{ project_slug }}"
+  title_template: "[[ project_slug ]]"
