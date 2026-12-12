@@ -81,6 +81,13 @@
             ]
           },
           {
+            "label": "Moves",
+            "href": "/admin/moves/",
+            "requires": ["manage_org"],
+            "app": true,
+            "icon": ["M4 7h12M12 3l4 4-4 4", "M20 17H8M12 13l-4 4 4 4"]
+          },
+          {
             "label": "Webhooks",
             "href": "/admin/webhooks/",
             "requires": ["manage_webhooks"],

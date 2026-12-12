@@ -4977,7 +4977,9 @@ def record_makings(me: User, entity: Entity, params: PageParams) -> dict[str, An
 
 
 class BundleOriginOut(Schema):
-    deployment: str = Field(description="The trusted deployment the bundle was from.")
+    deployment: str = Field(
+        description="The deployment the bundle was from, as people know it (ADR 0380)."
+    )
     project: str = Field(description="Its project there.")
     hrid: str = Field(description="Its HRID there.")
     action: Literal["new", "update"] = Field(
@@ -5024,7 +5026,7 @@ def record_bundle_origins(me: User, entity: Entity, params: PageParams) -> dict[
         made = row.bundle_import
         out.append(
             {
-                "deployment": made.trusted_as,
+                "deployment": made.source_label,
                 "project": made.source.get("project", {}).get("name", ""),
                 "hrid": row.hrid,
                 "action": row.action,

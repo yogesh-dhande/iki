@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 from api_client import Api, seen
 from django.db import transaction
-from django.test import override_settings
 from org_world import World
 from scan_fixtures import clean_blob
 from test_bundle_imports import (
@@ -25,6 +24,7 @@ from test_bundle_imports import (
     _UndoError,
     applied,
     bundle_of,
+    made_at,
     protein,
     ran,
     upload,
@@ -385,9 +385,9 @@ def test_a_draw_from_another_projects_stock_waits_for_that_projects_bundle(
             )
 
     with (
-        override_settings(IKI_ENVIRONMENT=SOURCE),
         contextlib.suppress(_UndoError),
         transaction.atomic(),
+        made_at(SOURCE),
     ):
         at_the_bench()
         raise _UndoError

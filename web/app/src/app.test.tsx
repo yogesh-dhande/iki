@@ -95,6 +95,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     upload: "00000000-0000-7000-8000-0000000000u1",
     source: {
       deployment: "staging",
+      deployment_id: "6f1c2b9e-4d0a-4e8b-9a77-2c5d1e3f4a10",
+      label: "Acme Biologics (iki.staging.example.com)",
       url: "https://iki.staging.example.com",
       iki: "0.2.0",
       exported_at: "2026-11-15T09:00:00Z",
@@ -115,6 +117,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
         revisions: 2,
         people: 2,
         placeholders: 1,
+        mapped: 0,
+        suggested: 0,
         files: 0,
         runs: 1,
         runs_here: 0,
@@ -122,7 +126,7 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
       },
       types: [{ type: "iki/protein.Protein", plugin: "iki/protein", schema_version: 2, here: 2 }],
       files: { files: 0, here: 0, carried: 0, registered: 0 },
-      outside: { count: 0, here: 0, first: [] },
+      outside: { count: 0, here: 0, arriving: 0, first: [] },
       signing_keys: [],
       problems: ["1 entity is in conflict: see each one’s reason."],
       applicable: false,
@@ -132,6 +136,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     applied_by: null,
     reason: "",
     applied_at: null,
+    people_mapping: null,
+    move: null,
     ...overrides,
   };
 }
@@ -1230,16 +1236,28 @@ describe("an import", () => {
           kind: "person" as const,
           name: "Ada Lovelace",
           email: "ada@example.com",
+          email_verified: true,
+          email_typed: false,
           user: { id: ME.id, name: ME.name },
           placeholder: false,
+          matched_by: "external_id" as const,
+          why: "login.example.com gave them the same ID there as Ada Lovelace here.",
+          suggested: null,
+          claimable_by: "",
         },
         {
           id: "00000000-0000-7000-8000-0000000000b2",
           kind: "person" as const,
-          name: "Grace Hopper",
-          email: "grace@example.com",
+          name: "Priya Sharma",
+          email: "priya.sharma@gmail.example.com",
+          email_verified: false,
+          email_typed: true,
           user: null,
           placeholder: true,
+          matched_by: null,
+          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to give their records to their account here.",
+          suggested: null,
+          claimable_by: "",
         },
       ]),
     );
@@ -1406,6 +1424,63 @@ describe("an import", () => {
     expect(within(card("People")).queryByRole("alert")).toBeNull();
     expect(calls("GET", `${path}/people`).at(-1)?.query.get("planned_at")).toBe(
       replacement.planned_at,
+    );
+  });
+
+  it("says how each person was matched, and plans again with an uploaded email mapping", async () => {
+    const made = onImport();
+    answer(
+      `PUT /api/v1/imports/${made.id}/people-mapping`,
+      respond(202, { ...made, state: "planning" }),
+    );
+    const { user } = await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    expect(await within(section).findByText("Priya Sharma")).toBeVisible();
+    expect(within(section).getByText("Typed on a personal install, not verified")).toBeVisible();
+    expect(within(section).getByText("Their ID at their identity provider")).toBeVisible();
+    expect(
+      within(section).getByText(/was typed on a personal install and never verified/),
+    ).toBeVisible();
+    const csv = "source,target\npriya.sharma@gmail.example.com,p.sharma@institute.example.org\n";
+    await user.upload(
+      within(section).getByLabelText("Upload a mapping"),
+      new File([csv], "people.csv", { type: "text/csv" }),
+    );
+    expect(await screen.findByText("Planning the import again with people.csv.")).toBeVisible();
+    expect(calls("PUT", `/api/v1/imports/${made.id}/people-mapping`).at(-1)?.body).toEqual({
+      csv,
+      name: "people.csv",
+    });
+  });
+
+  it("shows a move's mapping, changed on the move, not on one of its projects", async () => {
+    const move = "0193a1c2-7e00-7000-8000-00000000e0e0";
+    onImport(
+      planned({
+        move,
+        people_mapping: {
+          name: "people.csv",
+          by: ME.id,
+          at: "2026-11-15T10:00:00Z",
+          entries: [
+            {
+              line: 2,
+              source: "priya.sharma@gmail.example.com",
+              target: "p.sharma@institute.example.org",
+            },
+          ],
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    expect(await within(section).findByText(/people\.csv: 1 line, given/)).toBeVisible();
+    expect(within(section).queryByLabelText("Replace the mapping")).toBeNull();
+    expect(within(section).getByRole("link", { name: "move" })).toHaveAttribute(
+      "href",
+      `/admin/moves/${move}/`,
     );
   });
 

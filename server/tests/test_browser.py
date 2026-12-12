@@ -2533,6 +2533,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     from django.db import transaction
 
     from iki_server.bundles import export
+    from iki_server.core import identity
     from iki_server.entities import comments
     from iki_server.entities import services as entities
     from iki_server.entities.models import CommentAnchor, Entity, Revision
@@ -2577,6 +2578,16 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("cell", name=re.compile("ABL1")).wait_for()
     assert_clean(page)
 
+    # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
+    # plans it again.
+    mapping = tmp_path / "people.csv"
+    mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")
+    page.get_by_label("Upload a mapping").set_input_files(str(mapping))
+    page.get_by_text("people.csv: 1 line, given").wait_for(timeout=60_000)
+    page.get_by_text("Nothing in it conflicts with what’s here").wait_for(timeout=60_000)
+    page.get_by_role("button", name="Remove the mapping").wait_for()
+    assert_clean(page)
+
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
     page.get_by_role("button", name="Import", exact=True).click()
@@ -2589,12 +2600,17 @@ def test_importing_a_bundle_and_reading_its_plan(
     assert_clean(page)
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
-    page.get_by_text(re.compile("^test’s Kinase Atlas, where it’s PRT-")).wait_for()
+    # Named by the label the bundle carries: the organization, or "Iki <environment>", and
+    # the host (ADR 0380).
+    source = re.escape(identity.label())
+    page.get_by_text(re.compile(f"^{source}’s Kinase Atlas, where it’s PRT-")).wait_for()
     assert_clean(page)
 
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
-    before = page.get_by_role("region", name="Before it came here At test", exact=True)
+    before = page.get_by_role(
+        "region", name=f"Before it came here At {identity.label()}", exact=True
+    )
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)

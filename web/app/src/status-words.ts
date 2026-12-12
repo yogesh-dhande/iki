@@ -119,6 +119,32 @@ export const BUNDLE_EXPORT_STATE: Record<Schemas["ExportOut"]["state"], string> 
   expired: "Expired",
 };
 
+/** A move here from another deployment (ADR 0380). */
+export const MOVE_IMPORT_STATE: Record<Schemas["MoveImportOut"]["state"], string> = {
+  importing: "Importing",
+  review: "Ready to review",
+  applying: BUNDLE_IMPORT_STATE.applying,
+  complete: "Complete",
+  stopped: "Stopped",
+  abandoned: "Abandoned",
+};
+
+/** One project of a move here. */
+export const MOVE_PROJECT_STATE: Record<Schemas["MoveImportProjectOut"]["state"], string> = {
+  pending: "Pending",
+  applied: BUNDLE_IMPORT_STATE.applied,
+  failed: MOVE_IMPORT_STATE.stopped,
+};
+
+/** This deployment's own move out. */
+export const OUTGOING_MOVE_STATE: Record<Schemas["OutgoingMoveOut"]["state"], string> = {
+  exporting: "Writing its bundles",
+  ready: "Ready to take to the other deployment",
+  failed: "A bundle couldn't be written",
+  ended: "Ended",
+  abandoned: MOVE_IMPORT_STATE.abandoned,
+};
+
 /** A webhook's delivery. */
 export const DELIVERY_STATUS: Record<Schemas["DeliverySummary"]["status"], string> = {
   pending: "Sending",

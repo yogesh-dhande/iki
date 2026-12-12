@@ -24,6 +24,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent, AuditEvent
 from iki_server.bundles import export, members, reading
+from iki_server.core import identity
 from iki_server.entities.models import Entity
 from iki_spec import schemas
 
@@ -177,8 +178,8 @@ def test_a_members_lines_go_with_the_people_and_agents_they_name(
     assert note["entity_here"] and note["in_transaction"]
     assert note["text"] == "Lot number missing from the plasmid prep label"
     # Nobody here has her email: she's a placeholder, as every unmatched author is.
-    assert note["author"].email == "priya.raman@lab-a.example"
-    assert note["author"].imported_from == "test" and not note["author"].is_active
+    assert note["author"].imported_identity["email"] == "priya.raman@lab-a.example"
+    assert note["author"].imported_from == identity.label() and not note["author"].is_active
     assert note["agent"].client_name == "Bench notebook sync"
     imported = AuditEvent.objects.get(action="bundle.imported")
     assert imported.data["notes"] == {"added": 1}

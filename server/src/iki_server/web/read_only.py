@@ -34,6 +34,9 @@ _TRANSPORT_POST = re.compile(
 )
 # A lease is checked each time a long poll actually tries to claim work.
 _WORKER_LEASE = "/worker/v1/lease"
+# Ending or abandoning a move is how its read-only mode ends (ADR 0380): it takes the
+# fence exclusively itself.
+_MOVE_FINISH = re.compile(r"/api/v1/moves/[0-9a-f-]{36}/(?:end|abandon)")
 # Starting a signature or OAuth consent can write before returning a form.
 _WRITE_GET = re.compile(
     r"/(?:accounts/signing/[^/]+|oauth/authorize)/"
@@ -48,7 +51,12 @@ def _requires_write(request: HttpRequest) -> bool:
         return bool(_WRITE_GET.fullmatch(path))
     return not (
         method == "POST"
-        and (path == _WORKER_LEASE or _READ_POST.fullmatch(path) or _TRANSPORT_POST.fullmatch(path))
+        and (
+            path == _WORKER_LEASE
+            or _READ_POST.fullmatch(path)
+            or _TRANSPORT_POST.fullmatch(path)
+            or _MOVE_FINISH.fullmatch(path)
+        )
     )
 
 

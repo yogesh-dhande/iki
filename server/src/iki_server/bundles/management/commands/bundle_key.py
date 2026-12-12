@@ -8,7 +8,8 @@ deployment's secret (``IKI_BUNDLE_SIGNING_KEY``)::
     kubectl create secret generic iki-bundle-key -n iki --from-file=key
 
 The public key goes to standard error. ``--public`` prints this deployment's public key,
-for the deployments that import its bundles to list as trusted.
+named by the deployment's ID (ADR 0380), for the deployments that import its bundles to
+list as trusted: ``<deployment-id>=ed25519:...``.
 """
 
 import sys
@@ -18,6 +19,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from iki_server.bundles import keys
+from iki_server.core import identity
 
 
 class Command(BaseCommand):
@@ -37,7 +39,10 @@ class Command(BaseCommand):
                     "This deployment has no bundle signing key (IKI_BUNDLE_SIGNING_KEY)."
                 )
             public = keys.public_text(keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY))
-            self.stdout.write(f"{settings.IKI_ENVIRONMENT}={public}")
+            here = identity.current()
+            # By ID: every personal install's environment is "personal" (ADR 0380).
+            self.stdout.write(f"{here.id}={public}")
+            sys.stderr.write(f"{here.label}: its bundles name it {here.id}.\n")
             return
         private, public = keys.generate()
         self.stdout.write(private)
@@ -45,5 +50,5 @@ class Command(BaseCommand):
             f"Its public key is {public}.\n"
             "Store the key above in this deployment's secret (IKI_BUNDLE_SIGNING_KEY). "
             "Deployments that import its bundles list the public key as trusted "
-            f"(IKI_BUNDLE_TRUSTED_KEYS: {settings.IKI_ENVIRONMENT}={public}).\n"
+            f"(IKI_BUNDLE_TRUSTED_KEYS: {identity.deployment_id()}={public}).\n"
         )
