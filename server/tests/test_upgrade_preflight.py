@@ -29,10 +29,10 @@ from iki_server.core.postgresql import version as postgres_version
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
 from iki_server.org.models import ProjectMembership, ProjectRole
-from iki_server.plugins import baseline, deploy
+from iki_server.plugins import baseline, deploy, physical, sync
 from iki_server.plugins import upgrade_preflight as upgrade
 from iki_server.plugins.deploy import Report as DeployReport
-from iki_spec import migration_api
+from iki_spec import conditions, migration_api
 from iki_spec.migration_api import Anchor
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -315,7 +315,9 @@ def test_incompatible_plugin_reports_deployed_records(
     assert made.entity.hrid in findings["purity"].examples
 
 
-@pytest.mark.parametrize("drift", ["revision", "candidate_image", "candidate_lock", "source_lock"])
+@pytest.mark.parametrize(
+    "drift", ["revision", "candidate_image", "candidate_lock", "source_lock", "physical_plan"]
+)
 def test_apply_refuses_drift_before_recovery(
     proposal: upgrade.DeploymentPreflightRequest,
     tmp_path: Path,
@@ -338,6 +340,8 @@ def test_apply_refuses_drift_before_recovery(
         monkeypatch.setattr(registry, "installed", lambda: {"lockfile_sha256": "1" * 64})
     elif drift == "source_lock":
         baseline.keep()
+    elif drift == "physical_plan":
+        monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
     authorize = Mock(side_effect=AssertionError("guard reached recovery after drift"))
     monkeypatch.setattr(recovery, "authorize", authorize)
     with pytest.raises(CommandError, match="Deployment preflight drift"):
@@ -374,10 +378,14 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     settings.IKI_BUILD_REVISION = NEW_BUILD
     evidence_path = tmp_path / "evidence.json"
     evidence_path.write_text(evidence.model_dump_json())
+    monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
     previous = upgrade.assess(proposal, TARGET)
     assert previous.approval, previous
+    assert previous.physical_plan
+    assert all(step.action == "replace" for step in previous.physical_plan)
     output.write_text(previous.model_dump_json())
-    migrate = Mock(return_value=DeployReport())
+    applied = [physical.AppliedStep(step=step, elapsed_ms=1.25) for step in previous.physical_plan]
+    migrate = Mock(return_value=DeployReport(synced=sync.Report(word_indexes=applied)))
     monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
     args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(output))
     with pytest.raises(CommandError, match="needs an approved deployment preflight"):
@@ -396,7 +404,13 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     assert not AuditEvent.objects.filter(action=recovery.STARTED).exists()
     call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
     migrate.assert_called_once()
-    assert AuditEvent.objects.filter(action=recovery.STARTED).count() == 1
+    started = AuditEvent.objects.get(action=recovery.STARTED)
+    assert started.data["word_index_plan"] == [
+        step.model_dump(mode="json") for step in previous.physical_plan
+    ]
+    finished = AuditEvent.objects.filter(action=recovery.FINISHED).first()
+    assert finished is not None
+    assert finished.data["word_indexes"] == [item.model_dump(mode="json") for item in applied]
     with pytest.raises(CommandError, match="preflight drift"):
         call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
     migrate.assert_called_once()

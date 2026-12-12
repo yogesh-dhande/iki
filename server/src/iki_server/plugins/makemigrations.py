@@ -173,6 +173,7 @@ def _autodetector() -> type:
         RetireStateField,
         SyncStates,
     )
+    from iki_server.plugins.physical import logical_state
 
     state_ops = (SyncStates, RetireStateField, RenameStateField)
     #: Operations that record what they do to kept history (ADR 0148).
@@ -191,7 +192,7 @@ def _autodetector() -> type:
             questioner: Any = None,  # noqa: ANN401 - Django's questioner
         ) -> None:
             wrapped: Any = _HistoryQuestioner(questioner) if questioner else None
-            super().__init__(from_state, to_state, wrapped)
+            super().__init__(logical_state(from_state), to_state, wrapped)
 
         # Django makes a new model without its relations, adds each after, and leaves its
         # optimizer to fold them back in; a deleted one loses its relations before it goes.

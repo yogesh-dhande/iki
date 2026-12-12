@@ -11,7 +11,7 @@ from django.db import transaction
 
 from iki_server.audit import log as audit
 from iki_server.entities import constraints, narrowings, targets
-from iki_server.plugins import sync
+from iki_server.plugins import physical, sync
 from iki_server.reviews import sync as reviews
 
 
@@ -31,7 +31,13 @@ class Command(BaseCommand):
         try:
             with audit.cli(), transaction.atomic():
                 report = sync.sync(analyst)
-        except (constraints.Clash, narrowings.Unfit, targets.Mismatch, reviews.Changed) as error:
+        except (
+            constraints.Clash,
+            narrowings.Unfit,
+            targets.Mismatch,
+            reviews.Changed,
+            physical.PhysicalError,
+        ) as error:
             raise CommandError(str(error)) from None
         for line in sync.describe(report):
             self.stdout.write(line)

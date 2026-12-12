@@ -73,7 +73,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
 
-from django.contrib.postgres.search import SearchQuery, SearchVector, SearchVectorExact
+from django.contrib.postgres.search import SearchQuery, SearchVectorExact
 from django.core import signing
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
@@ -94,7 +94,7 @@ from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.accounts.models import User
-from iki_server.entities import access, registry
+from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
 from iki_server.org.calendar import Evaluation
@@ -473,8 +473,8 @@ class _Compiler:
                 # words are its first characters', as its index has them (ADR 0233).
                 return Q(**{f"{col.path}__isnull": False}) & Q(
                     SearchVectorExact(
-                        SearchVector(Left(col.path, conditions.WORDS_SEARCHED), config="simple"),
-                        SearchQuery(value, config="simple", search_type="websearch"),
+                        words.vector(col.path),
+                        SearchQuery(value, config=words.CONFIG, search_type="websearch"),
                     )
                 )
             lookup = "containing" if op == "contains" else "starting_with"

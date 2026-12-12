@@ -381,9 +381,12 @@ def django_db_setup(
     """
     with django_db_blocker.unblock():
         allow_test_flush()
+        from django.db import transaction
+
         from iki_server.plugins import sync
 
-        sync.sync()  # HRID sequences for the fixture plugins
+        with transaction.atomic():
+            sync.sync()  # HRID sequences and word indexes for the fixture plugins
     yield
     from django.db import connection
 

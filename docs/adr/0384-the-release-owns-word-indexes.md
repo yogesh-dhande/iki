@@ -24,10 +24,11 @@ from the same release recipe.
 
 Generated models omit the release's word indexes. The migration comparison
 projects out only recognized historical Iki word indexes on plugin tables.
-Historical migrations and their archived hashes are preserved. A fresh
-install can still apply a historical migration that creates one of these
-indexes. Sync can adopt that index if its definition matches the recipe.
-Future generated migrations leave the word index to sync, including when a
+Historical migrations and their archived hashes are preserved. The deployment
+schema editor preserves their Django state while leaving recognized word-index
+DDL to sync, including on a fresh install and on reversal. Sync adopts matching
+legacy indexes already present in a database. Future generated migrations leave
+the word index to sync, including when a
 field starts or stops being searchable. Trigram indexes and constraints
 continue through the existing migration mechanism.
 
@@ -46,7 +47,11 @@ Locks can last until the transaction commits. The index statements use a
 five-second lock wait budget and a 60-second statement budget, bounded
 further by any lower limit already in force. A failed statement aborts the
 transaction. The release checks time actual builds on the shared large seed
-and give the elapsed time and lock mode in the result.
+and give the elapsed time and lock mode in the result. The seed budget is
+five seconds each for creation and replacement of the request instructions
+index, on at least 5,000 populated request rows. Preflight lists work against
+the source schema. The applied plan is recomputed after logical migrations,
+which can remove or rename the tables and columns involved.
 
 Deployment preflight lists the physical plan alongside the logical migration
 graph. The plan is part of the approval recheck, and a same-build redeploy
