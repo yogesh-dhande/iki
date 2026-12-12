@@ -245,6 +245,14 @@
               "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
             }
           }
+        },
+        "trustedConfigMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "key": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },

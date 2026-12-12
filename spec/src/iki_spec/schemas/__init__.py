@@ -55,6 +55,7 @@ NAMES = (
     "action-test",
     "record-test",
     "bundle",
+    "move",
 )
 
 BASE_URL = "https://ikisci.org/schemas"
