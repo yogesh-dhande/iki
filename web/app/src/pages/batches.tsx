@@ -240,7 +240,7 @@ export function BatchPage() {
         <h2 className="section-title" id="batch-runs-title">
           Runs
         </h2>
-        <div className="toolbar">
+        <div className="toolbar toolbar-compact">
           <SelectField
             label="Status"
             compact

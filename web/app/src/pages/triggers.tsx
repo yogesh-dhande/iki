@@ -688,7 +688,7 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
       <h2 className="section-title" id="firings-title">
         What they fired
       </h2>
-      <div className="toolbar">
+      <div className="toolbar toolbar-compact">
         <SelectField
           label="Trigger"
           compact

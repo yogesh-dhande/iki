@@ -139,7 +139,7 @@ export function ProjectWorkflows() {
   const none = workflows?.length === 0;
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar toolbar-compact">
         <SelectField
           label="Status"
           compact

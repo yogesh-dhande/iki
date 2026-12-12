@@ -88,7 +88,7 @@ export function EntityLineage() {
         name, the runs that made things from it, and the files they read. Only what you can read is
         here.
       </p>
-      <div className="toolbar">
+      <div className="toolbar toolbar-compact">
         {view === "graph" ? null : (
           <nav className="segmented" aria-label="Which way">
             <Link
@@ -231,7 +231,7 @@ function WalkView({
       ) : null}
       {first && items.length ? (
         <>
-          <div className="toolbar">
+          <div className="toolbar toolbar-compact">
             <a
               className={buttonClass()}
               href={lineageCsvUrl(entityRef, direction, filter)}
@@ -604,7 +604,7 @@ function GraphView({
       ) : null}
       {data?.edges.length ? (
         <>
-          <div className="toolbar">
+          <div className="toolbar toolbar-compact">
             <div className="toolbar-end lineage-more">
               {data.earlier && up < MAX_GRAPH_STEPS ? (
                 <Link

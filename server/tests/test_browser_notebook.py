@@ -14,7 +14,7 @@ from uuid import UUID
 
 import pytest
 from org_world import World
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 from test_browser import (  # noqa: F401 - fixtures
     PAGE_ERRORS,
     _orm_beside_playwright,
@@ -93,6 +93,19 @@ def document(page: Page, title: str) -> Any:
     region = page.get_by_role("region", name=f"{title}: Entry")
     region.wait_for()
     return region
+
+
+def nothing_waits_to_sign(note: Locator) -> None:
+    """The Signatures card's note, once what's written is in the revision signed: it stays
+    as big as it was, saying so, with nothing to checkpoint."""
+    expect(
+        note.get_by_text(
+            re.compile(r"^You sign revision \d+, which has everything written here\.$")
+        )
+    ).to_be_visible()
+    expect(
+        note.get_by_role("button", name="Checkpoint now: nothing new to checkpoint")
+    ).to_have_attribute("aria-disabled", "true")
 
 
 def fits_a_phone(page: Page) -> None:
@@ -238,7 +251,7 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
     assert_clean(page)
     note.get_by_role("button", name="Checkpoint now").click()
     page.get_by_text(f"Checkpointed {parent.hrid}. Read the new revision, then sign.").wait_for()
-    expect(note).to_have_count(0)
+    nothing_waits_to_sign(note)
     sign = signatures.get_by_role("button", name=re.compile("^Sign: "))
     expect(sign.first).to_be_enabled()
 
