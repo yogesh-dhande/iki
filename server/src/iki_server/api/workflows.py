@@ -274,7 +274,9 @@ class WorkflowInputOut(Schema):
 class StepErrorOut(Schema):
     code: str = Field(
         description="`run_failed` (its run didn't succeed), `launch_failed` (its run couldn't "
-        "start), `condition_false` (skipped: its conditions didn't all hold), `declined` "
+        "start), `action_changed` (its action's plugin moved to another commit after the "
+        "workflow started, so it didn't run: re-run the workflow), `condition_false` "
+        "(skipped: its conditions didn't all hold), `declined` "
         "(its approver declined it), `approval_expired` (nobody approved it in time), "
         "`condition_unknown` (failed: a metric its conditions read wasn't reported) or "
         "`skipped` (a step it starts after didn't succeed or was skipped, or the workflow "
