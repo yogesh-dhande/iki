@@ -190,9 +190,10 @@ exports:
   reviewer sees both in the same diff.
 - **The deployment builds from source and compares.** `iki deploy build`
   stages each writer's crate and digest, and the SDK, under
-  `iki_installed_plugins/writers`. The plugin image build
-  (`deploy/plugins.Dockerfile`) rebuilds each one from that source. Fetching
-  the crates comes first, from crates.io, the site's registry mirror
+  `iki_installed_plugins/writers`. It leaves any locally built writer modules
+  in the checkout, so old build outputs cannot affect the deployment. The
+  plugin image build (`deploy/plugins.Dockerfile`) rebuilds each writer from
+  that source. Fetching the crates comes first, from crates.io, the site's registry mirror
   (`IKI_CARGO_MIRROR`), or the plugin's vendored crates
   (`cargo vendor --versioned-dirs`). Cargo checks every crate against the
   checksum in `Cargo.lock`. Fetch stages and validates the dependencies in a
