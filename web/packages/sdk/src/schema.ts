@@ -12740,6 +12740,8 @@ export interface components {
             loaded_source_plugin_lockfile_sha256?: string | null;
             /** Migration Plan */
             migration_plan?: components["schemas"]["UpgradeStep"][];
+            /** Physical Plan */
+            physical_plan?: components["schemas"]["PhysicalStep"][];
             /** Plugins */
             plugins?: components["schemas"]["UpgradePluginOutcome"][];
             /** Postgres Major */
@@ -23085,6 +23087,35 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** PhysicalStep */
+        PhysicalStep: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create" | "adopt" | "replace" | "drop" | "conflict";
+            /** Column */
+            column: string;
+            /** Current */
+            current: string | null;
+            /**
+             * Lock
+             * @enum {string}
+             */
+            lock: "blocks_writes" | "blocks_reads_and_writes" | "no_data_lock";
+            /** Lock Timeout Ms */
+            lock_timeout_ms: number;
+            /** Name */
+            name: string;
+            /** Statement Timeout Ms */
+            statement_timeout_ms: number;
+            /** Table */
+            table: string;
+            /** Target */
+            target: string | null;
+            /** Word Limit */
+            word_limit: number | null;
         };
         /** PinnedOut */
         PinnedOut: {

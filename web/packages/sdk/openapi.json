@@ -9546,6 +9546,13 @@
             "title": "Migration Plan",
             "type": "array"
           },
+          "physical_plan": {
+            "items": {
+              "$ref": "#/components/schemas/PhysicalStep"
+            },
+            "title": "Physical Plan",
+            "type": "array"
+          },
           "plugins": {
             "items": {
               "$ref": "#/components/schemas/UpgradePluginOutcome"
@@ -33650,6 +33657,98 @@
           "name"
         ],
         "title": "PersonRef",
+        "type": "object"
+      },
+      "PhysicalStep": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "adopt",
+              "replace",
+              "drop",
+              "conflict"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "lock": {
+            "enum": [
+              "blocks_writes",
+              "blocks_reads_and_writes",
+              "no_data_lock"
+            ],
+            "title": "Lock",
+            "type": "string"
+          },
+          "lock_timeout_ms": {
+            "title": "Lock Timeout Ms",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "statement_timeout_ms": {
+            "title": "Statement Timeout Ms",
+            "type": "integer"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "word_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Limit"
+          }
+        },
+        "required": [
+          "action",
+          "table",
+          "column",
+          "name",
+          "current",
+          "target",
+          "word_limit",
+          "lock",
+          "lock_timeout_ms",
+          "statement_timeout_ms"
+        ],
+        "title": "PhysicalStep",
         "type": "object"
       },
       "PinnedOut": {

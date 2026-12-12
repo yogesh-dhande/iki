@@ -14,7 +14,7 @@ from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
 from iki_server.core.postgresql import version
 from iki_server.entities import constraints, narrowings
-from iki_server.plugins import sync, upgrade_preflight
+from iki_server.plugins import physical, sync, upgrade_preflight
 from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, Report, migrate_deployment
 from iki_spec import naming
 
@@ -94,7 +94,7 @@ class Command(BaseCommand):
                         )
                     # Proved from the database and this build, before anything runs.
                     same = upgrade_preflight.unchanged(image)
-                    upgrade_preflight.guard_apply(
+                    index_plan = upgrade_preflight.guard_apply(
                         options["deployment_preflight"],
                         image,
                         required=require_preflight,
@@ -106,6 +106,9 @@ class Command(BaseCommand):
                         override_reason=options["recovery_override_reason"],
                         operator=options["recovery_override_operator"],
                         unchanged=same,
+                        word_index_plan=sync.word_index_plan()
+                        if index_plan is None
+                        else index_plan,
                     )
                     if attempt is not None and attempt.action == recovery.UNCHANGED:
                         self.stdout.write(
@@ -115,14 +118,18 @@ class Command(BaseCommand):
                     if attempt is not None:
                         self.stdout.write(f"Deployment audit record {attempt.pk}.")
                     report = self._migrate(role, analyst, options)
-                    recovery.finish(attempt, options["deployment_image"])
+                    recovery.finish(
+                        attempt,
+                        options["deployment_image"],
+                        word_indexes=report.synced.word_indexes,
+                    )
             else:
                 report = self._migrate(role, analyst, options)
         except (recovery.RecoveryError, version.UnsupportedPostgreSQLVersionError) as error:
             raise CommandError(str(error)) from error
         except DeployError as error:
             raise CommandError(str(error)) from None
-        except (constraints.Clash, narrowings.Unfit) as error:
+        except (constraints.Clash, narrowings.Unfit, physical.PhysicalError) as error:
             raise CommandError(f"{error}\n{KEPT_NOTHING}") from None
         for line in report.purged:
             self.stdout.write(f"  Purged {line}")
