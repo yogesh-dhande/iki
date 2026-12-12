@@ -1,15 +1,16 @@
 # iki-spec
 
 The versioned specs for Iki plugins, and the Python package that reads and
-checks them. Version `iki/v1` covers plugins, entity types, extensions,
-lab lists, fields, units, settings, actions, environments and workflows; the run
-protocol, triggers and components arrive in later versions of this document
-as they land.
+checks them. Version `iki/v1` covers plugin manifests, including entity types,
+actions, workflows, triggers and components, and defines the messages
+workers use to read inputs and write results.
 
 - **JSON Schemas** (draft 2020-12), in [`src/iki_spec/schemas/`](src/iki_spec/schemas/).
   Each `<name>/v1.json` is published at `https://ikisci.org/schemas/<name>/v1`.
-  Use [`manifest/v1`](src/iki_spec/schemas/manifest/v1.json) for any manifest;
-  it picks the right schema by `kind`.
+  Use [`manifest/v1`](src/iki_spec/schemas/manifest/v1.json) for plugin
+  manifests and [`compute/v1`](src/iki_spec/schemas/compute/v1.json) for
+  deployment compute. Both choose a schema by `kind`. Examples marked
+  `partial` are excerpts.
 - **The validator** behind `iki plugin validate` (see [`cli/`](../cli/README.md)),
   which also checks what a schema can't: units, references across files and
   plugins, table and index rules, identities, settings, and what actions read,
@@ -78,7 +79,7 @@ from another plugin, declare the provider releases you have tested in
 `plugin.yaml`. For example, a workflow using an action from `acme/tools`
 can accept compatible 1.x updates starting at 1.2.
 
-```yaml
+```yaml partial
 dependencies:
   acme/tools:
     version: ">=1.2,<2"
@@ -139,7 +140,7 @@ digits, words joined by underscores, starting with a letter.
 The [storage labels example](../examples/plugins/storage_labels/plugin.yaml) declares
 `acme/storage_labels.tube_scan` for the tabular files a rack scanner writes.
 
-```yaml
+```yaml partial
 formats:
   tube_scan:
     label: Tube scanner export
@@ -171,7 +172,7 @@ the items of a list of files. To use another plugin's format, list its owner
 in `dependencies`. Every deployment already has `iki/core`. The field or
 parameter sets its own size limit.
 
-```yaml
+```yaml partial
 fields:
   scan: { type: file, media_types: [acme/storage_labels.tube_scan], max_size: 20MiB }
 ```
@@ -202,7 +203,7 @@ A project's Admins give them to its members, people or teams, beside their
 project role. A lab role grants no access of its own: it's what a workflow
 approval, a state field's state or a signature can require.
 
-```yaml
+```yaml partial
 roles:
   reviewer:
     label: Reviewer
@@ -227,7 +228,7 @@ by default
 A plugin that uses them and declares its own role of the same name says why
 it's separate, with `distinct:`, or it's a warning, `generic-role`:
 
-```yaml
+```yaml partial
 roles:
   qa:
     label: Lot QA
@@ -279,7 +280,7 @@ a molecule's formula, what a lot or a tube is of. A type says which of its
 fields plays each (ADR 0284), and alignments, composition, runs and agents
 read it by that, whatever the field is called:
 
-```yaml
+```yaml partial
 name: Oligonucleotide
 extends: iki/core.Sequence
 roles: { residues: helm, formula: molecular_formula }
@@ -335,7 +336,7 @@ holds `required`, `values`, `min` and `max` with a trigger on the declaring
 type's table, for the subtype's records only; records already there that don't
 fit stop the deploy, named.
 
-```yaml
+```yaml partial
 extends: iki/protein.ProteinLot
 refines:
   material: { required: true } # every GMP lot names what it was made from
@@ -375,7 +376,7 @@ rules:
     { fields: [outcome], check: …, message: … }
 ```
 
-```yaml
+```yaml partial
 # types/measurement.yaml in a plugin that depends on iki/qc
 includes:
   - group: iki/qc.TestResult
@@ -466,7 +467,7 @@ Iki stores a hash of each entry's identity values, to find it again.
 Subtypes share the identity of the type that declares it, and its entries. The hash is the
 SHA-256, in lower-case hex, of UTF-8 JSON with sorted keys and no spaces:
 
-```json
+```json partial
 { "type": "iki/dna.DNASequence", "v": 2, "values": { "bases": "ACGT" } }
 ```
 
@@ -533,7 +534,7 @@ its states, which new records start in `initial`
 A type can have several, each set on its own: a lot's production status and
 its QA disposition, an instrument's service and its calibration.
 
-```yaml
+```yaml partial
 fields:
   status:
     type: state
@@ -647,7 +648,7 @@ only while its status is In review. `due:` names a date or datetime field
 My work sorts by. A state that locks a record locks whom it names too,
 so name whoever has it next before it gets there.
 
-```yaml
+```yaml partial
 fields:
   due_on: { type: date, label: Due }
   analyst:
@@ -679,7 +680,7 @@ A type's `rules` are what its records keep at every save
 in forms as values are typed, and on every path that writes, the API,
 agents, runs' results, bulk imports and bundles. Each is one of three kinds.
 
-```yaml
+```yaml partial
 rules:
   purity_in_specification:
     label: Purity in specification
@@ -787,7 +788,7 @@ must be true, or the change is refused with its message. Which state may
 follow which, four eyes, and what a record must have before it moves on are
 guards.
 
-```yaml
+```yaml partial
 approved:
   set_by: [reviewer]
   locks: true
@@ -845,7 +846,7 @@ A type names sets of the records that refer to its records, and its guards
 read them as `referrers.<name>`
 ([ADR 0320](../docs/adr/0320-a-lot-is-released-on-its-final-certificate-and-never-with-an-open-investigation.md)):
 
-```yaml
+```yaml partial
 referred_by:
   investigations:
     type: iki/qc.OOSInvestigation # its subtypes too
@@ -914,7 +915,7 @@ A signed state can say who may sign it instead of writing the guard
 `maker: {person: field}` says the signer is the person a field names.
 `independent_of` says whom the signer must not be:
 
-```yaml
+```yaml partial
 released:
   set_by: [qa]
   locks: true
@@ -941,7 +942,7 @@ A signed state can name the records its signatures are given on, such as
 the certificate of analysis a lot is released on
 ([ADR 0333](../docs/adr/0333-a-signed-state-names-the-records-it-is-set-on.md)):
 
-```yaml
+```yaml partial
 released:
   set_by: [qa]
   signatures: [{ meaning: approval, label: QA release }]
@@ -977,7 +978,7 @@ kept in the record's history like any other, and the revision names it among
 the fields it changed. No one sets it: a value given for it is refused, and so
 is an action that `updates` it (`updates-cel-computed`).
 
-```yaml
+```yaml partial
 fields:
   mn: { type: quantity, unit: g/mol, min: 0 }
   mw: { type: quantity, unit: g/mol, min: 0 }
@@ -1136,7 +1137,7 @@ flows:
 
 #### A reviewed type
 
-```yaml
+```yaml partial
 review:
   pinned: create
   needs:
@@ -1260,7 +1261,7 @@ A trigger ([Triggers](#triggers)) and a type's notification
 by one matcher, so the same keys fire on exactly the same changes
 ([ADR 0312](../docs/adr/0312-triggers-and-notifications-select-events-the-same-way.md)):
 
-```yaml
+```yaml partial
 on: changed # or a list: [created, changed]
 field: status # or a list; ref.field for a field of a record it refers to
 from: [reviewed] # with one field: only out of these values
@@ -1315,7 +1316,7 @@ tell them), as they choose, folded with others of its kind into one
 notification and one email, and each one sent is in the record's audit
 log. Emails say what happened and link to it, without the record's values.
 
-```yaml
+```yaml partial
 notifications:
   in_review:
     label: Submitted for review
@@ -1388,7 +1389,7 @@ final (its `review.needs.final` states). Until then that project can't see it.
 Iki adds the result's `request`, a required, immutable reference to the request
 type it names (ADR 0314).
 
-```yaml
+```yaml partial
 # types/analysis_request.yaml
 service:
   request:
@@ -1463,7 +1464,7 @@ A result of another type is refused when it's recorded.
 
 A lab's own request type adds what its service keeps of each request:
 
-```yaml
+```yaml partial
 # types/sequencing_request.yaml
 extends: iki/requests.Request
 service:
@@ -1512,7 +1513,7 @@ does, and so does a hold that blocks it ([Holds](#holds)). What's moved into a r
 locks takes only material in that same state, and a record whose amount is
 of one entity (`material`) takes only that entity's.
 
-```yaml
+```yaml partial
 amount:
   unit: uL # UCUM: a volume, a mass, an amount of substance, or a count such as {vial}
   label: Volume
@@ -1631,7 +1632,7 @@ fields:
 A type says when material may be taken with `draws.guards`, and who may
 draw it for each purpose with `draws.purposes` (ADR 0139):
 
-```yaml
+```yaml partial
 draws:
   purposes:
     qa_sampling: { drawn_by: [qa] } # QA sampling needs the QA lab role in the record's project
@@ -1662,7 +1663,7 @@ A catalogue type opts into the project's stock view and reorder list with
 `stock_catalogue` (ADR 0190). A lab declares its item, lot, order and
 recipient fields on its own types.
 
-```yaml
+```yaml partial
 stock_catalogue:
   name: name
   unit: stock_unit
@@ -1722,7 +1723,7 @@ instrument failing its system suitability, says so with `holds:`
 It names the lab roles that put a record on hold, who lifts each hold, and what a held
 record can't take part in:
 
-```yaml
+```yaml partial
 holds:
   set_by: [iki/lab_roles.analyst, iki/lab_roles.coordinator, iki/lab_roles.qa]
   lifted_by: # by the role a hold was set as; a list lifts any hold
@@ -1798,8 +1799,11 @@ options: # each registry starts with these, in this order
 fields:
   category: { type: ref, to: MethodCategory } # another list
   sop: { type: string, format: uri }
----
-# Elsewhere, a record's field that picks one:
+```
+
+A record's field can refer to the vocabulary:
+
+```yaml partial
 method: { type: ref, to: PurificationMethod }
 ```
 
@@ -1975,7 +1979,7 @@ https once the settings are filled in. The API, SDK and MCP look entities
 up by a unique field's value. The [LIMS connector example](../examples/plugins/lims_connector/README.md)
 extends Protein with a field of this kind and uses it to match repeated imports.
 
-```yaml
+```yaml partial
 lims_id:
   type: string
   max_length: 64
@@ -2024,7 +2028,7 @@ anything else, such as `IC50`, as it is. Name the values that would read
 wrong that way, such as abbreviations, symbols and proper names; a label for
 a value the enum hasn't got is refused (`value-label-unknown`):
 
-```yaml
+```yaml partial
 outcome:
   type: enum
   values: [pass, oos]
@@ -2039,7 +2043,7 @@ A quantity can list the `units` its values are entered in, each of the kind
 its `unit` is, `unit` among them
 ([ADR 0316](../docs/adr/0316-a-quantity-keeps-the-unit-it-was-entered-in.md)):
 
-```yaml
+```yaml partial
 concentration: { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L] }
 ```
 
@@ -2133,7 +2137,7 @@ Each row's fields are fields as a type's are, with a `label`,
 `description`, `required` and `default`, but no flags, lists or states.
 A JSON cell can declare a `schema` for its value. A row's fields can't be named `entity`, `position`, `id` or `pk`.
 
-```yaml
+```yaml partial
 additions:
   type: list
   items:
@@ -2163,7 +2167,7 @@ apart when the list is part of its type's identity (see Identities).
 `row_id` names a row's optional string field that holds its stable ID, as an
 experiment's observations have:
 
-```yaml
+```yaml partial
 observations:
   type: list
   items:
@@ -2202,7 +2206,7 @@ have left out (`refines-drops-role`). So one list, declared once, serves every
 subtype: each saves, checks and shows its own roles, and search and the
 graph read the one table.
 
-```yaml
+```yaml partial
 extends: iki/core.Complex
 refines:
   components:
@@ -2220,7 +2224,7 @@ its rows' identity reads besides its parent's (`refines-identity-repeated`,
 an inherited cell narrowed as `refines` narrows a field (`refines-unknown-cell`,
 `refines-wider`), where `default: null` leaves its rows without a default.
 
-```yaml
+```yaml partial
 extends: iki/core.Complex
 roles: { atom_loss: components.loss_formula }
 refines:
@@ -2258,7 +2262,7 @@ checks a record's references by its own type, forms offer only those types, and 
 rules and guards read what they have. The column, its search and its graph edges stay
 the declaring type's.
 
-```yaml
+```yaml partial
 extends: iki/requests.Deliverable
 refines:
   request: { to: AnalyticalRequest } # so a rule can read record.request.analyses
@@ -2526,7 +2530,7 @@ converter are Iki's own (Apache-2.0).
 
 ## Settings
 
-```yaml
+```yaml partial
 settings:
   ncbi_email: { type: string, format: email, required: true, description: "…" }
   batch_size: { type: int, min: 1, default: 100 }
@@ -2569,7 +2573,7 @@ artifacts: { keep: ["msas/**", ranking_debug.json], retention: 365d }
 network: [] # hosts a run may reach; none by default
 software: [{ name: AlphaFold, version: 2.3.2 }] # what its runs make entities with (ADR 0106)
 metrics: # numbers its runs report under `metrics`, which workflow conditions read
-  mean_plddt: { label: Mean pLDDT, description: The model's confidence, from 0 to 100. }
+  mean_plddt: { label: Mean pLDDT, description: "The model's confidence, from 0 to 100." }
 secrets: [] # e.g. [LIMS_TOKEN, { name: NCBI_API_KEY, required: false, description: ... }]
 requires_settings: [] # e.g. [ncbi_email]: unset, the action can't run (ADR 0169)
 timeout: 8h # 1h by default, at most 7d
@@ -2636,7 +2640,7 @@ it, and refuses one that wasn't made from it, naming it. Each such entity's
 hold to what was made from a held record declares it, as Inventory's
 `hold_withdrawn` does:
 
-```yaml
+```yaml partial
 inputs:
   source: { type: Container, label: Withdrawn container }
   tubes:
@@ -2732,7 +2736,7 @@ predictor or a language model, is an **outside API**
 The plugin declares it under `apis`, and each action that calls it says what
 of a run it sends:
 
-```yaml
+```yaml partial
 # plugin.yaml
 apis:
   foldcloud:
@@ -2793,7 +2797,7 @@ kind: Environment
 name: alphafold-gpu # kebab-case
 tiers: [vm, container]
 resources: { cpu: 8, memory: 64Gi, gpu: { count: 1, min_memory: 40Gi }, scratch_disk: 200Gi }
-image: ghcr.io/acme/alphafold@sha256:9f86d0… # by digest, for container and vm
+image: ghcr.io/acme/alphafold@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # example digest
 volumes:
   af-db:
     size: 3Ti
@@ -2813,7 +2817,7 @@ deployment adds its own labels in its binding.
 The backend tier builds a Python or conda environment from a lockfile in the
 plugin; the self-hosted tier does too, or runs the image with Docker or Podman:
 
-```yaml
+```yaml partial
 python: { version: "3.12", requirements: requirements.txt }
 # or
 conda: { lockfile: conda.lock }
@@ -2839,7 +2843,7 @@ reads AIRR rearrangements and a row's locus, and `iki_runtime.helm` reads HELM w
 iki-wasm, as Iki reads it, into its canonical reading. An environment Iki builds declares
 it, and gets the copy its Iki release ships, which isn't listed in the requirements file:
 
-```yaml
+```yaml partial
 python: { version: "3.12", requirements: requirements.txt, iki_runtime: true }
 # or, into the conda environment's Python
 conda: { lockfile: conda/tools-lock.yml, iki_runtime: true }
@@ -2930,7 +2934,7 @@ it then created, and what it was given for that input, are many: a later
 step takes them all where its input takes many (fan-in), or runs once for
 each of them in turn.
 
-```yaml
+```yaml partial
 steps:
   import:
     action: import_proteins # creates many proteins
@@ -2951,7 +2955,7 @@ hold is skipped, and so is every step after it; the workflow still succeeds. A
 param left unset holds no condition. A metric its run didn't report fails the
 step: whether it should have run isn't known.
 
-```yaml
+```yaml partial
 steps:
   align:
     action: align_pair # declares metrics: { identity_percent: ... }
@@ -2972,7 +2976,7 @@ someone who holds it; being an Admin doesn't. They're told, and see the `instruc
 starts the step as whoever started the workflow; declining it, with a reason,
 fails the workflow, as does nobody deciding within 30 days.
 
-```yaml
+```yaml partial
 steps:
   characterize:
     action: compute_properties
@@ -3030,7 +3034,7 @@ The action is the plugin's own, by name, or a declared dependency's, in full
 A lab plugin can run a first-party action on its own subtype without copying
 it:
 
-```yaml
+```yaml partial
 # acme/nanobodies, which lists iki/antibody and iki/protein under `dependencies`
 on: created
 type: Nanobody # extends iki/protein.Protein
@@ -3049,7 +3053,7 @@ A state change is a change of its field (ADR 0125): `to` and `from` narrow
 it to some states. One trigger can fire on more than one event, and `field`
 narrows only the change:
 
-```yaml
+```yaml partial
 on: changed
 type: Sample
 field: status
@@ -3079,7 +3083,7 @@ second record. The
 [instrument intake example](../examples/plugins/instrument_intake/README.md)
 is one.
 
-```yaml
+```yaml partial
 on: changed
 type: Protein
 field: [sequence, organism]
@@ -3098,7 +3102,7 @@ takes (its `max`, and never more than 1,000), or past search's time limit,
 the firing fails and says why, and an input that isn't optional with
 nothing related skips the run.
 
-```yaml
+```yaml partial
 on: changed
 type: Donor
 field: consent
@@ -3131,7 +3135,7 @@ fields, as any run in the service's project does. Nobody in the service's
 project sent it, so, as a schedule's, its runs are launched as a service
 account the Admin who turns it on chooses, on their authority.
 
-```yaml
+```yaml partial
 on: received
 type: SequencingRequest
 action: rank_requests
@@ -3173,7 +3177,7 @@ its references it reads. Iki works out from that when it runs, as a
 spreadsheet does a formula's
 ([ADR 0310](../docs/adr/0310-a-calculation-is-declared-on-the-action-that-keeps-it.md)).
 
-```yaml
+```yaml partial
 kind: Action
 name: compute_protein_lot
 deterministic: true
@@ -3238,7 +3242,7 @@ run it can.
 `recheck` makes it a check whose result mustn't outlive what it read, as an
 assembly's comparison of its expected and sequenced construct:
 
-```yaml
+```yaml partial
 keeps:
   assembly:
     reads: [method, enzymes, backbone.bases, inserts.bases, product.bases]
@@ -3272,7 +3276,7 @@ show, under `display.viewers`. Each is a tab on its entities' pages, and its
 subtypes' too unless they declare their own. No plugin code runs: this is
 the first of ADR 0084's tiers, configuring what Iki has.
 
-```yaml
+```yaml partial
 display:
   viewers:
     - { viewer: sequence, sequence: bases, features: features }
@@ -3281,7 +3285,7 @@ display:
 
 On a protein type with a per-residue profile:
 
-```yaml
+```yaml partial
 display:
   viewers:
     - { viewer: sequence, sequence: residues, tracks: [{ field: hydropathy }] }
@@ -3329,7 +3333,7 @@ from a table. The file is written from the record's values at that
 revision, so it's the same file whoever asks and whenever. Each download is
 in the audit log with the file's SHA-256 (ADR 0171, ADR 0229).
 
-```yaml
+```yaml partial
 exports:
   - { export: sequence, sequence: bases, features: features } # GenBank, FASTA
   - { export: protein, sequence: residues } # FASTA
@@ -3345,7 +3349,7 @@ NCBI's `[organism=…]` modifier. A `sequence` export can name its
 A signed report exports with the signatures that issued it (ADR 0171), as a
 printable HTML report and as JSON with each signature's proof:
 
-```yaml
+```yaml partial
 exports:
   - { export: signed_report, report: coa, review: review, issued: [issued, released] }
 ```
@@ -3366,7 +3370,7 @@ each of the writer's roles to one of its fields. The
 [liquid handling example](../examples/plugins/liquid_handling/README.md) writes
 transfers as a Tecan worklist:
 
-```yaml
+```yaml partial
 # plugin.yaml
 formats:
   tecan_gwl:
@@ -3387,7 +3391,7 @@ writers:
       liquid_class: { type: string }
 ```
 
-```yaml
+```yaml partial
 # types/transfer.yaml
 exports:
   - export: tecan_worklist
@@ -3530,7 +3534,7 @@ that is neither (`component-unknown-action`), one with no input that takes the
 tab's entity (`component-action-takes-no-entity`), and offers from a component
 with no entity tab (`component-run-needs-a-tab`).
 
-```yaml
+```yaml partial
 events: { run: { actions: [compute_composition, iki/protein.compute_properties] } }
 ```
 
@@ -3551,7 +3555,7 @@ the fields it reads of each, and how many it may hold, at most 1000 (ADR
 0117). It then fills more places than a tab, each with a search of its own
 or one it's given:
 
-```yaml
+```yaml partial
 entities: { type: Booking, fields: [instrument, starts_at, ends_at], limit: 500 }
 slots:
   - slot: entity.tab # an instrument's bookings, on its page
@@ -3580,7 +3584,7 @@ was measured (ADR 0237). Its search names the record with `{{ entity }}`
 The component's tab for a nearer type of the record's, if it has one, is
 used instead:
 
-```yaml
+```yaml partial
 entities: { type: InstrumentUse, fields: [result, measurement_at], limit: 1000 }
 slots:
   - slot: entity.tab # an instrument's uses
@@ -3679,7 +3683,7 @@ Every kind of manifest takes `annotations:`, a lab's own metadata about it,
 by name: lower-case letters, digits, `.`, `_` and `-`, with an optional
 `domain/` before, to text of up to 2,000 characters.
 
-```yaml
+```yaml partial
 annotations:
   acme.com/owner: Protein sciences
   gxp_classification: GAMP 5 category 4
@@ -3835,7 +3839,7 @@ price: { per_hour: 32.77, currency: USD }
 ---
 apiVersion: iki/v1
 kind: EnvironmentBinding
-environment: structure_prediction.alphafold-gpu # plugin.environment
+environment: acme/prediction.alphafold-gpu # plugin.environment
 templates:
   - { template: a100-spot } # priority 0 is tried first
   - { template: a100-on-demand, priority: 1 }
@@ -3860,7 +3864,7 @@ instance starts from the deployment's instance template (the `vm-tier`
 module's), which gives it its subnet with no public address, its service
 account and network tag; the template says what changes:
 
-```yaml
+```yaml partial
 provisioner: gcp_gce
 gcp:
   machine_type: a2-highgpu-8g # or n1-standard-16 with gpu_type: nvidia-tesla-t4
@@ -3897,7 +3901,7 @@ the lab whose instruments they drive. A binding may give only labels:
 ```yaml
 apiVersion: iki/v1
 kind: EnvironmentBinding
-environment: chromatography.chromeleon
+environment: acme/chromatography.chromeleon
 labels: [lab-3]
 ```
 
@@ -3944,7 +3948,7 @@ made from the newest version's snapshot; the template's `storage_class` and
 `snapshot_class` name the StorageClass and VolumeSnapshotClass to use (the
 cluster's defaults unless set):
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: clone_from_snapshot
@@ -3958,7 +3962,7 @@ once its snapshot starts disks at full speed in each of the template's
 zones, at an hourly cost for each; `iops` and `throughput` (MiB/s) set its
 disks' performance, gp3's baseline unless set:
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: clone_from_snapshot
@@ -3983,7 +3987,7 @@ must exist, writable by runs' user (UID 10001). A setup build writes its
 version's directory, nothing is copied, and each run pod mounts the newest
 version's directory read-only:
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: shared_filesystem
@@ -3997,7 +4001,7 @@ Lustre's, whose client the machine image needs). A small on-demand machine
 (`aws.cleanup_instance_type`, `t3.small` unless set) removes retired
 versions:
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: shared_filesystem
@@ -4013,7 +4017,7 @@ can't be written in place, so a setup build's script fills a disk
 disk into the version's directory. Symbolic links can't be copied, and a
 build that leaves one fails, saying which.
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: object_mount
@@ -4027,7 +4031,7 @@ role must be able to read the bucket and to write and delete under `path`. A
 setup build's machine fills a disk, then copies it into the bucket before it
 shuts down:
 
-```yaml
+```yaml partial
 volumes:
   af-db:
     strategy: object_mount
@@ -4075,41 +4079,41 @@ When a worker leases a job, it gets the run input and writes it to
   "apiVersion": "iki/v1",
   "kind": "RunInput",
   "run": {
-    "id": "…",
+    "id": "00000000-0000-7000-8000-000000000001",
     "hrid": "RUN-000123",
     "attempt": 1,
     "action": "iki/protein.compute_properties",
-    "plugin": { "name": "protein", "version": "1.2.0", "sha": "…" },
-    "project": "…"
+    "plugin": { "name": "iki/protein", "version": "1.2.0", "sha": null },
+    "project": "00000000-0000-7000-8000-000000000002"
   },
   "params": { "ph": 7.4 },
   "settings": { "ncbi_email": "lab@example.com" },
   "inputs": {
     "protein": [
       {
-        "id": "…",
+        "id": "00000000-0000-7000-8000-000000000003",
         "hrid": "PRT-000042",
         "type": "iki/protein.Protein",
         "types": ["iki/protein.Protein", "iki/core.Sequence", "iki/core.Entity"],
         "roles": { "residues": { "field": "sequence", "alphabet": "protein" } },
         "schema_version": 1,
         "revision": 3,
-        "values": { "sequence": "MKV…" }
+        "values": { "sequence": "MKV", "structure": "00000000-0000-7000-8000-000000000005" }
       }
     ]
   },
   "files": {
-    "…": {
+    "00000000-0000-7000-8000-000000000005": {
       "name": "abl.pdb",
       "media_type": "chemical/x-pdb",
       "size": 81234,
-      "sha256": "…",
-      "path": "/…/inputs/…/abl.pdb"
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "/work/inputs/abl.pdb"
     }
   },
   "command": ["python", "scripts/properties.py"],
   "environment": "iki/protein.protein-tools",
-  "job": { "id": "…", "timeout": 60, "resources": { "cpu": 1 } }
+  "job": { "id": "00000000-0000-7000-8000-000000000004", "timeout": 60, "resources": { "cpu": 1 } }
 }
 ```
 
@@ -4271,24 +4275,29 @@ change what its action declares:
   "apiVersion": "iki/v1",
   "kind": "RunOutput",
   "updates": {
-    "protein": [{ "entity": "…", "values": { "molecular_weight": 45123.4 } }]
+    "protein": [
+      {
+        "entity": "00000000-0000-7000-8000-000000000003",
+        "values": { "molecular_weight": 45123.4 }
+      }
+    ]
   },
   "creates": [
     {
       "type": "iki/protein.ProteinStructure",
-      "values": { "method": "predicted", "structure": "…" },
-      "derived_from": ["…"]
+      "values": { "method": "predicted", "structure": { "$file": "predicted.pdb" } },
+      "derived_from": ["00000000-0000-7000-8000-000000000003"]
     },
     {
       "type": "iki/dna.DNASequence",
-      "values": { "name": "pUC19", "bases": "TCGCGCGTTT…" },
+      "values": { "name": "pUC19", "bases": "TCGCGCGTTT" },
       "origin": {
         "source": "NCBI Nucleotide",
         "id": "L09137",
         "version": "L09137.2",
         "url": "https://www.ncbi.nlm.nih.gov/nuccore/L09137.2",
         "retrieved_at": "2026-11-11T09:30:00Z",
-        "sha256": "…"
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       }
     }
   ],
@@ -4387,7 +4396,7 @@ ID. If it's another record's already, the run fails, naming both, since one
 entity can't be two records. The same rule applies when two external IDs in
 one output resolve to a single registry entry.
 
-```yaml
+```yaml partial
 effects:
   creates: [{ type: lab.Sample, cardinality: many, match_on: lims_id }]
 ```
@@ -4401,7 +4410,7 @@ open it first, and whichever does, the others find it, signed or not.
 A file field takes a file the inputs already had, by ID, or one the
 command made:
 
-```json
+```json partial
 { "structure": { "$file": "relaxed.pdb", "media_type": "chemical/x-pdb" } }
 ```
 
@@ -4419,7 +4428,7 @@ chains ([ADR 0064](../docs/adr/0064-a-runs-new-entities-can-refer-to-one-another
 Give the earlier create a `key`, unique in `creates`, and the later one's ref
 field (or an item of a list of refs) `{"$create": "<key>"}`:
 
-```json
+```json partial
 [
   { "type": "iki/protein.Protein", "key": "A", "values": { "sequence": "MVLSPADKTN…" } },
   {
@@ -4441,7 +4450,7 @@ are exactly the type's identity fields
 The dna plugin's primers refer to the oligo plugin's monomers this way, which the
 action helper writes as `iki.entry("iki/oligo.Monomer", polymer_type="RNA", symbol="dR")`:
 
-```json
+```json partial
 { "$entry": { "type": "iki/oligo.Monomer", "values": { "polymer_type": "RNA", "symbol": "dR" } } }
 ```
 
@@ -4458,7 +4467,7 @@ give organisms this way, by their NCBI Taxonomy ID, so a file with a taxon's
 old name still imports
 ([ADR 0140](../docs/adr/0140-an-organism-is-a-taxon-by-its-ncbi-taxonomy-id.md)):
 
-```json
+```json partial
 {
   "type": "iki/core.Organism",
   "key": "taxon:9606",
@@ -4474,7 +4483,7 @@ input holding a storage container that accepts the new record's type. The
 created type declares `amount` and `storage`. The command includes the
 starting amount and the reason for receipt alongside the create's values.
 
-```json
+```json partial
 {
   "type": "lab/inventory.StockLot",
   "values": { "lot_number": "L-12" },
@@ -4523,7 +4532,7 @@ Launching an action on several entities at once makes a batch
 `batchable: N` runs up to N of a batch's runs in one job: its one input
 lists all their entities, and `pack` says which is whose:
 
-```json
+```json partial
 "pack": [
   { "run": "…", "hrid": "RUN-000123", "entity": "…" },
   { "run": "…", "hrid": "RUN-000124", "entity": "…" }
@@ -4689,7 +4698,9 @@ refused, so what is reviewed is what Iki reads.
 
 Every problem has a stable `code`, shown in brackets and in `--format json`:
 
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+<!-- prettier-ignore -->
+| Code | Where it applies |
+| --- | --- |
 | `yaml-syntax`, `yaml-duplicate-key`, `yaml-alias`, `yaml-merge-key`, `yaml-tag`, `yaml-key` | The YAML itself |
 | `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
 | `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `misplaced-manifest`, `not-a-directory` | Where manifests are |
