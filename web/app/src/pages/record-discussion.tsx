@@ -136,7 +136,7 @@ export function RecordDiscussion({
   const pinned = useQueries({
     queries: pins.map((n) => ({ ...revisionQuery(ref, n), enabled: notebook })),
   });
-  const bodyAt = (n: number): ServerBlock[] | undefined =>
+  const bodyAt = (n: number): readonly ServerBlock[] | undefined =>
     n === entity.revision ? current : bodyOf(pinned[pins.indexOf(n)]?.data?.values);
 
   // A block's button asked: start a thread there, or show its threads.

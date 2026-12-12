@@ -491,7 +491,9 @@ def get_graph(request: HttpRequest, ref: str, params: Query[GraphParams]) -> dic
     return record_graph(me, resolve.find(me, ref, params.project), params)
 
 
-def record_graph(me: User, root: Entity, params: GraphParams) -> dict[str, Any]:
+def record_graph(
+    me: User, root: Entity, params: GraphParams, *, preview: bool = False
+) -> dict[str, Any]:
     kinds = queries.kinds_of(params.edges)
     # A preview walks from one record and displays a bounded group of its neighbours.
     # Key lookups keep both the walk and those neighbours' visibility checks local.
@@ -504,13 +506,16 @@ def record_graph(me: User, root: Entity, params: GraphParams) -> dict[str, Any]:
             kinds,
             max_nodes=MAX_GRAPH_ENTITIES,
             max_edges=MAX_GRAPH_EDGES,
+            preview=preview,
         )
         out = _Out(me)
-        out.load(
-            set(drawn.nodes),
-            {e[4] for e in drawn.edges if e[4]},
-            {e[5] for e in drawn.edges if e[5]},
-        )
+        # A preview doesn't display the root, so a lone root needs no hydration.
+        if not preview or len(drawn.nodes) > 1:
+            out.load(
+                set(drawn.nodes),
+                {e[4] for e in drawn.edges if e[4]},
+                {e[5] for e in drawn.edges if e[5]},
+            )
     keys: dict[Any, str] = {}
     runs: list[dict[str, Any]] = []
     for edge in drawn.edges:
