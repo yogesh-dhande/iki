@@ -80,12 +80,12 @@ def made(tmp_path: Path, manifest: str, **files: str) -> Result:
 
 
 def codes(result: Result) -> list[str]:
-    return [p.code for p in result.problems]
+    return [p.code for p in result.errors]
 
 
 def only(result: Result, code: str) -> str:
     assert codes(result) == [code], [(p.code, p.message) for p in result.problems]
-    return result.problems[0].message
+    return result.errors[0].message
 
 
 def test_a_component_is_read_with_its_modules_digest(tmp_path: Path) -> None:
@@ -179,6 +179,11 @@ def many(slots: str = EVERYWHERE, entities: str = ENTITIES) -> str:
 def test_a_component_can_show_many_entities_in_every_place(tmp_path: Path) -> None:
     result = made(tmp_path, many())
     assert result.problems == []
+    assert [(p.code, p.path) for p in result.notices] == [
+        ("provisional-key", ("slots", 1, "slot")),
+        ("provisional-key", ("slots", 2, "slot")),
+        ("provisional-key", ("slots", 3, "slot")),
+    ]
     assert result.plugin is not None
     (found,) = result.plugin.components.values()
     assert found.entities == ComponentEntities(
@@ -294,7 +299,7 @@ def search(where: str, slot: str = "project.page") -> str:
 
 def test_a_search_finds_a_sequence_by_a_motif_and_only_a_sequence(tmp_path: Path) -> None:
     """A string field with a sequence format takes `motif` (ADR 0175); others don't."""
-    assert made(tmp_path, search("{ field: probe, op: motif, value: GAATTY }")).problems == []
+    assert made(tmp_path, search("{ field: probe, op: motif, value: GAATTY }")).errors == []
     wrong = made(tmp_path, search("{ field: well, op: motif, value: GAATTC }"))
     assert only(wrong, "unknown-operator") == (
         "`well` takes `is_set`, `eq`, `ne`, `in`, `contains`, `starts_with`, not `motif`."
@@ -302,8 +307,8 @@ def test_a_search_finds_a_sequence_by_a_motif_and_only_a_sequence(tmp_path: Path
 
 
 def test_a_search_names_the_types_fields_with_their_operators(tmp_path: Path) -> None:
-    assert made(tmp_path, search("{ field: notes, op: matches, value: edge }")).problems == []
-    assert made(tmp_path, search("{ field: hrid, op: starts_with, value: RDO }")).problems == []
+    assert made(tmp_path, search("{ field: notes, op: matches, value: edge }")).errors == []
+    assert made(tmp_path, search("{ field: hrid, op: starts_with, value: RDO }")).errors == []
     wrong = made(tmp_path, search("{ field: notes, op: eq, value: edge }"))
     assert only(wrong, "unknown-operator") == (
         "`notes` takes `is_set`, `contains`, `matches`, not `eq`."
@@ -312,7 +317,7 @@ def test_a_search_names_the_types_fields_with_their_operators(tmp_path: Path) ->
         "unknown-field"
     ]
     # Text that isn't searchable has no words to match, only text it contains.
-    assert made(tmp_path, search("{ field: export, op: contains, value: OD600 }")).problems == []
+    assert made(tmp_path, search("{ field: export, op: contains, value: OD600 }")).errors == []
     wrong = made(tmp_path, search("{ field: export, op: matches, value: OD600 }"))
     assert only(wrong, "unknown-operator") == (
         "`export` takes `is_set`, `contains`, not `matches`."
@@ -321,7 +326,7 @@ def test_a_search_names_the_types_fields_with_their_operators(tmp_path: Path) ->
         "{ any: [{ not: { field: well, op: eq, value: A1 } }, "
         "{ field: signal, op: lt, value: 2 }] }"
     )
-    assert made(tmp_path, search(nested)).problems == []
+    assert made(tmp_path, search(nested)).errors == []
     # Every entity's columns, but not those a component has no business with.
     assert codes(made(tmp_path, search("{ field: owner_project, op: eq, value: x }"))) == [
         "unknown-field"
@@ -350,9 +355,9 @@ def test_a_search_finds_what_rules_caught_by_the_rules_name(tmp_path: Path) -> N
     def ruled(where: str) -> Result:
         return made(tmp_path, search(where), **{"plugin.yaml": plugin, "types/types.yaml": types})
 
-    assert ruled("{ field: held, op: is_set, value: true }").problems == []
-    assert ruled("{ field: held, op: eq, value: signal_in_range }").problems == []
-    assert ruled("{ field: breaks, op: in, value: [well_named] }").problems == []
+    assert ruled("{ field: held, op: is_set, value: true }").errors == []
+    assert ruled("{ field: held, op: eq, value: signal_in_range }").errors == []
+    assert ruled("{ field: breaks, op: in, value: [well_named] }").errors == []
     assert only(ruled("{ field: held, op: eq, value: well_named }"), "unknown-rule") == (
         "`acme/lab.Readout` has no rule `well_named` that holds its records for review."
     )
@@ -369,13 +374,13 @@ def test_a_search_leaves_room_for_a_refinement(tmp_path: Path) -> None:
     deep = leaf
     for _ in range(3):
         deep = f"{{ not: {deep} }}"
-    assert made(tmp_path, search(deep)).problems == []
+    assert made(tmp_path, search(deep)).errors == []
     assert only(made(tmp_path, search(f"{{ not: {deep} }}")), "search-too-big") == (
         "A component's search may have at most 20 conditions, 4 levels deep: this one has 1, "
         "5 deep."
     )
     wide = f"{{ any: [{', '.join([leaf] * 10)}] }}"
-    assert made(tmp_path, search(f"{{ all: [{wide}, {wide}] }}")).problems == []
+    assert made(tmp_path, search(f"{{ all: [{wide}, {wide}] }}")).errors == []
     assert codes(made(tmp_path, search(f"{{ all: [{wide}, {wide}, {leaf}] }}"))) == [
         "search-too-big"
     ]
@@ -412,7 +417,7 @@ def test_a_tab_on_every_record_names_the_record_it_shows_on(tmp_path: Path) -> N
     every = "entity.tab, type: iki/core.Entity"
     entities = "{ type: Readout, fields: [well, measured] }"
     found = search('{ field: measured, op: eq, value: "{{ entity }}" }', every)
-    assert made(tmp_path, found.replace(ENTITIES, entities), **measured).problems == []
+    assert made(tmp_path, found.replace(ENTITIES, entities), **measured).errors == []
     unnamed = many(slots=f"[{{ slot: {every}, search: {{ sort: well }} }}]", entities=entities)
     assert "its search names it" in only(made(tmp_path, unnamed, **measured), "tab-on-every-record")
     bare = many(slots=f"[{{ slot: {every} }}]", entities=entities)
@@ -421,7 +426,7 @@ def test_a_tab_on_every_record_names_the_record_it_shows_on(tmp_path: Path) -> N
 
 def test_me_is_a_person(tmp_path: Path) -> None:
     mine = made(tmp_path, search('{ field: created_by, op: eq, value: "{{ me }}" }'))
-    assert mine.problems == []
+    assert mine.errors == []
     wrong = made(tmp_path, search('{ field: well, op: eq, value: "{{ me }}" }'))
     assert "compared with `created_by`, `assigned` or a field naming people, not `well`" in only(
         wrong, "context-misplaced"

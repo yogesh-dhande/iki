@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from iki_spec import procedures, rules
+from iki_spec import procedures, rules, schemas
 from iki_spec.builtin import shipped_core
 from iki_spec.model import (
     ReviewNeeds,
@@ -659,11 +659,15 @@ flows:
 PARALLEL_BINDING = {**BINDING, "statistician": "acme/qms.statistician"}
 
 
-def test_a_parallel_stage_is_one_state_signed_by_several_people(tmp_path: Path) -> None:
+@pytest.mark.parametrize("signer_key", ["role", "by"])
+def test_a_parallel_stage_is_one_state_signed_by_several_people(
+    tmp_path: Path, signer_key: str
+) -> None:
     plugin = (
         PLUGIN + "  statistician: { label: Statistician, description: Checks the statistics. }\n"
     )
-    result = make(tmp_path, {"procedures/potency.yaml": PARALLEL}, plugin)
+    source = PARALLEL.replace(", by:", f", {signer_key}:")
+    result = make(tmp_path, {"procedures/potency.yaml": source}, plugin)
     assert codes(result) == []
     assert result.plugin is not None
     procedure = result.plugin.procedures["acme/qms.potency_review@1"]
@@ -709,6 +713,13 @@ def test_a_parallel_stage_is_one_state_signed_by_several_people(tmp_path: Path) 
     assert procedures.can_staff(
         plan, {"analyst": {1}, "reviewer": {2}, "statistician": {2, 4}, "qa": {3}}
     )
+
+
+@pytest.mark.parametrize("signer", ["role: reviewer, by: statistician", "label: Scientific review"])
+def test_a_stage_signature_names_exactly_one_signer(signer: str) -> None:
+    source = PARALLEL.replace("label: Scientific review, by: reviewer", signer)
+    problems = schemas.check("review-procedure", _yaml(source))
+    assert any(problem.path[:4] == ("states", "reviewed", "signatures", 0) for problem in problems)
 
 
 def test_compiled_parallel_guards_type_check() -> None:
