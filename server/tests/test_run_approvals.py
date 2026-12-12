@@ -148,6 +148,36 @@ def test_approving_queues_them_for_a_worker(world: World) -> None:
 
 
 @pytest.mark.usefixtures("held_backend")
+def test_approving_runs_whose_action_changed_since_ends_them(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was asked for is what's approved: runs whose plugin has moved to another commit
+    since don't run, as a workflow's step doesn't (ADR 0079's 2026-12-11 amendment)."""
+    pod = worker(world)
+    first, second = as_agent(world, count=2)
+    assert first.approval is not None and first.plugin_sha == ""
+    monkeypatch.setattr(services, "plugin_sha", lambda plugin: "d" * 40)  # an upgrade
+
+    decided = api_as(world).post(f"/run-approvals/{first.approval.pk}/approve")
+    assert decided.status_code == 200, decided.content
+    assert decided.json()["state"] == "approved"
+    message = (
+        "`acme/protein.compute_properties` changed since it was asked for (commit local code "
+        "→ dddddddddddd), so it didn't run. Launch it again to run it as it is now."
+    )
+    for run in (first, second):
+        body = request_of(api_as(world), run)
+        assert body["status"] == "failed"
+        assert body["error"]["code"] == "action_changed"
+        assert body["error"]["message"] == message
+        assert body["finished_at"] is not None
+    assert set(Job.objects.values_list("state", flat=True)) == {JobState.FAILED}
+    assert pod.lease().status_code == 204
+    event = AuditEvent.objects.get(action="run.approved")
+    assert event.data == {"runs": [first.hrid, second.hrid]}
+
+
+@pytest.mark.usefixtures("held_backend")
 def test_declining_ends_them_unstarted(world: World) -> None:
     (run,) = as_agent(world)
     assert run.approval is not None
