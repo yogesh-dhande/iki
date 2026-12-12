@@ -567,7 +567,8 @@ def test_preflight_shows_when_release_word_indexes_can_block(machine: Machine) -
         "Replace word index instructio_fts_123 on iki__requests_request.instructions "
         "(can block reads and writes, up to 5 s waiting for a lock and 60 s per statement)."
     ) in out.getvalue()
-    assert machine.state().upgrades[-1]["preflight"]["physical_steps"] == 1
+    (report,) = machine.paths.state_dir.glob("upgrades/*/preflight.json")
+    assert json.loads(report.read_text())["physical_plan"] == [step]
 
 
 def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_space(
