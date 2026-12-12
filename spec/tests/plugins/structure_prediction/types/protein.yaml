@@ -15,7 +15,7 @@ rules:
 notifications:
   prediction_changed:
     label: Prediction method changed
-    on: changed
+    event: changed
     field: predicted_by
     notify: { creator: true }
     message:

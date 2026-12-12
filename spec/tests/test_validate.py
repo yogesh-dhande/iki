@@ -2359,7 +2359,7 @@ def test_extension_notifications_are_qualified_and_use_extension_fields(tmp_path
         notifications:
           checked:
             label: Record checked
-            on: changed
+            event: changed
             field: checked
             to: true
             notify: { fields: [checker] }
