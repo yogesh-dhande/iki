@@ -208,10 +208,21 @@ def test_author_commands_read_the_pinned_dependency_closure(
     with_lock = [str(plugin), "--lock", str(lock), "--cache", str(tmp_path / "cache")]
     assert main(["plugin", "validate", *with_lock, "--format", "json"]) == 0
     caught = capsys.readouterr()
-    assert json.loads(caught.out)["valid"]
+    validated = json.loads(caught.out)
+    assert validated["valid"]
+    assert any(notice["code"] == "provisional-key" for notice in validated["notices"])
+    loaded = validated["plugin"]
+    assert len(loaded["roles"]) == 3
+    assert (len(loaded["groups"]), len(loaded["procedures"]), len(loaded["starters"])) == (1, 1, 1)
+    assert loaded["writers"] == []
     assert f"Resolved acme/dna at {sha} from {url} (dna)" in caught.err
     assert f"Resolved lab/standards at {sha}" in caught.err
     assert "lab/unused" not in caught.err and "acme/protein" not in caught.err
+    assert main(["plugin", "validate", *with_lock]) == 0
+    text = capsys.readouterr().out
+    assert text.index("[provisional-key]") < text.index("It loaded:")
+    assert "  groups/        1 field group\n" in text
+    assert text.endswith("  starters/      1 starter\n")
 
     fixture(plugin, PROPERTIES)
     updated = {"updates": {"protein": [{"entity": "x", "values": {"molecular_weight": 374.5}}]}}
