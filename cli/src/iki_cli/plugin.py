@@ -161,8 +161,9 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         help="Write nothing; fail if the copy isn't this Iki's version (for CI).",
     )
     vendor.set_defaults(handler=run_vendor)
-    from iki_cli import preflight, testing, writer_commands
+    from iki_cli import action_stubs, preflight, testing, writer_commands
 
+    action_stubs.add_command(commands)
     preflight.add_command(commands)
     testing.add_command(commands)
     writer_commands.add_command(commands)

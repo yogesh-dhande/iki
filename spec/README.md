@@ -4559,6 +4559,58 @@ params, settings, seed and input revisions. It writes nothing: its
 and metrics; files by their content) and environment build match the
 original's, and where they differ.
 
+### Typed Python actions
+
+Use `iki_action` to read the run and build its output. To check input keys
+and value types in an editor or with mypy, generate a module for the action:
+
+```sh
+iki plugin stubs assign_storage . --output scripts/assign_storage_types.pyi
+```
+
+The generated module uses the same checked input projection as launch
+checks. Each input's `Input_<name>_Values` includes the declared type's
+inherited fields that the worker receives, including fields implied by
+roles and `include`. Code that depends on the extra fields of a specific
+subtype can still check that subtype at runtime. Use `.get()` for record
+values. A pinned revision may lack a value, and a direct registry entry can
+omit fields that belong to a project's record. Row dictionaries carry all
+their cells, with `None` for an empty cell.
+
+`Params` distinguishes omitted optional params from required and defaulted
+params. `Settings` includes deployment-required, defaulted, and
+action-required settings. Other setting keys may be omitted. File and
+reference values in input records are IDs as strings. Use `run.file()`
+when reading a file by ID.
+
+Keep the stub import under `TYPE_CHECKING`. The type checker understands
+`TypedDict` and `NotRequired` from Python 3.11 and later. The action
+still runs anywhere the vendored helper runs.
+
+```python
+from typing import TYPE_CHECKING, cast
+
+import iki_action as iki
+
+if TYPE_CHECKING:
+    from assign_storage_types import Input_sample_Values, Params
+
+
+def store(run: iki.Run) -> iki.Output:
+    sample = run.input("sample")
+    values = cast("Input_sample_Values", sample["values"])
+    params = cast("Params", run.params)
+    if values.get("storage"):
+        raise iki.Refused(f"{sample.hrid} is stored already.")
+    out = run.output()
+    out.update("sample", sample, {"storage": params["location"]})
+    return out
+
+
+if __name__ == "__main__":
+    iki.main(store)
+```
+
 ## Action tests
 
 A plugin's `tests/` directory holds fixtures for its actions
