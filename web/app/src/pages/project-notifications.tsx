@@ -46,7 +46,7 @@ function optionsFor(kind: Kind) {
 }
 
 /** Its description, or that its plugin requires it; and, if a plugin adds it to another
- * plugin's type (ADR 0386), that it's sent only where Admins turn it on. */
+ * plugin's type (ADR 0387), that it's sent only where Admins turn it on. */
 function helpFor(kind: Kind): { help?: string } {
   const notes = [
     kind.required ? "Its plugin requires it, so it’s always shown in Iki." : kind.description,

@@ -1,5 +1,5 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
-"""A notification one plugin adds to another's type (ADR 0386), in real browsers. The fixture
+"""A notification one plugin adds to another's type (ADR 0387), in real browsers. The fixture
 plugin acme/prediction adds "Prediction method changed" to acme/protein's proteins. A project
 Admin finds it off in the project's settings, reads what it sends and whom it tells, and turns
 it on from the keyboard: the change is announced, focus stays on the checkbox, and the choice

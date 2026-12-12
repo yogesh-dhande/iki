@@ -2164,7 +2164,7 @@ class Extension:
     #: Guards it adds to the extended type's states (ADR 0320): by state field, then state,
     #: then name. Each is checked as the type's own guards are, after them.
     guards: dict[str, dict[str, dict[str, Guard]]] = field(default_factory=dict)
-    #: Notifications this plugin adds, keyed by their local names (ADR 0386).
+    #: Notifications this plugin adds, keyed by their local names (ADR 0387).
     notifications: dict[str, TypeNotification] = field(default_factory=dict)
 
     @property

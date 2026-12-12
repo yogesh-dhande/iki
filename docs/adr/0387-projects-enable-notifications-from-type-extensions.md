@@ -1,4 +1,4 @@
-# 0386. Projects enable notifications from type extensions
+# 0387. Projects enable notifications from type extensions
 
 - Status: Proposed
 - Date: 2026-12-12

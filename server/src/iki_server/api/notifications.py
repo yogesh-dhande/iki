@@ -125,7 +125,7 @@ class KindOut(Schema):
     )
     extension_plugin: str | None = Field(
         None,
-        description="The plugin that adds it to another plugin's type (ADR 0386). It's sent "
+        description="The plugin that adds it to another plugin's type (ADR 0387). It's sent "
         "only in projects whose Admins turn it on.",
     )
     required: bool = Field(description="Whether recipients always see it in Iki when it sends.")

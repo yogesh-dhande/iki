@@ -775,7 +775,7 @@ class TypeNotificationOut(EventSelectorOut):
     description: str | None
     declared_by: str = Field(description="The type it is declared on: this one or a parent.")
     extension_plugin: str | None = Field(
-        None, description="The plugin adding it through a type extension (ADR 0386)."
+        None, description="The plugin adding it through a type extension (ADR 0387)."
     )
     when: str = Field(description="When it's sent, in words: its selector's events.")
     only_some: bool = Field(description="Whether only records its conditions find send it.")

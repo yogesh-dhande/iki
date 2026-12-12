@@ -4385,7 +4385,7 @@ class KindOut(TypedDict):
     #: How you're told of it: in Iki and by email, in Iki only, or not at all.
     delivery: Literal['email', 'in_app', 'off']
     description: str
-    #: The plugin that adds it to another plugin's type (ADR 0386). It's sent only in projects whose Admins turn it on.
+    #: The plugin that adds it to another plugin's type (ADR 0387). It's sent only in projects whose Admins turn it on.
     extension_plugin: NotRequired[str | None]
     group: str
     kind: str

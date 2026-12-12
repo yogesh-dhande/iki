@@ -1,5 +1,5 @@
 /**
- * The notifications plugins add to other plugins' types (ADR 0386), on the project's
+ * The notifications plugins add to other plugins' types (ADR 0387), on the project's
  * settings page: each stays off until the project's Admins turn it on. As GitHub's
  * repository features, each checkbox saves as it changes. Only Admins see it.
  */

@@ -325,7 +325,7 @@ class Project(models.Model):
         default=True,
         db_comment="Whether its entities may be shared with other projects (ADR 0067).",
     )
-    #: The stable kinds from type extensions that its Admins have enabled (ADR 0386).
+    #: The stable kinds from type extensions that its Admins have enabled (ADR 0387).
     enabled_extension_notifications = models.JSONField(default=list, blank=True)
     #: Its identity boundary (ADR 0115): what it registers is one entry with every other
     #: project's in the registry. Fixed once it has entities.

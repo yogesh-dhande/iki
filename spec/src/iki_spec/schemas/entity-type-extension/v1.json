@@ -21,6 +21,10 @@
     "description": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
     },
+    "field_namespace": {
+      "description": "Set to `plugin` to require this plugin's prefix on its active extension fields. Iki keeps accepting older v1 extensions that omit this option.",
+      "const": "plugin"
+    },
     "fields": {
       "description": "The fields to add, by name.",
       "type": "object",
@@ -37,7 +41,7 @@
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
     },
     "notifications": {
-      "description": "Notifications to add, by local name. Iki qualifies the name with this plugin and sends it only in projects whose Admins enable it (ADR 0386).",
+      "description": "Notifications to add, by local name. Iki qualifies the name with this plugin and sends it only in projects whose Admins enable it (ADR 0387).",
       "type": "object",
       "maxProperties": 50,
       "propertyNames": {

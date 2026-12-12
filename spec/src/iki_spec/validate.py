@@ -5818,11 +5818,30 @@ class _Semantics:
                     for name in other_extension.fields:
                         taken.setdefault(name, f"the {other.plugin.name} plugin's extension")
         names = {n: f for n, (f, _) in self.all_fields(target).items()} | dict(extension.fields)
+        prefix = naming.extension_field_prefix(extension.plugin)
+        prefixed = source.data.get("field_namespace") == "plugin"
+        first_party = self.checker.first_party
         self.entered_units_declared(extension.fields, source, ("fields",))
         for name, f in extension.fields.items():
             field_path: Path = ("fields", name)
             if f.made_by == ENTERED_UNIT:
                 continue  # Its quantity's: named as the quantity is, checked with it.
+            if (
+                not f.removed
+                and not name.startswith(prefix)
+                and (prefixed or not first_party or naming.is_extension_field_name(name))
+            ):
+                self.add(
+                    "extension-field-prefix",
+                    f"`{name}` should start with `{prefix}`, the extension field prefix for "
+                    f"`{extension.plugin}`.",
+                    source,
+                    field_path,
+                    key=True,
+                    severity=Severity.ERROR if prefixed or first_party else Severity.NOTICE,
+                    hint=f"Use a name beginning with `{prefix}`. If the field is already in use, "
+                    "update its consumers and migrate it with `iki plugin makemigrations`.",
+                )
             if f.type == "state":
                 self.add(
                     "state-field-in-extension",
@@ -5838,8 +5857,7 @@ class _Semantics:
                     source,
                     field_path,
                     key=True,
-                    hint="Choose another name, for example "
-                    f"`{naming.short_name(self.plugin.name)}_{name}`.",
+                    hint=f"Choose a different name beginning with `{prefix}`.",
                 )
             if f.required:
                 self.add(
@@ -5905,6 +5923,20 @@ class _Semantics:
         if f.topology is not None or f.strands is not None:
             self.sequence_options(f, source, path, siblings)
         if not item:
+            if (
+                (not f.removed or self.checker.first_party)
+                and source.data.get("kind") != "EntityTypeExtension"
+                and naming.is_extension_field_name(f.name)
+            ):
+                self.add(
+                    "reserved-extension-field-name",
+                    f"`{f.name}` uses a namespace reserved for fields added by extensions.",
+                    source,
+                    path,
+                    key=True,
+                    severity=Severity.ERROR if self.checker.first_party else Severity.NOTICE,
+                    hint="Choose a name without the extension prefix.",
+                )
             if (
                 f.name in RESERVED_FIELD_NAMES
                 or f.name.endswith("_ptr")
