@@ -107,14 +107,14 @@ mode free to pass.
 - Later compatibility fixtures capture a compiled manifest, baseline and
   both saved run specs from released artifacts. They exercise the old
   readers against new code and compare effective meaning and provenance.
-- The effective-record contract diff (CX-2) must detect changed
+- The effective-record contract diff must detect changed
   semantics even when source layout or database columns stay the same.
-- Dependency range work (CL-5 and CX-5) keeps per-type `schema_version`
+- Dependency range work keeps per-type `schema_version`
   and exact field-group pins. An optional provider-plugin semver range
   can cover action, role, procedure and component compatibility, with
   breaking changes checked by the upgrade probe. A deployment still
   records the exact artifact it installs.
-- Physical storage policy work (CL-1) must keep existing migration
+- Physical storage policy work must keep existing migration
   wrappers and applied history readable. Record release-owned physical
   changes in preflight and demonstrate them across both sides of an
   upgrade and supported rollback.
