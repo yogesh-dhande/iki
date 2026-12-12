@@ -10,7 +10,7 @@ from django.contrib.postgres.search import SearchVector
 from django.db import DatabaseError, connection
 from django.db.backends.utils import CursorWrapper
 from django.db.migrations.state import ProjectState
-from django.db.models import F, Index, Value
+from django.db.models import F, Index, TextField, Value
 from django.db.models.functions import Left
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict
@@ -66,7 +66,7 @@ class AppliedStep(BaseModel):
     elapsed_ms: float
 
 
-def is_legacy_index(table: str, fields: Collection[str], index: Index) -> bool:
+def is_legacy_index(table: str, text_fields: Collection[str], index: Index) -> bool:
     """Recognize only the shapes the generator historically made."""
     if not table or type(index) is not GinIndex or len(index.expressions) != 1:
         return False
@@ -86,7 +86,7 @@ def is_legacy_index(table: str, fields: Collection[str], index: Index) -> bool:
     if type(source) is not F:
         return False
     (column,) = source.deconstruct()[1]
-    return column in fields and index.name == naming.index_name(table, column, "fts")
+    return column in text_fields and index.name == naming.index_name(table, column, "fts")
 
 
 def logical_state(state: ProjectState) -> ProjectState:
@@ -96,10 +96,12 @@ def logical_state(state: ProjectState) -> ProjectState:
         if naming.plugin_of_label(app):
             indexes = model.options.get("indexes", ())
             if indexes:
+                text_fields = {
+                    name for name, field in model.fields.items() if isinstance(field, TextField)
+                }
+                table = model.options.get("db_table", "")
                 model.options["indexes"] = [
-                    index
-                    for index in indexes
-                    if not is_legacy_index(model.options.get("db_table", ""), model.fields, index)
+                    index for index in indexes if not is_legacy_index(table, text_fields, index)
                 ]
     return state
 

@@ -7,7 +7,7 @@ from typing import cast
 from django.db import connection
 from django.db.backends.ddl_references import Statement
 from django.db.backends.postgresql.schema import DatabaseSchemaEditor
-from django.db.models import Index, Model
+from django.db.models import Index, Model, TextField
 
 from iki_server.plugins.physical import is_legacy_index
 from iki_spec import naming
@@ -15,8 +15,9 @@ from iki_spec import naming
 
 def _legacy(model: type[Model], index: Index) -> bool:
     meta = model._meta
+    text_fields = {field.name for field in meta.local_fields if isinstance(field, TextField)}
     return naming.plugin_of_label(meta.app_label) is not None and is_legacy_index(
-        meta.db_table, {field.name for field in meta.local_fields}, index
+        meta.db_table, text_fields, index
     )
 
 
