@@ -46,9 +46,8 @@ def test_an_admin_turns_on_a_notification_a_plugin_adds(
 
     box.focus()
     page.keyboard.press("Space")
-    expect(page.get_by_role("status").filter(has_text=f"Turned on “{LABEL}”")).to_have_text(
-        f"Turned on “{LABEL}” in {world.project.name}."
-    )
+    said = f"Turned on “{LABEL}” in {world.project.name}."
+    expect(page.get_by_role("status").get_by_text(said, exact=True)).to_be_visible()
     expect(box).to_be_checked()
     expect(box).to_be_focused()
     assert KIND in Project.objects.get(pk=world.project.pk).enabled_extension_notifications
