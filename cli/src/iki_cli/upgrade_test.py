@@ -31,8 +31,9 @@ from urllib.parse import urlsplit, urlunsplit
 from iki_cli import plugin_loading, plugin_sources
 from iki_cli.fetch import FetchError
 from iki_codegen import build as build_apps
-from iki_spec import action_tests, naming
-from iki_spec.builtin import using_core
+from iki_spec import action_tests, naming, providers
+from iki_spec.builtin import core_plugin, using_core
+from iki_spec.contracts import field_contract
 from iki_spec.model import (
     BUILTIN_TYPES,
     Amount,
@@ -112,6 +113,7 @@ def run(
                 )
                 if earlier_plugins is None:
                     return False
+                baseline_core = core_plugin()
                 earlier = earlier_plugins[plugin.name]
                 earlier_types = {
                     **BUILTIN_TYPES,
@@ -126,6 +128,17 @@ def run(
             shutil.copytree(checkout / _CORE_APP, earlier_build / _CORE_APP.name)
         current_plugins = _built(directory, inputs, work / "build-current", err)
         if current_plugins is None:
+            return False
+        breaks = list(providers.upgrade_problems(earlier, plugin))
+        breaks.extend(
+            providers.problems(
+                {**earlier_plugins, naming.CORE: baseline_core},
+                {**current_plugins, naming.CORE: core_plugin()},
+            )
+        )
+        if breaks:
+            out.write("  FAILED  plugin release compatibility\n")
+            out.write("".join(f"          {problem}\n" for problem in breaks))
             return False
         sample_source = "earlier"
         current = _samples(directory, plugin, types, marked_only=True)
@@ -201,12 +214,6 @@ def run(
         if scratch.left:
             return False
     return True
-
-
-#: A field's attributes that change only how it's shown or found, not what it holds (ADR 0095),
-#: and the field group or capability it came from (ADRs 0313, 0314), which change nothing its
-#: records hold.
-_SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "group", "made_by"})
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
@@ -294,7 +301,7 @@ def _refinements(refines: Mapping[str, Refinement]) -> dict[str, dict[str, Any]]
         semantic = dataclasses.replace(
             refinement, label=None, description=None, fields={}, roles={}, cells={}
         )
-        fields = {key: _held(value) for key, value in refinement.fields.items()}
+        fields = {key: field_contract(value) for key, value in refinement.fields.items()}
         roles = {key: dataclasses.replace(role, label="") for key, role in refinement.roles.items()}
         cells = _refinements(refinement.cells)
         if semantic != Refinement() or fields or roles or cells:
@@ -344,20 +351,11 @@ def _field_changes(old: Mapping[str, Field], new: Mapping[str, Field]) -> list[s
     out = [f"added {n}" for n in new if n not in old]
     out += [f"removed {n}" for n in old if n not in new]
     for n in (n for n in new if n in old):
-        a, b = _held(old[n]), _held(new[n])
+        a, b = field_contract(old[n]), field_contract(new[n])
         changed = [k for k in a if a[k] != b[k]]
         if changed:
             out.append(f"changed {n}'s {', '.join(changed)}")
     return out
-
-
-def _held(f: Field) -> dict[str, Any]:
-    """What a field may hold: its attributes but those only about showing it."""
-    return {
-        k.name: _held(v) if isinstance(v := getattr(f, k.name), Field) else v
-        for k in dataclasses.fields(f)
-        if k.name not in _SHOWN
-    }
 
 
 def _migrations(directory: Path) -> dict[str, bytes]:
