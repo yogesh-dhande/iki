@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/liquid_handling
 version: 0.1.4
-title: Liquid handling
+label: Liquid handling
 description: >-
   Plates and the transfers between them, downloaded as a Tecan worklist that Freedom
   EVOware or FluentControl runs: one transfer or a whole cherry-pick at once.

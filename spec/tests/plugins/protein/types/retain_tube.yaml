@@ -8,7 +8,7 @@ description: A sample kept in reserve, with its tube scanned before a draw or a 
 hrid: { prefix: RTB }
 storage:
   barcode: barcode
-  label: "{{ barcode }}"
+  label_template: "[[ barcode ]]"
   confirm: [draw, move]
 # Withdrawn from use (ADR 0321): an analyst or QA puts a retain on hold, saying why. QA's
 # hold, such as one after a deviation, is lifted by QA alone; an analyst's by either.

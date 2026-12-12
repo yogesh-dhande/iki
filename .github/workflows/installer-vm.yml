@@ -26,8 +26,13 @@ jobs:
         # personal: one person's, on this machine only, with the sample data.
         # external-17 and external-18: on an institution's PostgreSQL of each supported
         # major, its points, restore tests, and upgrades that pass and that roll back.
-        scenario: [server, personal, external-17, external-18]
+        # move: a personal Iki's work moved to a lab's (ADR 0380), on two guests.
+        scenario: [server, personal, external-17, external-18, move]
         arch: [amd64, arm64]
+        exclude:
+          # Two machines: the ARM64 runner installs on itself, so it has one.
+          - scenario: move
+            arch: arm64
         include:
           - arch: amd64
             runner: ubuntu-24.04

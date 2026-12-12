@@ -244,6 +244,10 @@ export const REFRESHES = {
   "POST /api/v1/imports/{import_id}/parts": NOTHING,
   "POST /api/v1/imports/{import_id}/complete": () => [[IMPORTS]],
   "POST /api/v1/imports/{import_id}/apply": () => [[IMPORTS]],
+  // Not the plan's pages: the page shows the import planning again, from the answer, and
+  // reads the new plan's pages once it's planned (reading the old ones is a stale_plan).
+  "PUT /api/v1/imports/{import_id}/people-mapping": () => [[IMPORTS, "project"]],
+  "DELETE /api/v1/imports/{import_id}/people-mapping": () => [[IMPORTS, "project"]],
   "DELETE /api/v1/imports/{import_id}": () => [[IMPORTS]],
   "POST /api/v1/projects/{project_id}/spreadsheet-imports": NOTHING,
   "PATCH /api/v1/spreadsheet-imports/{import_id}": ({ import_id }) => [[SPREADSHEETS, import_id]],

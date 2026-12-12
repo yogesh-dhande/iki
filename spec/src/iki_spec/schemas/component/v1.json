@@ -192,7 +192,7 @@
       ]
     },
     "search": {
-      "description": "The entities of the component's `entities` type that fill the slot, as the search API takes them: on a tab, those its conditions find (a box's tubes: `{ field: box, op: eq, value: \"{{ entity }}\" }`); on a project's page, those in the project; on a person's home, those in every project they read, which it must narrow to them with `{{ me }}`. A condition's value can be `{{ entity }}`, the entity whose page it is (on a tab), or `{{ me }}`, the person viewing it.",
+      "description": "The entities of the component's type that fill the slot. Use structured `where` conditions. `value_from: entity` names the entity on its tab, `value_from: me` names the viewer, and `value_from: now` uses the search time for a date or time. A person-home section must narrow its results to the viewer.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -216,7 +216,7 @@
       "type": "object",
       "oneOf": [
         {
-          "required": ["field", "op", "value"],
+          "required": ["field", "op"],
           "additionalProperties": false,
           "properties": {
             "field": {
@@ -244,7 +244,28 @@
               ]
             },
             "value": {
-              "description": "What to compare with, as the field takes it, or `{{ entity }}` or `{{ me }}`."
+              "description": "The literal comparison value. Legacy context tokens are still accepted.",
+              "x-iki-preferred-key": "value_from"
+            },
+            "value_from": {
+              "description": "The comparison value comes from the clock (`now`), viewer (`me`), or record on this tab (`entity`). The viewer and record are available only in component searches.",
+              "enum": ["now", "me", "entity"],
+              "x-iki-since": "0.1",
+              "x-iki-source-alias": "value"
+            }
+          },
+          "anyOf": [{ "required": ["value"] }, { "required": ["value_from"] }],
+          "not": { "required": ["value", "value_from"] },
+          "if": {
+            "required": ["value_from"]
+          },
+          "then": {
+            "properties": {
+              "op": {
+                "not": {
+                  "enum": ["in", "is_set"]
+                }
+              }
             }
           }
         },

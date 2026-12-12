@@ -140,8 +140,8 @@ ERROR_SCHEMA: dict[str, Any] = {
         },
         "hold": {
             "type": "boolean",
-            "description": "The rule holds the record for review rather than refusing it: "
-            "saving with a `hold_reason` keeps it.",
+            "description": "The rule asks for review rather than refusing the save: saving "
+            "with a `hold_reason` keeps it, and the record needs review.",
         },
         "kind": {
             "type": "string",

@@ -23,6 +23,7 @@ from browser_performance import (
     Measured,
     Seeded,
     Watched,
+    calibrate_notebook_cpu,
     median_of,
     over_budget,
     seeded,
@@ -155,15 +156,16 @@ def test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu(
 ) -> None:
     chromium = launch(engines, "chromium")
     try:
-        (measured,) = run(chromium, seed, edit_notebook, warm=True, cpu_rate=4)
+        calibration = calibrate_notebook_cpu(chromium)
+        (measured,) = run(chromium, seed, edit_notebook, warm=True, cpu_rate=calibration.rate)
     finally:
         chromium.close()
     report(
-        "Longest task while editing a notebook (Chromium, 4× CPU slowdown)",
+        f"Longest task while editing a notebook (Chromium)\n{calibration}",
         {name: f"{duration:5.0f} ms" for name, (duration, _) in measured.long_tasks.items()},
     )
     problems = long_task_problems(measured)
-    assert not problems, "\n".join(problems)
+    assert not problems, "\n".join([str(calibration), *problems])
 
 
 @pytest.mark.performance

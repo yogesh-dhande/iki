@@ -16,4 +16,4 @@ fields:
   title: { type: string, required: true, max_length: 200 }
   core_notes: { type: text }
 display:
-  title: "{{ title }}"
+  title_template: "[[ title ]]"

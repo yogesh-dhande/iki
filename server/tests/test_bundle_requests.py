@@ -18,7 +18,8 @@ import pytest
 from api_client import Api
 from django.db import transaction
 from org_world import World
-from test_bundle_imports import _UndoError, applied, upload, world
+from test_bundle_imports import _UndoError, applied, same_people, upload, world
+from test_signatures import provider
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
@@ -42,6 +43,13 @@ from iki_server.storage import receipts
 from iki_server.storage.models import ObservationEvent, Receipt, ReceiptLine
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 ASK = "acme/protein.AssayRequest"
@@ -94,13 +102,19 @@ def plasma_sent_to_the_core(
     with contextlib.suppress(_UndoError), transaction.atomic():
         lab_admin = admin
         if extra:
-            lab_admin = User.objects.create_user("rosa.lindqvist@lab-a.example", "Rosa Lindqvist")
+            lab_admin = User.objects.create_user(
+                "rosa.lindqvist@lab-a.example", "Rosa Lindqvist", email_verified_by=provider()
+            )
             joined(lab, lab_admin, ProjectRole.ADMIN)
         core = Project.objects.create(team=world.team, name=CORE, description="LC-MS bioanalysis")
         joined(core, admin, ProjectRole.ADMIN)
-        ines = User.objects.create_user("ines.ortega@bioanalytics.example", "Ines Ortega")
+        ines = User.objects.create_user(
+            "ines.ortega@bioanalytics.example", "Ines Ortega", email_verified_by=provider()
+        )
         joined(core, ines, ProjectRole.EDITOR, ANALYST)
-        dev = User.objects.create_user("dev.patel@bioanalytics.example", "Dev Patel")
+        dev = User.objects.create_user(
+            "dev.patel@bioanalytics.example", "Dev Patel", email_verified_by=provider()
+        )
         joined(core, dev, ProjectRole.EDITOR, REVIEWER, QA)
         requests.set_intake(core, types=[ASK], from_registry=False, sources=[lab], by=admin)
         made(

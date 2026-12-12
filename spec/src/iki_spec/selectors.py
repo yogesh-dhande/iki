@@ -13,8 +13,8 @@ rest against the type:
   project's record (``event-in-registry``);
 - ``field``, ``to`` and ``from`` narrow ``changed`` only, and ``to`` and ``from`` take one
   field (``event-field``), whose values they are (``event-values``, ``unknown-state``);
-- ``where`` compiles: its fields compared with values of their kind, or ``{{ now }}`` for a
-  date or a time (``event-where``, ``unknown-operator``, ``search-too-big``);
+- ``where`` compiles: its fields compared with values of their kind, or ``value_from: now``
+  for a date or a time (``event-where``, ``unknown-operator``, ``search-too-big``);
 - ``received`` and ``released`` are a request type's (``event-not-a-request``), and
   ``registered`` a type's with an identity (``event-no-identity``).
 """
@@ -356,10 +356,10 @@ def _value_problem(f: Field, value: Any, noun: str) -> str | None:  # noqa: ANN4
         if now_of(value) and f.type in ("date", "datetime"):
             return None
         return (
-            "is compared with `{{ now }}`, when the event happens, only if it's a date or a time."
+            "can use `value_from: now` only if it's a date or a time."
             if now_of(value)
-            else f"can't be compared with `{value}`: a value, or `{{{{ now }}}}` for a date "
-            f"or a time, is all a {noun}'s condition takes."
+            else f"can't be compared with `{value}`. A {noun}'s condition takes a literal "
+            "value, or `value_from: now` for a date or time."
         )
     if f.type == "state":
         if value not in f.live_states:

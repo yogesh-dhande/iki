@@ -16,7 +16,7 @@ referred_by:
   release_cases:
     type: ReleaseCase
     field: lot
-    where: record.superseded != true
+    where_cel: record.superseded != true
     description: Its current release cases, one cycle of each specification it's tested against.
   records:
     type: ReleaseCertificate

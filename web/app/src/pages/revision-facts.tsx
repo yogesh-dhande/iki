@@ -20,18 +20,18 @@ function submittedText(value: unknown): string {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-/** Failing observations from this revision (ADR 0127) and the hold review. */
+/** Failing observations from this revision (ADR 0127) and their rule review. */
 function HoldsOpened({ revision }: { revision: Revision }) {
   const holds = revision.holds ?? [];
   if (!holds.length) return null;
   return (
-    <ul className="row-holds" aria-label={`Holds at revision ${String(revision.number)}`}>
+    <ul className="row-holds" aria-label={`Rule reviews at revision ${String(revision.number)}`}>
       {holds.map((h) => (
         <li key={h.occurrence_id}>
-          Held for review: {h.label}. {h.message}{" "}
+          Rule review: {h.label}. {h.message}{" "}
           {h.held_by
             ? `Saved anyway by ${personName(h.held_by)}`
-            : "Held by Iki’s check of its plugins’ rules"}
+            : "Found by Iki’s check of its plugins’ rules"}
           {h.agent ? `, through ${h.agent}` : ""}: “{h.reason}”
           {h.entry_revision == null ? "" : ` Registry entry revision ${String(h.entry_revision)}.`}{" "}
           {h.reviewer && h.reviewed_at ? (
@@ -40,7 +40,7 @@ function HoldsOpened({ revision }: { revision: Revision }) {
               {h.review_reason}”
             </>
           ) : (
-            "Still held, for review."
+            "Not reviewed yet."
           )}
         </li>
       ))}

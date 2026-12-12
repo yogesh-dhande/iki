@@ -15,10 +15,10 @@ import pytest
 from org_world import World
 from playwright.sync_api import expect
 from test_browser import (  # noqa: F401 - fixtures
-    PAGE_ERRORS,
     _orm_beside_playwright,
     _stored_file,
     assert_clean,
+    assert_no_page_errors,
     browser,
     browser_name,
     open_as,
@@ -54,8 +54,7 @@ def clean(page: Any) -> None:
 
 def no_errors(page: Any) -> None:
     """No CSP violations or errors since the page opened."""
-    assert page.evaluate("window.__cspViolations") == [], page.url
-    assert PAGE_ERRORS[page] == [], page.url
+    assert_no_page_errors(page)
 
 
 def links_issued(file: Any) -> int:

@@ -29,6 +29,7 @@ AUTHORED = (
     "unit",
     "settings",
     "action-test",
+    "record-test",
 )
 #: A field's options, wherever a field is declared: a type's, a row's, a setting's.
 FIELD_DEFS = ("typed", "state", "row", "cell")

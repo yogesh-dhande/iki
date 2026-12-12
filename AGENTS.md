@@ -56,3 +56,6 @@ run in CI.
 6. **Count every cost.** A run's cost report includes every resource the
    run created, including ones made by restores or clones that no apply
    adopted. A ledger must never under-report.
+7. **Run GCP first.** When a change needs live runs on both clouds, run
+   GCP first, fix what it finds locally, then run AWS. GCP has the larger
+   test budget, so faults the clouds share cost less to find there.

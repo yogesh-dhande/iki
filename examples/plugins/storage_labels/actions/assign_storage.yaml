@@ -8,7 +8,7 @@ name: assign_storage
 label: Assign default storage
 description: Records where a sample is stored as the deployment's default, if nobody said.
 inputs:
-  sample: { type: Sample, schema_version: ">=1" }
+  sample: { type: Sample, schema_version: ">=1", reads: [storage] }
 effects:
   updates: { sample: { fields: [storage] } }
 runs_on: { tier: container, environment: tools }

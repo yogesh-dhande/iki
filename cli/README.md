@@ -190,14 +190,42 @@ Built build/plugins/iki_plugin_iki__dna
 Built build/plugins/iki_plugin_iki__protein
 ```
 
+## `iki plugin stubs`
+
+Generate action-specific Python type hints for the projected input record
+values, parameters, and plugin settings.
+
+```sh
+iki plugin stubs assign_storage . --output scripts/assign_storage_types.pyi
+```
+
+The second argument is the plugin directory, which defaults to the current
+directory. Omit `--output` to write the module to standard output. Use
+`--with DIRECTORY` or `--lock FILE` for dependencies as with
+`iki plugin validate`. Regenerate the stub after changing the action or
+the declarations it uses. See [typed Python actions](../spec/README.md#typed-python-actions)
+for how to use the module with `iki_action`.
+
 ## `iki plugin test`
 
-Runs the plugin's action tests: each `kind: ActionTest` fixture in its
-`tests/` directory ([ADR 0093](../docs/adr/0093-plugin-action-tests-run-fixtures-through-the-worker.md),
-and the [spec](../spec/README.md#action-tests)). For each, it makes the
+Runs a plugin's action and record tests from its `tests/` directory. Each
+`kind: ActionTest` fixture tests an action's proposed writes. See
+[ADR 0093](../docs/adr/0093-plugin-action-tests-run-fixtures-through-the-worker.md)
+and the [action test spec](../spec/README.md#action-tests). For each, Iki makes the
 run input the server would, runs the action with `iki-worker run --local`,
 and checks what it writes: against `run-output/v1`, against what the action
 declares it changes, and against the test's `expect`.
+
+A [`RecordTest`](../spec/README.md#record-tests) checks the records actually
+saved, the rules or guards that refuse a change, review permissions and
+signatures, and whom a declared notification tells. Give the server tools
+Python 3.14 or newer and a PostgreSQL user with `CREATEDB`. Iki builds and
+migrates a scratch database, runs the selected scenarios, then drops it.
+Record tests work without a worker.
+
+```sh
+iki plugin test . --lock path/to/plugins.lock.yaml --database "$TEST_DATABASE_URL"
+```
 
 For a [calculation](../spec/README.md#calculations), an action that `keeps` a
 record, it then runs each test again with each field the calculation doesn't
@@ -226,16 +254,16 @@ The commands run on this machine, so install what their environments need
 first. It exits 1 if any test fails, or if a fixture doesn't match the
 plugin, in which case nothing runs.
 
-| Option               | What it's for                                                        |
-| -------------------- | -------------------------------------------------------------------- |
-| `--with DIR`         | A plugin this one depends on, directly or not. Repeat for each.      |
-| `--lock FILE`        | Resolve the current build's dependencies from a deployment lockfile. |
-| `-k TEXT`            | Run only the tests whose name contains this.                         |
-| `--worker PATH`      | The `iki-worker` binary. `$IKI_WORKER`, or `iki-worker` on the PATH. |
-| `--upgrade-from REF` | Also test the upgrade from the plugin at this git commit (below).    |
-| `--from-lock FILE`   | Resolve the earlier build's dependencies from a baseline lockfile.   |
-| `--database URL`     | The PostgreSQL server for it. `$IKI_TEST_DATABASE_URL` unless given. |
-| `--no-rollback`      | Don't roll the upgrade back: for one meant to be one-way.            |
+| Option               | What it's for                                                                   |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `--with DIR`         | A plugin this one depends on, directly or not. Repeat for each.                 |
+| `--lock FILE`        | Resolve the current build's dependencies from a deployment lockfile.            |
+| `-k TEXT`            | Run only the tests whose name contains this.                                    |
+| `--worker PATH`      | The `iki-worker` binary. `$IKI_WORKER`, or `iki-worker` on the PATH.            |
+| `--upgrade-from REF` | Also test the upgrade from the plugin at this git commit (below).               |
+| `--from-lock FILE`   | Resolve the earlier build's dependencies from a baseline lockfile.              |
+| `--database URL`     | PostgreSQL for record tests and upgrades. Defaults to `$IKI_TEST_DATABASE_URL`. |
+| `--no-rollback`      | Don't roll the upgrade back: for one meant to be one-way.                       |
 
 With `--upgrade-from`, it also tests the plugin's upgrade from an earlier
 commit, such as a pull request's base
@@ -317,10 +345,11 @@ Upgrading iki/protein from 3f2a1c9b7e0d (0.7.0) to 0.8.0 on the scratch database
 iki plugin test . --lock path/to/plugins.lock.yaml
 ```
 
-`validate`, `makemigrations`, and `test` take the deployment's `PluginLock`
+`validate`, `makemigrations`, `stubs`, and `test` take the deployment's `PluginLock`
 with `--lock`. The directory argument supplies the plugin you are editing.
 The command follows all of its declared dependencies and, for `test`,
-the plugins named by fixture input types. The deployment fetcher uses the
+the plugins named by fixture types, review procedures and lab roles. The
+deployment fetcher uses the
 same verified commit, cache and mirror rules as `iki deploy build`. Give
 credentials to Git's credential helper for private repositories. Use
 `--cache DIRECTORY` and repeat `--mirror URL` as for a deployment build.

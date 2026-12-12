@@ -47,7 +47,7 @@ EARLIER = [
     "Before",
     "After",
     "Signatures",
-    "Holds",
+    "Rule reviews",
 ]
 
 

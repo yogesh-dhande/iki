@@ -85,9 +85,16 @@ def entry_line(path: Path) -> dict[str, Any]:
 
 
 def trail(entry: Entity) -> list[tuple[int, str, str, str, str]]:
-    """Each revision of the entry: its number, kind, author's email, reason and time."""
+    """Each revision of the entry: its number, kind, author's email (where they're from, for a
+    placeholder), reason and time."""
     return [
-        (r.number, r.kind, r.user.email if r.user else "", r.reason, r.created_at.isoformat())
+        (
+            r.number,
+            r.kind,
+            r.user.imported_identity.get("email", r.user.email) if r.user else "",
+            r.reason,
+            r.created_at.isoformat(),
+        )
         for r in Revision.objects.filter(entity=entry).select_related("user").order_by("number")
     ]
 
@@ -141,7 +148,7 @@ def test_an_entry_arrives_with_its_history(world: World, tmp_path: Path) -> None
         (1, "created", "priya.shah@lab-a.example", REGISTERED, times[0]),
         (2, "curated", "tomas.berg@lab-a.example", CORRECTED, times[1]),
     ]
-    chemist = User.objects.get(email="priya.shah@lab-a.example")
+    chemist = User.objects.get(imported_identity__email="priya.shah@lab-a.example")
     assert chemist.is_placeholder and entry.created_by_id == chemist.pk
     first, second = Revision.objects.filter(entity=entry).order_by("number")
     assert (first.project_id, second.project_id) == (world.project.pk, None)
