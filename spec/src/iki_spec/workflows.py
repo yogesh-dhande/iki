@@ -36,8 +36,6 @@ if TYPE_CHECKING:
 
 __all__ = ["Source", "check", "literal", "read_workflow", "source_of"]
 
-_IGNORED_WORKFLOW_INPUT_KEYS = ("derived_from", "from_project", "include", "reads")
-
 
 def read_workflow(plugin: str, body: dict[str, Any], document: Document) -> Workflow:
     name = body["name"]
@@ -158,20 +156,21 @@ class _Rules:
         return child == parent or effective.is_a(self.s.types, child, parent)
 
     def workflow(self, workflow: Workflow, source: Document) -> None:
+        supported = schemas.load("workflow")["$defs"]["workflowInput"]["properties"]
         for name, put in workflow.inputs.items():
             path: Path = ("inputs", name)
             self.actions.input(put, source, path)
-            for key in _IGNORED_WORKFLOW_INPUT_KEYS:
-                if key in source.data["inputs"][name]:
-                    self.add(
-                        "workflow-input-ignored",
-                        f"`{key}` has no effect on a workflow input.",
-                        source,
-                        (*path, key),
-                        key=True,
-                        severity=Severity.NOTICE,
-                        hint=f"Remove `{key}` here. Set it on an action input where needed.",
-                    )
+            # On schema-valid inputs, only the legacy keys fall outside properties.
+            for key in source.data["inputs"][name].keys() - supported.keys():
+                self.add(
+                    "workflow-input-ignored",
+                    f"`{key}` has no effect on a workflow input.",
+                    source,
+                    (*path, key),
+                    key=True,
+                    severity=Severity.NOTICE,
+                    hint=f"Remove `{key}` here. Set it on an action input where needed.",
+                )
         for name, param in workflow.params.items():
             path = ("params", name)
             if name in workflow.inputs:

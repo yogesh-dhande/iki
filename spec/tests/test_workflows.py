@@ -328,6 +328,13 @@ def test_workflow_input_schema_still_checks_values_and_unknown_keys(
     assert codes(result) == ["schema"]
 
 
+def test_a_legacy_workflow_input_key_is_accepted_alongside_a_typo(tmp_path: Path) -> None:
+    head = HEAD + "  other: { type: Assay, reads: [score], typo: true }\n"
+    result = make(tmp_path, flow("s: { action: split, inputs: { assay: $inputs.assay } }", head))
+    assert only(result, "schema") == "`typo` isn't allowed here in `inputs.other`."
+    assert result.errors[0].path == ("inputs", "other", "typo")
+
+
 @pytest.mark.parametrize("ref", ["steps.m.created", "$steps.m.created.acme/lab/extra.Readout"])
 def test_a_reference_has_one_of_three_forms(tmp_path: Path, ref: str) -> None:
     result = make(tmp_path, flow(f"t: {{ action: total, inputs: {{ readout: {ref} }} }}"))
