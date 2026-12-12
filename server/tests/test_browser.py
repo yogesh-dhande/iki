@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from browser_evidence import DISPOSABLE_BROWSER
@@ -250,6 +251,12 @@ VISITED: dict[Page, list[str]] = {}
 #: access control checks." as its message.
 _REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to access control checks\.")
 
+# Firefox reports NS_BINDING_ABORTED (0x804B0002) as a console error for a font load.
+_FIREFOX_FONT_ABORT = re.compile(
+    r'\[JavaScript Error: "downloadable font: download failed \([^\n]*\): '
+    r'status=2152398850 source: (?P<url>\S+)"\]'
+)
+
 
 def _said(error: Any) -> str:
     """A WebKit page error's first line, as WebKit said it."""
@@ -272,6 +279,7 @@ def watch(page: Page) -> Page:
     #: Whether the page has begun to leave its document: from its next document's request
     #: until it's on it.
     leaving: list[str] = []
+    fonts_at_navigation: set[str] = set()
 
     def bare(url: str) -> str:
         return urllib.parse.urldefrag(url).url
@@ -280,8 +288,12 @@ def watch(page: Page) -> Page:
         return bool(request.is_navigation_request() and request.frame == page.main_frame)
 
     def sent(request: Any) -> None:
+        nonlocal fonts_at_navigation
         waiting[request] = (time.monotonic(), f"{request.method} {request.url}")
         if leaves_for(request):
+            # Keep the old document's font URLs through redirects and requestfailed events.
+            if request.redirected_from is None:
+                fonts_at_navigation = {r.url for r in waiting if r.resource_type == "font"}
             leaving[:] = [bare(request.url)]
 
     def done(request: Any) -> None:
@@ -311,8 +323,15 @@ def watch(page: Page) -> Page:
     page.on("pageerror", thrown)
 
     def logged(message: Any) -> None:
-        if message.type == "error":
-            errors.append(message.text)
+        if message.type != "error":
+            return
+        if (
+            leaving
+            and (abort := _FIREFOX_FONT_ABORT.fullmatch(message.text))
+            and abort["url"] in fonts_at_navigation
+        ):
+            return
+        errors.append(message.text)
 
     page.on("console", logged)
     page.on("request", sent)
@@ -5798,6 +5817,50 @@ def test_webkits_refusals_are_read_from_how_playwright_splits_them() -> None:
     )
     assert refused(Split(stream, "")) == "http://127.0.0.1:8/api/v1/events"
     assert refused(Split("TypeError: Load failed", "")) is None
+
+
+def test_firefox_font_abort_is_ignored_only_for_a_font_the_page_was_loading() -> None:
+    page = Mock(spec=Page)
+    watched = watch(cast("Page", page))
+    events = dict(call.args for call in page.on.call_args_list)
+    font = Mock(
+        spec=Request,
+        url="https://iki.test/static/inter.woff2",
+        method="GET",
+        resource_type="font",
+        failure="NS_BINDING_ABORTED",
+    )
+    font.is_navigation_request.return_value = False
+    navigation = Mock(
+        spec=Request,
+        url="https://iki.test/setup/organization/",
+        method="POST",
+        frame=page.main_frame,
+        resource_type="document",
+        redirected_from=None,
+    )
+    navigation.is_navigation_request.return_value = True
+    abort = (
+        '[JavaScript Error: "downloadable font: download failed (font-family: "Inter Variable" '
+        "style:normal weight:100..900 width:100 src index:0): "
+        f'status=2152398850 source: {font.url}"]'
+    )
+    missing = abort.replace("2152398850", "2152398851")
+    other_font = abort.replace("inter.woff2", "another.woff2")
+
+    events["console"](Mock(type="error", text=abort))
+    events["request"](font)
+    events["request"](navigation)
+    events["requestfailed"](font)
+    events["console"](Mock(type="error", text=abort))
+    events["console"](Mock(type="error", text=missing))
+    events["console"](Mock(type="error", text=other_font))
+    page.main_frame.url = navigation.url
+    events["framenavigated"](page.main_frame)
+    events["console"](Mock(type="error", text=abort))
+
+    assert PAGE_ERRORS[watched] == [abort, missing, other_font, abort]
+    assert FAILED_REQUESTS[watched] == [f"GET {font.url}: NS_BINDING_ABORTED"]
 
 
 def test_a_name_axe_and_a_locator_both_work_out_leaves_the_page_running(open_as: Any) -> None:

@@ -2431,13 +2431,14 @@ def test_an_upgrade_uses_each_sides_dependency_versions(
     provider = (repo.parent if external else repo) / "provider"
     (provider / "types").mkdir(parents=True)
     provider_yaml = provider / "plugin.yaml"
-    provider_yaml.write_text(LAB.replace("acme/lab", "acme/provider"))
+    original = LAB.replace("acme/lab", "acme/provider") + LAB_ROLES
+    provider_yaml.write_text(original)
     material = provider / "types/material.yaml"
     material.write_text(
         "apiVersion: iki/v1\nkind: EntityType\nname: Material\nschema_version: 1\n"
         "hrid: { prefix: MAT }\nfields:\n  code: { type: string, required: true }\n"
     )
-    dependency = 'dependencies: { acme/provider: { types: { Material: "==1" } } }\n'
+    dependency = 'dependencies: { acme/provider: { version: ">=1", types: { Material: "==1" } } }\n'
     (lab / "plugin.yaml").write_text(LAB + dependency)
     (lab / "types/sample.yaml").write_text(
         SAMPLE + "  material: { type: ref, to: acme/provider.Material }\n"
@@ -2478,6 +2479,13 @@ def test_an_upgrade_uses_each_sides_dependency_versions(
         shutil.copytree(provider, deployed)
         older = ["--from-lock", str(lock("baseline.lock.yaml", deployed))]
     args = ["--lock", str(candidate), "--allow-local", "-k", "none"]
+    if external:
+        provider_yaml.write_text(LAB.replace("acme/lab", "acme/provider").replace("1.0.0", "2.0.0"))
+        refused = upgrade(lab, _postgres_url, *args, *older)
+        assert refused.returncode == 1
+        assert "removed role acme/provider.qa" in refused.stdout
+        assert "Cap the range with `<2`" in refused.stdout
+        provider_yaml.write_text(original)
     changed = material.read_text() + "  notes: { type: text }\n"
     if not external:
         material.write_text(changed)
@@ -2993,3 +3001,17 @@ def test_an_upgrade_needs_a_commit_and_a_database(versioned: Path, _postgres_url
     assert result.returncode == 0, result.stdout + result.stderr
     assert "acme/lab wasn't at main (" in result.stdout
     assert "it was `lab`, from before plugins had namespaces (ADR 0113)" in result.stdout
+
+
+def test_upgrade_refuses_a_breaking_action_without_any_migration(
+    versioned: Path, _postgres_url: str
+) -> None:
+    (versioned / "plugin.yaml").write_text(LAB.replace("1.0.0", "1.1.0"))
+    (versioned / "actions/weigh.yaml").write_text(
+        WEIGH + "params:\n  scale: { type: int, required: true }\n"
+    )
+    (versioned / "tests/weighed.yaml").write_text(WEIGHED + "params: { scale: 1 }\n")
+    result = upgrade(versioned, _postgres_url, "-k", "none")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "action acme/lab.weigh added required parameter scale" in result.stdout
+    assert "release 2.0.0" in result.stdout

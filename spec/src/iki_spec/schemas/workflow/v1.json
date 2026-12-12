@@ -31,14 +31,14 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
     },
     "inputs": {
-      "description": "The entities it starts from, by name, as an action's inputs.",
+      "description": "The entities chosen when the workflow starts, by input name.",
       "type": "object",
       "maxProperties": 20,
       "propertyNames": {
         "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
       },
       "additionalProperties": {
-        "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input"
+        "$ref": "#/$defs/workflowInput"
       }
     },
     "params": {
@@ -67,6 +67,51 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "workflowInput": {
+      "description": "The type and number of entities to choose for a workflow input.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "description": "The type of entity to choose. Its subtypes are accepted too.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+        },
+        "schema_version": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/schema_version"
+        },
+        "cardinality": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/cardinality"
+        },
+        "max": {
+          "description": "With `many`: the most entities the workflow takes.",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100000
+        },
+        "optional": {
+          "description": "The workflow can start without a selection for this input.",
+          "type": "boolean"
+        },
+        "label": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label" },
+        "description": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description" }
+      },
+      "$comment": "The patterns preserve accepted v1 spellings for options only actions use (ADR 0383). Iki ignores them on workflow inputs.",
+      "patternProperties": {
+        "^derived_from$": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/derived_from"
+        },
+        "^from_project$": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/from_project"
+        },
+        "^include$": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/include"
+        },
+        "^reads$": {
+          "$ref": "https://ikisci.org/schemas/action/v1#/$defs/input/properties/reads"
+        }
+      },
+      "additionalProperties": false
+    },
     "entityRef": {
       "description": "Where a step's input comes from: the workflow's input (`$inputs.<name>`), what a step was given, once it has run (`$steps.<id>.inputs.<name>`), or the entities of a type a step created (`$steps.<id>.created.<Type>`).",
       "type": "string",

@@ -32,8 +32,10 @@ from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.plugins import baseline, deploy, physical, sync
 from iki_server.plugins import upgrade_preflight as upgrade
 from iki_server.plugins.deploy import Report as DeployReport
+from iki_server.plugins.models import PluginBaseline
 from iki_spec import conditions, migration_api
 from iki_spec.migration_api import Anchor
+from iki_spec.model import plugin_to_dict
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -467,3 +469,49 @@ def test_framework_version_refusal_still_reports_the_major(
     report = upgrade.assess(proposal, TARGET)
     assert report.verdict == "refused"
     assert report.postgres_major == 14
+
+
+@pytest.mark.parametrize(
+    ("version", "remove_roles", "requirement", "refusal"),
+    [
+        ("3.1.0", False, ">=3,<4", None),
+        ("3.1.0", True, ">=3,<4", "release 4.0.0"),
+        ("4.0.0", False, ">=3,<4", "acme/prediction requires acme/protein >=3,<4"),
+        ("4.0.0", True, ">=3", "Cap the range with `<4`"),
+    ],
+)
+def test_preflight_checks_only_the_provider_changed(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    remove_roles: bool,
+    requirement: str,
+    refusal: str | None,
+) -> None:
+    deployed = registry.plugins()
+    provider = deployed["acme/protein"]
+    consumer = replace(
+        deployed["acme/prediction"], dependency_versions={provider.name: requirement}
+    )
+    before = {**deployed, consumer.name: consumer}
+    PluginBaseline.objects.filter(pk=1).update(
+        manifests={name: plugin_to_dict(plugin) for name, plugin in before.items()}
+    )
+    candidate = replace(provider, version=version, roles={} if remove_roles else provider.roles)
+    monkeypatch.setattr(registry, "plugins", lambda: {**before, provider.name: candidate})
+
+    report = upgrade.assess(proposal, TARGET)
+    if refusal is None:
+        assert report.verdict == "approved", report
+        assert report.approval
+        return
+    assert report.verdict == "refused", report
+    assert not report.approval
+    (reason,) = report.reasons
+    assert reason.code == "plugin_dependency_incompatible"
+    assert refusal in reason.message
+    if remove_roles:
+        assert "removed role acme/protein.qa" in reason.message
+    with pytest.raises(deploy.DependencyCompatibilityError) as exc:
+        deploy.migrate_deployment()
+    assert refusal in str(exc.value)

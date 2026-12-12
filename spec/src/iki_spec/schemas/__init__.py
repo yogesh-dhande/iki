@@ -311,6 +311,18 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
             hint=_type_hint(expected, error.instance),
         )
         return
+    if (
+        validator == "pattern"
+        and len(path) == 3
+        and path[0] == "dependencies"
+        and path[2] == "version"
+    ):
+        yield SchemaIssue(
+            path,
+            f"`{where}` must compare stable plugin releases.",
+            hint='Use comma-separated comparisons, such as `version: ">=1.2,<2"`.',
+        )
+        return
     if validator == "pattern":
         yield SchemaIssue(path, _bad_value(where, error.instance, str(error.validator_value)))
         return
@@ -418,9 +430,14 @@ def _branches(schema: dict[str, Any], instance: Any) -> tuple[dict[str, Any], li
 
 
 def _unexpected(error: ValidationError) -> list[str]:
-    if isinstance(error.instance, dict):
+    if isinstance(error.instance, dict) and isinstance(error.schema, dict):
         allowed = _allowed_keys(error.schema)
-        extra = [k for k in error.instance if k not in allowed]
+        patterns = error.schema.get("patternProperties", {})
+        extra = [
+            key
+            for key in error.instance
+            if key not in allowed and not any(re.search(pattern, key) for pattern in patterns)
+        ]
         if extra:
             return extra
     return [error.message]  # pragma: no cover (always a mapping here)

@@ -93,7 +93,7 @@ from iki_server.plugins.operations import (
 )
 from iki_server.plugins.physical_history import release_owns_word_indexes
 from iki_server.plugins.preflight_types import Report as PreflightReport
-from iki_spec import migration_api, naming, releases
+from iki_spec import migration_api, naming, providers, releases
 from iki_spec.effective import identity_signature
 from iki_spec.model import Plugin
 
@@ -129,6 +129,10 @@ KEPT_NOTHING = (
 
 class DeployError(Exception):
     """The database can't be migrated to this build; the message says why and what to do."""
+
+
+class DependencyCompatibilityError(DeployError):
+    """A provider cannot satisfy the proposed consumers' contracts."""
 
 
 @dataclass
@@ -289,6 +293,7 @@ def deployment_plan() -> tuple[
 def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
     """Check the candidate against the database before the deploy makes its first change."""
     if not any(_could_be_plugin(app) for app, _ in applied):
+        _check_providers({}, registry.plugins())
         return  # Fresh installation. Its sync will record the first baseline.
     with preflight.read_snapshot():
         reports = plugin_reports(applied)
@@ -323,6 +328,7 @@ def plugin_reports(
     ):
         raise DeployError("\n".join(rehashed))
     proposed = registry.plugins()
+    _check_providers(current, proposed)
     if shadowed := list(integrity.shadowed_history(current, proposed)):
         raise DeployError("\n".join(shadowed))
     from iki_server.runs.services import plugin_sha
@@ -332,6 +338,11 @@ def plugin_reports(
         preflight.compare(current, proposed, revision, proposed[name], commit=plugin_sha(name))
         for name in sorted(proposed)
     ]
+
+
+def _check_providers(current: Mapping[str, Plugin], proposed: Mapping[str, Plugin]) -> None:
+    if problems := list(providers.problems(current, proposed)):
+        raise DependencyCompatibilityError("\n".join(problems))
 
 
 def moved_prefixes(deployed: Mapping[str, Plugin]) -> list[str]:
