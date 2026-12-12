@@ -55,7 +55,7 @@ directories and `node_modules/`.
 apiVersion: iki/v1
 kind: Plugin
 name: acme/proteins # namespace/name; types are acme/proteins.Name, tables acme__proteins_name
-version: 3.0.0 # semantic version, for people (deployments pin the git commit)
+version: 3.0.0 # semantic version other plugins can require (deployments pin the git commit)
 iki: ">=0.1,<0.3" # required: the Iki releases it works with; others refuse it
 title: Proteins
 license: Apache-2.0
@@ -70,6 +70,35 @@ dependencies:
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
+
+### Plugin dependency versions
+
+If your plugin uses actions, lab roles, review procedures or components
+from another plugin, declare the provider releases you have tested in
+`plugin.yaml`. For example, a workflow using an action from `acme/tools`
+can accept compatible 1.x updates starting at 1.2.
+
+```yaml
+dependencies:
+  acme/tools:
+    version: ">=1.2,<2"
+    types: { Sample: ">=3" }
+```
+
+All comparisons apply together. Use `==`, `!=`, `>=`, `>`, `<=` or `<`.
+Missing minor and patch numbers mean zero. Ranges exclude prereleases
+and ignore build metadata. Omitting `version` accepts any provider release.
+Type schema constraints and exact group versions still apply.
+
+Pass each dependency with `--with` when validating. Deploy build checks the
+versions at the commits in the lockfile. With `--baseline FILE` it also
+checks for breaking changes, as preflight does, including for unchanged
+callers. A range must not span a break. If 2.0 breaks the contract, cap
+the old range at `<2` or test the consumer against 2.0 and require `>=2`.
+
+If you publish a breaking change, raise the major version (minor for 0.x).
+Run `iki plugin test --upgrade-from REF` to check
+the [provider contracts](../docs/adr/0385-plugins-can-constrain-a-providers-release.md).
 
 ### Names
 
@@ -2395,9 +2424,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0011_imported_events`, iki_core `0011_backup_copy_health`, iki_entities `0056_imported_comment_versions`, iki_files `0016_scan_decision_history`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0005_delegations`, iki_org `0011_project_enabled_extension_notifications`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0012_waiting_rows`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0005_delegations`, iki_org `0011_project_enabled_extension_notifications`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -4599,7 +4628,7 @@ agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
 entities.ndjson    # each entity: its revisions, and each table's values at each
-outside.ndjson     # what the values, runs or ledgers refer to that isn't in it
+outside.ndjson     # the records, files and runs it refers to that aren't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
@@ -4617,10 +4646,23 @@ audit.ndjson       # the source's audit events about what goes, or all of a whol
 comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
+reconciliations.ndjson # each count of its containers: what was recorded, scanned and decided, with every observation
 procedures.ndjson  # the review procedure versions its records are pinned to, app-composed ones whole, with the project's choices
+assignments.ndjson # who is to sign each review stage of its records, by whom they were named, by when, and where it stands
 folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
+requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
+intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
+captures.ndjson    # the result tables its notebook entries submitted, each row with the record it made
+steps.ndjson       # the bench work done from its entries' steps, or by drawing from its records for another project's
+searches.ndjson    # a whole project's saved searches, each its owner's
+dashboard.ndjson   # the app a whole project's page opens with, one of its records
+calculations.ndjson # the calculations a whole project's Admin turned off, or on again
+triggers.ndjson    # a whole project's triggers, on or off, each with its settled firings
+mappings.ndjson    # a whole project's saved spreadsheet mappings
+spreadsheets.ndjson # a whole project's committed spreadsheet imports, each naming its workbook and run
+collections.ndjson # a whole project's instrument collection rules: each with its editions, then what it collected, watched and flagged
 ```
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
@@ -4670,7 +4712,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing` | Writers and their exports |
 | `file-too-large`, `invalid-json-schema`, `display-title` | Files, JSON fields and titles |
 | `extends-builtin`, `extension-of-own-type`, `duplicate-extension`, `extension-field-conflict`, `extension-field-required` | Extensions |
-| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-unpinned` (warning) | Dependencies |
+| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-plugin-version`, `dependency-unpinned` (warning) | Dependencies |
 | `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning) | Settings |
 | `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted` | Lockfiles |
 | `duplicate-action`, `duplicate-name`, `param-looks-secret` (warning), `max-needs-many`, `input-schema-unsatisfied`, `batch-needs-one-input`, `batch-keeps-artifacts`, `batch-checkpoints`, `timeout-too-long`, `duplicate-software`, `from-project-one` | Actions |

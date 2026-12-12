@@ -40,6 +40,7 @@ from iki_spec import (
     naming,
     notifications,
     procedures,
+    providers,
     releases,
     rules,
     schemas,
@@ -702,6 +703,11 @@ def _read(root: FilePath) -> _Loaded:
         dependencies={
             plugin: dict(spec.get("types", {}))
             for plugin, spec in data.get("dependencies", {}).items()
+        },
+        dependency_versions={
+            plugin: spec["version"]
+            for plugin, spec in data.get("dependencies", {}).items()
+            if "version" in spec
         },
         group_pins={
             plugin: dict(spec["groups"])
@@ -1927,10 +1933,10 @@ class _Semantics:
                 )
                 continue
             other = self.others.get(dependency)
-            if other is None or other.plugin is None:
-                core_names = {t.name for t in BUILTIN_TYPES.values()}
-                if dependency == naming.CORE and set(constraints) <= core_names:
-                    continue
+            provider = other.plugin if other else None
+            if dependency == naming.CORE:
+                provider = core_plugin()
+            if provider is None:
                 self.unavailable.add(dependency)
                 self.add(
                     "dependency-not-available",
@@ -1942,7 +1948,15 @@ class _Semantics:
                     f"`--with path/to/{naming.short_name(dependency)}`.",
                 )
                 continue
-            if plugin.name in other.plugin.dependencies:
+            requirement = plugin.dependency_versions.get(dependency)
+            if requirement and (
+                issue := providers.range_issue(plugin.name, dependency, requirement, provider)
+            ):
+                message, hint = issue
+                self.add(
+                    "dependency-plugin-version", message, source, (*path, "version"), hint=hint
+                )
+            if plugin.name in provider.dependencies:
                 self.add(
                     "dependency-cycle",
                     f"`{dependency}` depends on this plugin, and this plugin on `{dependency}`.",
@@ -1953,7 +1967,7 @@ class _Semantics:
                 )
             for type_name, constraint in constraints.items():
                 qualified = f"{dependency}.{type_name}"
-                target = other.plugin.types.get(qualified)
+                target = provider.types.get(qualified)
                 if target is None:
                     self.add(
                         "unknown-type",
@@ -1961,7 +1975,7 @@ class _Semantics:
                         source,
                         (*path, "types", type_name),
                         key=True,
-                        hint=self._suggest(type_name, other.plugin.types),
+                        hint=self._suggest(type_name, provider.types),
                     )
                     continue
                 if not satisfies_schema_version(target.schema_version, constraint):
