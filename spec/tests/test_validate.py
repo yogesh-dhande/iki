@@ -272,6 +272,13 @@ def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) ->
             "Move it to a file under tests/.",
         ),
         (
+            "fixtures/records.yaml",
+            "apiVersion: iki/v1\nkind: RecordTest\nname: weigh\n",
+            "`iki plugin test` reads record tests only from files under tests/, so it doesn't "
+            "read this one.",
+            "Move it to a file under tests/.",
+        ),
+        (
             "compute.yaml",
             "apiVersion: iki/v1\nkind: EnvironmentBinding\nenvironment: acme/lab.tools\n",
             "Nothing in a plugin reads `EnvironmentBinding` documents, so Iki doesn't read "
@@ -2652,6 +2659,7 @@ AUTHORED_KINDS = (
     "trigger",
     "component",
     "action-test",
+    "record-test",
     "review-procedure",
     "compute-template",
     "environment-binding",
@@ -2731,7 +2739,7 @@ def test_the_manifest_schema_dispatches_on_kind() -> None:
     assert [i.message for i in issues] == [
         "`kind` can't be `Nope`. Choose one of: `Plugin`, `EntityType`, `EntityTypeExtension`, "
         "`Vocabulary`, `List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
-        "`Component`, `ActionTest`, "
+        "`Component`, `ActionTest`, `RecordTest`, "
         "`ReviewProcedure`, `Starter`."
     ]
 

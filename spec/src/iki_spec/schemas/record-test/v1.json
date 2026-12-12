@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ikisci.org/schemas/record-test/v1",
+  "title": "Iki record test (iki/v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "required": ["apiVersion", "kind", "people", "steps"],
+  "properties": {
+    "annotations": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations" },
+    "description": { "type": "string", "maxLength": 2000 },
+    "apiVersion": { "const": "iki/v1" },
+    "kind": { "const": "RecordTest" },
+    "name": { "$ref": "#/$defs/name" },
+    "people": {
+      "description": "Fixture people in one project, by alias.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project_role"],
+        "properties": {
+          "project_role": { "enum": ["admin", "runner", "editor", "viewer"] },
+          "roles": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/qualified" },
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "review": {
+      "description": "Project review choices to make before creating records, by qualified type.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/qualified" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["procedure", "flow"],
+        "properties": {
+          "procedure": { "type": "string", "pattern": "^[^/]+/[^.]+[.][^@]+@[1-9][0-9]*$" },
+          "flow": { "$ref": "#/$defs/name" },
+          "binding": {
+            "type": "object",
+            "propertyNames": { "$ref": "#/$defs/name" },
+            "additionalProperties": { "$ref": "#/$defs/qualified" }
+          }
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 100 },
+    "qualified": { "type": "string", "pattern": "^[^/]+/[^.]+[.][^@]+$" },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "values": { "type": "object" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "author": { "$ref": "#/$defs/name" },
+        "signature": {
+          "description": "The meaning of the verifiable signature this step records for its actor.",
+          "enum": [
+            "authorship",
+            "review",
+            "approval",
+            "verification",
+            "responsibility",
+            "witness",
+            "correction_return"
+          ]
+        },
+        "notifications": {
+          "description": "For each notification kind asserted, exactly the people told during this step.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/name" },
+            "uniqueItems": true
+          }
+        },
+        "error": {
+          "description": "A refusal from the record or signing service.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code"],
+          "properties": {
+            "code": {
+              "enum": ["invalid", "guard_refused", "forbidden", "signatures_required", "refused"]
+            },
+            "rule": { "type": "string", "minLength": 1 },
+            "guard": { "type": "string", "minLength": 1 },
+            "message": { "type": "string", "minLength": 1 }
+          },
+          "allOf": [
+            {
+              "if": { "required": ["rule"] },
+              "then": { "properties": { "code": { "const": "invalid" } } }
+            },
+            {
+              "if": { "required": ["guard"] },
+              "then": { "properties": { "code": { "const": "guard_refused" } } }
+            }
+          ]
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["do", "as", "record"],
+      "properties": {
+        "do": { "enum": ["create", "edit", "state", "sign"] },
+        "as": { "$ref": "#/$defs/name" },
+        "record": { "$ref": "#/$defs/name" },
+        "type": { "$ref": "#/$defs/qualified" },
+        "values": { "type": "object" },
+        "field": { "$ref": "#/$defs/name" },
+        "state": { "$ref": "#/$defs/name" },
+        "reason": { "type": "string" },
+        "hold_reason": { "type": "string" },
+        "index": { "type": "integer", "minimum": 0 },
+        "expect": { "$ref": "#/$defs/expect" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "do": { "const": "create" } } },
+          "then": { "required": ["type", "values"] },
+          "else": { "properties": { "type": false } }
+        },
+        {
+          "if": { "properties": { "do": { "const": "edit" } } },
+          "then": { "required": ["values"] }
+        },
+        {
+          "if": { "properties": { "do": { "enum": ["state", "sign"] } } },
+          "then": {
+            "required": ["field", "state"],
+            "properties": { "values": false, "hold_reason": false }
+          },
+          "else": { "properties": { "field": false, "state": false } }
+        },
+        {
+          "if": { "properties": { "do": { "enum": ["create", "edit", "state"] } } },
+          "then": {
+            "properties": { "index": false, "expect": { "properties": { "signature": false } } }
+          }
+        }
+      ]
+    }
+  }
+}

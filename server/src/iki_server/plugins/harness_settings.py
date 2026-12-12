@@ -1,4 +1,4 @@
-"""Settings for ``iki plugin test --upgrade-from``: the server's, on a scratch database.
+"""Settings for server-backed ``iki plugin test``: the server's, on a scratch database.
 
 The CLI makes the database, passes it as ``IKI_HARNESS_DATABASE_URL`` and drops it after.
 As with :mod:`iki_server.plugins.build_settings`, nothing here can serve requests: the keys
@@ -14,6 +14,7 @@ os.environ.update(
         "IKI_SECRET_KEY": secrets.token_urlsafe(50),
         "IKI_ALLOWED_HOSTS": "harness.invalid",
         "IKI_ENVIRONMENT": "harness",
+        "IKI_EMAIL_URL": "",
         "IKI_DATABASE_URL": os.environ["IKI_HARNESS_DATABASE_URL"],
         "IKI_DB_SSLMODE": os.environ.get("IKI_HARNESS_DB_SSLMODE", "prefer"),
         "IKI_DB_POOL": "false",

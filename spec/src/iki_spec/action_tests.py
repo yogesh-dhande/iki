@@ -30,7 +30,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from iki_spec import API_VERSION, schemas
+from iki_spec import API_VERSION, record_tests, schemas
 from iki_spec.effective import carried, lineage, resolve_one
 from iki_spec.formats import FormatRegistry
 from iki_spec.model import Action, EntityType, Field, Input, Plugin, included_reference
@@ -85,6 +85,7 @@ class ActionTest:
 class Loaded:
     tests: list[ActionTest]
     problems: list[Problem]
+    records: list[record_tests.RecordTest] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -105,13 +106,18 @@ def fixture_files(directory: Path) -> list[Path]:
 
 
 def load_tests(
-    directory: Path, plugin: Plugin, types: Mapping[str, EntityType] | None = None
+    directory: Path,
+    plugin: Plugin,
+    types: Mapping[str, EntityType] | None = None,
+    *,
+    include_records: bool = True,
 ) -> Loaded:
     """The plugin's tests, checked against it. ``types`` are every type the plugin can see,
     by qualified name: its own, its dependencies' and the core plugin's."""
     every = dict(types or {})
     every.update({t.qualified_name: t for t in plugin.types.values()})
     tests: list[ActionTest] = []
+    records: list[record_tests.RecordTest] = []
     problems: list[Problem] = []
     seen: dict[str, str] = {}
     for file in fixture_files(directory):
@@ -121,8 +127,18 @@ def load_tests(
         documents = [d for d in documents if d.data is not None]
         for document in documents:
             check = _Check(name, document, directory, plugin, every)
-            test = check.test(file.stem, len(documents) > 1)
-            problems += check.problems
+            default = file.stem.replace("-", "_").lower()
+            if len(documents) > 1:
+                default += f"_{document.index + 1}"
+            test: ActionTest | record_tests.RecordTest | None
+            if isinstance(document.data, dict) and document.data.get("kind") == record_tests.KIND:
+                if not include_records:
+                    continue
+                test, issues = record_tests.read(name, document, default)
+                problems += issues
+            else:
+                test = check.test(default)
+                problems += check.problems
             if test is None:
                 continue
             if test.name in seen:
@@ -135,8 +151,11 @@ def load_tests(
                 problems += check.problems[-1:]
                 continue
             seen[test.name] = name
-            tests.append(test)
-    return Loaded(tests, sorted(problems, key=Problem.sort_key))
+            if isinstance(test, ActionTest):
+                tests.append(test)
+            else:
+                records.append(test)
+    return Loaded(tests, sorted(problems, key=Problem.sort_key), records)
 
 
 class _Check:
@@ -168,21 +187,20 @@ class _Check:
             )
         )
 
-    def test(self, stem: str, numbered: bool) -> ActionTest | None:
+    def test(self, default: str) -> ActionTest | None:
         data = self.document.data
         if not isinstance(data, dict) or data.get("kind") != KIND:
             self.add(
                 "not-a-test",
-                f"Files in {DIRECTORY}/ hold action tests: this isn't one.",
-                hint=f"Start it with `apiVersion: {API_VERSION}` and `kind: {KIND}`.",
+                f"Files in {DIRECTORY}/ hold Iki test fixtures: this isn't one.",
+                hint=f"Use `apiVersion: {API_VERSION}` and `kind` set to `{KIND}` or `RecordTest`.",
             )
             return None
         for issue in schemas.check("action-test", data):
             self.add("schema", issue.message, issue.path, hint=issue.hint)
         if self.problems:
             return None
-        default = stem.replace("-", "_").lower()
-        name = data.get("name") or (f"{default}_{self.document.index + 1}" if numbered else default)
+        name = data.get("name") or default
         action = self.plugin.actions.get(data["action"])
         if action is None:
             known = ", ".join(sorted(self.plugin.actions)) or "none"

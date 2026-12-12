@@ -748,7 +748,7 @@ def _misplaced(root: FilePath, checker: _Checker) -> None:
     type beside plugin.yaml. Else the plugin would be valid without it, and nobody told.
 
     Documents in those directories are checked as they're read, `wrong-file` among them, and
-    action tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees,
+    author tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees,
     `tests/data`, which a plugin's tests read, and the worked examples in a top-level
     `examples/` aren't looked in."""
     read_from = set(DIRECTORIES.values())
@@ -768,7 +768,7 @@ def _misplaced(root: FilePath, checker: _Checker) -> None:
                 continue
             for document in _iki_documents(root, path):
                 kind = _kind(document)
-                if at[:1] == (TESTS_DIR,) and kind == "ActionTest":
+                if at[:1] == (TESTS_DIR,) and kind in ("ActionTest", "RecordTest"):
                     continue
                 message, hint = _misplaced_message(kind)
                 checker.add(
@@ -813,9 +813,10 @@ def _misplaced_message(kind: str | None) -> tuple[str, str]:
             "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
             "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
         )
-    if kind == "ActionTest":
+    if kind in ("ActionTest", "RecordTest"):
+        tests = "action tests" if kind == "ActionTest" else "record tests"
         return (
-            f"`iki plugin test` reads action tests only from files under {TESTS_DIR}/, so it "
+            f"`iki plugin test` reads {tests} only from files under {TESTS_DIR}/, so it "
             "doesn't read this one.",
             f"Move it to a file under {TESTS_DIR}/.",
         )

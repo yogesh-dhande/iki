@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from typing import TextIO
 
 from iki_cli import fetch, plugin_loading
-from iki_spec import action_tests, naming
+from iki_spec import action_tests, naming, record_tests
 from iki_spec.lockfile import FILENAME, Lock, LockedPlugin, load_lock
 from iki_spec.yamlsource import read_documents
 
@@ -106,17 +106,19 @@ class Inputs:
     hrids: Mapping[str, str] = field(default_factory=dict)
 
 
-def fixture_plugins(directory: Path) -> tuple[str, ...]:
-    """Plugins explicitly named by the types of ActionTest input records."""
+def fixture_plugins(directory: Path, *, include_records: bool = True) -> tuple[str, ...]:
+    """Plugins explicitly named by test fixtures, in addition to manifest dependencies."""
     found: set[str] = set()
+
+    def add(qualified: object) -> None:
+        if isinstance(qualified, str):
+            plugin, separator, _ = qualified.partition(".")
+            if separator and "/" in plugin:
+                found.add(plugin)
 
     def walk(node: object) -> None:
         if isinstance(node, dict):
-            kind = node.get("type")
-            if isinstance(kind, str):
-                plugin, separator, _ = kind.partition(".")
-                if separator and "/" in plugin:
-                    found.add(plugin)
+            add(node.get("type"))
             for value in node.values():
                 walk(value)
         elif isinstance(node, list):
@@ -126,8 +128,14 @@ def fixture_plugins(directory: Path) -> tuple[str, ...]:
     for file in action_tests.fixture_files(directory):
         documents, _ = read_documents(file, file.name)
         for document in documents:
-            if isinstance(document.data, dict) and document.data.get("kind") == "ActionTest":
-                walk(document.data.get("inputs"))
+            body = document.data
+            if not isinstance(body, dict):
+                continue
+            if body.get("kind") == action_tests.KIND:
+                walk(body.get("inputs"))
+            elif include_records and body.get("kind") == record_tests.KIND:
+                for qualified in record_tests.references(body):
+                    add(qualified)
     return tuple(sorted(found - {naming.CORE}))
 
 
