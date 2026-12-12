@@ -418,9 +418,14 @@ def _branches(schema: dict[str, Any], instance: Any) -> tuple[dict[str, Any], li
 
 
 def _unexpected(error: ValidationError) -> list[str]:
-    if isinstance(error.instance, dict):
+    if isinstance(error.instance, dict) and isinstance(error.schema, dict):
         allowed = _allowed_keys(error.schema)
-        extra = [k for k in error.instance if k not in allowed]
+        patterns = error.schema.get("patternProperties", {})
+        extra = [
+            key
+            for key in error.instance
+            if key not in allowed and not any(re.search(pattern, key) for pattern in patterns)
+        ]
         if extra:
             return extra
     return [error.message]  # pragma: no cover (always a mapping here)
