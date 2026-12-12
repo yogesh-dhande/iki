@@ -8,10 +8,9 @@ from typing import Any
 import pytest
 from api_client import Api
 from django.db import transaction
-from django.test import override_settings
 from org_world import World
 from test_bundle_history import plasmid
-from test_bundle_imports import SOURCE, applied, bundle_of, upload, world
+from test_bundle_imports import SOURCE, applied, bundle_of, made_at, upload, world
 from test_bundle_notebooks import CELLS, batch
 
 from iki_server.bundles import export, reading
@@ -57,11 +56,7 @@ def tree(world: World) -> dict[str, tuple[int, list[str]]]:
 def test_a_whole_projects_folders_arrive_with_their_records(world: World, tmp_path: Path) -> None:
     path = tmp_path / "project.tar.gz"
     # Made at Lab A, then undone, as if made there.
-    with (
-        override_settings(IKI_ENVIRONMENT=SOURCE),
-        contextlib.suppress(_UndoError),
-        transaction.atomic(),
-    ):
+    with contextlib.suppress(_UndoError), transaction.atomic(), made_at(SOURCE):
         filed(world)
         ids = set(Folder.objects.filter(project=world.project).values_list("pk", flat=True))
         export.write(

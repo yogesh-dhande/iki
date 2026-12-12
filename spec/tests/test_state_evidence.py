@@ -101,6 +101,14 @@ def test_a_signed_state_names_the_records_it_is_set_on(tmp_path: Path) -> None:
     assert "evidence" not in kept["states"]["quarantined"]
 
 
+def test_the_explicit_evidence_predicate_keeps_the_compiled_condition(tmp_path: Path) -> None:
+    earlier = load(tmp_path)
+    explicit = load(tmp_path, LOT.replace("where:", "where_cel:"))
+    assert earlier.plugin is not None, problems(earlier)
+    assert explicit.plugin is not None, problems(explicit)
+    assert plugin_to_dict(explicit.plugin) == plugin_to_dict(earlier.plugin)
+
+
 def test_evidence_is_what_signatures_are_given_on(tmp_path: Path) -> None:
     unsigned = LOT.replace(
         """\
