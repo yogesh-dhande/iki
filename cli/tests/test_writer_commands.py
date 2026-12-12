@@ -11,6 +11,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from writer_modules import ECHO, compiled
 
 from iki_cli import writer_commands
 from iki_cli.main import main
@@ -63,12 +64,21 @@ def test_the_builder_stages_a_context_as_a_deployments_build_does(tmp_path: Path
 
 
 @pytest.mark.server_tools
-def test_both_worker_distributions_leave_the_writers_to_the_server(tmp_path: Path) -> None:
+@pytest.mark.parametrize("stale_module", [False, True], ids=["clean", "stale-wasm"])
+def test_both_worker_distributions_leave_the_writers_to_the_server(
+    tmp_path: Path, stale_module: bool
+) -> None:
     """A writer's crate is built into the plugin image and run by the server (ADR 0230), so
     the archive self-hosted workers fetch and the backend worker image both leave it out,
     file for file the same (ADR 0219), while the server's build carries it."""
     copy = tmp_path / "liquid_handling"
     shutil.copytree(EXAMPLE, copy, ignore=shutil.ignore_patterns("target", "*.wasm"))
+    module = copy / "writers" / "tecan-worklist.wasm"
+    stale_wasm = compiled(ECHO)
+    digest = module.with_suffix(".wasm.sha256")
+    pin = digest.read_bytes()
+    if stale_module:
+        module.write_bytes(stale_wasm)
     (tmp_path / "plugins.lock.yaml").write_text(
         "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n"
         "  - { name: acme/liquid_handling, local: ./liquid_handling, state: active }\n"
@@ -89,3 +99,8 @@ def test_both_worker_distributions_leave_the_writers_to_the_server(tmp_path: Pat
     assert (crate / "src" / "lib.rs").read_bytes() == (
         copy / "writers" / "tecan-worklist" / "src" / "lib.rs"
     ).read_bytes()
+    assert crate.with_suffix(".wasm.sha256").read_bytes() == pin
+    assert not crate.with_suffix(".wasm").exists()
+    assert digest.read_bytes() == pin
+    if stale_module:
+        assert module.read_bytes() == stale_wasm
