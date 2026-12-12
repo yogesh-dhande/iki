@@ -6,6 +6,26 @@ updates it. The `Sample` type stores a name and a storage location. The
 choose. The default is `-80 °C freezer`. The action uses Python's standard
 library and has no plugin dependencies.
 
+## Start with records only
+
+Your first plugin can be just the typed record your lab keeps. That takes two
+YAML files, `plugin.yaml` and `types/sample.yaml`, plus the generated
+migration. After copying the template (next section), remove what runs the
+action. Keep `.github/`, since its checks still apply.
+
+```sh
+rm -r actions environments scripts tests
+iki plugin validate .
+```
+
+Validation lists what it loaded from each directory, so check those counts
+against what you wrote. Iki reads each kind of manifest only from its own
+directory. A manifest anywhere else, such as under a misspelt `tpyes/`, is a
+`misplaced-manifest` error, not a file left out without a word. Then generate
+the migration and deploy it as below. To add an action, a workflow or a
+component later, add its directory, then validate and test with the same
+commands.
+
 ## Copy and test the plugin
 
 From the Iki source checkout, copy the whole directory into a new repository.
