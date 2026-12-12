@@ -7,127 +7,32 @@ capacity: { cpu: 0.25, memory: 2Gi, scratch_disk: 2Gi }
 ---
 apiVersion: iki/v1
 kind: EnvironmentBinding
-environment: iki/dna.sequence-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/protein.protein-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/antibody.antibody-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/biologics_ms.characterization
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/small_molecule.chemistry-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/oligo.oligo-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/plasmid.plasmid-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/complex.complex-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/conjugate.conjugate-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/polymer.polymer-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/plate_assays.assay-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/qc.qc-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/qc_release.qc-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/sequencing.read-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/sequencing_analysis.analysis-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/antibody_rearrangements.link-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/plasmid_sequencing.long-read-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/reagents.reagent-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/inventory.stock-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/proteomics.report-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/stability.stability-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/equipment.equipment-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/cell_lines.cell-line-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/strains.strain-tools
-templates: [{ template: backend-small }]
----
-apiVersion: iki/v1
-kind: EnvironmentBinding
-environment: iki/mouse_strains.mouse-catalogue
+environments:
+  - iki/dna.sequence-tools
+  - iki/protein.protein-tools
+  - iki/antibody.antibody-tools
+  - iki/biologics_ms.characterization
+  - iki/small_molecule.chemistry-tools
+  - iki/oligo.oligo-tools
+  - iki/plasmid.plasmid-tools
+  - iki/complex.complex-tools
+  - iki/conjugate.conjugate-tools
+  - iki/polymer.polymer-tools
+  - iki/plate_assays.assay-tools
+  - iki/qc.qc-tools
+  - iki/qc_release.qc-tools
+  - iki/sequencing.read-tools
+  - iki/sequencing_analysis.analysis-tools
+  - iki/antibody_rearrangements.link-tools
+  - iki/plasmid_sequencing.long-read-tools
+  - iki/reagents.reagent-tools
+  - iki/inventory.stock-tools
+  - iki/proteomics.report-tools
+  - iki/stability.stability-tools
+  - iki/equipment.equipment-tools
+  - iki/cell_lines.cell-line-tools
+  - iki/strains.strain-tools
+  - iki/mouse_strains.mouse-catalogue
 templates: [{ template: backend-small }]
 ---
 # The protein plugin's DSSP (structure-tools): its image is about 1 GB, and a
