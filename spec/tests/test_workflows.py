@@ -221,6 +221,8 @@ def test_the_example_workflows_are_valid() -> None:
     assert storage.problems == []
     assert [(p.code, p.path) for p in storage.notices] == [
         ("provisional-key", ("slots", 1, "slot")),
+        ("extension-field-prefix", ("fields", "construct_id")),
+        ("extension-field-prefix", ("fields", "sequence_verified")),
     ]
     assert storage.plugin is not None
     workflow = storage.plugin.workflows["store_sample"]

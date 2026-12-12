@@ -215,7 +215,7 @@ def _run_test(
         matching = f" matching {args.select}" if args.select else ""
         out.write(
             f"{plugin.name} has no action tests{matching}. No record tests{matching} either. "
-            f"Add them to {action_tests.DIRECTORY}/ (ADRs 0093 and 0386).\n"
+            f"Add them to {action_tests.DIRECTORY}/ (ADRs 0093 and 0391).\n"
         )
         return 1 if args.select else 0
     if records and database:

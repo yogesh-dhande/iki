@@ -28,8 +28,8 @@ Historical migrations and their archived hashes are preserved. The deployment
 schema editor preserves their Django state while leaving recognized word-index
 DDL to sync, including on a fresh install and on reversal. Sync adopts matching
 legacy indexes already present in a database. Future generated migrations leave
-the word index to sync, including when a field starts or stops being searchable. Trigram indexes and constraints
-continue through the existing migration mechanism.
+the word index to sync, including when a field starts or stops being searchable. Trigram
+indexes and constraints continue through the existing migration mechanism.
 
 Sync compares the expected word indexes with the PostgreSQL catalog. It
 recognizes exact legacy identities and marks the indexes it takes over.
@@ -38,19 +38,37 @@ definitions differ, and removes managed indexes for fields the release no
 longer indexes. A conflicting index outside those recognized identities
 stops the deploy. A matching owned index takes no DDL on the next sync.
 
-An index change runs in the transaction that applies the plugin migrations,
-as in [ADR 0134](0134-a-deploys-migrations-and-their-guards-are-one-transaction.md).
-Creating or rebuilding a word index uses ordinary PostgreSQL DDL. Creation
-can block writes, and removal or replacement can block reads and writes.
-Locks can last until the transaction commits. The index statements use a
-five-second lock wait budget and a 60-second statement budget, bounded
-further by any lower limit already in force. A failed statement aborts the
-transaction. The release checks time actual builds on the shared large seed
-and give the elapsed time and lock mode in the result. The seed budget is
-five seconds each for creation and replacement of the request instructions
-index, on at least 5,000 populated request rows. Preflight lists work against
-the source schema. The applied plan is recomputed after logical migrations,
-which can remove or rename the tables and columns involved.
+On committed text columns, the deploy prepares each missing or changed index
+with `CREATE INDEX CONCURRENTLY` under the deployment advisory lock before
+opening the guarded transaction. Readers and writers can keep using the table.
+Before activation, sync rechecks the staged index's table, column, recipe,
+readiness and validity. It uses index renames inside the guard transaction
+to activate it. The renames take `ShareUpdateExclusiveLock` on the indexes
+and do not block table reads or writes. A previous index remains valid for
+old pods and a reverse hop. Iki keeps one side index per field. A later
+replacement reuses it if its recipe matches, or drops it concurrently before
+building another. A build timeout leaves the active index in place. A retry
+reuses a valid staged index or drops an invalid one concurrently and rebuilds it.
+
+Plugin migrations, triggers, views and grants still commit together under
+[ADR 0134](0134-a-deploys-migrations-and-their-guards-are-one-transaction.md).
+A failed guard transaction rolls back activation, including its renames and
+ownership marks. An auxiliary index prepared before the transaction can remain
+to be reused on the next attempt. It has no constraint or guard and can be
+rebuilt, so recovery inventory checks compare the active indexes. Indexes
+whose table or text column is made by the migrations are created in the
+guarded transaction. PostgreSQL also requires ordinary index creation on a
+partitioned parent. Ordinary creation can block writes, and ordinary
+removal or replacement can block reads and writes until commit.
+
+Index DDL has a five-second lock wait budget and a 60-second statement
+budget, bounded further by any lower configured limit. Preflight warns
+that a build can exceed the statement limit and stop the upgrade. A lab
+can keep serving with the previous index if a build is cancelled. The
+release checks actual builds on the shared seed, with a five-second budget
+each for creation and replacement on at least 5,000 populated request rows.
+The applied plan is recomputed after logical migrations, which can remove
+or rename tables and columns.
 
 Deployment preflight lists the physical plan alongside the logical migration
 graph. The plan is part of the approval recheck, and a same-build redeploy
@@ -63,9 +81,10 @@ sync going forward and back.
 
 ## Consequences
 
-Updating the materialization of word search ships with an Iki release. A lab
-can keep its pinned plugin while Iki changes that recipe. Operators can see
-which tables need index work before approving an upgrade, and can allow for
-its lock duration. An online build would need a separate lifecycle for
-concurrent DDL and its partial results. This decision uses the existing
-transactional deployment lifecycle.
+Updating the materialization of word search ships with an Iki release.
+A lab can keep its pinned plugin while Iki changes that recipe, as required
+by [ADR 0383](0383-plugin-contracts-keep-their-meaning-across-releases.md).
+A concurrent build can take longer and keep two GIN indexes on a field
+after a recipe change. It avoids holding a table lock for the time it
+takes to scan and index that field. The previous index still has a use
+while old pods serve and when a deployment reverses the recipe change.

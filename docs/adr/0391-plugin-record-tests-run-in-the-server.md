@@ -1,4 +1,4 @@
-# 0386. Plugin record tests run in the server
+# 0391. Plugin record tests run in the server
 
 - Status: Accepted
 - Date: 2026-12-12

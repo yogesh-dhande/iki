@@ -12771,6 +12771,8 @@ export interface components {
              */
             verdict: "approved" | "intermediates_required" | "refused" | "incomplete";
             version_path?: components["schemas"]["UpgradeVersionPath"];
+            /** Warnings */
+            warnings?: components["schemas"]["UpgradeReason"][];
         };
         /** DeploymentPreflightRequest */
         DeploymentPreflightRequest: {

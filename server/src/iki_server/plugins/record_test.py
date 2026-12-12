@@ -1,4 +1,4 @@
-"""Server-side record scenarios for the plugin author CLI (ADR 0386)."""
+"""Server-side record scenarios for the plugin author CLI (ADR 0391)."""
 
 from __future__ import annotations
 

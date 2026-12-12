@@ -561,6 +561,9 @@ def test_preflight_shows_when_release_word_indexes_can_block(machine: Machine) -
         "statement_timeout_ms": 60_000,
     }
     machine.verdict["physical_plan"] = [step]
+    machine.verdict["warnings"] = [
+        {"code": "word_index_build_timeout", "message": "Large word indexes can time out."}
+    ]
     out = io.StringIO()
     assert machine.subject(out).run_command() == 0
     assert (
@@ -569,6 +572,7 @@ def test_preflight_shows_when_release_word_indexes_can_block(machine: Machine) -
     ) in out.getvalue()
     (report,) = machine.paths.state_dir.glob("upgrades/*/preflight.json")
     assert json.loads(report.read_text())["physical_plan"] == [step]
+    assert "Warning: Large word indexes can time out." in out.getvalue()
 
 
 def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_space(

@@ -424,7 +424,11 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     previous = upgrade.assess(proposal, TARGET)
     assert previous.approval, previous
     assert previous.physical_plan
-    assert all(step.action == "replace" for step in previous.physical_plan)
+    assert all(step.action == "replace" and step.concurrent for step in previous.physical_plan)
+    (warning,) = previous.warnings
+    assert warning.code == "word_index_build_timeout"
+    assert "60-second statement limit" in warning.message
+    assert "existing word index stays active" in warning.message
     output.write_text(previous.model_dump_json())
     applied = [physical.AppliedStep(step=step, elapsed_ms=1.25) for step in previous.physical_plan]
     migrate = Mock(return_value=DeployReport(synced=sync.Report(word_indexes=applied)))

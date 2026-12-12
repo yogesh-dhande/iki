@@ -2048,6 +2048,7 @@ class DeploymentPreflightReport(TypedDict):
     source_migration_revision: NotRequired[str | None]
     verdict: NotRequired[Literal['approved', 'intermediates_required', 'refused', 'incomplete']]
     version_path: NotRequired[UpgradeVersionPath]
+    warnings: NotRequired[list[UpgradeReason]]
 
 
 class DeploymentPreflightRequest(TypedDict):

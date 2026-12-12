@@ -114,6 +114,7 @@ class DeploymentPreflightReport(Contract):
     request: DeploymentPreflightRequest
     verdict: Verdict = "incomplete"
     reasons: list[UpgradeReason] = Field(default_factory=list)
+    warnings: list[UpgradeReason] = Field(default_factory=list)
     source: UpgradeBuild | None = None
     recorded_source_image_digest: Digest | None = None
     loaded_source_plugin_lockfile_sha256: Hash | None = None
@@ -373,6 +374,18 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
     report.migration_plan.extend(_step(migration, "plugin_forward") for migration in forwards)
     report.migration_plan.append(UpgradeStep(phase="plugin_sync", app="iki_plugins"))
     report.physical_plan = sync.word_index_plan()
+    if builds := [step for step in report.physical_plan if step.action in ("create", "replace")]:
+        seconds = max(step.statement_timeout_ms for step in builds) / 1000
+        report.warnings.append(
+            UpgradeReason(
+                code="word_index_build_timeout",
+                message=(
+                    f"Large word indexes can take longer than the {seconds:g}-second statement "
+                    "limit. A lower database limit also applies. If a build times out, the "
+                    "upgrade stops and any existing word index stays active."
+                ),
+            )
+        )
     for step in report.physical_plan:
         if step.action == "conflict":
             report.stopped(

@@ -9660,6 +9660,13 @@
                 "$ref": "#/components/schemas/UpgradeVersionPath"
               }
             ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/UpgradeReason"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [

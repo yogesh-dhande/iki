@@ -1,4 +1,4 @@
-"""Record scenarios for the server-backed part of `iki plugin test` (ADR 0386)."""
+"""Record scenarios for the server-backed part of `iki plugin test` (ADR 0391)."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass

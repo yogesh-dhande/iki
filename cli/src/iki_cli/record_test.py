@@ -1,4 +1,4 @@
-"""Run record scenarios in the compiled, migrated server harness (ADR 0386)."""
+"""Run record scenarios in the compiled, migrated server harness (ADR 0391)."""
 
 import json
 import tempfile
