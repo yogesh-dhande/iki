@@ -1,7 +1,7 @@
 import { unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { iki, problemOf, useApiMutation, type Project } from "../api";
+import { everyPage, iki, problemOf, useApiMutation, type Project } from "../api";
 import { CheckboxField, Loading, ProblemAlert, useMessages } from "../ui";
 
 export function NotificationPolicy({ project }: { project: Project }) {
@@ -12,7 +12,10 @@ export function NotificationPolicy({ project }: { project: Project }) {
   const queryKey = ["project-notification-policy", project.id];
   const policy = useQuery({
     queryKey,
-    queryFn: async ({ signal }) => unwrap(await iki.GET(path, { params, signal })),
+    queryFn: async ({ signal }) =>
+      everyPage(async (query) =>
+        unwrap(await iki.GET(path, { params: { ...params, query }, signal })),
+      ),
   });
   const save = useApiMutation(async (body: { kind: string; enabled: boolean }) =>
     unwrap(await iki.PATCH(path, { params, body })),
@@ -67,7 +70,11 @@ export function NotificationPolicy({ project }: { project: Project }) {
                       { kind: rule.kind, enabled },
                       {
                         onSuccess: (updated) => {
-                          client.setQueryData(queryKey, updated);
+                          client.setQueryData<typeof policy.data>(queryKey, (rules) =>
+                            rules?.map((r) =>
+                              r.kind === updated.kind ? { ...r, enabled: updated.enabled } : r,
+                            ),
+                          );
                           say(
                             `${rule.label} is ${enabled ? "enabled" : "disabled"} in ${project.name}.`,
                           );

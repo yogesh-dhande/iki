@@ -924,8 +924,15 @@ describe("settings", () => {
       required: false,
       enabled: false,
     } satisfies Schemas["ProjectNotificationRuleOut"];
-    answer(`GET ${path}`, [rule]);
-    answer(`PATCH ${path}`, [{ ...rule, enabled: true }]);
+    answer(`GET ${path}`, ({ query }: Sent) =>
+      query.get("cursor") === "next"
+        ? page([rule])
+        : {
+            items: [{ ...rule, kind: "iki/protein.Protein.acme/qa.closed", label: "Closed" }],
+            next_cursor: "next",
+          },
+    );
+    answer(`PATCH ${path}`, { kind: rule.kind, enabled: true });
 
     const { user } = await renderApp("/projects/kinase-atlas/settings/");
     const setting = await screen.findByRole("region", { name: "Notification policy" });

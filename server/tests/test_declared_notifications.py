@@ -143,7 +143,7 @@ def test_extension_notifications_follow_each_projects_policy(world: World, email
     def announced(enabled: bool) -> None:
         result = admin.patch(path(world.project), {"kind": kind, "enabled": enabled})
         assert result.status_code == 200, result.content
-        assert next(n for n in result.json() if n["kind"] == kind)["enabled"] is enabled
+        assert result.json() == {"kind": kind, "enabled": enabled}
 
     def protein(project: Project, sequence: str) -> str:
         response = create(editor, project, {"sequence": sequence}, "acme/protein.Protein")
@@ -155,7 +155,7 @@ def test_extension_notifications_follow_each_projects_policy(world: World, email
         response = patch(admin, record, {"values": {"predicted_by": predictor}}, etag)
         assert response.status_code == 200, response.content
 
-    rule = next(n for n in admin.get(path(world.project)).json() if n["kind"] == kind)
+    rule = next(n for n in admin.get(path(world.project)).json()["items"] if n["kind"] == kind)
     assert rule["extension_plugin"] == "acme/prediction"
     assert rule["declared_by"] == "acme/protein.Protein"
     assert rule["tells"] == ["Whoever made it"]

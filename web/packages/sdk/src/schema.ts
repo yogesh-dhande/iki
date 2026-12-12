@@ -22180,6 +22180,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[ProjectNotificationRuleOut] */
+        Page_ProjectNotificationRuleOut_: {
+            /** Items */
+            items: components["schemas"]["ProjectNotificationRuleOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[ProjectOut] */
         Page_ProjectOut_: {
             /** Items */
@@ -59250,7 +59260,12 @@ export interface operations {
     };
     iki_server_api_notifications_notification_policy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -59265,7 +59280,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectNotificationRuleOut"][];
+                    "application/json": components["schemas"]["Page_ProjectNotificationRuleOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -59341,7 +59356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectNotificationRuleOut"][];
+                    "application/json": components["schemas"]["ProjectNotificationPolicyIn"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

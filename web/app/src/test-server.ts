@@ -425,7 +425,7 @@ const composedFixtures = [
   [/^\/api\/v1\/projects\/([^/]+)\/page$/, projectPageFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/overview$/, projectOverviewFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/records-page$/, projectRecordsFixture],
-  [/^\/api\/v1\/projects\/([^/]+)\/notification-policy$/, () => []],
+  [/^\/api\/v1\/projects\/([^/]+)\/notification-policy$/, () => page([])],
   [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
   // The zones pickers offer, and the one new projects start in (DA-S-5), unless a test
   // says otherwise.

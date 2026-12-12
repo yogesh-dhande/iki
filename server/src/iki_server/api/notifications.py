@@ -10,7 +10,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
 from iki_server.api.common import caller, project, require_scope
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.audit import log as audit
@@ -190,32 +190,36 @@ class ProjectNotificationPolicyIn(Schema):
     enabled: bool
 
 
-def _policy(found: Project) -> list[dict[str, Any]]:
-    enabled = set(found.enabled_extension_notifications)
-    return [
-        {**row, "enabled": row["kind"] in enabled}
-        for group in declared.extension_declarations().values()
-        for row in declared.describe(group[0].type, notifications=group)
-    ]
-
-
 @router.get(
     "/projects/{project_id}/notification-policy",
-    response=list[ProjectNotificationRuleOut],
+    response=Page[ProjectNotificationRuleOut],
     summary="Which extension notifications a project sends",
 )
-def notification_policy(request: HttpRequest, project_id: UUID) -> list[dict[str, Any]]:
-    return _policy(project(caller(request), project_id, Action.PROJECT_MANAGE))
+def notification_policy(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    found = project(caller(request), project_id, Action.PROJECT_MANAGE)
+    extensions = (d for group in declared.extension_declarations().values() for d in group)
+    paged = page_sorted(extensions, params, by=("kind",), key=lambda d: (d.kind,))
+    enabled = set(found.enabled_extension_notifications)
+    return {
+        **paged,
+        "items": [
+            {**row, "enabled": row["kind"] in enabled}
+            for d in paged["items"]
+            for row in declared.describe(d.type, notifications=(d,))
+        ],
+    }
 
 
 @router.patch(
     "/projects/{project_id}/notification-policy",
-    response=list[ProjectNotificationRuleOut],
+    response=ProjectNotificationPolicyIn,
     summary="Enable or disable an extension notification in a project",
 )
 def change_notification_policy(
     request: HttpRequest, project_id: UUID, body: ProjectNotificationPolicyIn
-) -> list[dict[str, Any]]:
+) -> ProjectNotificationPolicyIn:
     user = caller(request)
     found = project(user, project_id, Action.PROJECT_MANAGE)
     kind = kinds.find(body.kind)
@@ -245,7 +249,7 @@ def change_notification_policy(
                 project=found,
                 data={"kind": kind.key, "plugin": kind.extension_plugin, "enabled": body.enabled},
             )
-    return _policy(found)
+    return body
 
 
 class WatchOut(Schema):
