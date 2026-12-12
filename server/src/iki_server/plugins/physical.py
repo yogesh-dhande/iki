@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from iki_server.entities import words
 from iki_spec import conditions, naming
 
+SCHEMA = "public"
 OWNER = "iki:word-index"
 LOCK_TIMEOUT_MS = 5_000
 STATEMENT_TIMEOUT_MS = 60_000
@@ -149,10 +150,10 @@ def _catalog(cursor: CursorWrapper) -> dict[str, _Index]:
             AND col.attnum > 0 AND NOT col.attisdropped AND col.atttypid = 'text'::regtype
         LEFT JOIN pg_description description ON description.objoid = idx.oid
             AND description.classoid = 'pg_class'::regclass AND description.objsubid = 0
-        WHERE ns.nspname = current_schema() AND strpos(tab.relname, '__') > 0
+        WHERE ns.nspname = %s AND strpos(tab.relname, '__') > 0
             AND (strpos(idx.relname, '_fts_') > 0 OR description.description = %s)
         """,
-        [OWNER],
+        [SCHEMA, OWNER],
     )
     found: dict[str, _Index] = {}
     for name, expression, definition, table, column, quoted, comment, ready, layout in cursor:
@@ -230,9 +231,9 @@ def plan(wanted: Iterable[WordIndex]) -> list[PhysicalStep]:
             """
             SELECT relname FROM pg_class
             JOIN pg_namespace ns ON ns.oid = relnamespace
-            WHERE ns.nspname = current_schema() AND relname = ANY(%s)
+            WHERE ns.nspname = %s AND relname = ANY(%s)
             """,
-            [list(expected)],
+            [SCHEMA, list(expected)],
         )
         taken = {name for (name,) in cursor.fetchall()}
     steps: list[PhysicalStep] = []
@@ -286,12 +287,10 @@ def apply(steps: Sequence[PhysicalStep]) -> list[AppliedStep]:
         for name, value, _ in settings:
             if value == 0 or value > budgets[name]:
                 cursor.execute("SELECT set_config(%s, %s, true)", [name, str(budgets[name])])
-        cursor.execute("SELECT current_schema()")
-        schema = cursor.fetchone()[0]
         for step in steps:
             started = monotonic()
             try:
-                _apply(cursor, schema, step)
+                _apply(cursor, step)
             except DatabaseError as error:
                 raise PhysicalError(
                     f"Could not {step.describe()} within the {step.lock_timeout_ms} ms lock "
@@ -305,8 +304,8 @@ def apply(steps: Sequence[PhysicalStep]) -> list[AppliedStep]:
     return applied
 
 
-def _apply(cursor: CursorWrapper, schema: str, step: PhysicalStep) -> None:
-    index = sql.Identifier(schema, step.name)
+def _apply(cursor: CursorWrapper, step: PhysicalStep) -> None:
+    index = sql.Identifier(SCHEMA, step.name)
     if step.action in ("drop", "replace"):
         cursor.execute(sql.SQL("DROP INDEX {}").format(index))
     if step.action in ("create", "replace"):
@@ -314,7 +313,7 @@ def _apply(cursor: CursorWrapper, schema: str, step: PhysicalStep) -> None:
         cursor.execute(
             sql.SQL("CREATE INDEX {} ON {} USING gin ({})").format(
                 sql.Identifier(step.name),
-                sql.Identifier(schema, step.table),
+                sql.Identifier(SCHEMA, step.table),
                 words.expression(sql.Identifier(step.column), step.word_limit),
             )
         )

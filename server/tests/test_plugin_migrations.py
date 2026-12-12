@@ -244,6 +244,9 @@ with transaction.atomic(), connection.cursor() as cursor:
     physical.apply(plan())
     assert plan() == []
     before = physical.snapshot()
+    # Cutover evidence reads with the system catalog first in the search path.
+    cursor.execute("SET LOCAL search_path = pg_catalog, public")
+    assert physical.snapshot() == before
 
     # Exact unmarked indexes can be adopted without a rebuild.
     cursor.execute(sql.SQL("COMMENT ON INDEX {} IS NULL").format(sql.Identifier(expected.name)))
