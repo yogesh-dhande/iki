@@ -9,6 +9,7 @@ from iki_cli.upgrade_test import _unversioned
 from iki_spec.model import (
     Amount,
     EntityType,
+    Field,
     HoldsSpec,
     Plugin,
     Refinement,
@@ -72,3 +73,16 @@ def test_presentation_does_not_require_a_version() -> None:
         amount=Amount(unit="mL", display_unit="uL", description="Volume"),
     )
     assert _unversioned(plugin(deployed), plugin(candidate)) == []
+
+
+def test_list_cells_use_the_same_field_contract_as_parameters() -> None:
+    def with_cell(cell: Field) -> Plugin:
+        row = Field("readings", "row", fields={cell.name: cell})
+        readings = Field("readings", "list", items=row)
+        return plugin(replace(TYPE, fields={readings.name: readings}))
+
+    cell = Field("unit", "enum", values=("g", "kg"))
+    shown = replace(cell, label="Unit", value_labels={"kg": "Kilogram"})
+    assert _unversioned(with_cell(cell), with_cell(shown)) == []
+    (problem,) = _unversioned(with_cell(cell), with_cell(replace(shown, required=True)))
+    assert "changed readings's items" in problem

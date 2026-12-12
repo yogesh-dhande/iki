@@ -10,7 +10,7 @@ work. Nightly (``--performance``), the timings: the median of three runs in Chro
 each interaction's next paint and each page's time to usable."""
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -28,7 +28,7 @@ from browser_performance import (
     seeded,
 )
 from playwright.sync_api import Browser, Playwright, sync_playwright
-from ui_flows import FLOWS
+from ui_flows import FLOWS, edit_notebook
 
 pytestmark = [pytest.mark.built_web_app]
 
@@ -61,7 +61,13 @@ def launch(engines: Playwright, name: str) -> Browser:
 
 
 def run(
-    browser: Browser, seed: Seeded, name: str, *, warm: bool, samples: int = 1
+    browser: Browser,
+    seed: Seeded,
+    flow: Callable[[Watched, dict[str, str]], None],
+    *,
+    warm: bool,
+    samples: int = 1,
+    cpu_rate: float = 1,
 ) -> list[Measured]:
     """Open a fresh page for each sample, so each fetches its own data. When warm,
     prime the static asset cache once in the context that all the samples use."""
@@ -71,8 +77,12 @@ def run(
     def play() -> Measured:
         page = context.new_page()
         try:
+            if cpu_rate != 1:
+                context.new_cdp_session(page).send(
+                    "Emulation.setCPUThrottlingRate", {"rate": cpu_rate}
+                )
             measured = Measured()
-            FLOWS[name](Watched(page, measured), seed.pages)
+            flow(Watched(page, measured), seed.pages)
             return measured
         finally:
             page.close()
@@ -94,16 +104,25 @@ def report(title: str, rows: dict[str, Any]) -> None:
         sys.stdout.write(f"  {value}  {name}\n")
 
 
+def long_task_problems(measured: Measured) -> list[str]:
+    return [
+        f"{name}: a {duration:.0f} ms task held the main thread, over its "
+        f"{LONG_TASK_BUDGET_MS:.0f} ms budget (in {scripts})"
+        for name, (duration, scripts) in measured.long_tasks.items()
+        if duration > LONG_TASK_BUDGET_MS
+    ]
+
+
 def test_the_main_thread_stays_free_and_long_lists_stay_bounded(
     seed: Seeded, engines: Playwright
 ) -> None:
     measured = Measured()
     chromium = launch(engines, "chromium")
     try:
-        for name in FLOWS:
-            (flow,) = run(chromium, seed, name, warm=True)
-            measured.long_tasks.update(flow.long_tasks)
-            measured.rendered.update(flow.rendered)
+        for flow in FLOWS.values():
+            (result,) = run(chromium, seed, flow, warm=True)
+            measured.long_tasks.update(result.long_tasks)
+            measured.rendered.update(result.rendered)
     finally:
         chromium.close()
     report(
@@ -114,12 +133,7 @@ def test_the_main_thread_stays_free_and_long_lists_stay_bounded(
         "Rows rendered",
         {n: f"{count:5d} of at most {bound}" for n, (count, bound) in measured.rendered.items()},
     )
-    problems = [
-        f"{name}: a {duration:.0f} ms task held the main thread, over its "
-        f"{LONG_TASK_BUDGET_MS:.0f} ms budget (in {scripts})"
-        for name, (duration, scripts) in measured.long_tasks.items()
-        if duration > LONG_TASK_BUDGET_MS
-    ] + [
+    problems = long_task_problems(measured) + [
         f"{name}: {count} rendered, over its bound of {bound}"
         for name, (count, bound) in measured.rendered.items()
         if count > bound
@@ -130,10 +144,26 @@ def test_the_main_thread_stays_free_and_long_lists_stay_bounded(
     for engine in ENGINES[1:]:
         browser = launch(engines, engine)
         try:
-            for name in FLOWS:
-                run(browser, seed, name, warm=False)
+            for flow in FLOWS.values():
+                run(browser, seed, flow, warm=False)
         finally:
             browser.close()
+
+
+def test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu(
+    seed: Seeded, engines: Playwright
+) -> None:
+    chromium = launch(engines, "chromium")
+    try:
+        (measured,) = run(chromium, seed, edit_notebook, warm=True, cpu_rate=4)
+    finally:
+        chromium.close()
+    report(
+        "Longest task while editing a notebook (Chromium, 4× CPU slowdown)",
+        {name: f"{duration:5.0f} ms" for name, (duration, _) in measured.long_tasks.items()},
+    )
+    problems = long_task_problems(measured)
+    assert not problems, "\n".join(problems)
 
 
 @pytest.mark.performance
@@ -145,13 +175,13 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
     tasks: dict[str, list[float]] = {}
     chromium = launch(engines, "chromium")
     try:
-        for name in FLOWS:
-            for flow in run(chromium, seed, name, warm=True, samples=RUNS):
-                for key, value in flow.interactions.items():
+        for flow in FLOWS.values():
+            for result in run(chromium, seed, flow, warm=True, samples=RUNS):
+                for key, value in result.interactions.items():
                     interactions.setdefault(key, []).append(value)
-                for key, value in flow.loads.items():
+                for key, value in result.loads.items():
                     loads.setdefault(key, []).append(value)
-                for key, (value, _) in flow.long_tasks.items():
+                for key, (value, _) in result.long_tasks.items():
                     tasks.setdefault(key, []).append(value)
     finally:
         chromium.close()

@@ -383,7 +383,7 @@ def django_db_setup(
         allow_test_flush()
         from iki_server.plugins import sync
 
-        sync.sync()  # HRID sequences for the fixture plugins
+        sync.sync()  # HRID sequences and word indexes for the fixture plugins
     yield
     from django.db import connection
 

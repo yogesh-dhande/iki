@@ -22,7 +22,7 @@ Where it's imported:
   it's a kind of; otherwise it arrives superseded as of the import, and the plan says so.
 
 They're written before the entities, whose rows name the flow states they're pinned to.
-Review assignments in progress aren't carried yet (:mod:`iki_server.bundles.coverage`).
+Who is to sign each stage of a record's pinned version goes in ``assignments.ndjson``.
 """
 
 from __future__ import annotations

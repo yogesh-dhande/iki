@@ -91,7 +91,13 @@ COLUMNS = [
     "After",
     "Signatures",
     "Holds",
+    # Added after the rest, so a reader of the earlier file finds each column where it was.
+    "Source deployment",
+    "Source event",
 ]
+
+#: What the trail calls an event an import brought (ADR 0378).
+BEFORE = "Before it came here"
 
 _NOT_IN_A_NAME = re.compile(r"[^\w .()-]+")
 
@@ -311,9 +317,16 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     0127). For a record of a registry entry, its entry's revisions follow, as you're told
     them: one made through a project you can't read says what it set, not who, how or when.
 
-    Organization events in readable projects follow the revisions with a blank revision number.
-    Discussion events follow them, each with the revision its thread is pinned to and, in
-    After, the thread, anchor and message text of that version (ADR 0362).
+    What happened to it before an import brought it here (ADR 0378) follows the revisions,
+    oldest first: the source deployment's audit events about it and its registry entry, as
+    ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+    the deployment that recorded it in Source deployment, its ID there in Source event, the
+    actor's email address there in Email and who that is here in Who, and the details it
+    recorded, as recorded, in After. Then what happened here: organization events in
+    readable projects, with a blank revision number, and discussion events, each with the
+    revision its thread is pinned to and, in After, the thread, anchor and message text of
+    that version (ADR 0362). Source deployment and Source event are blank for what happened
+    here.
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -344,6 +357,16 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
 
     def table() -> Iterator[list[Any]]:
         yield COLUMNS
+        yield from here(revisions())
+        yield from _imported(record, exported.occurred_at)
+        yield from here(events())
+
+    def here(found: Iterable[list[Any]]) -> Iterator[list[Any]]:
+        """This deployment's rows: nothing in the source's columns."""
+        for row in found:
+            yield [*row, "", ""]
+
+    def revisions() -> Iterator[list[Any]]:
         mine = Revision.objects.filter(entity=record, number__lte=upto)
         yield from rows.of(record, mine, told=None)
         if entry is not None and record.entry is not None and entry_upto is not None:
@@ -354,6 +377,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                 of="Registry entry",
             )
 
+    def events() -> Iterator[list[Any]]:
         organization = folders.events(me, record).filter(occurred_at__lte=exported.occurred_at)
         for event in organization.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
             yield [
@@ -402,6 +426,54 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             ]
 
     return csvs.streamed(request, csvs.chunks(table()), name)
+
+
+def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
+    """The source deployments' events about the record and its registry entry that the
+    imports applied by ``upto`` brought (ADR 0378), oldest first, each once: as
+    ``/entities/{ref}/imported-history`` lists them, newest first, on its page."""
+    from iki_server.bundles.members.audit import deployment, first
+    from iki_server.bundles.models import ImportedEvent
+
+    about = [str(record.pk), *([str(record.entry_id)] if record.entry_id else [])]
+    events = first(ImportedEvent.objects.filter(target_id__in=about)).filter(
+        bundle_import__applied_at__lte=upto
+    )
+    for e in (
+        events.select_related("actor", "agent", "bundle_import")
+        .order_by("occurred_at", "event_id")
+        .iterator(chunk_size=_Trail.BATCH)
+    ):
+        what = audit.ACTIONS.get(e.action, e.action)
+        if record.entry_id is not None and e.target_id == str(record.entry_id):
+            what += ", on its registry entry"
+        # The project it happened in there, as its import names it: unknown for an event
+        # the source had itself imported from a third deployment.
+        there = (
+            "" if e.origin else str((e.bundle_import.source.get("project") or {}).get("name", ""))
+        )
+        reason = e.data.get("reason") if isinstance(e.data, dict) else None
+        yield [
+            record.hrid,
+            there,
+            BEFORE,
+            "",
+            _utc(e.occurred_at),
+            what,
+            e.actor.name if e.actor else "",
+            e.actor_label,
+            VIA.get(e.via, e.via),
+            "",
+            e.agent.client_name if e.agent else "",
+            reason if isinstance(reason, str) else "",
+            "",
+            "",
+            json.dumps(e.data, ensure_ascii=False),
+            "",
+            "",
+            deployment(e),
+            str(e.event_id),
+        ]
 
 
 def _file_name(record: Entity) -> str:

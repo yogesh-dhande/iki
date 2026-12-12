@@ -278,6 +278,7 @@ export function useWorkingCalculation(
     setForce((n) => n + 1);
   }, []);
   const values = useMemo(() => entryValues(blocks), [blocks]);
+  if (!has) return NO_WORKING;
   return {
     units: index,
     unitKinds: kinds,
@@ -1542,7 +1543,7 @@ export function WorkingTableInput({
                             aria-expanded={picking ? choices.length > 0 : undefined}
                             aria-controls={picking && choices.length ? `${id}-pick` : undefined}
                             aria-activedescendant={
-                              picking && choices.length
+                              picking && search.settled && choices.length
                                 ? `${id}-pick-${String(pickIndex)}`
                                 : undefined
                             }
@@ -1628,16 +1629,23 @@ export function WorkingTableInput({
                               className="menu-popover nb-mention-list menu"
                             >
                               {choices.length ? (
-                                <div id={`${id}-pick`} role="listbox" aria-label="Choose a record">
+                                <div
+                                  id={`${id}-pick`}
+                                  role="listbox"
+                                  aria-label="Choose a record"
+                                  aria-busy={!search.settled}
+                                >
                                   {choices.map((choice, n) => (
                                     <div
                                       key={choice.id}
                                       id={`${id}-pick-${String(n)}`}
                                       role="option"
                                       tabIndex={-1}
-                                      aria-selected={n === pickIndex}
+                                      aria-selected={search.settled && n === pickIndex}
                                       className="menu-item"
-                                      data-focused={n === pickIndex ? "true" : undefined}
+                                      data-focused={
+                                        search.settled && n === pickIndex ? "true" : undefined
+                                      }
                                       onMouseDown={(event) => {
                                         event.preventDefault();
                                         setEditing(null);

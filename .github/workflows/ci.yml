@@ -688,8 +688,8 @@ jobs:
           head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
   # Whether this push still has the newest code on main. Push runs can reach the
-  # post-merge suites out of order, and entering their concurrency slot cancels the
-  # run inside it, so a stale run must skip them rather than cancel a newer run's.
+  # post-merge suites out of order, and entering their concurrency slot replaces the
+  # run waiting there, so a stale run must skip them rather than displace a newer one.
   # Checked last thing before the suites, so the window for a newer push is seconds.
   newest:
     name: Newest code on main
@@ -716,7 +716,10 @@ jobs:
         run: scripts/ci/newest-on-main.sh
 
   # One concurrency slot for the whole suite, including both matrices. Only the
-  # newest code on main enters it, so a newer push still supersedes an older run.
+  # newest code on main enters it. A running suite finishes rather than being
+  # cancelled by the next push: GitHub keeps one pending run per group and a newer
+  # push replaces it, so the newest code still runs next, and main gets a verdict
+  # however often merges land.
   post-merge:
     name: Post-merge suites
     needs: [changes, newest]
@@ -725,7 +728,7 @@ jobs:
       && needs.newest.outputs.newest == 'true'
     concurrency:
       group: ci-post-merge-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     permissions:
       contents: read
     uses: ./.github/workflows/post-merge.yml # zizmor: ignore[self-repository]

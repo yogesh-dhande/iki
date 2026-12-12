@@ -11,7 +11,7 @@ from iki_server.bundles import coverage, members
 def test_every_table_of_a_projects_work_is_classified() -> None:
     tracked = coverage.tracked()
     classified = coverage.classified()
-    unclassified = sorted(set(tracked) - set(classified))
+    unclassified = coverage.unclassified()
     assert not unclassified, (
         f"Classify {', '.join(unclassified)} in iki_server/bundles/coverage.py: does a bundle "
         "carry it, does an import rebuild it, is it the deployment's own, or not carried yet? "
@@ -30,6 +30,14 @@ def test_every_table_of_a_projects_work_is_classified() -> None:
         if n > 1
     ]
     assert not twice, f"{', '.join(twice)} are in more than one class."
+
+
+def test_a_table_nobody_classified_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Nothing is left not carried, and a table added later is still a decision: one
+    # unclassified is named until someone says what a bundle does with it.
+    assert coverage.NOT_YET == {}
+    monkeypatch.delitem(coverage.CARRIED, "iki_searches.SavedSearch")
+    assert coverage.unclassified() == ["iki_searches.SavedSearch"]
 
 
 def test_a_table_reached_through_another_is_classified_too() -> None:

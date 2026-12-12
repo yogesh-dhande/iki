@@ -251,7 +251,7 @@ def test_ci_job_selection() -> None:
     assert post_merge["with"]["migrations"] == "${{ needs.changes.outputs.migrations }}"
     assert post_merge["concurrency"] == {
         "group": "ci-post-merge-${{ github.ref }}",
-        "cancel-in-progress": "true",
+        "cancel-in-progress": "false",
     }
     assert ci["concurrency"]["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
     assert jobs["ci-ok"]["name"] == "CI passed"

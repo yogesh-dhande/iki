@@ -208,7 +208,7 @@ def test_a_ledger_that_changed_both_here_and_there_isnt_merged(
     assert ledger(anti_gfp.pk) == before
 
 
-def test_a_movement_naming_a_record_neither_in_it_nor_here_is_a_problem(
+def test_a_movement_naming_another_projects_record_arrives_and_waits_for_it(
     world: World, tmp_path: Path
 ) -> None:
     named: dict[str, str] = {}
@@ -223,19 +223,28 @@ def test_a_movement_naming_a_record_neither_in_it_nor_here_is_a_problem(
         anti_gfp = antibody(world, priya)
         theirs = blot(priya, core, "Western blot for the core's GFP-nanobody screen")
         drawn(priya, anti_gfp, 10, used_in=theirs, why="Lent to the protein core")
-        named.update(antibody=anti_gfp.hrid, blot=theirs.hrid)
+        named.update(antibody=anti_gfp.hrid, blot=theirs.hrid, id=str(anti_gfp.pk))
         return [anti_gfp]
 
-    # Made and exported at Lab A, whose protein core's records aren't here.
+    # Made and exported at Lab A, whose protein core's records aren't here: only the ledger
+    # names the blot, so it doesn't hold the import up (ADR 0378).
     path = bundle_of(world, tmp_path, used_in_another_project)
     outside = list(reading.read(path, {}, limit=1024**3).lines("outside.ndjson"))
-    assert [(o["hrid"], o["why"]) for o in outside] == [(named["blot"], "another-project")]
+    assert [(o["hrid"], o["why"]) for o in outside] == [(named["blot"], "ledger")]
     made = upload(Api(world.browser("admin")), world.project, path)
-    assert not made["plan"]["applicable"]
-    assert (
-        f"{named['antibody']}'s amount ledger names {named['blot']}, which isn't in the bundle "
-        f"or here: import {named['blot']} first, or export it with {named['antibody']}."
-    ) in made["plan"]["problems"]
+    assert made["plan"]["applicable"], made["plan"]["problems"]
+    (waits,) = made["plan"]["waiting"]["first"]
+    assert waits["member"] == "amounts"
+    assert waits["label"].startswith(f"{named['antibody']}'s draw on ")
+    assert waits["label"].endswith(": what it was used in")
+    assert waits["records"] == [named["blot"]]
+    assert applied(Api(world.browser("admin")), made)["state"] == "applied"
+    # The whole ledger, in order, with the blot's link empty until the blot is here.
+    assert [(m["change"], m["used_in_id"]) for m in ledger(named["id"])] == [
+        (Decimal(100), None),
+        (Decimal(-10), None),
+    ]
+    assert amount(named["id"])["value"] == Decimal(90)
 
 
 def test_a_bundle_made_before_ledgers_went_still_applies(world: World, tmp_path: Path) -> None:

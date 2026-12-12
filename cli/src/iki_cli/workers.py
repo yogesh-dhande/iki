@@ -393,9 +393,17 @@ def _copy(files: Sequence[Path], directory: Path, output: Path) -> None:
 
 
 def stage_runtime(name: str, directory: Path, output: Path) -> None:
-    """Copy the files a deployment can use, retaining custom paths and executable scripts.
-    The server's build reads writers' crates from here; workers get :func:`_worker_files`."""
-    _copy(_runtime_files(directory, name), directory, output)
+    """Copy the deployment's inputs, retaining custom paths and executable scripts.
+
+    The plugin image builds writers from their crates and checks the tracked digests.
+    Leave checkout-built writer modules behind so validation sees those same inputs.
+    """
+    files = [
+        file
+        for file in _runtime_files(directory, name)
+        if file.parent != directory / WRITERS or file.suffix != ".wasm"
+    ]
+    _copy(files, directory, output)
 
 
 class _BundleWriter:

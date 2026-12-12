@@ -10,7 +10,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import { useRefreshWhenDone } from "../refreshed-when";
-import { formatSize } from "../entities";
+import { formatDateTime, formatSize } from "../entities";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import {
@@ -46,10 +46,33 @@ const ACTIONS: Record<Action, string> = {
 const WHY_OUTSIDE: Record<Schemas["OutsideRef"]["why"], string> = {
   "another-project": "in another project there",
   history: "named only by earlier revisions",
+  ledger:
+    "in another project there, named only by a ledger: its rows are completed when that project is imported here",
   purged: "its plugin was purged there",
   run: "only a run read it: the run’s record keeps it",
+  unfinished: "a run that hadn’t finished there, so it stays there",
   unreadable: "the exporter couldn’t read it",
 };
+
+/** What a line of the plan's outside list calls what it names. */
+function OutsideName({ item }: { item: Schemas["OutsideRef"] }) {
+  const shown = item.kind === "file" ? item.name : item.hrid;
+  const named = shown ?? <code>{item.id}</code>;
+  if (item.kind === "file") return <>File {named}</>;
+  if (item.kind === "run") return <>Run {named}</>;
+  return (
+    <>
+      {named}
+      {item.type ? (
+        <>
+          {" "}
+          <code>{item.type}</code>
+        </>
+      ) : null}
+      {item.revision ? `, revision ${String(item.revision)}` : ""}
+    </>
+  );
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -241,6 +264,13 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
       ) : null}
       <Types plan={plan} />
       {plan.outside.count ? <Outside plan={plan} /> : null}
+      {plan.waiting?.count ? <Waiting waiting={plan.waiting} done={done} /> : null}
+      {plan.completes?.count || plan.completes?.conflicts ? (
+        <Completes completes={plan.completes} done={done} />
+      ) : null}
+      {Object.keys(plan.not_carried ?? {}).length ? (
+        <NotCarried notCarried={plan.not_carried ?? {}} />
+      ) : null}
       {plan.signing_keys.length ? <SigningKeys made={made} plan={plan} /> : null}
     </>
   );
@@ -435,21 +465,16 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
     <section className="card">
       <h3 className="section-title">What it refers to, outside it</h3>
       <p className="muted">
-        Its values refer to {plural(o.count, "entity", "entities")} it doesn’t carry.{" "}
+        It refers to {plural(o.count, "record, file or run", "records, files and runs")} it doesn’t
+        carry: records its values name, and records, files and runs its notebooks name.{" "}
         {plural(o.here, "is", "are")} here; references to the others point to nothing here until
-        they’re imported too.
+        they’re imported too. A file or run only a notebook names doesn’t hold the import up: the
+        notebook shows it once it’s here.
       </p>
       <ul className="plain-list">
         {o.first.map((item) => (
           <li key={item.id}>
-            {item.hrid ?? <code>{item.id}</code>}
-            {item.type ? (
-              <>
-                {" "}
-                <code>{item.type}</code>
-              </>
-            ) : null}
-            : {WHY_OUTSIDE[item.why]}
+            <OutsideName item={item} />: {WHY_OUTSIDE[item.why]}
             {item.here ? ", and here" : ", not here"}
           </li>
         ))}
@@ -457,6 +482,119 @@ function Outside({ plan }: { plan: Schemas["ImportPlan"] }) {
       {o.count > o.first.length ? (
         <p className="muted">And {(o.count - o.first.length).toLocaleString()} more.</p>
       ) : null}
+    </section>
+  );
+}
+
+/** What joins its records to another project's (ADR 0378), such as a request sent to a
+ * core, that waits for that project: written once it's imported here too, whatever order the
+ * projects come in. Once applied, each row says whether that has happened. */
+function Waiting({ waiting: w, done }: { waiting: Schemas["ImportWaiting"]; done: boolean }) {
+  const completed = w.completed;
+  return (
+    <section className="card">
+      <h3 className="section-title">Waiting for other projects</h3>
+      <p className="muted">
+        {plural(w.count, "row joins", "rows join")} its records to another project’s.{" "}
+        {done
+          ? completed === w.count
+            ? "Each was added once the project it waited for was imported here too."
+            : `${completed ? `${plural(completed, "was", "were")} added since, once the project it waited for was imported here too; the rest are` : "They weren’t added yet: each is"} added when the project it waits for is imported here, in any order.`
+          : "They aren’t added yet: each is added when the project it waits for is imported here too, in any order."}{" "}
+        Nothing is lost meanwhile, and {done ? "it didn’t" : "it doesn’t"} stop the import.
+      </p>
+      <ul className="plain-list">
+        {w.first.map((row) => (
+          <li key={`${row.member}:${row.label}`}>
+            {row.label}:{" "}
+            {row.state === "completed" ? (
+              <>added{row.ended_at ? ` ${formatDateTime(row.ended_at)}` : ""}</>
+            ) : row.state === "abandoned" ? (
+              "a later import of it waits instead"
+            ) : (
+              <>
+                waits for{" "}
+                {row.project ? (
+                  <>
+                    {row.project.name} (<code>{row.project.slug}</code>)
+                  </>
+                ) : (
+                  row.records.join(", ")
+                )}
+                {row.why ? <span className="muted">. {row.why}</span> : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {w.count > w.first.length ? (
+        <p className="muted">And {(w.count - w.first.length).toLocaleString()} more.</p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What earlier imports left waiting for this one's project or records (ADR 0378), which
+ * importing it adds, and any that would still wait because what's here differs. */
+function Completes({
+  completes: c,
+  done,
+}: {
+  completes: Schemas["ImportCompletes"];
+  done: boolean;
+}) {
+  return (
+    <section className="card">
+      <h3 className="section-title">What earlier imports left waiting</h3>
+      <p className="muted">
+        {c.count
+          ? `${done ? "Importing it added" : "Importing it adds"} ${plural(c.count, "row", "rows")} earlier imports left waiting for what it brings.`
+          : null}{" "}
+        {c.conflicts
+          ? `${plural(c.conflicts, "row", "rows")} ${done ? "still waits" : "would still wait"}: what’s here differs from ${c.conflicts === 1 ? "it" : "them"}, and Iki doesn’t merge. That doesn’t stop the import.`
+          : null}
+      </p>
+      <ul className="plain-list">
+        {c.first.map((row) => (
+          <li key={`${row.import_id}:${row.member}:${row.label}`}>
+            {row.label}
+            {row.completes ? null : <span className="muted">: still waits. {row.why}</span>}
+          </li>
+        ))}
+      </ul>
+      {c.count + c.conflicts > c.first.length ? (
+        <p className="muted">
+          And {(c.count + c.conflicts - c.first.length).toLocaleString()} more.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** What the project had where it's from that its bundle doesn't carry, so nobody takes the
+ * move for more than it was (ADR 0378): rows its own imports there left waiting for other
+ * projects, and any table no bundle carries yet. */
+function NotCarried({ notCarried }: { notCarried: Record<string, number> }) {
+  return (
+    <section className="card">
+      <h3 className="section-title">What stays where it’s from</h3>
+      <p className="muted">The project had these there, and its bundle doesn’t carry them.</p>
+      <ul className="plain-list">
+        {Object.entries(notCarried).map(([table, count]) => (
+          <li key={table}>
+            {table === "iki_bundles.WaitingRow" ? (
+              <>
+                {plural(count, "row", "rows")} its imports there left waiting for other projects,
+                not completed there yet
+              </>
+            ) : (
+              <>
+                {count.toLocaleString()} of <code>{table}</code>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

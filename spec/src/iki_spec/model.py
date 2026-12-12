@@ -2924,6 +2924,8 @@ class Plugin:
     groups: dict[str, FieldGroup] = field(default_factory=dict)
     #: plugin name → {group name → the schema version this plugin's tables have} (ADR 0313).
     group_pins: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Provider release constraints, independent of type and field group versions.
+    dependency_versions: dict[str, str] = field(default_factory=dict)
 
 
 class _CoreTypes(Mapping[str, EntityType]):
@@ -3184,7 +3186,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             )
             and not (
                 isinstance(value, Plugin)
-                and f.name in {"groups", "group_pins"}
+                and f.name in {"groups", "group_pins", "dependency_versions"}
                 and not getattr(value, f.name)
             )
             and not (isinstance(value, Field) and f.name == "added" and not value.added)

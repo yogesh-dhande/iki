@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, members, reading
+from iki_server.bundles import amendments, entry_history, members, reading, waiting
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -66,8 +66,12 @@ logger = structlog.get_logger("iki.bundles")
 MEDIA_TYPE = "application/gzip"
 #: Entities planned at a time.
 BATCH = 500
+#: What ``outside.ndjson`` lists (ADR 0378).
+OUTSIDE_KINDS = ("record", "file", "run")
 #: How many references outside the bundle the plan lists; it counts them all.
 OUTSIDE_SHOWN = 200
+#: The rows waiting for another project the plan lists; it counts the rest.
+WAITING_SHOWN = members.WAITING_SHOWN
 
 
 def start(by: User, project: Project, *, name: str, size: int, sha256: str) -> BundleImport:
@@ -367,6 +371,7 @@ class _Planner:
 
     def plan(self) -> dict[str, Any]:
         amendments.validate(self.bundle.lines("entities.ndjson"))
+        entry_history.validate(self.bundle.lines("entries.ndjson"))
         self._replace_rows()
         types = self._types()
         people = self._people()
@@ -416,6 +421,9 @@ class _Planner:
             "files": stored,
             "outside": outside,
             "sections": sections,
+            "waiting": _waiting(sections),
+            # What earlier imports left waiting that this one completes (ADR 0378).
+            "completes": waiting.preview(self.made, self.bundle, members.fates(self.made)),
             # What the source project had that no bundle carries yet: it stays there.
             "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
@@ -967,22 +975,47 @@ class _Planner:
     # Outside ------------------------------------------------------------------------------
 
     def _outside(self) -> dict[str, Any]:
-        lines = list(self.bundle.lines("outside.ndjson"))
-        ids = [o["id"] for o in lines]
+        # A line without a kind is a record's, as a bundle made before files and runs were
+        # listed has (ADR 0378).
+        lines = [
+            {"kind": "record", "name": None, "revision": None, **o}
+            for o in self.bundle.lines("outside.ndjson")
+        ]
+        ids = {kind: [o["id"] for o in lines if o["kind"] == kind] for kind in OUTSIDE_KINDS}
         # A reference to a registry entry holds it only for a project with a record of it.
-        here = set(
-            Entity.objects.filter(pk__in=ids, registry__isnull=True)
-            .filter(Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types()))
-            .values_list("pk", flat=True)
-        ) | set(
-            access.held_entries(self.made.project).filter(pk__in=ids).values_list("pk", flat=True)
+        here = (
+            set(
+                Entity.objects.filter(pk__in=ids["record"], registry__isnull=True)
+                .filter(
+                    Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types())
+                )
+                .values_list("pk", flat=True)
+            )
+            | set(
+                access.held_entries(self.made.project)
+                .filter(pk__in=ids["record"])
+                .values_list("pk", flat=True)
+            )
+            # A file or run a notebook names is here if it is anywhere here: its readers
+            # show it to whoever may read it.
+            | set(File.objects.filter(pk__in=ids["file"]).values_list("pk", flat=True))
+            | set(ActionRun.objects.filter(pk__in=ids["run"]).values_list("pk", flat=True))
         )
         items = [{**o, "here": uuid.UUID(o["id"]) in here} for o in lines]
         self.members["outside"] = {
-            i["id"]: {"label": i["hrid"] or i["id"], "here": i["here"]} for i in items
+            i["id"]: {"label": i["hrid"] or i["name"] or i["id"], "here": i["here"]} for i in items
         }
         # Values refer to them now (history's references needn't resolve): they must be here.
-        missing = [i for i in items if not i["here"] and i["why"] not in ("history", "run")]
+        # A file or run only a notebook names needn't: the gap is listed, and its readers
+        # show it once it's here. Nor need a record only a ledger names: its rows wait for it
+        # (ADR 0378).
+        missing = [
+            i
+            for i in items
+            if not i["here"]
+            and i["kind"] == "record"
+            and i["why"] not in ("history", "run", "ledger")
+        ]
         if missing:
             named = ", ".join(i["hrid"] or i["id"] for i in missing[:5])
             more = f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""
@@ -995,6 +1028,20 @@ class _Planner:
             "here": sum(1 for i in items if i["here"]),
             "first": items[:OUTSIDE_SHOWN],
         }
+
+
+def _waiting(sections: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The rows joining the bundle's records to another project's that wait for that project
+    to be imported here (ADR 0378), from each member's section that has them: they don't
+    stop the import, and the bundle that brings the other end adds them."""
+    count, first = 0, []
+    for name, section in sections.items():
+        waiting = section.pop("waiting", None)
+        if not waiting:
+            continue
+        count += waiting["count"]
+        first += [{**row, "member": name} for row in waiting["first"]]
+    return {"count": count, "first": first[:WAITING_SHOWN]}
 
 
 def sent_request(here: Entity) -> str:

@@ -22,7 +22,7 @@ export const SEARCH_EVENT = "iki:search";
 /** The shortest text the server searches records, requests and runs for. */
 export const MIN_TEXT = 3;
 
-/** How long typing pauses before the palette asks: one request a word, not a letter. */
+/** How long typing pauses before the search asks Iki for matches. */
 export const DEBOUNCE_MS = 150;
 
 export const KIND_LABELS: Record<SearchKind, string> = {

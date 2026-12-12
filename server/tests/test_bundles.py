@@ -183,8 +183,11 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     outside = {o["id"]: o for o in bundle.lines("outside.ndjson")}
     assert outside[str(lab["elsewhere"].pk)] == {
         "id": str(lab["elsewhere"].pk),
+        "kind": "record",
         "hrid": lab["elsewhere"].hrid,
+        "name": None,
         "type": "acme/protein.ProteinStructure",
+        "revision": lab["elsewhere"].revision,
         "why": "another-project",
     }
     # Only the kinase's first revision referred to it.

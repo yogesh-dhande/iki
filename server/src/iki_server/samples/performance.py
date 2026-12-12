@@ -366,9 +366,27 @@ def _requests(
     # Routine check requests exercise a large indexed lines table as well as the one
     # large shipment. They reuse the three control aliquots from this project's batch.
     controls = {"materials": [str(sample) for sample in samples[:3]]}
-    request = _create(person, project, REQUEST, title="Release testing 00001", **controls)
+    instructions = (
+        "Equilibrate the three control aliquots to room temperature before opening. "
+        "Mix gently and record the blank, positive control and replicate readings. "
+        "Keep the remaining sample frozen for repeat testing. Batch reference "
+    )
+    request = _create(
+        person,
+        project,
+        REQUEST,
+        title="Release testing 00001",
+        instructions=instructions + "00001",
+        **controls,
+    )
     count = min(cohort.rows, 4_000) - 1
-    _record_copies(request, cohort, 4, count, {"title": _numbered("Release testing ")})
+    _record_copies(
+        request,
+        cohort,
+        4,
+        count,
+        {"title": _numbered("Release testing "), "instructions": _numbered(instructions)},
+    )
     Request.objects.bulk_create(
         [
             Request(

@@ -173,7 +173,10 @@ def test_an_author_types_a_whole_id_and_presses_enter_at_once(
 
     # Its own ID finds nothing to mention: an entry links to itself only by being itself.
     page.keyboard.press("Enter")
-    page.keyboard.type(f"See @{made.hrid}")
+    own_id = re.compile(rf"/api/v1/search\?[^#]*\bq={re.escape(made.hrid)}(?:&|$)")
+    with page.expect_response(own_id) as search:
+        page.keyboard.type(f"See @{made.hrid}")
+    assert search.value.ok, search.value.status
     expect(doc).to_contain_text(f"No record, run or file you can open matches “{made.hrid}”.")
     expect(choices.get_by_role("option")).to_have_count(0)
     assert_clean(page)
