@@ -87,15 +87,16 @@ plugins/protein/types/protein.yaml:12:45: error: `Da` isn't a UCUM unit. [unknow
 1 error in plugins/protein.
 ```
 
-| Option             | What it does                                                                  |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `DIRECTORY`        | The plugin's directory, holding `plugin.yaml`. Defaults to the current one.   |
-| `--with DIRECTORY` | A plugin this one depends on, so references to it can be checked. Repeatable. |
-| `--settings FILE`  | Also check a deployment's values for the plugin's settings (a YAML mapping).  |
-| `--format text`    | For people: file, line and column, the source line, and a hint (the default). |
-| `--format json`    | For tools: every problem with its stable `code`, location and path.           |
-| `--format github`  | GitHub Actions annotations, so problems show on the pull request's diff.      |
-| `--strict`         | Fail on warnings too.                                                         |
+| Option             | What it does                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `DIRECTORY`        | The plugin's directory, holding `plugin.yaml`. Defaults to the current one.                    |
+| `--with DIRECTORY` | A plugin this one depends on, so references to it can be checked. Repeatable.                  |
+| `--lock FILE`      | Fetch the dependencies pinned in a [deployment lockfile](#use-deployment-pins-when-authoring). |
+| `--settings FILE`  | Also check a deployment's values for the plugin's settings (a YAML mapping).                   |
+| `--format text`    | For people: file, line and column, the source line, and a hint (the default).                  |
+| `--format json`    | For tools: every problem with its stable `code`, location and path.                            |
+| `--format github`  | GitHub Actions annotations, so problems show on the pull request's diff.                       |
+| `--strict`         | Fail on warnings too.                                                                          |
 
 It exits with 0 when the plugin is valid, 1 when there are problems (or
 warnings, with `--strict`), and 2 for a usage mistake. Colors follow
@@ -139,16 +140,17 @@ and the [manifest spec](../spec/README.md#migrations)). `validate`, `build`
 and `iki deploy build` refuse a migration that imports anything else, or
 that needs a newer Iki than `iki:` admits.
 
-| Option             | What it does                                                                    |
-| ------------------ | ------------------------------------------------------------------------------- |
-| `DIRECTORY`        | The plugin's directory. Defaults to the current one.                            |
-| `--with DIRECTORY` | A plugin this one depends on, directly or not, with its migrations. Repeatable. |
-| `--name NAME`      | A name for the migration.                                                       |
-| `--check`          | Write nothing; fail if the manifests have changes no migration has (for CI).    |
-| `--dry-run`        | Show what the migration would do; write nothing.                                |
-| `--no-input`       | Ask nothing: renames aren't detected, and questions Django needs answered fail. |
-| `--merge`          | Merge migrations that branched, such as after two pull requests.                |
-| `--empty`          | Write an empty migration, to fill in by hand (for data changes).                |
+| Option             | What it does                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `DIRECTORY`        | The plugin's directory. Defaults to the current one.                                                           |
+| `--with DIRECTORY` | A plugin this one depends on, directly or not, with its migrations. Repeatable.                                |
+| `--lock FILE`      | Fetch the dependencies and their migrations from a [deployment lockfile](#use-deployment-pins-when-authoring). |
+| `--name NAME`      | A name for the migration.                                                                                      |
+| `--check`          | Write nothing; fail if the manifests have changes no migration has (for CI).                                   |
+| `--dry-run`        | Show what the migration would do; write nothing.                                                               |
+| `--no-input`       | Ask nothing: renames aren't detected, and questions Django needs answered fail.                                |
+| `--merge`          | Merge migrations that branched, such as after two pull requests.                                               |
+| `--empty`          | Write an empty migration, to fill in by hand (for data changes).                                               |
 
 ## `iki plugin preflight`
 
@@ -213,10 +215,10 @@ Running 2 test(s) of iki/protein 0.8.0:
 1 passed, 1 failed in 0.5s.
 ```
 
-In the Iki source checkout, the command finds a first-party plugin’s declared
-dependencies under `plugins/`. Use `--with` for additional types used by a
-fixture, or to select an explicit copy of a dependency. When testing a plugin
-outside that tree, supply its dependencies with `--with`.
+Use `--lock` to test with a deployment's dependency pins. In the Iki source
+checkout, the command can also find a first-party plugin's declared
+dependencies under `plugins/`. Use `--with` to give it a local dependency or
+fixture plugin explicitly.
 
 The commands run on this machine, so install what their environments need
 first. It exits 1 if any test fails, or if a fixture doesn't match the
@@ -225,9 +227,11 @@ plugin, in which case nothing runs.
 | Option               | What it's for                                                        |
 | -------------------- | -------------------------------------------------------------------- |
 | `--with DIR`         | A plugin this one depends on, directly or not. Repeat for each.      |
+| `--lock FILE`        | Resolve the current build's dependencies from a deployment lockfile. |
 | `-k TEXT`            | Run only the tests whose name contains this.                         |
 | `--worker PATH`      | The `iki-worker` binary. `$IKI_WORKER`, or `iki-worker` on the PATH. |
 | `--upgrade-from REF` | Also test the upgrade from the plugin at this git commit (below).    |
+| `--from-lock FILE`   | Resolve the earlier build's dependencies from a baseline lockfile.   |
 | `--database URL`     | The PostgreSQL server for it. `$IKI_TEST_DATABASE_URL` unless given. |
 | `--no-rollback`      | Don't roll the upgrade back: for one meant to be one-way.            |
 
@@ -240,6 +244,13 @@ samples. It then deploys the plugin as it is now, and checks every sample
 is still there with its history. Last, it deploys the earlier commit again,
 as a rollback, and checks the samples' values came back. The database is
 dropped at the end.
+
+The earlier build reads the base commit's dependencies from the same Git
+repository. For dependencies in other repositories, give it the deployed
+lockfile with `--from-lock`. The candidate uses `--lock`, the checkout's
+first-party discovery, or the explicit `--with` directories. The rehearsal
+prints the source and commit used for each locked dependency. It checks
+fixtures from the base against the earlier build's own types.
 
 For a backfill, make an empty migration (`iki plugin makemigrations --empty`)
 and define a function in it that reads one row and returns a mapping of field
@@ -286,15 +297,35 @@ didn't, it says so, and passes.
 
 ```console
 $ iki plugin test plugins/protein --upgrade-from origin/main \
+    --lock candidate/plugins.lock.yaml --from-lock baseline/plugins.lock.yaml \
     --database postgres://postgres@localhost:5432/postgres
 …
-Upgrading protein from 3f2a1c9b7e0d (0.7.0) to 0.8.0 on the scratch database
-iki_upgrade_5c1e9a07, with 2 sample(s):
+Upgrading iki/protein from 3f2a1c9b7e0d (0.7.0) to 0.8.0 on the scratch database iki_upgrade_5c1e9a07, with 2 sample(s):
   ok      each type whose fields changed has a higher schema_version
   ok      migrated to the earlier commit and made the samples  (9.9s)
   ok      upgraded: the samples and their history are intact  (1.1s)
   ok      rolled back: the samples have their values  (0.8s)
 ```
+
+### Use deployment pins when authoring
+
+```sh
+iki plugin test . --lock path/to/plugins.lock.yaml
+```
+
+`validate`, `makemigrations`, and `test` take the deployment's `PluginLock`
+with `--lock`. The directory argument supplies the plugin you are editing.
+The command follows all of its declared dependencies and, for `test`,
+the plugins named by fixture input types. The deployment fetcher uses the
+same verified commit, cache and mirror rules as `iki deploy build`. Give
+credentials to Git's credential helper for private repositories. Use
+`--cache DIRECTORY` and repeat `--mirror URL` as for a deployment build.
+`--allow-local` permits development lockfiles, and `--test-only` permits
+Iki's own teaching and test sources. A `--with` directory can supply a
+plugin absent from the lockfile. Keep one source per dependency.
+
+These commands use the lock to find dependency sources and HRID overrides.
+For deployment settings and compute validation, use `iki deploy build`.
 
 ## `iki bundle verify`
 

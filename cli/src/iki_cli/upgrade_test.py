@@ -28,12 +28,12 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit, urlunsplit
 
-from iki_cli import plugin_loading
+from iki_cli import plugin_loading, plugin_sources
+from iki_cli.fetch import FetchError
 from iki_codegen import build as build_apps
 from iki_spec import action_tests, naming
 from iki_spec.builtin import using_core
 from iki_spec.model import BUILTIN_TYPES, EntityType, Field, Plugin, included_reference
-from iki_spec.yamlsource import read_documents
 
 #: How much of a failing step's log is shown.
 LOG_LINES = 20
@@ -44,11 +44,13 @@ _CORE_APP = Path("server/src") / naming.package(naming.CORE)
 
 def run(
     directory: Path,
-    dependencies: Sequence[Path],
+    inputs: plugin_sources.Inputs,
     plugin: Plugin,
     types: dict[str, EntityType],
     ref: str,
     *,
+    from_lock: Path | None,
+    source_options: plugin_sources.Options,
     database: str | None,
     rollback: bool,
     out: TextIO,
@@ -67,11 +69,12 @@ def run(
         found = _checkout(directory, ref, checkout, err)
         if found is None:
             return False
-        sha, earlier_dir = found
+        base, earlier_dir = found
+        sha = base.sha
         if earlier_dir is None:
             out.write(f"{plugin.name} isn't at {ref} ({sha[:12]}): there's nothing to upgrade.\n")
             return True
-        named = _name(earlier_dir)
+        named, _ = plugin_loading.declaration(earlier_dir / "plugin.yaml")
         if named != plugin.name:
             why = (
                 f"it was `{named}`, from before plugins had namespaces (ADR 0113), which no "
@@ -87,22 +90,24 @@ def run(
         earlier_build = work / "build-earlier"
         earlier_core = checkout / _CORE_SOURCE if (checkout / _CORE_APP).is_dir() else None
         try:
+            earlier_inputs = _earlier_inputs(
+                earlier_dir, base, from_lock, source_options, work, out, err
+            )
+            if earlier_inputs is None:
+                return False
             with using_core(earlier_core):
-                earlier = _built(earlier_dir, dependencies, earlier_build, err, historical=True)
-                if earlier is None:
+                built = _built(earlier_dir, earlier_inputs, earlier_build, err, historical=True)
+                if built is None:
                     return False
-                earlier_types = {
-                    **{name: t for name, t in types.items() if t.plugin != naming.CORE},
-                    **BUILTIN_TYPES,
-                }
+                earlier, earlier_types = built
                 marked = _samples(earlier_dir, earlier, earlier_types, marked_only=True)
                 fallback = [] if marked else _samples(earlier_dir, earlier, earlier_types)
-        except RuntimeError as error:
+        except (FetchError, RuntimeError) as error:
             err.write(f"error: {error}\n")
             return False
         if earlier_core is not None:
             shutil.copytree(checkout / _CORE_APP, earlier_build / _CORE_APP.name)
-        if _built(directory, dependencies, work / "build-current", err) is None:
+        if _built(directory, inputs, work / "build-current", err) is None:
             return False
         sample_source = "earlier"
         current = _samples(directory, plugin, types, marked_only=True)
@@ -272,62 +277,140 @@ def _migrations(directory: Path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in sorted(folder.glob("*.py"))}
 
 
-def _checkout(directory: Path, ref: str, into: Path, err: TextIO) -> tuple[str, Path | None] | None:
-    """The commit's SHA, and the plugin's directory as it was then: None if it wasn't there,
-    as for a pull request that adds it."""
+@dataclasses.dataclass(frozen=True)
+class _Base:
+    repository: Path
+    sha: str
+
+    def git(self, *args: str) -> list[str]:
+        return ["git", "-C", str(self.repository), "--literal-pathspecs", *args]
+
+    def has(self, path: str) -> bool:
+        return _git(self.git("cat-file", "-e", f"{self.sha}:{path}")) is not None
+
+    def export(self, into: Path, paths: Sequence[str]) -> None:
+        if not paths:
+            return
+        archive = subprocess.run(  # noqa: S603 - git, with a SHA it resolved
+            self.git("archive", "--format=tar", self.sha, "--", *paths),
+            capture_output=True,
+            check=False,
+        )
+        if archive.returncode != 0:
+            raise FetchError(f"Couldn't read {', '.join(paths)} at {self.sha[:12]}.")
+        into.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(into, filter="data")
+
+
+def _checkout(
+    directory: Path, ref: str, into: Path, err: TextIO
+) -> tuple[_Base, Path | None] | None:
+    """The base commit and its plugin directory, if it had one at this path."""
     git = ["git", "-C", str(directory)]
     top = _git([*git, "rev-parse", "--show-toplevel"])
     sha = _git([*git, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"])
     if top is None or sha is None:
         err.write(f"error: {ref} isn't a commit of the git repository {directory} is in.\n")
         return None
-    inside = directory.resolve().relative_to(Path(top).resolve()).as_posix()
-    paths = [inside]
-    if all(
-        _git([*git, "cat-file", "-e", f"{sha}:{marker.as_posix()}"]) is not None
+    base = _Base(Path(top), sha)
+    inside = directory.resolve().relative_to(base.repository.resolve())
+    if not base.has((inside / "plugin.yaml").as_posix()):
+        return base, None
+    paths = [inside.as_posix()]
+    if inside != Path() and all(
+        base.has(marker.as_posix())
         for marker in (_CORE_SOURCE / "plugin.yaml", _CORE_APP / "manifest.json")
     ):
         paths.extend([_CORE_SOURCE.as_posix(), _CORE_APP.as_posix()])
-    archive = subprocess.run(  # noqa: S603 - git, with a SHA it resolved
-        [*git[:1], "-C", top, "archive", "--format=tar", sha, "--", *paths],
-        capture_output=True,
-        check=False,
-    )
-    if archive.returncode != 0:
-        return sha, None
-    into.mkdir(parents=True)
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        tar.extractall(into, filter="data")
+    try:
+        base.export(into, paths)
+    except FetchError as error:
+        err.write(f"error: {error}\n")
+        return None
     earlier = into / inside
-    return sha, earlier if (earlier / "plugin.yaml").is_file() else None
-
-
-def _name(directory: Path) -> str | None:
-    """The name the plugin.yaml in ``directory`` gives, if it gives one."""
-    documents, _ = read_documents(directory / "plugin.yaml", "plugin.yaml")
-    data = documents[0].data if documents else None
-    name = data.get("name") if isinstance(data, dict) else None
-    return name if isinstance(name, str) else None
+    return base, earlier if (earlier / "plugin.yaml").is_file() else None
 
 
 def _git(command: list[str]) -> str | None:
     done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603 - git
-    return done.stdout.strip() if done.returncode == 0 else None
+    return done.stdout.removesuffix("\n") if done.returncode == 0 else None
+
+
+def _earlier_inputs(
+    directory: Path,
+    base: _Base,
+    from_lock: Path | None,
+    options: plugin_sources.Options,
+    work: Path,
+    out: TextIO,
+    err: TextIO,
+) -> plugin_sources.Inputs | None:
+    fixtures = plugin_sources.fixture_plugins(directory)
+    if from_lock is not None:
+        lock = plugin_sources.read_lock(from_lock, options, err)
+        if lock is None:
+            return None
+        out.write(f"Earlier dependencies from {lock.file}:\n")
+        return plugin_sources.locked_inputs(
+            directory, lock, options, work / "locked-earlier", (), fixtures, out
+        )
+
+    # Discover even dependencies the current plugin no longer uses. Read only the
+    # manifests for discovery; export a plugin's full directory when it is needed.
+    checkout = work / "earlier"
+    manifests = work / "earlier-manifests"
+    names: dict[str, list[Path]] = {}
+
+    def locate(name: str, parent: str) -> Path:
+        if not manifests.exists():
+            paths = _git(base.git("ls-tree", "-r", "--name-only", "-z", base.sha))
+            if paths is None:
+                raise FetchError(f"Couldn't list the files at {base.sha[:12]}.")
+            files = [path for path in paths.split("\0") if Path(path).name == "plugin.yaml"]
+            manifests.mkdir()
+            base.export(manifests, files)
+            for file in files:
+                declared, _ = plugin_loading.declaration(manifests / file)
+                if declared is not None:
+                    names.setdefault(declared, []).append(Path(file).parent)
+
+        candidates = names.get(name, [])
+        if not candidates:
+            raise FetchError(
+                f"{parent} needs {name}, which isn't at the base commit {base.sha[:12]}. "
+                "Give its earlier pin with --from-lock."
+            )
+        if len(candidates) != 1:
+            locations = ", ".join(str(path) for path in candidates)
+            raise FetchError(
+                f"{parent} needs {name}, found at {locations} in {base.sha[:12]}. "
+                "Choose its earlier pin with --from-lock."
+            )
+        (path,) = candidates
+        if not (checkout / path / "plugin.yaml").is_file():
+            base.export(checkout, [path.as_posix()])
+        out.write(f"Resolved earlier {name} at {base.sha} from {path}.\n")
+        return checkout / path
+
+    sources = plugin_sources.dependency_closure(directory, {}, fixtures, locate)
+    return plugin_sources.Inputs(tuple(sources.values()))
 
 
 def _built(
     directory: Path,
-    dependencies: Sequence[Path],
+    inputs: plugin_sources.Inputs,
     output: Path,
     err: TextIO,
     *,
     historical: bool = False,
-) -> Plugin | None:
-    """Builds the plugin with its dependencies into ``output``; returns the plugin."""
+) -> tuple[Plugin, dict[str, EntityType]] | None:
+    """Builds the plugin and returns it with the types available for its test fixtures."""
+    dependencies = inputs.dependencies
     loaded = []
     for d in [directory, *dependencies]:
         others = [o for o in [directory, *dependencies] if o != d]
-        result = plugin_loading.load(d, others, err, historical=historical)
+        result = plugin_loading.load(d, others, err, historical=historical, hrids=inputs.hrids)
         if result is None or result.plugin is None:
             return None
         loaded.append((result.plugin, d))
@@ -338,11 +421,13 @@ def _built(
             migrations={p.name: d / "migrations" for p, d in loaded},
             sources={p.name: d for p, d in loaded},
             settings={p.name: plugin_loading.defaults(p) for p, _ in loaded},
+            hrids=inputs.hrids,
         )
     except ValueError as error:
         err.write(f"error: {error}.\n")
         return None
-    return loaded[0][0]
+    types = {**BUILTIN_TYPES, **{name: t for p, _ in loaded for name, t in p.types.items()}}
+    return loaded[0][0], types
 
 
 def _samples(

@@ -9,12 +9,19 @@ Record the exact deployed plugin commit and dependency pins from the deployment 
 
 1. Edit the manifests and bump the plugin `version`. Increase each affected type's `schema_version` when what a record may hold changes, such as a new field or tightened rule. Review dependent plugins' schema ranges before releasing. Add optional fields first if old records have no value.
 2. Validate using the intended dependency versions, and against the Iki release you're moving to. Replace each key the validator calls deprecated (`deprecated-key`) with the one it names before the next minor release removes it, and read the release notes for any provisional key you use (`provisional-key`). If you adopt a key from a newer release, raise `iki:` to start at it. Run `iki plugin makemigrations` interactively for a rename and confirm the intended pair. Mark removed fields `removed: true` so historical values remain readable. If you remove a state, give stored records a valid destination and review the effect on signed history. [Generated migrations](https://github.com/yogesh-dhande/iki/blob/main/docs/adr/0033-plugin-codegen-and-migrations.md) · [State migrations](https://github.com/yogesh-dhande/iki/blob/main/docs/adr/0121-a-plugin-cant-strand-records-in-a-state-it-removes.md)
-3. Review the migration and test against the base commit. Set `PLUGIN` to the plugin directory, `BASE` to the deployed Git revision, and `IKI_TEST_DATABASE_URL` to an isolated PostgreSQL server where the test can create a scratch database. Run with a compatible `iki-worker` on `PATH` or in `IKI_WORKER`. The template has no external dependencies. For a lab plugin with dependencies, add each directory using `--with`.
+3. Review the migration and test against the base commit. Set `PLUGIN` to the plugin directory, `BASE` to the deployed Git revision, and `IKI_TEST_DATABASE_URL` to an isolated PostgreSQL server where the test can create a scratch database. Run with a compatible `iki-worker` on `PATH` or in `IKI_WORKER`. The template has no external dependencies. For a lab plugin with dependencies, use `--lock` for the candidate's pins. The rehearsal reads committed dependencies at `BASE`. For dependencies outside the repository, give it the deployed lock with `--from-lock`.
 
 ```sh
 iki plugin validate "$PLUGIN"
 iki plugin makemigrations "$PLUGIN"
 iki plugin test "$PLUGIN" --upgrade-from "$BASE"
+```
+
+For a plugin with external dependencies, use two sets of pins.
+
+```sh
+iki plugin test "$PLUGIN" --upgrade-from "$BASE" \
+  --lock path/to/candidate.lock.yaml --from-lock path/to/deployed.lock.yaml
 ```
 
 Use `iki.MigrateValues` for a backfill, in a migration made with `iki plugin makemigrations --empty`, with a reason, plugin version and migration name. The callback returns the columns to set on each historical model instance. A plugin migration imports only `iki_server.plugins.operations` and the standard library: there's no `RunPython` or `RunSQL`, so every changed record gets a revision. If validation says a migration depends on a newer Iki's anchor than `iki:` admits, raise `iki:` to that release or make the migration with the oldest Iki you support. Add `after` to a current `upgrade: true` fixture to check the exact values on each sample, for example `after: { sample: [{ notes: S1 }] }`. A newly added field taking its manifest default needs no `after`. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#backfilling-values)
