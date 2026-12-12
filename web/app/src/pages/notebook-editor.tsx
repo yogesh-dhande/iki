@@ -1008,14 +1008,7 @@ export function NotebookEditor({
                   <div className="nb-group" key={group.section?.key ?? "undated"}>
                     <div className="nb-margin">
                       {group.section ? (
-                        <SectionDate
-                          block={group.section}
-                          onChange={(date) => {
-                            update(group.section?.key ?? "", (b) =>
-                              b.kind === "section" ? { ...b, date } : b,
-                            );
-                          }}
-                        />
+                        <SectionDate block={group.section} actions={actionsRef} />
                       ) : null}
                     </div>
                     <div className="nb-blocks">
@@ -1210,12 +1203,12 @@ function sliceText(spans: readonly Span[], start: number, end: number): Span[] {
   return out;
 }
 
-function SectionDate({
+const SectionDate = memo(function SectionDate({
   block,
-  onChange,
+  actions,
 }: {
   block: Extract<Block, { kind: "section" }>;
-  onChange: (date: string) => void;
+  actions: RefObject<BlockActions>;
 }) {
   const id = useId();
   return (
@@ -1230,7 +1223,8 @@ function SectionDate({
         value={block.date}
         required
         onChange={(event) => {
-          onChange(event.target.value);
+          const date = event.target.value;
+          actions.current.update(block.key, (b) => (b.kind === "section" ? { ...b, date } : b));
         }}
       />
       <span className="nb-stamp-text" aria-hidden="true">
@@ -1238,7 +1232,7 @@ function SectionDate({
       </span>
     </div>
   );
-}
+});
 
 function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enabled: boolean }) {
   const glyph: Record<Mark, ReactNode> = {

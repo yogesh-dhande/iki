@@ -278,6 +278,7 @@ export function useWorkingCalculation(
     setForce((n) => n + 1);
   }, []);
   const values = useMemo(() => entryValues(blocks), [blocks]);
+  if (!has) return NO_WORKING;
   return {
     units: index,
     unitKinds: kinds,
