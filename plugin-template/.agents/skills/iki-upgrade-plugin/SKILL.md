@@ -17,11 +17,12 @@ iki plugin makemigrations "$PLUGIN"
 iki plugin test "$PLUGIN" --upgrade-from "$BASE"
 ```
 
-For a plugin with external dependencies, use two sets of pins.
+For a plugin with external dependencies, set `CANDIDATE_LOCK` and
+`BASELINE_LOCK` to the paths of the candidate and deployed lockfiles.
 
 ```sh
 iki plugin test "$PLUGIN" --upgrade-from "$BASE" \
-  --lock path/to/candidate.lock.yaml --from-lock path/to/deployed.lock.yaml
+  --lock "$CANDIDATE_LOCK" --from-lock "$BASELINE_LOCK"
 ```
 
 Use `iki.MigrateValues` for a backfill, in a migration made with `iki plugin makemigrations --empty`, with a reason, plugin version and migration name. The callback returns the columns to set on each historical model instance. A plugin migration imports only `iki_server.plugins.operations` and the standard library: there's no `RunPython` or `RunSQL`, so every changed record gets a revision. If validation says a migration depends on a newer Iki's anchor than `iki:` admits, raise `iki:` to that release or make the migration with the oldest Iki you support. Add `after` to a current `upgrade: true` fixture to check the exact values on each sample, for example `after: { sample: [{ notes: S1 }] }`. A newly added field taking its manifest default needs no `after`. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#backfilling-values)
