@@ -7,9 +7,10 @@ import io
 import random
 import tarfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
+from unittest import mock
 
 import pytest
 import requests
@@ -24,6 +25,8 @@ from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, imports
 from iki_server.bundles.models import BundleImport, ImportEntity
+from iki_server.core import identity
+from iki_server.core.models import UsageJournal
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -57,17 +60,41 @@ class _UndoError(Exception):
     pass
 
 
+def same_people(world: World) -> None:
+    """The world's people sign in at Lab A and here through the same identity provider,
+    which verified their addresses: an import matches them by it (ADR 0382)."""
+    from test_signatures import provider
+
+    User.objects.filter(pk__in=[u.pk for u in world.users.values()]).update(
+        email_verified_by=provider()
+    )
+
+
 def bundle_of(
     world: World, tmp_path: Path, make: Callable[[], list[Any]], *, source: str | None = None
 ) -> Path:
     """A bundle of what ``make`` makes, which is then undone, as if made elsewhere: at the
     deployment named ``source``, made and signed there, if it's given."""
     out = tmp_path / f"bundle-{len(list(tmp_path.iterdir()))}.tar.gz"
-    named = override_settings(IKI_ENVIRONMENT=source) if source else contextlib.nullcontext()
-    with named, contextlib.suppress(_UndoError), transaction.atomic():
+    there = made_at(source) if source else contextlib.nullcontext()
+    with contextlib.suppress(_UndoError), transaction.atomic(), there:
         export.write(world.project, make(), out, by=world.users["admin"], reason="r", selection="s")
         raise _UndoError
     return out
+
+
+@contextlib.contextmanager
+def made_at(source: str, deployment: uuid.UUID | None = None) -> Iterator[None]:
+    """As another deployment (ADR 0380): its own name, label and ID, the same each time for
+    the same name unless ``deployment`` is given, as two installs of one name have. Use it
+    inside the transaction that undoes what's made there, which undoes its ID too."""
+    found = deployment or uuid.uuid5(uuid.NAMESPACE_URL, f"https://{source}.example.org/")
+    UsageJournal.objects.update_or_create(pk=1, defaults={"deployment_id": found})
+    with (
+        override_settings(IKI_ENVIRONMENT=source),
+        mock.patch.object(identity, "label", return_value=source),
+    ):
+        yield
 
 
 def protein(world: World, sequence: str, **values: Any) -> Any:
@@ -250,7 +277,9 @@ def test_an_untrusted_or_broken_bundle_is_refused(
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
     assert made["state"] == "refused"
-    assert made["error"].startswith(f"It's signed with test's key {PUBLIC}, which this deployment")
+    assert made["error"].startswith(
+        f"It's signed with {identity.label()}'s key {PUBLIC}, which this deployment"
+    )
     assert made["plan"] is None
     assert not ImportEntity.objects.exists()
     junk = tmp_path / "junk.tar.gz"
@@ -443,7 +472,13 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     assert [(r.number, r.reason) for r in revisions] == [(1, "From the LIMS"), (2, "Named")]
     chemist = revisions[0].user
     assert chemist is not None and chemist.is_placeholder and not chemist.is_active
-    assert (chemist.email, chemist.imported_from) == ("rosalind@lab-a.example", "test")
+    # Nobody vouched for her address there, so it's kept as hers there, and claims nothing
+    # here (ADR 0382).
+    assert (chemist.imported_identity["email"], chemist.imported_from) == (
+        "rosalind@lab-a.example",
+        identity.label(),
+    )
+    assert chemist.email.endswith("@placeholders.iki.invalid")
     assert revisions[1].user_id == admin.pk
     assert [r.created_at.isoformat() for r in revisions] == [
         r["created_at"] for r in sorted(kinase_line["revisions"], key=lambda r: r["number"])
@@ -463,7 +498,7 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     origins = api.get(f"/entities/{kinase.hrid}/bundles")
     assert origins.status_code == 200, origins.content
     (origin,) = origins.json()["items"]
-    assert origin["deployment"] == "test" and origin["hrid"] == kinase.hrid
+    assert origin["deployment"] == identity.label() and origin["hrid"] == kinase.hrid
     assert origin["action"] == "new" and origin["revisions"] == 2
     assert origin["bundle_import"] == made["id"]
     # Nobody else gets its number.
@@ -700,7 +735,7 @@ def test_the_people_a_record_names_come_with_it(world: World, tmp_path: Path) ->
     assert done["state"] == "applied", done
     (row,) = entities_of(api, done)
     here = api.get(f"/entities/{row['hrid_here']}").json()
-    placeholder = User.objects.get(email="rosalind@lab-a.example")
+    placeholder = User.objects.get(imported_identity__email="rosalind@lab-a.example")
     assert not placeholder.is_active
     values = here["values"]
     assert values["analyst"] == str(world.users["editor"].pk)
@@ -1244,7 +1279,7 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
         "Weigh them",
     )
     assert run.project_id == world.project.pk
-    assert run.imported["from"] == "test" and run.imported["inputs"] == []
+    assert run.imported["from"] == identity.label() and run.imported["inputs"] == []
     (job,) = run.jobs.all()
     assert run.volumes == job.volumes == reference
     assert JobLog.objects.get(job=job).text == "Weighing ABL1\n"
@@ -1257,7 +1292,7 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
         EntityMaking.objects.filter(run=run).values_list("by", "software", "version")
     ) == [("iki", "PDBFixer", "1.12"), ("source", "AlphaFold", "2.3.2")]
     body = api.get(f"/runs/{run.hrid}").json()
-    assert body["imported"]["deployment"] == "test"
+    assert body["imported"]["deployment"] == identity.label()
     assert body["imported"]["hrid"] == "RUN-009001"
     assert body["imported"]["bundle_import"] == made["id"]
     # Runs here later aren't given its number.
@@ -1526,7 +1561,8 @@ def test_an_apps_viewer_names_a_renumbered_entity_by_its_hrid_here(
     assert latest is not None and latest.user_id == admin.pk
     assert (
         latest.reason
-        == f"Imported from test: its viewers name {source_hrid} as {shown.hrid}, its HRID here."
+        == f"Imported from {identity.label()}: its viewers name {source_hrid} as {shown.hrid}, "
+        "its HRID here."
     )
     assert AuditEvent.objects.get(action="bundle.imported").data["apps_renamed"] == 1
     # What refers to it says what it was called there, so files made there still find it.
@@ -1852,4 +1888,4 @@ def test_a_bundles_computed_values_are_worked_out_again_by_this_deployments_expr
     latest = Revision.objects.get(entity=batch, number=batch.revision)
     assert (latest.kind, latest.via, latest.user_id) == ("migrated", "system", None)
     assert latest.changed_fields == ["use_by"]
-    assert "imported from test" in latest.reason
+    assert f"imported from {identity.label()}" in latest.reason

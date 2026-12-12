@@ -15,22 +15,17 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
-import os
-import secrets
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
-from urllib.parse import urlsplit, urlunsplit
 
-from iki_cli import plugin_loading, plugin_sources
+from iki_cli import author_harness, plugin_loading, plugin_sources
 from iki_cli.fetch import FetchError
-from iki_codegen import build as build_apps
 from iki_spec import action_tests, naming, providers
 from iki_spec.builtin import core_plugin, using_core
 from iki_spec.contracts import field_contract
@@ -108,7 +103,7 @@ def run(
             if earlier_inputs is None:
                 return False
             with using_core(earlier_core):
-                earlier_plugins = _built(
+                earlier_plugins = author_harness.build(
                     earlier_dir, earlier_inputs, earlier_build, err, historical=True
                 )
                 if earlier_plugins is None:
@@ -126,7 +121,7 @@ def run(
             return False
         if earlier_core is not None:
             shutil.copytree(checkout / _CORE_APP, earlier_build / _CORE_APP.name)
-        current_plugins = _built(directory, inputs, work / "build-current", err)
+        current_plugins = author_harness.build(directory, inputs, work / "build-current", err)
         if current_plugins is None:
             return False
         breaks = list(providers.upgrade_problems(earlier, plugin))
@@ -165,7 +160,7 @@ def run(
             steps.append(("rollback", earlier_build, "rolled back: the samples have their values"))
         state = work / "state.json"
         state.write_text(json.dumps({"samples": samples}), "utf-8")
-        scratch = _scratch(database, err)
+        scratch = author_harness.ScratchDatabase(database, err, purpose="upgrade")
         with scratch as url:
             if url is None:
                 return False
@@ -434,7 +429,7 @@ def _earlier_inputs(
     out: TextIO,
     err: TextIO,
 ) -> plugin_sources.Inputs | None:
-    fixtures = plugin_sources.fixture_plugins(directory)
+    fixtures = plugin_sources.fixture_plugins(directory, include_records=False)
     if from_lock is not None:
         lock = plugin_sources.read_lock(from_lock, options, err)
         if lock is None:
@@ -485,38 +480,6 @@ def _earlier_inputs(
     return plugin_sources.Inputs(tuple(sources.values()))
 
 
-def _built(
-    directory: Path,
-    inputs: plugin_sources.Inputs,
-    output: Path,
-    err: TextIO,
-    *,
-    historical: bool = False,
-) -> dict[str, Plugin] | None:
-    """Builds the plugin and returns each manifest that went into the build."""
-    dependencies = inputs.dependencies
-    loaded = []
-    for d in [directory, *dependencies]:
-        others = [o for o in [directory, *dependencies] if o != d]
-        result = plugin_loading.load(d, others, err, historical=historical, hrids=inputs.hrids)
-        if result is None or result.plugin is None:
-            return None
-        loaded.append((result.plugin, d))
-    try:
-        build_apps(
-            [p for p, _ in loaded],
-            output,
-            migrations={p.name: d / "migrations" for p, d in loaded},
-            sources={p.name: d for p, d in loaded},
-            settings={p.name: plugin_loading.defaults(p) for p, _ in loaded},
-            hrids=inputs.hrids,
-        )
-    except ValueError as error:
-        err.write(f"error: {error}.\n")
-        return None
-    return {p.name: p for p, _ in loaded}
-
-
 def _samples(
     directory: Path,
     plugin: Plugin,
@@ -525,7 +488,7 @@ def _samples(
     marked_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Earlier worker inputs, or complete fixtures marked for database seeding."""
-    loaded = action_tests.load_tests(directory, plugin, types)
+    loaded = action_tests.load_tests(directory, plugin, types, include_records=False)
     every = {**types, **{t.qualified_name: t for t in plugin.types.values()}}
     samples = []
     for test in loaded.tests:
@@ -576,83 +539,15 @@ def _names_a_file(value: Any) -> bool:  # noqa: ANN401 - YAML data
     return False
 
 
-class _scratch:  # noqa: N801 - used as a context manager, like contextlib's
-    """A database of its own on the given server, dropped after, passed or not."""
-
-    def __init__(self, url: str, err: TextIO) -> None:
-        self.url = url
-        self.err = err
-        self.name = f"iki_upgrade_{secrets.token_hex(4)}"
-        self.made = False
-        #: Whether it couldn't be dropped.
-        self.left = False
-
-    def __enter__(self) -> str | None:
-        import psycopg
-        from psycopg import sql
-
-        try:
-            with psycopg.connect(self.url, autocommit=True) as connection:
-                connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(self.name)))
-        except psycopg.Error as error:
-            self.err.write(
-                f"error: couldn't make a scratch database on {_safe(self.url)}: {error}\n"
-            )
-            return None
-        self.made = True
-        parts = urlsplit(self.url)
-        return urlunsplit(parts._replace(path=f"/{self.name}"))
-
-    def __exit__(self, *_exc: object) -> None:
-        if not self.made:
-            return
-        import psycopg
-        from psycopg import sql
-
-        try:
-            with psycopg.connect(self.url, autocommit=True) as connection:
-                connection.execute(
-                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(self.name))
-                )
-        except psycopg.Error as error:
-            self.left = True
-            self.err.write(
-                f"error: couldn't drop the scratch database {self.name} on {_safe(self.url)}: "
-                f"{error}. Drop it yourself with `DROP DATABASE {self.name} WITH (FORCE)`.\n"
-            )
-
-
-def _safe(url: str) -> str:
-    """The URL without its password, to print."""
-    parts = urlsplit(url)
-    if parts.password is None:
-        return url
-    host = parts.hostname or ""
-    netloc = f"{parts.username}@{host}" + (f":{parts.port}" if parts.port else "")
-    return urlunsplit(parts._replace(netloc=netloc))
-
-
 def _step(
     step: str, build: Path, url: str, state: Path, *, core: Path | None = None
 ) -> tuple[list[str], list[str]]:
     """What's wrong after the step (nothing if it passed), and its log."""
     before = json.loads(state.read_text("utf-8")).get("problems", [])
-    env = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join(filter(None, [str(build), os.environ.get("PYTHONPATH")])),
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "IKI_HARNESS_DATABASE_URL": url,
-    }
-    command = [sys.executable, "-m", "iki_server.plugins.upgrade_test", step, str(state)]
+    arguments = [step, str(state)]
     if core is not None:
-        command.append(str(core))
-    done = subprocess.run(  # noqa: S603 - our own module, with this interpreter
-        command,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+        arguments.append(str(core))
+    done = author_harness.run_server("iki_server.plugins.upgrade_test", build, url, *arguments)
     if done.returncode != 0:
         return ["It crashed."], (done.stdout + done.stderr).splitlines()
     found = json.loads(state.read_text("utf-8"))

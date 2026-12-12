@@ -253,7 +253,8 @@ _REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to acces
 
 # Firefox reports NS_BINDING_ABORTED (0x804B0002) as a console error for a font load.
 _FIREFOX_FONT_ABORT = re.compile(
-    r'\[JavaScript Error: "downloadable font: download failed \([^\n]*\): '
+    r'\[JavaScript Error: "downloadable font: download failed '
+    r'\(font-family: "(?P<family>[^"\n]+)" [^\n]*\): '
     r'status=2152398850 source: (?P<url>\S+)"\]'
 )
 
@@ -505,11 +506,53 @@ def test_a_live_route_still_reports_its_handler_error(open_as: Any) -> None:
         page.title()
 
 
+def assert_no_page_errors(page: Page) -> None:
+    """No CSP violations or unresolved browser errors."""
+    assert page.evaluate("window.__cspViolations") == [], page.url
+    errors = PAGE_ERRORS[page]
+    aborts = [
+        (message, match["url"], match["family"])
+        for message in errors
+        if (match := _FIREFOX_FONT_ABORT.fullmatch(message))
+    ]
+    if aborts:
+        # Firefox can cancel a font load at navigation even after its request finished.
+        # Resolve an unpaired abort only when the current document received those bytes
+        # and finished loading the family successfully. Resource timing includes cached loads.
+        observed = len(errors)
+        try:
+            page.wait_for_function("() => document.fonts.ready.then(() => true)").dispose()
+        except PlaywrightTimeoutError:
+            pass  # The original error still needs to be reported.
+        else:
+            reloaded = set(
+                page.evaluate(
+                    """
+                    aborts => aborts.filter(([message, url, family]) => {
+                      const result = performance.getEntriesByName(url, "resource").at(-1);
+                      if (!result?.decodedBodySize
+                        || !(result.responseStatus >= 200 && result.responseStatus < 300
+                          || result.responseStatus === 304)) return false;
+                      const faces = [...document.fonts].filter(
+                        face => face.family.replace(/^["']|["']$/g, "") === family,
+                      );
+                      return faces.some(face => face.status === "loaded")
+                        && faces.every(face => face.status !== "error");
+                    }).map(([message]) => message)
+                    """,
+                    aborts,
+                )
+            )
+            errors[:observed] = [
+                message for message in errors[:observed] if message not in reloaded
+            ]
+    assert errors == [], (page.url, FAILED_REQUESTS.get(page))
+
+
 def assert_clean(page: Page) -> None:
     """No CSP violations, no errors, and nothing axe finds against WCAG 2.2 AA, in every
     engine (Firefox's reads of ARIA's element properties: see conftest)."""
-    assert page.evaluate("window.__cspViolations") == [], page.url
-    assert PAGE_ERRORS[page] == [], (page.url, FAILED_REQUESTS.get(page))
+    assert_no_page_errors(page)
     # Mid-fade text has less contrast than it ends up with: check the end state, once it's
     # drawn, and still settled then.
     page.wait_for_function(FADES_DONE)
@@ -2533,6 +2576,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     from django.db import transaction
 
     from iki_server.bundles import export
+    from iki_server.core import identity
     from iki_server.entities import comments
     from iki_server.entities import services as entities
     from iki_server.entities.models import CommentAnchor, Entity, Revision
@@ -2577,6 +2621,16 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("cell", name=re.compile("ABL1")).wait_for()
     assert_clean(page)
 
+    # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
+    # plans it again.
+    mapping = tmp_path / "people.csv"
+    mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")
+    page.get_by_label("Upload a mapping").set_input_files(str(mapping))
+    page.get_by_text("people.csv: 1 line, given").wait_for(timeout=60_000)
+    page.get_by_text("Nothing in it conflicts with what’s here").wait_for(timeout=60_000)
+    page.get_by_role("button", name="Remove the mapping").wait_for()
+    assert_clean(page)
+
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
     page.get_by_role("button", name="Import", exact=True).click()
@@ -2589,12 +2643,17 @@ def test_importing_a_bundle_and_reading_its_plan(
     assert_clean(page)
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
-    page.get_by_text(re.compile("^test’s Kinase Atlas, where it’s PRT-")).wait_for()
+    # Named by the label the bundle carries: the organization, or "Iki <environment>", and
+    # the host (ADR 0380).
+    source = re.escape(identity.label())
+    page.get_by_text(re.compile(f"^{source}’s Kinase Atlas, where it’s PRT-")).wait_for()
     assert_clean(page)
 
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
-    before = page.get_by_role("region", name="Before it came here At test", exact=True)
+    before = page.get_by_role(
+        "region", name=f"Before it came here At {identity.label()}", exact=True
+    )
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
@@ -5235,7 +5294,7 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     # The form checks the rule as it's typed, with iki-wasm: it holds, so it asks why.
     why = page.get_by_role("textbox", name=re.compile("^Why save it anyway"))
     why.wait_for()
-    page.get_by_text("It breaks “Purity in specification”, which holds it for review.").wait_for()
+    page.get_by_text("It breaks “Purity in specification”, so it needs review.").wait_for()
     page.get_by_role("button", name="Create batch").click()
     page.get_by_text(
         "Say why it’s saved though it breaks these rules.", exact=True
@@ -5247,32 +5306,36 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     page.wait_for_url(re.compile(r"/entities/BTC-\d+/"))
     hrid = Entity.objects.get(type=BATCH).hrid
 
-    heading = page.get_by_role("heading", name="Held for review")
+    heading = page.get_by_role("heading", name="Needs review")
     heading.wait_for()
     held = page.locator("section", has=heading)
     held.get_by_text("Purity in specification", exact=True).wait_for()
     held.get_by_text("“As measured on the SEC; retest booked.”", exact=False).wait_for()
     # Whoever saved it doesn't review it, though they're QA too: the button says why.
-    review = held.get_by_role("button", name="Review")
+    review = held.get_by_role("button", name="Review Purity in specification", exact=True)
     assert review.get_attribute("aria-disabled") == "true"
-    held.get_by_text("Someone else reviews it: you saved what held it.").wait_for()
+    held.get_by_text(
+        "Someone else reviews it: you saved the values that broke this rule."
+    ).wait_for()
     assert_clean(page)
     page.context.close()
 
     page = open_as("admin", f"/entities/{hrid}/")
-    heading = page.get_by_role("heading", name="Held for review")
+    heading = page.get_by_role("heading", name="Needs review")
     heading.wait_for()
-    page.locator("section", has=heading).get_by_role("button", name="Review").click()
-    dialog = page.get_by_role("alertdialog", name=f"Review the hold on {hrid}")
+    page.locator("section", has=heading).get_by_role(
+        "button", name="Review Purity in specification", exact=True
+    ).click()
+    dialog = page.get_by_role("alertdialog", name=f"Review {hrid} for “Purity in specification”")
     dialog.get_by_text(re.compile("^As one of its QA reviewers")).wait_for()
-    dialog.get_by_role("button", name="Clear the hold").click()
+    dialog.get_by_role("button", name="Record review").click()
     dialog.get_by_text("Say why it may stand as it is.", exact=True).wait_for()
     assert_clean(page)
     dialog.get_by_role("textbox", name=re.compile("^Why it may stand")).fill(
         "Investigated: the SEC column was failing."
     )
-    dialog.get_by_role("button", name="Clear the hold").click()
-    page.get_by_text(f"The hold on {hrid} (“Purity in specification”) is reviewed.").wait_for()
+    dialog.get_by_role("button", name="Record review").click()
+    page.get_by_text(f"{hrid} is reviewed for “Purity in specification”.").wait_for()
     heading.wait_for(state="detached")
     assert_clean(page)
     page.context.close()
@@ -5311,7 +5374,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
         expect(why).to_be_focused()
         assert picker.get_attribute("aria-invalid") != "true"
         page.get_by_text(
-            "It breaks “Biosafety reviews a BSL-2 protein's batch”, which holds it for review."
+            "It breaks “Biosafety reviews a BSL-2 protein's batch”, so it needs review."
         ).wait_for()
         page.get_by_text(f"{toxin.hrid} is BSL-2: biosafety reviews a batch of it.").wait_for()
         # The refusal the form learns the hold from is expected.
@@ -5319,7 +5382,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
         assert_clean(page)
         why.fill(why_text)
         page.get_by_role("button", name=button).click()
-        heading = page.get_by_role("heading", name="Held for review")
+        heading = page.get_by_role("heading", name="Needs review")
         heading.wait_for()
         held = page.locator("section", has=heading)
         held.get_by_text("Biosafety reviews a BSL-2 protein's batch", exact=True).wait_for()
@@ -5350,7 +5413,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
 
 
 def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: World) -> None:
-    """Search filters for what rules caught (ADR 0135): `is:held` in the search box, and a
+    """Search filters for what rules caught (ADR 0135): `needs:review` in the search box, and a
     rule's filter in the panel, with the Rules column saying which caught each record."""
     from django.db import connection
 
@@ -5382,12 +5445,10 @@ def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: Worl
     page: Page = open_as("viewer", f"/projects/kinase-atlas/entities/?type={BATCH}")
     page.get_by_role("table", name="3 batches").wait_for()
     assert page.get_by_role("columnheader", name="Rules").count() == 0
-    page.get_by_role("searchbox", name="Search").fill("is:held")
+    page.get_by_role("searchbox", name="Search").fill("needs:review")
     grid = page.get_by_role("table", name="1 of 3 batches")
     grid.get_by_role("columnheader", name="Rules").wait_for()
-    grid.get_by_role(
-        "cell", name=re.compile("^Held for review: Purity in specification")
-    ).wait_for()
+    grid.get_by_role("cell", name=re.compile("^Needs review: Purity in specification")).wait_for()
     assert_clean(page)
 
     page.get_by_role("searchbox", name="Search").fill("")

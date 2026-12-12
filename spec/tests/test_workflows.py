@@ -33,7 +33,7 @@ schema_version: 1
 extends: Base
 hrid: { prefix: ASY }
 fields:
-  score: { type: float, computed: true }
+  score: { type: float, set_by_runs: true }
 ---
 apiVersion: iki/v1
 kind: EntityType
@@ -41,7 +41,7 @@ name: Readout
 schema_version: 1
 hrid: { prefix: RDO }
 fields:
-  total: { type: float, computed: true }
+  total: { type: float, set_by_runs: true }
 """
 
 ENVIRONMENT = """\

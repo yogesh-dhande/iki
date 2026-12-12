@@ -26,6 +26,7 @@ from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import coverage, keys, members
+from iki_server.core import identity
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
@@ -161,6 +162,9 @@ def write(
         raise ExportError(f"Exporting from {project.name} needs its Admin role.")
     signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
     bundle_id = uuid.uuid4()
+    # Which deployment this is, read before the read-only snapshot: the first read may
+    # have to write the ID down (ADR 0380).
+    here = identity.current()
     with tempfile.TemporaryDirectory(prefix="iki-bundle-") as tmp:
         work = Path(tmp)
         # Everything the bundle says is read at one moment, and spooled to its members'
@@ -176,6 +180,7 @@ def write(
                 signing,
                 bundle_id,
                 work,
+                here,
             )
         _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
@@ -230,6 +235,7 @@ def _collect(
     signing: Ed25519PrivateKey,
     bundle_id: uuid.UUID,
     work: Path,
+    here: identity.Identity,
 ) -> tuple[dict[str, Path], list[Blob], dict[str, Any], set[uuid.UUID], set[uuid.UUID]]:
     """What goes, read and written to the members' files in `work`: their paths, the
     blobs whose contents go, and the manifest."""
@@ -248,9 +254,10 @@ def _collect(
     found = _find(project, picked, named)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
+    # Only a selection needs records. A whole project goes even with none yet: its setup,
+    # saved searches and collection rules are its lab's work too (ADR 0378), and a move
+    # leaves no project behind (ADR 0380).
     if not found.entities and not whole:
-        # A whole project goes even with no records yet: its setup, saved searches and
-        # collection rules are its lab's work too (ADR 0378).
         raise ExportError("There's nothing to export: pick at least one entity.")
     listed: list[dict[str, Any]] = []
     revisions = list(
@@ -352,7 +359,7 @@ def _collect(
         by_entity.setdefault(r.entity_id, []).append(r)
     signature_lines = [_signature(s) for s in signed]
     lines = {
-        "people.ndjson": (_person(u) for u in User.objects.filter(pk__in=people).order_by("pk")),
+        "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
         "entries.ndjson": (
@@ -398,6 +405,9 @@ def _collect(
         "created_at": dt.datetime.now(dt.UTC).isoformat(),
         "source": {
             "deployment": settings.IKI_ENVIRONMENT,
+            # Which deployment it is (ADR 0380): imports match it to earlier ones by this.
+            "deployment_id": here.id,
+            "label": here.label,
             "url": settings.IKI_PUBLIC_URL,
             "iki": releases.iki(),
             "key": keys.public_text(signing),
@@ -804,6 +814,30 @@ def _json(value: Any) -> Any:  # noqa: ANN401 - a column's value
     return value
 
 
+def _people(people: Iterable[uuid.UUID]) -> Iterator[dict[str, Any]]:
+    """Each person, and how this deployment knows them (ADR 0382): what its identity
+    provider vouched for, so where they're imported can tell who they are there."""
+    from allauth.socialaccount.models import SocialAccount
+
+    from iki_server.accounts.models import IdentityProvider
+    from iki_server.setup.models import PersonalPasskey
+
+    users = list(
+        User.objects.filter(pk__in=people).select_related("email_verified_by").order_by("pk")
+    )
+    pks = [u.pk for u in users]
+    providers = {p.provider_id: p for p in IdentityProvider.objects.all()}
+    enabled = next((p for p in providers.values() if p.is_enabled), None)
+    accounts: dict[uuid.UUID, list[SocialAccount]] = {}
+    for account in SocialAccount.objects.filter(user_id__in=pks).order_by("pk"):
+        accounts.setdefault(account.user_id, []).append(account)
+    owners = set(
+        PersonalPasskey.objects.filter(owner_id__in=pks).values_list("owner_id", flat=True)
+    )
+    for user in users:
+        yield _identified(user, accounts.get(user.pk, []), providers, enabled, user.pk in owners)
+
+
 def _person(user: User) -> dict[str, Any]:
     return {
         "id": str(user.pk),
@@ -811,6 +845,66 @@ def _person(user: User) -> dict[str, Any]:
         "email": user.email,
         "name": user.name,
     }
+
+
+def _identified(
+    user: User,
+    accounts: list[Any],
+    providers: dict[str, Any],
+    enabled: Any,  # noqa: ANN401 - the enabled IdentityProvider, or None
+    passkey_owner: bool,
+) -> dict[str, Any]:
+    """A person's line, with what vouches for who they are (ADR 0382)."""
+    line = _person(user)
+    if user.kind == Kind.SERVICE:
+        return line
+    if user.is_placeholder:
+        # Who its source knew them as, passed on as that source vouched for it.
+        known = user.imported_identity
+        line["email"] = known.get("email") or user.email
+        for key in ("email_verified_by", "email_typed", "identities"):
+            if known.get(key):
+                line[key] = known[key]
+        return line
+    if user.email_verified_by is not None:
+        line["email_verified_by"] = {
+            "issuer": user.email_verified_by.issuer,
+            "protocol": user.email_verified_by.protocol,
+        }
+    elif passkey_owner:
+        line["email_typed"] = True
+    identities: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def at(issuer: str, protocol: str) -> dict[str, Any]:
+        return identities.setdefault(
+            (issuer, protocol), {"issuer": issuer, "protocol": protocol, "ids": []}
+        )
+
+    from iki_server.accounts import linking
+
+    for account in accounts:
+        provider = providers.get(account.provider)
+        if provider is None or not account.uid:
+            continue
+        found = at(provider.issuer, provider.protocol)
+        ids = {str(account.uid)}
+        if not provider.is_saml:
+            data = account.extra_data or {}
+            claims = {**data.get("id_token", {}), **data.get("userinfo", {}), "sub": account.uid}
+            ids |= linking.from_oidc(claims, provider).ids
+        found["ids"] = sorted({*found["ids"], *ids})
+    if enabled is not None and (user.scim_external_id or user.scim_user_name):
+        found = at(enabled.issuer, "scim")
+        if user.scim_external_id:
+            found["ids"] = sorted({*found["ids"], user.scim_external_id})
+        if user.scim_user_name:
+            found["user_name"] = user.scim_user_name
+    kept = [
+        {**i, "ids": i["ids"][:10]} for i in identities.values() if i["ids"] or i.get("user_name")
+    ]
+    if kept:
+        line["identities"] = kept[:20]
+    return line
 
 
 def _agent(agent: Agent) -> dict[str, Any]:
@@ -969,10 +1063,15 @@ def _signing_keys(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
     records' history since, each with the deployment this one trusts it as: signed into
     ``bundle.json``, so as trusted as the bundle."""
     trusted = signing_keys.trusted()
+    ids = signing_keys.trusted_ids()
     used = sorted(
         {line["key"] for line in lines} | {line["since"]["key"] for line in lines if line["since"]}
     )
-    return [{"key": k, "deployment": trusted[k]} for k in used if k in trusted]
+    return [
+        {"key": k, "deployment": trusted[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
+        for k in used
+        if k in trusted
+    ]
 
 
 def _entry(

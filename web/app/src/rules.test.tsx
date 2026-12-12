@@ -21,7 +21,7 @@ import {
   PROTEIN_ID,
   renderApp,
 } from "./entity-fixtures";
-import { filterable, searchWords } from "./filters";
+import { filterable, searchWords, wordsOf } from "./filters";
 import { answer, calls, page, problem, respond, signedIn, stale } from "./test-server";
 
 vi.mock("./apps", async (original) => {
@@ -269,10 +269,9 @@ describe("rules in forms", () => {
       "true",
     );
     expect(
-      screen.getByText(
-        "It breaks “Biosafety reviews a BSL-2 protein's lot”, which holds it for review.",
-        { exact: false },
-      ),
+      screen.getByText("It breaks “Biosafety reviews a BSL-2 protein's lot”, so it needs review.", {
+        exact: false,
+      }),
     ).toBeInTheDocument();
     // Asked for again, it's still the same values: the box and why stay.
     await user.click(screen.getByRole("button", { name: "Create lot" }));
@@ -444,29 +443,32 @@ describe("holds and breaches", () => {
     why_not: null,
   };
 
-  it("shows a hold, and its reviewer clears it with a reason", async () => {
+  it("shows a rule review, and its reviewer records it with a reason", async () => {
     onLab();
     answer("GET /api/v1/entities/LOT-000001", lot({ revision: 2, holds: [HOLD] }));
     answer(`POST /api/v1/entities/${LOT_ID}/holds/${HOLD_ID}/review`, respond(200, lot()));
     const { user } = await renderApp("/entities/LOT-000001/");
-    const held = await screen.findByRole("region", { name: "Held for review" });
+    const held = await screen.findByRole("region", { name: "Needs review" });
     expect(within(held).getByText("Purity in specification")).toBeInTheDocument();
     expect(within(held).getByText(/“Retested\.”/)).toBeInTheDocument();
-    await user.click(within(held).getByRole("button", { name: "Review" }));
+    await user.click(within(held).getByRole("button", { name: "Review Purity in specification" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Review the hold on LOT-000001",
+      name: "Review LOT-000001 for “Purity in specification”",
     });
     expect(dialog).toHaveTextContent("As one of its qa reviewers");
-    await user.click(within(dialog).getByRole("button", { name: "Clear the hold" }));
+    await user.click(within(dialog).getByRole("button", { name: "Record review" }));
     expect(await within(dialog).findByText("Say why it may stand as it is.")).toBeInTheDocument();
     await user.type(
       within(dialog).getByRole("textbox", { name: "Why it may stand" }),
       "Within the method's error.",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Clear the hold" }));
+    await user.click(within(dialog).getByRole("button", { name: "Record review" }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
+    expect(
+      await screen.findByText("LOT-000001 is reviewed for “Purity in specification”."),
+    ).toBeInTheDocument();
     const sent = calls("POST", `/api/v1/entities/${LOT_ID}/holds/${HOLD_ID}/review`)[0];
     expect(sent?.headers.get("If-Match")).toBe('"2"');
     expect(sent?.body).toEqual({
@@ -475,17 +477,17 @@ describe("holds and breaches", () => {
     });
   });
 
-  it("shows the hold as it is now and asks for a new reason after a stale review", async () => {
+  it("shows the review as it is now and asks for a new reason after a stale one", async () => {
     onLab();
     const record = "/api/v1/entities/LOT-000001";
     const route = `/api/v1/entities/${LOT_ID}/holds/${HOLD_ID}/review`;
     answer(`GET ${record}`, lot({ revision: 2, holds: [HOLD] }));
     const { user } = await renderApp("/entities/LOT-000001/");
-    const held = await screen.findByRole("region", { name: "Held for review" });
-    await user.click(within(held).getByRole("button", { name: "Review" }));
+    const held = await screen.findByRole("region", { name: "Needs review" });
+    await user.click(within(held).getByRole("button", { name: "Review Purity in specification" }));
     const dialog = await screen.findByRole("alertdialog");
     const reason = within(dialog).getByRole("textbox", { name: "Why it may stand" });
-    const clear = within(dialog).getByRole("button", { name: "Clear the hold" });
+    const clear = within(dialog).getByRole("button", { name: "Record review" });
     await user.type(reason, "Reviewed the original measurement.");
     const retest = {
       ...OBSERVATION,
@@ -509,7 +511,7 @@ describe("holds and breaches", () => {
     // In place: the record and hold as they are now, and the reason to give again.
     expect(await within(dialog).findByText("You’re reviewing record revision 3.")).toBeVisible();
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "Someone changed the record or its hold while this was open.",
+      "Someone changed the record or this review while this was open.",
     );
     expect(calls("POST", route)[0]?.headers.get("If-Match")).toBe('"2"');
     const refreshed = dialog;
@@ -519,7 +521,7 @@ describe("holds and breaches", () => {
     expect(nextReason).toHaveValue("");
     await user.type(nextReason, "Reviewed the retest.");
     answer(`POST ${route}`, lot({ revision: 3 }));
-    await user.click(within(refreshed).getByRole("button", { name: "Clear the hold" }));
+    await user.click(within(refreshed).getByRole("button", { name: "Record review" }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
@@ -530,7 +532,7 @@ describe("holds and breaches", () => {
     });
   });
 
-  it("says why someone may not review a hold", async () => {
+  it("says why someone may not record a rule review", async () => {
     onLab();
     const why = "You saved what it holds: someone else reviews it.";
     answer(
@@ -538,8 +540,8 @@ describe("holds and breaches", () => {
       lot({ holds: [{ ...HOLD, can_review: false, why_not: why }] }),
     );
     await renderApp("/entities/LOT-000001/");
-    const held = await screen.findByRole("region", { name: "Held for review" });
-    const review = within(held).getByRole("button", { name: "Review" });
+    const held = await screen.findByRole("region", { name: "Needs review" });
+    const review = within(held).getByRole("button", { name: "Review Purity in specification" });
     expect(review).toHaveAttribute("aria-disabled", "true");
     expect(review).toHaveAccessibleDescription(why);
   });
@@ -597,7 +599,7 @@ describe("holds and breaches", () => {
       }),
     );
     await renderApp("/entities/LOT-000001/");
-    const lapsed = await screen.findByRole("region", { name: "No longer holds since it was set" });
+    const lapsed = await screen.findByRole("region", { name: "No longer met since it was set" });
     expect(lapsed).toHaveTextContent(
       "Released: A lot isn't released while an investigation of it is open.",
     );
@@ -804,11 +806,25 @@ describe("finding what rules caught", () => {
     found_at: "2026-11-18T09:00:00Z",
   };
 
-  it("reads is:held, is:breaking and a rule's name in the search box", () => {
-    expect(searchWords("is:held lot 7")).toEqual({
+  it("reads needs:review, is:breaking and a rule's name in the search box", () => {
+    expect(searchWords("needs:review lot 7")).toEqual({
       text: "lot 7",
       conditions: [{ field: "held", op: "is_set", value: true }],
     });
+    expect(searchWords("needs:review:purity_in_specification").conditions).toEqual([
+      { field: "held", op: "eq", value: "purity_in_specification" },
+    ]);
+    // The earlier words still read the same.
+    expect(searchWords("is:held lot 7")).toEqual(searchWords("needs:review lot 7"));
+    // A rule's name is needed after needs:review:.
+    expect(searchWords("needs:review:").text).toBe("needs:review:");
+    // The words a search's conditions read back as are the new ones.
+    expect(
+      wordsOf([
+        { field: "held", op: "is_set", value: true },
+        { field: "held", op: "eq", value: "acme/x:named" },
+      ]),
+    ).toEqual(["needs:review", "needs:review:acme/x:named"]);
     expect(
       searchWords("is:breaking held:purity_in_specification breaks:acme/x:named").conditions,
     ).toEqual([
@@ -846,12 +862,12 @@ describe("finding what rules caught", () => {
         lot({ id: `${LOT_ID.slice(0, -1)}2`, hrid: "LOT-000002", breaches: [BROKEN] }),
       ]),
     );
-    await renderApp("/projects/kinase-atlas/entities/?type=acme/lab.Lot&q=is%3Aheld");
+    await renderApp("/projects/kinase-atlas/entities/?type=acme/lab.Lot&q=needs%3Areview");
     const grid = await screen.findByRole("table", { name: "2 lots match" });
     expect(within(grid).getByRole("columnheader", { name: "Rules" })).toBeInTheDocument();
     const rows = within(grid).getAllByRole("row");
     expect(nth(rows, 1)).toHaveTextContent(
-      "Held for review: Purity in specificationIts purity, 88.5%, is under 90%.",
+      "Needs review: Purity in specificationIts purity, 88.5%, is under 90%.",
     );
     expect(nth(rows, 2)).toHaveTextContent("Breaks: Expires after it's made");
     expect(calls("POST", "/api/v1/entities/search").at(-1)?.body).toMatchObject({
@@ -867,14 +883,14 @@ describe("finding what rules caught", () => {
     const { user } = await renderApp("/projects/kinase-atlas/entities/?type=acme/lab.Lot");
     const grid = await screen.findByRole("table", { name: "1 lot" });
     expect(within(grid).queryByRole("columnheader", { name: "Rules" })).not.toBeInTheDocument();
-    const editor = await addFilter(user, "Held for review");
+    const editor = await addFilter(user, "Needs review");
     const condition = within(editor).getByRole("combobox", { name: "Filter 1: condition" });
     expect(
       within(condition)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["by any rule", "by the rule", "by no rule"]);
-    await user.selectOptions(condition, "by the rule");
+    ).toEqual(["for any rule", "for the rule", "for no rule"]);
+    await user.selectOptions(condition, "for the rule");
     await user.selectOptions(
       within(editor).getByRole("combobox", { name: "Filter 1: value" }),
       "Purity in specification",

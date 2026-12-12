@@ -11,4 +11,4 @@ storage:
 fields:
   name: { type: string, required: true, max_length: 200 }
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

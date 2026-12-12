@@ -129,10 +129,10 @@ export const ASSIGNED: FieldDef = {
 /** Records whose assignee can't be assigned them any more. */
 export const NEEDS_REASSIGNING = builtIn("needs_reassigning", "Needs reassigning", "bool");
 
-/** What plugins' rules caught (ADR 0127): records a rule holds for review now, and records
+/** What plugins' rules caught (ADR 0127): records that need review for a rule now, and records
  * that break a rule they were saved before (one added or changed since, or brought from
  * elsewhere). By one of the type's rules, or by any. */
-export const HELD = builtIn(HELD_FIELD, "Held for review", "rule");
+export const HELD = builtIn(HELD_FIELD, "Needs review", "rule");
 export const BREAKS = builtIn(BREAKS_FIELD, "Breaks", "rule");
 
 type Rule = Schemas["RuleOut"];
@@ -325,15 +325,15 @@ export function operators(field: FieldDef): { value: Op; label: string }[] {
           ["unset", "isn’t recorded"],
         ];
       case "rule": {
-        // "Held for review by the rule …", "Breaks the rule …": by one, if the type has any.
+        // "Needs review for the rule …", "Breaks the rule …": by one, if the type has any.
         const held = field.name === HELD.name;
         const one: [Op, string][] = field.values.length
-          ? [["eq", held ? "by the rule" : "the rule"]]
+          ? [["eq", held ? "for the rule" : "the rule"]]
           : [];
         return [
-          ["set", held ? "by any rule" : "any rule"],
+          ["set", held ? "for any rule" : "any rule"],
           ...one,
-          ["unset", held ? "by no rule" : "no rule"],
+          ["unset", held ? "for no rule" : "no rule"],
         ];
       }
       case "file":

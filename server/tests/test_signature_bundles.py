@@ -13,12 +13,21 @@ from api_client import Api
 from django.db import transaction
 from django.test import override_settings
 from org_world import World
-from test_bundle_imports import PUBLIC, SOURCE, applied, bundle_of, entities_of, protein, upload
+from test_bundle_imports import (
+    PUBLIC,
+    SOURCE,
+    applied,
+    bundle_of,
+    entities_of,
+    made_at,
+    protein,
+    upload,
+)
 from test_bundle_imports import world as world  # a fixture
 from test_requests import Lab
 from test_requests import lab as lab
 from test_requests import signed_result as signed_result
-from test_signatures import lot, ready, signed, standing
+from test_signatures import lot, provider, ready, signed, standing
 from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_cli import bundle as cli
@@ -26,6 +35,7 @@ from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, reading
 from iki_server.bundles import keys as keys_module
+from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity, Revision
 from iki_server.org.models import OrgRole, OrgRoleAssignment
@@ -36,6 +46,9 @@ from iki_server.signatures.models import ForeignSigningKey, Signature, SigningKe
 pytestmark = pytest.mark.django_db
 
 TRUSTED = {"test": (PUBLIC,), SOURCE: (PUBLIC,)}
+
+#: Lab B's deployment ID (ADR 0380), a deployment Lab A vouches for.
+LAB_B = "0b8f2d1e-4c6a-4f3e-9a51-2f7c3d9e6b10"
 
 
 def signed_lot(world: World, **values: Any) -> list[Any]:
@@ -358,6 +371,8 @@ def test_a_signature_row_must_name_its_signed_deployment(
 
 
 def test_an_import_brings_signatures_that_still_verify(world: World, tmp_path: Path) -> None:
+    # Its signers sign in here through the same provider, by the same IDs (ADR 0382).
+    ready(world)
     path = bundle_of(world, tmp_path, lambda: signed_lot(world), source=SOURCE)
     assert not Signature.objects.exists() and not SigningKey.objects.exists()
     api = Api(world.browser("admin"))
@@ -381,9 +396,11 @@ def test_an_import_brings_signatures_that_still_verify(world: World, tmp_path: P
         "import": done["id"],
         "key": key.public,
         "deployment": SOURCE,
+        "deployment_id": key.deployment_id,
         "source": SOURCE,
         "for_source": True,
     }
+    assert key.deployment_id and key.deployment_id != identity.deployment_id()
     shown = standing(world, str(entity.pk), "admin")
     assert [s["status"] for s in shown] == ["pending", "carried"]
     assert all(s["verification"]["valid"] for s in shown), shown
@@ -403,9 +420,10 @@ def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
     real = export._signing_keys
 
     here = settings.IKI_ENVIRONMENT
+    here_id = identity.deployment_id()
 
     def as_here(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
-        return [{**k, "deployment": here} for k in real(lines)]
+        return [{**k, "deployment": here, "deployment_id": here_id} for k in real(lines)]
 
     def made() -> list[Any]:
         # Signed with a key that isn't this deployment's, its documents naming this
@@ -444,7 +462,7 @@ def test_a_key_its_source_vouches_for_is_shown_and_recorded(
     real = export._signing_keys
 
     def vouched(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
-        return [{**k, "deployment": "Lab B"} for k in real(lines)]
+        return [{**k, "deployment": "Lab B", "deployment_id": LAB_B} for k in real(lines)]
 
     monkeypatch.setattr(export, "_signing_keys", vouched)
 
@@ -464,6 +482,7 @@ def test_a_key_its_source_vouches_for_is_shown_and_recorded(
     trusted = AuditEvent.objects.get(action="bundle.signing_key_trusted")
     assert (trusted.data["deployment"], trusted.data["source"]) == ("Lab B", SOURCE)
     assert trusted.data["for_source"] is False
+    assert ForeignSigningKey.objects.get().deployment_id == LAB_B
 
 
 @pytest.mark.parametrize("problem", ["", "missing review", "changed release"])
@@ -481,7 +500,7 @@ def test_a_bundle_preserves_the_review_signed_for_at_release(
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
     _, ref = signed_result
     path = tmp_path / "result.tar.gz"
-    with override_settings(IKI_ENVIRONMENT=SOURCE), transaction.atomic():
+    with transaction.atomic(), made_at(SOURCE):
         review = signed(lab.world, "admin", ref, "reviewed", field="review").signature
         release = signed(lab.world, "core_qa", ref, "released", field="review").signature
         assert review and release
@@ -535,9 +554,15 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     from iki_server.org.models import Project, ProjectRole
 
     admin = world.users["admin"]
+    # Both deployments' provider verified Ada's address (ADR 0382); Rosalind's, nobody did.
+    vouching = provider()
+    # The world's people sign in here and there through it, by the same IDs.
+    ready(world, vouching)
 
     def made() -> list[Any]:
-        maker = User.objects.create_user("ada@lab-a.example", "Ada Lovelace")
+        maker = User.objects.create_user(
+            "ada@lab-a.example", "Ada Lovelace", email_verified_by=vouching
+        )
         helper = User.objects.create_user("rosalind@lab-a.example", "Rosalind Franklin")
         for person in (maker, helper):
             world.project.memberships.create(user=person, role=ProjectRole.EDITOR)
@@ -549,7 +574,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     path = bundle_of(world, tmp_path, made, source=SOURCE)
     # Here, Ada has an account of her own, Rosalind none, and the peptide is registered
     # already, by another project.
-    ada = User.objects.create_user("ada@lab-a.example", "Ada Lovelace")
+    ada = User.objects.create_user("ada@lab-a.example", "Ada Lovelace", email_verified_by=vouching)
     elsewhere = Project.objects.create(team=world.team, name="Elsewhere")
     elsewhere.memberships.create(user=admin, role=ProjectRole.ADMIN)
     registered = Entity.objects.get(
@@ -563,7 +588,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     here = next(e for e in entities_of(api, done) if e["type"] == "acme/protein.Lot")
     entity = Entity.objects.get(hrid=here["hrid_here"])
     values = api.get(f"/entities/{entity.pk}").json()["values"]
-    rosalind = User.objects.get(email="rosalind@lab-a.example")
+    rosalind = User.objects.get(imported_identity__email="rosalind@lab-a.example")
     assert values["made_by"] == str(ada.pk)
     assert values["protein"] == str(registered.entry_id)
     assert [(r["protein"], r["by"]) for r in values["inputs"]] == [

@@ -387,9 +387,10 @@ class _Rules:
         if isinstance(value, str) and value.startswith("$") and not value.startswith("$$"):
             self.add(
                 "trigger-invalid-param",
-                "A trigger's params are values. A value starting with `$` is written `$$`.",
+                "In trigger `params`, write an initial dollar as `$$`.",
                 source,
                 path,
+                hint="Use `literal_params` to write values without escaping dollars.",
             )
             return
         for message in value_problems(wanted, literal(value)):

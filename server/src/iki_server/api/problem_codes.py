@@ -279,7 +279,7 @@ CODES: dict[str, Code] = {
     ),
     "hold_reason_required": Code(
         422,
-        "A rule holds the record for review: save again with a `hold_reason` to keep it.",
+        "A rule asks for review: save again with a `hold_reason` to keep the values.",
         {"errors": _ERRORS},
         ("errors",),
     ),

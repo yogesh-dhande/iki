@@ -64,7 +64,25 @@ class Bundle:
 
     @property
     def source(self) -> str:
+        """The source's environment name, as older bundles named it (``IKI_ENVIRONMENT``)."""
         return str(self.manifest["source"]["deployment"])
+
+    @property
+    def deployment_id(self) -> str:
+        """The source deployment's ID (ADR 0380), or "" for a bundle made before deployments
+        had IDs."""
+        return str(self.manifest["source"].get("deployment_id", ""))
+
+    @property
+    def origin(self) -> str:
+        """What tells the source deployment apart from every other (ADR 0380): its ID, or,
+        for a bundle made before deployments had IDs, its name, which others may share."""
+        return self.deployment_id or self.source
+
+    @property
+    def label(self) -> str:
+        """The source deployment as people know it: its label, or its name."""
+        return str(self.manifest["source"].get("label") or self.source)
 
     def lines(self, member: str) -> Iterator[dict[str, Any]]:
         """Each line of an NDJSON member, checked against its schema: one of the members every
@@ -198,17 +216,27 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
             raise BundleError(f"{name} isn't what its bundle.json says: it was changed.")
         if name.startswith("blobs/sha256/") and name.rsplit("/", 1)[1] != expected[0]:
             raise BundleError(f"{name} holds bytes of another SHA-256.")
-    source = manifest["source"]["deployment"]
     sha, size = _file_hash(path)
     return Bundle(
         path=path,
         sha256=sha,
         size=size,
         manifest=manifest,
-        trusted_as=source if key in trusted.get(source, ()) else None,
+        trusted_as=trusted_as(manifest["source"], trusted),
         manifest_bytes=manifest_bytes,
         signature=signature,
     )
+
+
+def trusted_as(source: Mapping[str, Any], trusted: Mapping[str, tuple[str, ...]]) -> str | None:
+    """The name this deployment trusts ``source``'s key under (``IKI_BUNDLE_TRUSTED_KEYS``),
+    or None. A key is trusted by the source's deployment ID (ADR 0380), which no other
+    deployment has, or by its environment's name, which others may share."""
+    key = source["key"]
+    for name in (source.get("deployment_id"), source["deployment"]):
+        if name and key in trusted.get(name, ()):
+            return str(name)
+    return None
 
 
 def _hash(stream: IO[bytes]) -> tuple[str, int]:

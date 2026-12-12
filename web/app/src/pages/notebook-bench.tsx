@@ -14,7 +14,7 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { createContext, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki } from "../api";
@@ -88,19 +88,12 @@ export function StepWorkProvider({
   // Refreshed after writes (a request's samples marked at the service, say), inside the
   // entry's steps, above what can be pressed: as it was while a press is on (steady.ts).
   const work = useSteady(useQuery({ ...stepWorkQuery(entity.id), enabled: steps }).data);
-  return (
-    <BenchContext.Provider
-      value={{
-        entity,
-        types,
-        items: work?.items ?? [],
-        refs: work?.refs ?? {},
-        controller,
-      }}
-    >
-      {children}
-    </BenchContext.Provider>
+  // Typing changes the editor's children without changing what its steps did.
+  const bench = useMemo(
+    () => ({ entity, types, items: work?.items ?? [], refs: work?.refs ?? {}, controller }),
+    [entity, types, work, controller],
   );
+  return <BenchContext.Provider value={bench}>{children}</BenchContext.Provider>;
 }
 
 type LineState = Schemas["RequestLineOut"]["state"];

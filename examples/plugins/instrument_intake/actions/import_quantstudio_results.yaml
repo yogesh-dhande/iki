@@ -9,7 +9,7 @@ description: >-
   standard curve. Iki gives the worker the file only once its malware scan
   found it clean. The file must be the one whose SHA-256 the record names.
 inputs:
-  run: { type: QPCRRun, schema_version: ">=1" }
+  run: { type: QPCRRun, schema_version: ">=1", reads: [results_file, source_sha256] }
 effects:
   updates:
     run:

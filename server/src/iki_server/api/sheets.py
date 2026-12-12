@@ -147,8 +147,7 @@ class SheetEditRowOut(Schema):
     amount_shown: str | None = None
     problems: list[SheetEditProblemOut]
     held: list[str] = Field(
-        description="Rules that hold it for review once saved (ADR 0127): saving needs "
-        "`hold_reason`."
+        description="Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`."
     )
 
 
@@ -180,7 +179,7 @@ class SheetEditSaveIn(Schema):
     hold_reason: str | None = Field(
         None,
         max_length=2000,
-        description="Why to save rows that break rules holding records for review (ADR 0127).",
+        description="Why to save rows that break rules that ask for review (ADR 0127).",
     )
     locale: SheetEditLocaleIn | None = Field(
         None, description="How the cells were read, for the audit trail."
