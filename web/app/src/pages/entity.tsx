@@ -117,6 +117,18 @@ const LibraryPanel = lazyPart(
   "The library couldn’t load.",
 );
 
+/** Loads the parts a record's Overview draws for its type, so they're drawn with the page
+ * (the record route's loader): a part that suspends as the page is drawn holds up what
+ * its fallback stands for by at least 300 ms (lazy-part.tsx). */
+export function loadParts(type: EntityType | null | undefined): Promise<unknown> {
+  const parts: Promise<void>[] = [];
+  if (isNotebookType(type ?? undefined)) {
+    parts.push(NotebookEntryPanel.preload(), AmendmentStatus.preload());
+  }
+  if (libraryType(type ?? undefined)) parts.push(LibraryPanel.preload());
+  return Promise.all(parts);
+}
+
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {
   from: string;

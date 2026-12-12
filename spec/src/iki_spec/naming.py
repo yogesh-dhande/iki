@@ -66,6 +66,7 @@ __all__ = [
     "is_reserved",
     "list_model",
     "list_table",
+    "looks_secret",
     "model_label",
     "package",
     "parent_link",
@@ -144,6 +145,20 @@ def split(plugin: str) -> tuple[str, str]:
 def short_name(plugin: str) -> str:
     """``protein`` for ``iki/protein``."""
     return plugin.rpartition("/")[2]
+
+
+_SECRET_WORDS = frozenset(
+    {"password", "passwd", "secret", "secrets", "token", "apikey", "credential", "credentials"}
+)
+_SECRET_PAIRS = (("api", "key"), ("private", "key"), ("access", "key"), ("client", "secret"))
+
+
+def looks_secret(name: str) -> bool:
+    """Whether a manifest parameter name suggests it would carry a credential."""
+    words = name.split("_")
+    if any(w in _SECRET_WORDS for w in words):
+        return True
+    return any(pair == tuple(words[i : i + 2]) for pair in _SECRET_PAIRS for i in range(len(words)))
 
 
 def plugin_of(qualified: str) -> str:

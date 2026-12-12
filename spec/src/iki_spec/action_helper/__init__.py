@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from iki_spec.problems import Severity
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
 
 __all__ = [
     "CURRENT",
@@ -69,7 +69,7 @@ def copies(root: FilePath) -> list[FilePath]:
     return found
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     """Every copy of the helper in the plugin is a published version: an edited copy is
     refused, and an earlier version is warned of."""
     root = semantics.loaded.directory
