@@ -1057,3 +1057,29 @@ def test_build_checks_provider_release_at_the_locked_commit(
     assert record["plugins"][0]["sha"] == upstream[1]
     built = json.loads((output / "iki_plugin_acme__protein/manifest.json").read_text())
     assert built["plugin"]["dependency_versions"] == {"acme/dna": ">=1,<2", "iki/core": ">=0.1"}
+
+    # An offline build has the same evidence as preflight, including the
+    # consumer's range and a role present only in the earlier provider.
+    dna = json.loads((output / "iki_plugin_acme__dna/manifest.json").read_text())["plugin"]
+    dna["roles"] = {"acme/dna.qa": {"plugin": "acme/dna", "name": "qa", "label": "QA"}}
+    baseline = {
+        "revision": "a" * 64,
+        "manifests": {"acme/dna": dna, "acme/protein": built["plugin"]},
+    }
+    snapshot = tmp_path / "baseline.json"
+    cmd += ["--baseline", str(snapshot)]
+    original = tree_hash(output)
+    dna["version"] = "1.1.0"
+    snapshot.write_text(json.dumps(baseline))
+    assert main(cmd) == 1
+    assert "removed role acme/dna.qa" in capsys.readouterr().err
+    assert tree_hash(output) == original
+
+    dna["version"] = "0.9.0"
+    snapshot.write_text(json.dumps(baseline))
+    manifest.write_text(manifest.read_text().replace(">=1,<2", ">=0.9"))
+    assert main(cmd) == 1
+    assert "Cap the range with `<1`" in capsys.readouterr().err
+    assert tree_hash(output) == original
+    manifest.write_text(manifest.read_text().replace(">=0.9", ">=1,<2"))
+    assert main(cmd) == 0, capsys.readouterr().err

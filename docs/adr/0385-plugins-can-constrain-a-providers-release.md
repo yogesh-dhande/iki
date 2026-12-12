@@ -41,19 +41,27 @@ still records the exact commit and artifact. A bad range points to
 (`dependency-plugin-version`). Pin a matching release or test the consumer
 before changing the range.
 
-Plugin preflight replaces one manifest in the saved deployment. Deployment
-preflight and apply check the whole proposed set before migration, including
-unchanged consumers. For each provider with a range they also compare
-the deployed declarations with the proposal, comparing older to newer even
-on rollback so undoing an addition is safe. A refusal cannot be acknowledged
-away. A provider's `iki plugin test --upgrade-from` checks its own earlier
-commit even without consumers.
+Plugin preflight replaces one manifest in the saved deployment.
+`iki deploy build --baseline FILE`, deployment preflight and apply check the
+whole proposal, including unchanged consumers. For providers with a range
+they compare the deployed and proposed contracts from older to newer, even
+on rollback. Deployment preflight refuses an incompatible dependency with
+`plugin_dependency_incompatible`. Acknowledging record findings cannot
+override it. A provider's `iki plugin test --upgrade-from` checks its own
+earlier commit even without consumers.
 
 A break requires the next major release or later, or at least the next
 minor while the major is zero. The diagnostic names the change and suggests
-restoring the contract or releasing the required version. A version bump
-still has to satisfy every range. Removing or renaming any of the following
-declarations breaks compatibility.
+restoring the contract or releasing the required version.
+
+**A range must not span a breaking change.** If the comparison finds a
+break at 2.0, a consumer declaring `>=1.2` is refused even though 2.0
+satisfies it. Cap the old range at `<2` and keep a 1.x provider, or test
+and release the consumer with `>=2`. The boundary is the newer provider's
+major line (minor for 0.x). Excluding one patch still leaves the range
+invalid if it admits releases on both sides. A compatible change needs no cap.
+
+Removing or renaming any of the following declarations breaks compatibility.
 
 - **Actions** keep existing input and parameter contracts, including defaults,
   effects, calculations, launch checks, required settings, project calendar,

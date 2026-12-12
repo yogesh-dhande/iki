@@ -91,10 +91,13 @@ and ignore build metadata. Omitting `version` accepts any provider release.
 Type schema constraints and exact group versions still apply.
 
 Pass each dependency with `--with` when validating. Deploy build checks the
-versions at the commits in the lockfile. Preflight checks unchanged callers
-too. For a mismatch, pin a compatible commit or test the new release before
-updating the range. If you publish a breaking change, raise the major
-version (minor for 0.x). Run `iki plugin test --upgrade-from REF` to check
+versions at the commits in the lockfile. With `--baseline FILE` it also
+checks for breaking changes, as preflight does, including for unchanged
+callers. A range must not span a break. If 2.0 breaks the contract, cap
+the old range at `<2` or test the consumer against 2.0 and require `>=2`.
+
+If you publish a breaking change, raise the major version (minor for 0.x).
+Run `iki plugin test --upgrade-from REF` to check
 the [provider contracts](../docs/adr/0385-plugins-can-constrain-a-providers-release.md).
 
 ### Names
@@ -4672,7 +4675,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing` | Writers and their exports |
 | `file-too-large`, `invalid-json-schema`, `display-title` | Files, JSON fields and titles |
 | `extends-builtin`, `extension-of-own-type`, `duplicate-extension`, `extension-field-conflict`, `extension-field-required` | Extensions |
-| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-unpinned` (warning) | Dependencies |
+| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-plugin-version`, `dependency-unpinned` (warning) | Dependencies |
 | `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning) | Settings |
 | `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted` | Lockfiles |
 | `duplicate-action`, `duplicate-name`, `param-looks-secret` (warning), `max-needs-many`, `input-schema-unsatisfied`, `batch-needs-one-input`, `batch-keeps-artifacts`, `batch-checkpoints`, `timeout-too-long`, `duplicate-software`, `from-project-one` | Actions |

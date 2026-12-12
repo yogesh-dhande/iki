@@ -156,3 +156,51 @@ def test_every_consumer_checks_the_same_provider() -> None:
     selected = {p.name: p for p in (CONSUMER, LAB, second)}
     (problem,) = providers.problems({}, selected)
     assert "acme/other requires acme/lab >=1.3" in problem
+
+
+def test_nested_parameter_presentation_is_independent_of_its_constraints() -> None:
+    def with_cell(cell: Field) -> Plugin:
+        row = Field("options", "object", fields={cell.name: cell})
+        action = replace(WEIGH, params={"options": row})
+        return replace(LAB, actions={"weigh": action})
+
+    cell = Field("unit", "enum", values=("g", "kg"))
+    before = with_cell(cell)
+    relabeled = replace(cell, label="Mass unit", value_labels={"g": "Gram"})
+    assert not list(providers.upgrade_problems(before, with_cell(relabeled)))
+    narrowed = replace(relabeled, values=("g",))
+    (problem,) = providers.upgrade_problems(before, with_cell(narrowed))
+    assert "changed parameter options" in problem
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "requirement", "line"),
+    [
+        ("1.2.0", "2.0.0", ">=1.2", "2"),
+        ("1.2.0", "2.1.0", ">=1.2,!=1.2.0", "2"),
+        ("0.1.2", "0.2.1", ">=0.1,<1", "0.2"),
+    ],
+)
+def test_a_range_cannot_span_a_breaking_change(
+    old: str, new: str, requirement: str, line: str
+) -> None:
+    before = replace(LAB, version=old)
+    after = replace(LAB, version=new, roles={})
+    consumer = replace(CONSUMER, dependency_versions={NAME: requirement})
+    (problem,) = providers.problems({NAME: before}, {NAME: after, consumer.name: consumer})
+    assert "removed role acme/lab.qa" in problem
+    assert "acme/shop" in problem and requirement in problem
+    assert f"Cap the range with `<{line}`" in problem
+    assert f"require `>={line}`" in problem
+    tested = replace(consumer, dependency_versions={NAME: f">={line}"})
+    assert not list(providers.problems({NAME: before}, {NAME: after, tested.name: tested}))
+    compatible = replace(before, version=new)
+    assert not list(providers.problems({NAME: before}, {NAME: compatible, consumer.name: consumer}))
+
+
+def test_rollback_uses_the_target_consumers_range() -> None:
+    current = {NAME: replace(LAB, version="2.0.0", roles={})}
+    broad = replace(CONSUMER, dependency_versions={NAME: ">=1.2"})
+    (problem,) = providers.problems(current, {NAME: LAB, broad.name: broad})
+    assert "Cap the range with `<2`" in problem
+    assert not list(providers.problems(current, {NAME: LAB, CONSUMER.name: CONSUMER}))

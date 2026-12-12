@@ -376,8 +376,10 @@ For an upgrade, export the baseline from the deployment's database using
 `--baseline deployed-plugins.json` to the offline build, including in CI.
 The build then requires a higher `schema_version` for changed record
 contracts and field groups, even if the plugin's author didn't run
-`iki plugin test --upgrade-from`. On a first installation there is no
-deployed baseline to supply.
+`iki plugin test --upgrade-from`. It also checks providers against their
+[consumers’ release ranges](../spec/README.md#plugin-dependency-versions).
+A range that spans a breaking change stops the build before it writes the
+output. On a first installation there is no deployed baseline to supply.
 
 By default, the build checks every active and detached pin against the teaching
 and fixture directories in Iki's repository and its configured mirrors. To deploy

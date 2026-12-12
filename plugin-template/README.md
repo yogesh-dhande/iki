@@ -167,7 +167,9 @@ dependencies:
 Check out the commit pinned by your deployment and run
 `iki plugin validate . --with ../tools`. Pass that directory to your tests
 and CI too. This example accepts stable 1.x releases from 1.2.0 onward.
-Omit `version` to accept any release. Keep separate `types` constraints and
+A range must not span a breaking change. If 2.0 breaks the contract, keep
+the upper bound `<2` until you have tested the new contract, then require
+`>=2`. Omit `version` to accept any release. Keep separate `types` constraints and
 exact `groups` pins for the types and field groups you use.
 [Dependency versions](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#plugin-dependency-versions)
 

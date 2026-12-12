@@ -1,10 +1,12 @@
 """The releases a plugin can use and the promises those releases make (ADR 0385)."""
 
-from collections.abc import Iterator, Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 
 from iki_spec import releases
-from iki_spec.model import Action, Component, Field, Plugin
+from iki_spec.contracts import field_contract
+from iki_spec.model import Action, Component, Plugin
 
 
 def range_issue(
@@ -37,14 +39,15 @@ def range_issue(
 
 def problems(current: Mapping[str, Plugin], proposed: Mapping[str, Plugin]) -> Iterator[str]:
     """Check both directions of a promotion, including unchanged consumers."""
-    constrained = set[str]()
+    consumers: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for consumer in proposed.values():
         for name, requirement in consumer.dependency_versions.items():
             issue = range_issue(consumer.name, name, requirement, proposed.get(name))
             if issue:
                 yield " ".join(issue)
-            constrained.add(name)
-    for name in sorted(constrained & current.keys() & proposed.keys()):
+            else:
+                consumers[name].append((consumer.name, requirement))
+    for name in sorted(consumers.keys() & current.keys()):
         before, after = current[name], proposed[name]
         if before is after:
             continue
@@ -52,10 +55,12 @@ def problems(current: Mapping[str, Plugin], proposed: Mapping[str, Plugin]) -> I
         # in either direction, with the target consumers' ranges checked above.
         if releases.release(after.version) < releases.release(before.version):
             before, after = after, before
-        yield from upgrade_problems(before, after)
+        yield from upgrade_problems(before, after, consumers[name])
 
 
-def upgrade_problems(before: Plugin, after: Plugin) -> Iterator[str]:
+def upgrade_problems(
+    before: Plugin, after: Plugin, consumers: Iterable[tuple[str, str]] = ()
+) -> Iterator[str]:
     """A provider's own upgrade test checks its promises even without any consumers."""
     for key, original in before.procedures.items():
         procedure = after.procedures.get(key)
@@ -65,19 +70,36 @@ def upgrade_problems(before: Plugin, after: Plugin) -> Iterator[str]:
                 "procedure version alongside it."
             )
 
+    changes = list(_breaks(before, after))
+    if not changes:
+        return
+    detail = f"{after.name} {before.version} to {after.version} breaks compatibility: " + ", ".join(
+        changes
+    )
     major, minor, _ = releases.release(before.version)
     boundary = (major + 1, 0, 0) if major else (0, minor + 1, 0)
-    if releases.release(after.version) >= boundary:
-        return
-    changes = list(_breaks(before, after))
-    if changes:
+    newer = releases.release(after.version)
+    if newer < boundary:
         next_version = ".".join(map(str, boundary))
         yield (
-            f"{after.name} {before.version} to {after.version} breaks compatibility: "
-            + ", ".join(changes)
-            + f". Restore the earlier contract or release {next_version} or later "
+            f"{detail}. Restore the earlier contract or release {next_version} or later "
             "and check dependent plugins' ranges."
         )
+        return
+
+    # A range must choose a side of the new release line. Check the whole
+    # range, even if it excludes the particular patch the deployment ran.
+    line = str(newer[0]) if newer[0] else f"0.{newer[1]}"
+    for consumer, requirement in consumers:
+        if (
+            releases.lowest(f"{requirement},<{line}") is not None
+            and releases.lowest(f"{requirement},>={line}") is not None
+        ):
+            yield (
+                f"{detail}. {consumer}'s range `{requirement}` spans this breaking change. "
+                f"Cap the range with `<{line}` to keep the earlier contract, or test "
+                f"{consumer} with the new contract and require `>={line}`."
+            )
 
 
 def _breaks(before: Plugin, after: Plugin) -> Iterator[str]:
@@ -104,17 +126,6 @@ def _breaks(before: Plugin, after: Plugin) -> Iterator[str]:
             yield f"changed the interface of component {component.qualified_name}"
 
 
-def _parameter(field: Field) -> Field:
-    return replace(
-        field,
-        label="",
-        description=None,
-        value_labels={},
-        display_unit=None,
-        items=_parameter(field.items) if field.items else None,
-    )
-
-
 def _action_changes(old: Action, new: Action) -> Iterator[str]:
     for name, prior in old.inputs.items():
         now = new.inputs.get(name)
@@ -128,7 +139,7 @@ def _action_changes(old: Action, new: Action) -> Iterator[str]:
     for name, param in old.params.items():
         if name not in new.params:
             yield f"removed parameter {name}"
-        elif _parameter(param) != _parameter(new.params[name]):
+        elif field_contract(param) != field_contract(new.params[name]):
             yield f"changed parameter {name}"
     for name, extra in new.params.items():
         if name not in old.params and extra.required:
