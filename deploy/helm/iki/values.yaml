@@ -98,7 +98,16 @@ bundles:
   # (`iki-server bundle_key --public` there). Two keys while one is rotated.
   #   trusted:
   #     staging: ["ed25519:riAtz4Nv0SFcXARze-_ieUqB027N1ie892Fk7U0Ao-4"]
+  # A deployment may be named by its ID (ADR 0380), which tells two personal
+  # installs apart where their names don't.
   trusted: {}
+  # Or a ConfigMap of them, as IKI_BUNDLE_TRUSTED_KEYS reads them
+  # (name=ed25519:...,name=ed25519:...), which an operator changes without a new
+  # release: the single-machine installer's `trust-bundle-key` keeps one. Pods
+  # read it when they start. Not with `trusted`.
+  trustedConfigMap:
+    name: ""
+    key: trusted
 sessions:
   # Sign-in sessions end after this much inactivity...
   idleTimeoutMinutes: 480

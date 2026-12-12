@@ -808,6 +808,9 @@ class Upgrade(install.ClusterTools):
                 f"and {step['statement_timeout_ms'] / 1000:g} s per statement)."
             )
 
+        for warning in report.get("warnings", []):
+            self.say(f"  Warning: {warning['message']}")
+
     def judge(self, report: dict[str, Any]) -> None:
         verdict = report["verdict"]
         if verdict == "approved" and report.get("approval"):

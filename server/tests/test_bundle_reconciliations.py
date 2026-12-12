@@ -16,7 +16,7 @@ import pytest
 from api_client import Api
 from org_world import World
 from test_bundle_amounts import technician
-from test_bundle_imports import applied, bundle_of, upload, world
+from test_bundle_imports import applied, bundle_of, same_people, upload, world
 from test_bundle_storage import box_12, glycerol_stock, put
 
 from iki_server.accounts.models import User
@@ -33,6 +33,13 @@ from iki_server.storage.models import (
 )
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 PUC19, PET28, BL21 = "DH5a-pUC19-GLY-01", "DH5a-pET28a-GLY-02", "BL21-DE3-GLY-03"
@@ -130,7 +137,7 @@ def test_a_box_arrives_with_its_count_and_who_did_what(world: World, tmp_path: P
     done = applied(api, made, reason="Freezer B's strain collection moves to the institute")
     assert done["state"] == "applied", done
 
-    marcus = User.objects.get(email="marcus.webb@lab-a.example")
+    marcus = User.objects.get(imported_identity__email="marcus.webb@lab-a.example")
     assert marcus.is_placeholder
     here = as_stored(source["count"])
     there = source["stored"]

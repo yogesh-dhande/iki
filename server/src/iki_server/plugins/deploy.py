@@ -19,7 +19,9 @@ code doesn't know. So before migrating, this:
 2. Runs Iki's own migrations, and Django's, each in a transaction of its own as
    ``migrate`` does: some build indexes ``CONCURRENTLY``, which no transaction can
    hold. None of them touches a plugin's table.
-3. Then, in one transaction (ADR 0134):
+3. Builds any replacement word indexes on committed text columns concurrently, keeping
+   the current search indexes in place (ADR 0384).
+4. Then, in one transaction (ADR 0134):
 
    1. Drops the tables of each plugin the lockfile purges (ADR 0092), once its
       purge has waited and left a tombstone for every entity. See :func:`_purge`.
@@ -178,6 +180,7 @@ def migrate_deployment(
     except preflight.PreflightError as error:
         raise DeployError(f"Plugin preflight could not finish. {error}") from error
     _migrate_iki(stdout, installed)
+    word_indexes = physical.prepare(sync.word_index_plan())
     try:
         with audit.cli(), transaction.atomic():
             rule_holds.lock_rule_deploy(shared=False)
@@ -217,7 +220,7 @@ def migrate_deployment(
                 rehashed := changed_identities(saved[1], recomputed(migrated))
             ):
                 raise DeployError("\n".join(rehashed))
-            report.synced = sync.sync(analyst_role)
+            report.synced = sync.sync(analyst_role, word_indexes=word_indexes)
             report.synced.word_indexes[:0] = adoptions
             if app_role:
                 report.granted = db_roles.grant(app_role)

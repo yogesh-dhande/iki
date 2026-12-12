@@ -161,16 +161,19 @@ def test_a_placeholder_says_how_it_becomes_someones_account(world: World, scim: 
     if scim:
         tokens.create(by=world.users["org_admin"])
     placeholder = User.objects.create_user("ada@example.com", "Ada Lovelace")
-    User.objects.filter(pk=placeholder.pk).update(imported_from="Example CRO")
+    User.objects.filter(pk=placeholder.pk).update(
+        imported_from="Example CRO",
+        imported_identity={"email": "ada@example.com", "claimable_by": "ada@example.com"},
+    )
     placeholder.refresh_from_db()
     with pytest.raises(services.Refused) as refused:
         services.set_active(placeholder, False, by=world.users["org_admin"])
+    said = str(refused.value)
+    assert said.startswith("Ada Lovelace stands for someone from Example CRO: ")
     if scim:
-        assert "once your identity provider provisions someone with that email" in str(
-            refused.value
-        )
+        assert "once your identity provider provisions them with ada@example.com, verified" in said
     else:
-        assert "they can sign in once someone with that email address does" in str(refused.value)
+        assert "when they sign in through your identity provider with ada@example.com" in said
 
 
 # --- Project members -----------------------------------------------------------

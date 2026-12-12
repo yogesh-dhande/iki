@@ -124,7 +124,8 @@ class Command(BaseCommand):
                         word_indexes=report.synced.word_indexes,
                     )
             else:
-                report = self._migrate(role, analyst, options)
+                with recovery.deploy_lock():
+                    report = self._migrate(role, analyst, options)
         except (recovery.RecoveryError, version.UnsupportedPostgreSQLVersionError) as error:
             raise CommandError(str(error)) from error
         except DeployError as error:

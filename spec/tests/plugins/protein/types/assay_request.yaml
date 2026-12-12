@@ -89,7 +89,7 @@ fields:
           description: The service has declined to do the requested work.,
         }
 display:
-  title: "{{ title }}"
+  title_template: "[[ title ]]"
 # Whom a request tells (ADR 0129): the core's QA, as it arrives; and whoever asked for it,
 # or watches it, as its results come back.
 notifications:
@@ -99,7 +99,7 @@ notifications:
     on: received
     notify: { roles: [qa] }
     message:
-      title: "{{ hrid }} arrived: {{ title }}"
+      title_template: "[[ hrid ]] arrived: [[ title ]]"
   results_released:
     label: Its results are released
     description: Whoever made a request, and whoever watches it, hears as its results come back.

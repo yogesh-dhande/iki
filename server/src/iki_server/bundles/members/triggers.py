@@ -26,6 +26,7 @@ Where it's imported:
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
@@ -489,6 +490,20 @@ def _row(
     )
 
 
+def _joins(project: Project) -> set[uuid.UUID]:
+    """For a move (ADR 0380): the projects whose records or files the project's settled
+    firings name. The firings wait for them otherwise; they're applied first, or together
+    with this one when they join it too."""
+    firings = TriggerFiring.objects.filter(trigger__project=project, state__in=_SETTLED)
+    found = {
+        *firings.values_list("entity__owner_project_id", flat=True),
+        *firings.values_list("source__owner_project_id", flat=True),
+        *firings.values_list("file__project_id", flat=True),
+    }
+    found.discard(None)
+    return {p for p in found if p != project.pk}
+
+
 members.register(
     members.Member(
         name=NAME,
@@ -498,5 +513,6 @@ members.register(
         apply=_apply,
         names=lambda project: {*_runs(project), *_files(project)},
         complete=_complete,
+        joins=_joins,
     )
 )
