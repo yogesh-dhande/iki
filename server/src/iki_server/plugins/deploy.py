@@ -325,8 +325,12 @@ def plugin_reports(
     proposed = registry.plugins()
     if shadowed := list(integrity.shadowed_history(current, proposed)):
         raise DeployError("\n".join(shadowed))
+    from iki_server.runs.services import plugin_sha
+
+    # This build's commits: work pinned to another waits on a plugin that's changing.
     return [
-        preflight.compare(current, proposed, revision, proposed[name]) for name in sorted(proposed)
+        preflight.compare(current, proposed, revision, proposed[name], commit=plugin_sha(name))
+        for name in sorted(proposed)
     ]
 
 

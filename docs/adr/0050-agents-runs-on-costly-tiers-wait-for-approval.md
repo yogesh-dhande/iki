@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-11
+- Amended by [0079](0079-workflows-are-dags-of-ordinary-runs.md)'s 2026-12-11 amendment: approving runs whose plugin moved to another commit since they were asked for ends them with `action_changed`, as a workflow step's approval does
 
 ## Context
 
