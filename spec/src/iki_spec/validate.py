@@ -116,6 +116,7 @@ from iki_spec.model import (
     names_people,
     qualify,
     row_identity,
+    satisfies_schema_version,
     split_entry,
     unique_rules,
     with_entered_units,
@@ -251,11 +252,6 @@ RESERVED_FIELD_NAMES = frozenset(
     # such as `held`, what a rule holds for review (ADR 0135).
     | set(conditions.BUILT_IN)
 )
-
-SECRET_WORDS = frozenset(
-    {"password", "passwd", "secret", "secrets", "token", "apikey", "credential", "credentials"}
-)
-SECRET_PAIRS = (("api", "key"), ("private", "key"), ("access", "key"), ("client", "secret"))
 
 INDEXABLE = frozenset(
     {
@@ -1960,7 +1956,7 @@ class _Semantics:
                         hint=self._suggest(type_name, other.plugin.types),
                     )
                     continue
-                if not satisfies(target.schema_version, constraint):
+                if not satisfies_schema_version(target.schema_version, constraint):
                     self.add(
                         "dependency-version",
                         f"`{qualified}` is at schema version {target.schema_version}, which "
@@ -6978,7 +6974,7 @@ class _Semantics:
                     (*path, "required"),
                     key=True,
                 )
-            if looks_secret(name):
+            if naming.looks_secret(name):
                 self.add(
                     "setting-looks-secret",
                     f"`{name}` looks like a secret. Settings are kept in plain text in each "
@@ -6999,31 +6995,6 @@ class _Semantics:
 
 
 # --- Shared rules ------------------------------------------------------------------------------
-
-
-def satisfies(version: int, constraint: str) -> bool:
-    for part in constraint.split(","):
-        match = re.fullmatch(r"\s*(==|!=|>=|<=|>|<)\s*([0-9]+)\s*", part)
-        assert match is not None  # the schema checked the form  # noqa: S101 - an invariant, not a check
-        op, number = match.group(1), int(match.group(2))
-        ok = {
-            "==": version == number,
-            "!=": version != number,
-            ">=": version >= number,
-            "<=": version <= number,
-            ">": version > number,
-            "<": version < number,
-        }[op]
-        if not ok:
-            return False
-    return True
-
-
-def looks_secret(name: str) -> bool:
-    words = name.split("_")
-    if any(w in SECRET_WORDS for w in words):
-        return True
-    return any(pair == tuple(words[i : i + 2]) for pair in SECRET_PAIRS for i in range(len(words)))
 
 
 def _list_tables(fields: dict[str, Field]) -> list[Field]:

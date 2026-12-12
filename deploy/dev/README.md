@@ -364,3 +364,11 @@ Reloading grants the named person access to the existing projects. Use a fresh
 development database when the checks need the original dataset. On a test VM,
 `make test-wasm` followed by `make check-performance` exercises the same loader
 against a fresh database.
+
+The web app is checked against the same dataset (ADR 0381). After `make
+test-wasm` and `make web`, `make check-ui-performance` runs what each pull
+request checks: no task holds Chromium's main thread for more than 200 ms during
+an interaction, long lists render a bounded number of rows, and the same flows
+work in Firefox and WebKit. `make check-ui-timing` runs the nightly budgets: each
+interaction paints within 200 ms, and each page is usable within 1 s, as the
+median of three Chromium runs. Each check prints what it measured.

@@ -26,9 +26,7 @@ from iki_spec.validate import (
     check_settings_text,
     check_settings_values,
     load_plugin,
-    looks_secret,
     needs_own_plural,
-    satisfies,
 )
 from iki_spec.values import pattern_problems
 from iki_spec.yamlsource import read_documents
@@ -2333,12 +2331,12 @@ def test_settings_cant_use_entity_field_types_or_flags(tmp_path: Path) -> None:
     ["password", "api_key", "github_token", "client_secret", "aws_access_key", "db_credentials"],
 )
 def test_secret_looking_names(name: str) -> None:
-    assert looks_secret(name)
+    assert naming.looks_secret(name)
 
 
 @pytest.mark.parametrize("name", ["key_columns", "region", "tokenizer", "max_tokens_used"])
 def test_ordinary_names(name: str) -> None:
-    assert not looks_secret(name)
+    assert not naming.looks_secret(name)
 
 
 def test_settings_values() -> None:
@@ -2408,12 +2406,12 @@ def test_settings_files(tmp_path: Path) -> None:
 
 
 def test_constraints() -> None:
-    assert satisfies(3, ">=2,<4")
-    assert not satisfies(4, ">=2, <4")
-    assert satisfies(2, "==2")
-    assert not satisfies(2, "!=2")
-    assert satisfies(1, "<=1")
-    assert satisfies(5, ">4")
+    assert model.satisfies_schema_version(3, ">=2,<4")
+    assert not model.satisfies_schema_version(4, ">=2, <4")
+    assert model.satisfies_schema_version(2, "==2")
+    assert not model.satisfies_schema_version(2, "!=2")
+    assert model.satisfies_schema_version(1, "<=1")
+    assert model.satisfies_schema_version(5, ">4")
 
 
 def test_formats() -> None:

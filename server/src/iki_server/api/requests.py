@@ -113,6 +113,17 @@ class ResultReleaseOut(Schema):
     released_revision: int = Field(description="The revision that released the result.")
 
 
+class SentRecordOut(Schema):
+    """A record link for a request's shipment. Open the record for its fields and actions."""
+
+    id: UUID
+    hrid: str
+    title: str
+    type: str
+    archived: bool
+    owner_project: ProjectRef | None
+
+
 class RequestOut(Schema):
     """A request's two sides (ADR 0132)."""
 
@@ -121,8 +132,8 @@ class RequestOut(Schema):
     service: ProjectRef | None = Field(description="The project serving it; null before it's sent.")
     submitted_at: datetime | None
     submitted_by: UserOut | None
-    sent: list[EntityOut] = Field(
-        description="What it sent the service with it, that you can read: the records its "
+    sent: list[SentRecordOut] = Field(
+        description="Links to what it sent the service with it, that you can read: the records its "
         "`sends` fields named, now or when they were sent."
     )
     result_releases: list[ResultReleaseOut] = Field(
@@ -332,23 +343,16 @@ def get_request(request: HttpRequest, ref: str, project: UUID | None = None) -> 
     it (ADR 0132): each only as far as you can read them. A record that isn't a request
     answers 404."""
     me = caller(request)
+    with access.projects_read_now(me):
+        return _request_sides(me, ref, project)
+
+
+def _request_sides(me: User, ref: str, project: UUID | None) -> dict[str, Any]:
     entity = resolve.find(me, ref, project)
     if requests.spec_of(entity.type) is None or entity.owner_project_id is None:
         raise Problem(404, f"{entity.hrid} isn’t a request.")
     sent = Request.objects.select_related("service", "submitted_by").filter(entity=entity).first()
     out = _out(me, [entity])[0]
-    readable = access.visible(me)
-    sent_ids = (
-        list(
-            ProjectLink.objects.filter(via_request=entity, project_id=sent.service_id)
-            .exclude(entity=entity)
-            .order_by("linked_at", "pk")
-            .values_list("entity_id", flat=True)
-        )
-        if sent is not None
-        else []
-    )
-    shown = {e.pk: e for e in readable.filter(pk__in=sent_ids).select_related("created_by")}
     results = _results(me, entity)
     return {
         "request": out,
@@ -356,7 +360,7 @@ def get_request(request: HttpRequest, ref: str, project: UUID | None = None) -> 
         "service": out["request"]["service"],
         "submitted_at": sent.submitted_at if sent is not None else None,
         "submitted_by": sent.submitted_by if sent is not None else None,
-        "sent": _out(me, [shown[i] for i in sent_ids if i in shown]),
+        "sent": _sent_links(me, entity, sent),
         "results": _out(me, results),
         "result_releases": [
             {"entity": ref, **data}
@@ -372,6 +376,44 @@ def get_request(request: HttpRequest, ref: str, project: UUID | None = None) -> 
             .values_list("target_id", "data")
         ],
     }
+
+
+def _sent_links(me: User, entity: Entity, sent: Request | None) -> list[dict[str, Any]]:
+    if sent is None:
+        return []
+    ids = list(
+        ProjectLink.objects.filter(via_request=entity, project_id=sent.service_id)
+        .exclude(entity=entity)
+        .order_by("linked_at", "pk")
+        .values_list("entity_id", flat=True)
+    )
+    if not ids:
+        return []
+    shown = {
+        record.pk: record
+        for record in access.visible(me)
+        .filter(pk__in=ids)
+        .only("hrid", "type", "owner_project", "entry", "registry", "archived_at")
+    }
+    names = services.titles_of(list(shown.values()))
+    owners = {
+        p.pk: p
+        for p in permissions.visible_projects(me).filter(
+            pk__in={record.owner_project_id for record in shown.values()}
+        )
+    }
+    return [
+        {
+            "id": record.pk,
+            "hrid": record.hrid,
+            "title": names[record.pk],
+            "type": record.type,
+            "archived": record.archived_at is not None,
+            "owner_project": owners.get(owner) if (owner := record.owner_project_id) else None,
+        }
+        for pk in ids
+        if (record := shown.get(pk)) is not None
+    ]
 
 
 def _results(me: User, entity: Entity) -> list[Entity]:
