@@ -4559,8 +4559,21 @@
             "type": "string"
           },
           "worker_id": {
-            "format": "uuid",
-            "title": "Worker Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker that observed it; null when that was another deployment's.",
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name, as it was then.",
+            "title": "Worker Name",
             "type": "string"
           }
         },
@@ -4575,6 +4588,7 @@
           "rule_version",
           "instrument",
           "worker_id",
+          "worker_name",
           "sha256",
           "size",
           "source_created_at",
@@ -4718,8 +4732,21 @@
             "type": "integer"
           },
           "worker_id": {
-            "format": "uuid",
-            "title": "Worker Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worker that observed it; null when that was another deployment's.",
+            "title": "Worker Id"
+          },
+          "worker_name": {
+            "description": "That worker's name, as it was then.",
+            "title": "Worker Name",
             "type": "string"
           }
         },
@@ -4729,6 +4756,7 @@
           "folder",
           "rule_version",
           "worker_id",
+          "worker_name",
           "kind",
           "previous_sha256",
           "observed_sha256",
@@ -5412,6 +5440,11 @@
             ],
             "title": "Last Collection At"
           },
+          "paused": {
+            "description": "Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.",
+            "title": "Paused",
+            "type": "string"
+          },
           "preview_at": {
             "anyOf": [
               {
@@ -5451,7 +5484,8 @@
               "online",
               "unresponsive",
               "folder_not_found",
-              "stopped"
+              "stopped",
+              "paused"
             ],
             "title": "Status",
             "type": "string"
@@ -5498,6 +5532,7 @@
           "started_at",
           "preview_at",
           "effective_from",
+          "paused",
           "status"
         ],
         "title": "CollectionRuleOut",
@@ -5590,6 +5625,11 @@
             ],
             "title": "Last Collection At"
           },
+          "paused": {
+            "description": "Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.",
+            "title": "Paused",
+            "type": "string"
+          },
           "preview_at": {
             "anyOf": [
               {
@@ -5632,7 +5672,8 @@
               "online",
               "unresponsive",
               "folder_not_found",
-              "stopped"
+              "stopped",
+              "paused"
             ],
             "title": "Status",
             "type": "string"
@@ -5679,6 +5720,7 @@
           "started_at",
           "preview_at",
           "effective_from",
+          "paused",
           "status",
           "project"
         ],
@@ -12213,7 +12255,7 @@
             "type": "integer"
           },
           "outside": {
-            "description": "Entities its values or runs refer to that aren't in it.",
+            "description": "Records, files and runs it refers to that aren't in it (ADR 0378).",
             "title": "Outside",
             "type": "integer"
           },
@@ -17528,6 +17570,74 @@
         "title": "ImageBlock",
         "type": "object"
       },
+      "ImportCompletes": {
+        "properties": {
+          "conflicts": {
+            "description": "Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.",
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "count": {
+            "description": "The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "The first 100.",
+            "items": {
+              "$ref": "#/components/schemas/ImportCompletesRow"
+            },
+            "title": "First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "conflicts",
+          "first"
+        ],
+        "title": "ImportCompletes",
+        "type": "object"
+      },
+      "ImportCompletesRow": {
+        "properties": {
+          "completes": {
+            "description": "Whether importing this completes it; if not, it waits on, saying why.",
+            "title": "Completes",
+            "type": "boolean"
+          },
+          "import_id": {
+            "description": "The earlier import that left it waiting.",
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "What waits, in words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "description": "The optional member (ADR 0378) whose row it is.",
+            "title": "Member",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it would still wait: what here differs from it.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "label",
+          "import_id",
+          "completes",
+          "why"
+        ],
+        "title": "ImportCompletesRow",
+        "type": "object"
+      },
       "ImportCounts": {
         "properties": {
           "conflict": {
@@ -17985,7 +18095,7 @@
       "ImportOutside": {
         "properties": {
           "count": {
-            "description": "The entities its values refer to that aren't in it.",
+            "description": "The records, files and runs it refers to that aren't in it (ADR 0378).",
             "title": "Count",
             "type": "integer"
           },
@@ -18070,6 +18180,13 @@
             "title": "Applicable",
             "type": "boolean"
           },
+          "completes": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportCompletes"
+              }
+            ]
+          },
           "counts": {
             "$ref": "#/components/schemas/ImportCounts"
           },
@@ -18118,6 +18235,13 @@
             },
             "title": "Types",
             "type": "array"
+          },
+          "waiting": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportWaiting"
+              }
+            ]
           }
         },
         "required": [
@@ -18454,6 +18578,106 @@
           "here"
         ],
         "title": "ImportType",
+        "type": "object"
+      },
+      "ImportWaiting": {
+        "properties": {
+          "completed": {
+            "default": 0,
+            "description": "Of them, once it's applied, how many have since been completed, by the import that brought what they join.",
+            "title": "Completed",
+            "type": "integer"
+          },
+          "count": {
+            "description": "The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "The first 100.",
+            "items": {
+              "$ref": "#/components/schemas/ImportWaitingRow"
+            },
+            "title": "First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
+        ],
+        "title": "ImportWaiting",
+        "type": "object"
+      },
+      "ImportWaitingRow": {
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was completed or replaced.",
+            "title": "Ended At"
+          },
+          "label": {
+            "description": "What waits, in words.",
+            "title": "Label",
+            "type": "string"
+          },
+          "member": {
+            "description": "The optional member (ADR 0378) whose rows they are.",
+            "title": "Member",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here."
+          },
+          "records": {
+            "description": "Or the records it waits for, by HRID, when it's records it names.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "state": {
+            "default": "waiting",
+            "description": "Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.",
+            "enum": [
+              "waiting",
+              "completed",
+              "abandoned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "description": "Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "member",
+          "label",
+          "project",
+          "records"
+        ],
+        "title": "ImportWaitingRow",
         "type": "object"
       },
       "ImportedApprovalOut": {
@@ -28955,7 +29179,7 @@
       "OutsideRef": {
         "properties": {
           "here": {
-            "description": "Whether an entity with its ID is here.",
+            "description": "Whether a record, file or run with its ID is here.",
             "title": "Here",
             "type": "boolean"
           },
@@ -28968,13 +29192,47 @@
                 "type": "null"
               }
             ],
-            "description": "Given when the exporter could read it.",
+            "description": "A record's or run's HRID, given when the exporter could read it.",
             "title": "Hrid"
           },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "description": "A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).",
+            "enum": [
+              "record",
+              "file",
+              "run"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A file's name, given when the exporter could read it.",
+            "title": "Name"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision a record was at when the bundle was made, if it says.",
+            "title": "Revision"
           },
           "type": {
             "anyOf": [
@@ -28985,14 +29243,18 @@
                 "type": "null"
               }
             ],
+            "description": "A record's type.",
             "title": "Type"
           },
           "why": {
+            "description": "Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.",
             "enum": [
               "another-project",
               "history",
+              "ledger",
               "purged",
               "run",
+              "unfinished",
               "unreadable"
             ],
             "title": "Why",
@@ -29001,8 +29263,11 @@
         },
         "required": [
           "id",
+          "kind",
           "hrid",
+          "name",
           "type",
+          "revision",
           "why",
           "here"
         ],
@@ -53481,6 +53746,18 @@
             "title": "Action",
             "type": "string"
           },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.",
+            "title": "At"
+          },
           "hrid": {
             "description": "Such as BAT-000123.",
             "title": "Hrid",
@@ -53756,6 +54033,18 @@
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.",
+            "title": "At"
           },
           "hrid": {
             "description": "Such as RUN-000123.",
@@ -57088,6 +57377,31 @@
           "filled_by_setup"
         ],
         "title": "VolumeOut",
+        "type": "object"
+      },
+      "WaitingProject": {
+        "properties": {
+          "id": {
+            "description": "Its ID where the bundle is from.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "WaitingProject",
         "type": "object"
       },
       "WalkFileOut": {
@@ -78401,7 +78715,7 @@
     },
     "/api/v1/entities/{ref}/revisions.csv": {
       "get": {
-        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nOrganization events in readable projects follow the revisions with a blank revision number.\nDiscussion events follow them, each with the revision its thread is pinned to and, in\nAfter, the thread, anchor and message text of that version (ADR 0362).\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
+        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor's email address there in Email and who that is here in Who, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
         "operationId": "iki_server_api_trails_trail_csv",
         "parameters": [
           {

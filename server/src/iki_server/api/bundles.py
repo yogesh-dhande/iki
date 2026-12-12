@@ -15,7 +15,7 @@ from iki_server.api.files import PartOut, PartsIn, _invalid, _storage
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
-from iki_server.bundles import applying, exports, imports
+from iki_server.bundles import applying, exports, imports, waiting
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -61,7 +61,9 @@ class ExportCounts(Schema):
     entities: int
     revisions: int
     files: int
-    outside: int = Field(description="Entities its values or runs refer to that aren't in it.")
+    outside: int = Field(
+        description="Records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     runs: int = Field(0, description="The runs that made or changed its entities.")
 
 
@@ -230,16 +232,98 @@ class ImportFiles(Schema):
 
 class OutsideRef(Schema):
     id: UUID
-    hrid: str | None = Field(description="Given when the exporter could read it.")
-    type: str | None
-    why: Literal["another-project", "history", "purged", "run", "unreadable"]
-    here: bool = Field(description="Whether an entity with its ID is here.")
+    kind: Literal["record", "file", "run"] = Field(
+        description="A record its values, runs or ledgers name, or a record, file or run its "
+        "notebooks name (ADR 0378)."
+    )
+    hrid: str | None = Field(
+        description="A record's or run's HRID, given when the exporter could read it."
+    )
+    name: str | None = Field(description="A file's name, given when the exporter could read it.")
+    type: str | None = Field(description="A record's type.")
+    revision: int | None = Field(
+        description="The revision a record was at when the bundle was made, if it says."
+    )
+    why: Literal[
+        "another-project", "history", "ledger", "purged", "run", "unfinished", "unreadable"
+    ] = Field(
+        description="Why it isn't in the bundle. `ledger`: another project's record only a "
+        "ledger's rows name, which wait for it here and are completed once it's imported."
+    )
+    here: bool = Field(description="Whether a record, file or run with its ID is here.")
 
 
 class ImportOutside(Schema):
-    count: int = Field(description="The entities its values refer to that aren't in it.")
+    count: int = Field(
+        description="The records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     here: int = Field(description="How many of them are here.")
     first: list[OutsideRef] = Field(description=f"The first {imports.OUTSIDE_SHOWN}.")
+
+
+class WaitingProject(Schema):
+    id: UUID = Field(description="Its ID where the bundle is from.")
+    slug: str
+    name: str
+
+
+class ImportWaitingRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose rows they are.")
+    label: str = Field(description="What waits, in words.")
+    project: WaitingProject | None = Field(
+        description="The project it waits for, as it is where the bundle is from: its rows "
+        "are added when that project's bundle is imported here."
+    )
+    records: list[str] = Field(
+        description="Or the records it waits for, by HRID, when it's records it names."
+    )
+    state: Literal["waiting", "completed", "abandoned"] = Field(
+        "waiting",
+        description="Once the import is applied: whether it still waits, was completed (written, "
+        "or found here, once what it joins was imported), or a later import's copy of it "
+        "replaced it.",
+    )
+    why: str = Field(
+        "",
+        description="Why it still waits though what it joins is here: what here differs from "
+        "it. Iki doesn't merge, so it waits until that's put right.",
+    )
+    ended_at: datetime | None = Field(None, description="When it was completed or replaced.")
+
+
+class ImportWaiting(Schema):
+    count: int = Field(
+        description="The rows joining its records to another project's (ADR 0378) that wait "
+        "for that project to be imported here. They don't stop the import.",
+    )
+    completed: int = Field(
+        0,
+        description="Of them, once it's applied, how many have since been completed, by the "
+        "import that brought what they join.",
+    )
+    first: list[ImportWaitingRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
+
+
+class ImportCompletesRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose row it is.")
+    label: str = Field(description="What waits, in words.")
+    import_id: UUID = Field(alias="import", description="The earlier import that left it waiting.")
+    completes: bool = Field(
+        description="Whether importing this completes it; if not, it waits on, saying why."
+    )
+    why: str = Field(description="Why it would still wait: what here differs from it.")
+
+
+class ImportCompletes(Schema):
+    count: int = Field(
+        description="The rows earlier imports left waiting for this bundle's project or "
+        "records (ADR 0378) that importing it completes."
+    )
+    conflicts: int = Field(
+        description="Those it would let be written that would still wait, as what's here "
+        "differs from them. They don't stop the import."
+    )
+    first: list[ImportCompletesRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
 
 
 class ImportSigningKey(Schema):
@@ -260,6 +344,12 @@ class ImportPlan(Schema):
         default_factory=dict,
         description="What each of the bundle's optional members (ADR 0378) adds, and what "
         "conflicts, by the member's name.",
+    )
+    waiting: ImportWaiting = Field(
+        default_factory=lambda: ImportWaiting(count=0, completed=0, first=[])
+    )
+    completes: ImportCompletes = Field(
+        default_factory=lambda: ImportCompletes(count=0, conflicts=0, first=[])
     )
     not_carried: dict[str, int] = Field(
         default_factory=dict,
@@ -337,7 +427,13 @@ class ImportOut(Schema):
 
     @staticmethod
     def resolve_plan(made: BundleImport) -> dict[str, Any] | None:
-        return made.plan or None
+        plan: dict[str, Any] = made.plan
+        if not plan:
+            return None
+        if made.state == ImportState.APPLIED and (now := waiting.of_import(made)) is not None:
+            # What it left waiting, as it is now: some may have been completed since.
+            return {**plan, "waiting": now}
+        return plan
 
 
 class ImportStartedOut(ImportOut):

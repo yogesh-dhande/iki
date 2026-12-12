@@ -301,3 +301,91 @@ class ImportedEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.occurred_at:%Y-%m-%d %H:%M:%S} {self.actor_label or 'system'} {self.action}"
+
+
+class WaitingState(models.TextChoices):
+    WAITING = "waiting", "Waiting"
+    #: Written, or found here already as the bundle had it, once its ends were here.
+    COMPLETED = "completed", "Completed"
+    #: The same bundle, imported again, left it waiting instead: that copy is the row's now.
+    ABANDONED = "abandoned", "Abandoned"
+
+
+class WaitingRow(models.Model):
+    """A row an applied import left waiting for another project (ADR 0378): one that joins
+    the project's records to another project's, such as a request sent to a core, a trigger's
+    firing about another project's record, or a tube's storage in a core's freezer box.
+
+    It keeps what writing it takes: its member, the line as the bundle carried it and the
+    plan's decision for it, who its people and agents were for its import, and what it waits
+    for. Once those are all here, whatever import brings them, the member writes it in that
+    import's transaction, and the row ends: ``completed``, by that import. A row is never
+    deleted, and only its end changes it: triggers refuse the rest to every role.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    bundle_import = models.ForeignKey(BundleImport, on_delete=models.PROTECT, related_name="+")
+    member = models.CharField(max_length=64, db_comment="The bundle member whose row it is.")
+    key = models.CharField(max_length=200, db_comment="Its source ID, among its member's rows.")
+    #: What the import's plan listed: what it is, in words, the project it waits for (as it
+    #: is where the bundle is from) and the records it waits for, by HRID.
+    label = models.TextField()
+    project = models.JSONField(null=True, blank=True)
+    records = models.JSONField(default=list, blank=True)
+    #: The line (or the part of it) the member writes, as the bundle carried it, and the rest
+    #: of the plan's decision for it.
+    line = models.JSONField()
+    decision = models.JSONField(default=dict, blank=True)
+    #: What it waits for, by ID where the bundle is from: projects, found by their imports
+    #: here; records, runs and files, here by the same IDs.
+    projects = ArrayField(models.UUIDField(), default=list, blank=True)
+    entities = ArrayField(models.UUIDField(), default=list, blank=True)
+    runs = ArrayField(models.UUIDField(), default=list, blank=True)
+    files = ArrayField(models.UUIDField(), default=list, blank=True)
+    #: Who the people and agents its line names were for its import, here: by their IDs in
+    #: the bundle (``people`` and ``agents``), so completing it never attributes it to
+    #: whoever completes it.
+    who = models.JSONField(default=dict, blank=True)
+    state = models.CharField(
+        max_length=16, choices=WaitingState.choices, default=WaitingState.WAITING
+    )
+    #: Why it still waits though its ends are here: what here differs from it.
+    why = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(db_default=Now())
+    #: The import that completed it, or that brought the same bundle again and replaced it,
+    #: and when.
+    ended_by = models.ForeignKey(
+        BundleImport, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_bundle_waiting_row"
+        db_table_comment = (
+            "Rows imports left waiting for another project, until what they join is here."
+        )
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["bundle_import", "member", "key"], name="iki_bundle_waiting_row_once"
+            ),
+            models.CheckConstraint(
+                condition=Q(state__in=["waiting", "completed", "abandoned"]),
+                name="iki_bundle_waiting_row_state",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(state="waiting", ended_by__isnull=True, ended_at__isnull=True)
+                    | (~Q(state="waiting") & Q(ended_by__isnull=False, ended_at__isnull=False))
+                ),
+                name="iki_bundle_waiting_row_ended",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["bundle_import", "id"], name="iki_waiting_row_by_import"),
+            models.Index(
+                fields=["id"], condition=Q(state="waiting"), name="iki_waiting_row_waiting"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.member} {self.key}: {self.state}"
