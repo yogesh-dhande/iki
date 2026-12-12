@@ -1438,6 +1438,11 @@ class NotebookStepWork(models.Model):
     via = models.CharField(max_length=16)
     client = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(db_default=Now())
+    #: Step work an import brought (ADR 0378): the import, and the run or batch it launched
+    #: where it was done when that didn't come with it (a batch, or a run that hadn't
+    #: finished), as it was there: its ID, HRID, action, its status or size, and ``at``, the
+    #: deployment it stayed at. Empty for work done here.
+    imported = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "iki_notebook_step_work"
@@ -1458,19 +1463,26 @@ class NotebookStepWork(models.Model):
                         batch__isnull=True,
                         request__isnull=True,
                     )
-                    | Q(
-                        kind=StepWorkKind.RUN,
-                        movement__isnull=True,
-                        run__isnull=False,
-                        batch__isnull=True,
-                        request__isnull=True,
+                    | (
+                        Q(
+                            kind=StepWorkKind.RUN,
+                            movement__isnull=True,
+                            batch__isnull=True,
+                            request__isnull=True,
+                        )
+                        & (Q(run__isnull=False) | Q(run__isnull=True, imported__has_key="run"))
                     )
-                    | Q(
-                        kind=StepWorkKind.BATCH,
-                        movement__isnull=True,
-                        run__isnull=True,
-                        batch__isnull=False,
-                        request__isnull=True,
+                    | (
+                        Q(
+                            kind=StepWorkKind.BATCH,
+                            movement__isnull=True,
+                            run__isnull=True,
+                            request__isnull=True,
+                        )
+                        & (
+                            Q(batch__isnull=False)
+                            | Q(batch__isnull=True, imported__has_key="batch")
+                        )
                     )
                     | Q(
                         kind=StepWorkKind.REQUEST,

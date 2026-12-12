@@ -199,7 +199,9 @@ def test_a_record_moved_both_here_and_there_isnt_merged(world: World, tmp_path: 
     assert Place.objects.get(pk=stock.pk).row == 3
 
 
-def test_a_container_neither_in_it_nor_here_is_a_problem(world: World, tmp_path: Path) -> None:
+def test_a_ledger_naming_another_projects_box_waits_for_it_whole(
+    world: World, tmp_path: Path
+) -> None:
     named: dict[str, str] = {}
 
     def in_the_cores_box() -> list[Any]:
@@ -214,17 +216,24 @@ def test_a_container_neither_in_it_nor_here_is_a_problem(world: World, tmp_path:
         # Shared with the core, which keeps it in its box.
         ProjectLink.objects.create(entity=stock, project=core, linked_by=priya)
         put(priya, stock, theirs, "A1", "Kept in the strain core's box")
-        named.update(stock=stock.hrid, box=theirs.hrid)
+        named.update(stock=stock.hrid, box=theirs.hrid, id=str(stock.pk))
         return [stock]
 
-    # Made at Lab A, whose strain core's boxes aren't here.
+    # Made at Lab A, whose strain core's boxes aren't here: the stock comes, and where it's
+    # kept waits for the box, whole (ADR 0378).
     path = bundle_of(world, tmp_path, in_the_cores_box)
-    made_import = upload(Api(world.browser("admin")), world.project, path)
-    assert not made_import["plan"]["applicable"]
-    assert (
-        f"{named['stock']}'s storage ledger names {named['box']}, which isn't in the bundle or "
-        f"here: import {named['box']} first, or export it with {named['stock']}."
-    ) in made_import["plan"]["problems"]
+    api = Api(world.browser("admin"))
+    made_import = upload(api, world.project, path)
+    assert made_import["plan"]["applicable"], made_import["plan"]["problems"]
+    (waits,) = made_import["plan"]["waiting"]["first"]
+    assert (waits["member"], waits["label"], waits["records"]) == (
+        "storage",
+        f"Where {named['stock']} is kept, and how it moved",
+        [named["box"]],
+    )
+    assert applied(api, made_import)["state"] == "applied"
+    assert Entity.objects.filter(pk=named["id"]).exists()
+    assert not ledger(named["id"]) and not Place.objects.filter(entity_id=named["id"]).exists()
 
 
 def test_a_position_something_else_holds_here_is_a_conflict(world: World, tmp_path: Path) -> None:

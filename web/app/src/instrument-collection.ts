@@ -207,7 +207,7 @@ export function linkChoicesQuery(typed: string, recent: SearchAnswer | undefined
 /** What collects for it: one PC's collector, or any with its label. */
 export function sourceText(rule: Pick<CollectionRule, "config" | "chosen_worker">): string {
   const { config } = rule;
-  if (config.worker_id) return rule.chosen_worker?.name ?? "A collector that was removed";
+  if (config.worker_id) return rule.chosen_worker?.name ?? "A collector that isn’t registered here";
   return `Any collector labelled “${config.label ?? ""}”`;
 }
 
@@ -243,6 +243,7 @@ export const STATUS_DETAIL: Record<RuleStatus, string> = {
   unresponsive: "No collector has reported for over two minutes.",
   folder_not_found: "Its collector reports in, but can’t find the folder.",
   stopped: "It isn’t collecting.",
+  paused: "It can’t collect here until an Admin edits it.",
 };
 
 /** What a Start, Stop or Dry run can't be pressed for, or null when it can. */
@@ -250,6 +251,8 @@ export function cannot(
   rule: CollectionRule,
   change: Exclude<RuleChange, "approve">,
 ): string | null {
+  // Why it can't collect here, such as an imported rule's collector that isn't here.
+  if (rule.paused) return rule.paused;
   if (!rule.approved_at) return "A Compute admin approves the source first.";
   if (change === "start" && !rule.config.enabled)
     return "It’s turned off in its settings. Edit it to turn it on.";

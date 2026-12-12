@@ -62,6 +62,7 @@ const TONE: Record<RuleStatus, string> = {
   unresponsive: "badge badge-bad",
   folder_not_found: "badge badge-bad",
   stopped: "badge badge-muted",
+  paused: "badge badge-bad",
 };
 
 export function RuleStatusBadge({ status }: { status: RuleStatus }) {
