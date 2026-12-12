@@ -816,8 +816,10 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     procedures = sorted(q for plugin in declared for q in plugin.procedures)
     installed = [line for line in report.splitlines() if line.startswith("  review procedure ")]
     assert installed == [f"  review procedure {q}" for q in procedures]
+    physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
+    assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    once = {*seeded, *installed}
+    once = {*seeded, *installed, *physical}
     assert again.splitlines() == [line for line in report.splitlines() if line not in once]
     result = orm(
         out,
@@ -1369,7 +1371,10 @@ def test_indexing_a_field_adds_search_indexes_after_pg_trgm(lab: Path, database:
     # pg_trgm comes with Iki's anchor (ADR 0296), not one of Iki's own migrations by name.
     assert "('iki_anchors', '0001_iki_0_1')" in migration
     assert "iki_entities" not in migration
-    migrate(build(lab.parent, "lab"), database)
+    assert "SearchVector" not in migration
+    deployed = build(lab.parent, "lab")
+    migrate(deployed, database)
+    assert "create word index" in sync(deployed, database)
     indexes = dict(
         query(
             database,

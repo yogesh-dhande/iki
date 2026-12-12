@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from django.apps import apps
-from django.db import connection, models
+from django.db import connection, models, transaction
 from django.db.models.functions import Now
 from psycopg import sql
 
@@ -148,8 +148,9 @@ def _start_past_records(cursor: Any, prefix: str, name: str) -> None:  # noqa: A
         cursor.execute("SELECT setval(%s::regclass, %s)", [name, max(numbers)])
 
 
+@transaction.atomic
 def sync(analyst_role: str | None = None) -> Report:
-    """Runs every step, in one transaction (the caller's)."""
+    """Runs every step in one transaction, within the caller's transaction if it has one."""
     holds.lock_rule_deploy(shared=False)
     report = Report(word_indexes=physical.apply(word_index_plan()))
     with connection.cursor() as cursor:

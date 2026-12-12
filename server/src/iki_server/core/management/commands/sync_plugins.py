@@ -7,7 +7,6 @@ alone to make them again outside a deploy. See :mod:`iki_server.plugins.sync`.
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
-from django.db import transaction
 
 from iki_server.audit import log as audit
 from iki_server.entities import constraints, narrowings, targets
@@ -29,7 +28,7 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
-            with audit.cli(), transaction.atomic():
+            with audit.cli():
                 report = sync.sync(analyst)
         except (
             constraints.Clash,
