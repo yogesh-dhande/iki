@@ -1,17 +1,21 @@
 """The WAL reserve and the quiet-window seed boundary used on both clouds."""
 
 import base64
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from uuid import uuid4
 
 import boto3
+import psycopg
 import pytest
 from botocore.exceptions import ClientError
-from psycopg import Cursor, OperationalError
-from psycopg.conninfo import conninfo_to_dict
+from psycopg import Cursor, OperationalError, sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.errors import InsufficientPrivilege, UndefinedFunction
 
 from iki_server.core import standby_credentials, standby_subscription, standby_transport
 from iki_server.core.recovery_standby import MIB, SeedBoundary, SeedCommit, WalReserve
@@ -159,7 +163,9 @@ def test_publisher_requires_scram_configuration(
     rds_policy = Mock()
     monkeypatch.setattr(standby_transport, "_check_rds_policy", rds_policy)
     connection = Mock()
-    connection.execute.return_value.fetchone.return_value = (encryption, flag)
+    connection.execute.return_value.fetchone.return_value = (
+        encryption == "scram-sha-256" and (flag == "off" if provider == "gcp" else True),
+    )
     if accepted:
         standby_transport.check_source(connection, provider)
     else:
@@ -169,6 +175,103 @@ def test_publisher_requires_scram_configuration(
         rds_policy.assert_called_once_with(connection.info.host)
     else:
         rds_policy.assert_not_called()
+    statement = connection.execute.call_args.args[0].as_string()
+    assert "current_setting('password_encryption') = 'scram-sha-256'" in statement
+    assert ("cloudsql.allow_passwordless_local_connections" in statement) == (provider == "gcp")
+
+
+@pytest.mark.parametrize("provider", ["aws", "gcp"])
+def test_managed_publisher_can_check_policy_without_reading_protected_settings(
+    _postgres_url: str, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    suffix = uuid4().hex[:10]
+    source_admin = f"iki_test_source_admin_{suffix}"
+    publisher = f"iki_test_publisher_{suffix}"
+    guest = f"iki_test_guest_{suffix}"
+    flag = "cloudsql.allow_passwordless_local_connections"
+    password = base64.urlsafe_b64encode(b"p" * 32).decode().rstrip("=")
+    conninfo = make_conninfo(_PUBLISHER, password=password)
+
+    with (
+        psycopg.connect(_postgres_url, autocommit=True) as admin,
+        admin.transaction(force_rollback=True),
+        admin.cursor() as cursor,
+    ):
+        for role in (source_admin, publisher, guest):
+            cursor.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+        cursor.execute(
+            sql.SQL("GRANT CREATE ON SCHEMA public TO {}").format(sql.Identifier(source_admin))
+        )
+        cursor.execute(
+            sql.SQL("GRANT pg_read_all_settings TO {}").format(sql.Identifier(source_admin))
+        )
+        cursor.execute("SET LOCAL password_encryption = 'scram-sha-256'")
+        cursor.execute("SELECT set_config(%s, 'off', true)", [flag])
+        with pytest.raises(ValueError, match="managed source administrator"):
+            standby_transport.grant_publisher_policy_check(cursor, publisher, provider)
+        cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(source_admin)))
+        standby_transport.grant_publisher_policy_check(cursor, publisher, provider)
+        cursor.execute("""
+            SELECT pg_get_userbyid(proowner), pronargs, prorettype = 'boolean'::regtype,
+                prosecdef, proconfig
+            FROM pg_proc WHERE oid = 'public.iki_standby_scram_policy()'::regprocedure
+            """)
+        assert cursor.fetchone() == (
+            source_admin,
+            0,
+            True,
+            True,
+            ["search_path=pg_catalog, pg_temp"],
+        )
+        cursor.execute("""
+            SELECT grantee::regrole::text
+            FROM pg_proc CROSS JOIN LATERAL aclexplode(proacl)
+            WHERE pg_proc.oid = 'public.iki_standby_scram_policy()'::regprocedure
+                AND privilege_type = 'EXECUTE'
+            """)
+        assert {row[0] for row in cursor.fetchall()} == {source_admin, publisher}
+        cursor.execute("RESET ROLE")
+
+        monkeypatch.setattr(standby_transport, "pinned_ca", Mock())
+        monkeypatch.setattr(psycopg, "connect", lambda *_args, **_kw: nullcontext(admin))
+        rds_policy = Mock()
+        monkeypatch.setattr(standby_transport, "_check_rds_policy", rds_policy)
+        monkeypatch.setattr(
+            standby_transport,
+            "check_source",
+            Mock(side_effect=InsufficientPrivilege(f'permission denied to examine "{flag}"')),
+        )
+
+        cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(guest)))
+        with (
+            pytest.raises(ValueError, match="Could not read the verified publisher's SCRAM policy"),
+            admin.transaction(),
+        ):
+            standby_transport.check_publisher(conninfo, ca_sha256="pin", provider=provider)
+
+        cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(publisher)))
+        with pytest.raises(InsufficientPrivilege), admin.transaction():
+            cursor.execute("SHOW data_directory")
+        with pytest.raises(InsufficientPrivilege), admin.transaction():
+            cursor.execute("SELECT pg_read_file('PG_VERSION')")
+        with pytest.raises(UndefinedFunction), admin.transaction():
+            cursor.execute("SELECT public.iki_standby_scram_policy('data_directory')")
+        standby_transport.check_publisher(conninfo, ca_sha256="pin", provider=provider)
+        cursor.execute("SELECT current_user")
+        assert cursor.fetchone() == (publisher,)
+        if provider == "aws":
+            rds_policy.assert_called_once_with(admin.info.host)
+        else:
+            rds_policy.assert_not_called()
+
+        cursor.execute("RESET ROLE")
+        if provider == "gcp":
+            cursor.execute("SELECT set_config(%s, 'on', true)", [flag])
+        else:
+            cursor.execute("SET LOCAL password_encryption = 'md5'")
+        cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(publisher)))
+        with pytest.raises(ValueError, match="SCRAM password settings"):
+            standby_transport.check_publisher(conninfo, ca_sha256="pin", provider=provider)
 
 
 @pytest.mark.parametrize(
@@ -240,10 +343,12 @@ def test_rds_publisher_attests_its_active_private_parameter_group(
 
     # RDS's control plane manages this flag. PostgreSQL still reports the
     # actual session encryption, even when the vendor flag is absent from SQL.
-    def read_setting(sql: str, names: tuple[str]) -> Mock:
-        assert names == ("password_encryption",)
+    def read_setting(statement: sql.Composable) -> Mock:
+        assert statement.as_string() == (
+            "SELECT current_setting('password_encryption') = 'scram-sha-256'"
+        )
         row = Mock()
-        row.fetchone.return_value = ("scram-sha-256", "scram-sha-256")
+        row.fetchone.return_value = (True,)
         return row
 
     connection.execute.side_effect = read_setting

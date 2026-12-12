@@ -91,9 +91,10 @@ reports a usable recovery window before taking the quiet-window marker.
    allow five minutes after the last update before its first RDS instance
    uses it. [RDS parameter group propagation](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_ModifyDBParameterGroup.html)
 
-   Run `standby_subscription issue-publisher` against the source under recovery
-   control to generate the password in the recovery root's `publisher_secret`
-   and install only its SCRAM verifier on the dedicated publisher login.
+   Run `standby_subscription issue-publisher` as the managed source database
+   administrator under recovery control. It generates the password in the recovery
+   root's `publisher_secret`, installs the SCRAM verifier on the publisher login,
+   and lets that login execute the source database's SCRAM policy check.
    Use the reported version, with `--secret`, `--secret-version` and
    `--ca-sha256`, when running `standby_subscription create-seed` on the
    recovery database. Feed the password-free publisher connection string on
@@ -203,8 +204,10 @@ proceed from the recovery journal when the source control plane is
 unavailable. At each scheduled rotation
 issue a version for the replacement login, run `standby_subscription
 rotate-publisher` with the same inputs as `create-seed`, and use
-`seal_standby_marker` to prove replay on the same slot before revoking
-the old login. Update the observer to test the replacement version. It also
+`seal_standby_marker` to prove replay on the same slot. Disable the old
+login and revoke its execution privilege on
+`public.iki_standby_scram_policy()`. Update the observer to test the
+replacement version. It also
 reports the last applied heartbeat, publisher-slot retention and apply errors.
 A broken connection retries the existing slot. During normal service, the
 observer marks a failed apply when errors increase on two successive readings

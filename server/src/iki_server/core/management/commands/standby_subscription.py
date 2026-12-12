@@ -130,6 +130,7 @@ class Command(BaseCommand):
                             RAISE EXCEPTION 'Could not set the publisher login verifier.';
                         END $issue$
                         """)
+                standby_transport.grant_publisher_policy_check(cursor, role, provider)
         except (DatabaseError, Error):
             raise CommandError("Could not set the publisher login verifier.") from None
         self.stdout.write(version)

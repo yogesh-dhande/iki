@@ -17,10 +17,11 @@ import psycopg
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from django.db import connections
+from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 if TYPE_CHECKING:
-    from psycopg import Connection
+    from psycopg import Connection, Cursor
 
 _PRIVATE = tuple(map(ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
 _RDS_INSTANCE = re.compile(r"arn:(aws(?:-[a-z]+)*):rds:([a-z0-9-]+):([0-9]{12}):db:([a-z0-9-]+)")
@@ -99,20 +100,54 @@ def private_publisher(host: str, hostaddr: str = "") -> None:
     raise ValueError("The publisher endpoint must resolve only to private VPC or PSC addresses.")
 
 
+def _scram_policy(provider: str | None) -> sql.Composable:
+    encryption = sql.SQL("current_setting('password_encryption') = 'scram-sha-256'")
+    if provider == "gcp":
+        return encryption + sql.SQL(
+            " AND current_setting('cloudsql.allow_passwordless_local_connections', true) = 'off'"
+        )
+    return encryption
+
+
 def check_source(connection: Connection, provider: str | None) -> None:
-    """Check server policy after libpq has required a successful SCRAM-PLUS exchange."""
-    flag, expected = (
-        ("cloudsql.allow_passwordless_local_connections", "off")
-        if provider == "gcp"
-        else ("password_encryption", "scram-sha-256")
-    )
-    result = connection.execute(
-        "SELECT current_setting('password_encryption'), current_setting(%s, true)", (flag,)
-    ).fetchone()
-    if result != ("scram-sha-256", expected):
+    """Check the effective server policy with source administrator privileges."""
+    result = connection.execute(sql.SQL("SELECT {}").format(_scram_policy(provider))).fetchone()
+    if result != (True,):
         raise ValueError("The publisher database must enforce its SCRAM password settings.")
     if provider == "aws":
         _check_rds_policy(connection.info.host)
+
+
+def grant_publisher_policy_check(cursor: Cursor, publisher: str, provider: str) -> None:
+    """Install the source administrator's narrow policy check in the login transaction."""
+    cursor.execute("""
+        SELECT NOT (
+            rolsuper
+            OR pg_has_role(current_user, 'pg_read_server_files', 'MEMBER')
+            OR pg_has_role(current_user, 'pg_write_server_files', 'MEMBER')
+            OR pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER')
+        ) FROM pg_roles WHERE rolname = current_user
+        """)
+    if cursor.fetchone() != (True,):
+        raise ValueError("Install the publisher policy check as the managed source administrator.")
+    cursor.execute(
+        sql.SQL("""
+            CREATE OR REPLACE FUNCTION public.iki_standby_scram_policy()
+            RETURNS boolean
+            LANGUAGE sql
+            STABLE
+            SECURITY DEFINER
+            SET search_path = pg_catalog, pg_temp
+            RETURN {}
+            """).format(_scram_policy(provider))
+    )
+    cursor.execute("ALTER FUNCTION public.iki_standby_scram_policy() OWNER TO CURRENT_USER")
+    cursor.execute("REVOKE ALL ON FUNCTION public.iki_standby_scram_policy() FROM PUBLIC")
+    cursor.execute(
+        sql.SQL("GRANT EXECUTE ON FUNCTION public.iki_standby_scram_policy() TO {}").format(
+            sql.Identifier(publisher)
+        )
+    )
 
 
 def _check_rds_policy(host: str) -> None:
@@ -184,7 +219,20 @@ def check_publisher(conninfo: str, *, ca_sha256: str, provider: str | None) -> N
         private_publisher(str(options.get("host") or ""), str(options.get("hostaddr") or ""))
     try:
         secured = make_conninfo(conninfo, connect_timeout=5, gssencmode="disable")
-        with psycopg.connect(secured, autocommit=True) as conn:
-            check_source(conn, provider)
+        conn = psycopg.connect(secured, autocommit=True)
     except psycopg.Error:
         raise ValueError("The publisher did not accept the verified SCRAM connection.") from None
+    with conn as verified:
+        try:
+            if provider is None:
+                check_source(verified, None)
+            else:
+                compliant = verified.execute("SELECT public.iki_standby_scram_policy()").fetchone()
+                if compliant != (True,):
+                    raise ValueError(
+                        "The publisher database must enforce its SCRAM password settings."
+                    )
+                if provider == "aws":
+                    _check_rds_policy(verified.info.host)
+        except psycopg.Error:
+            raise ValueError("Could not read the verified publisher's SCRAM policy.") from None
