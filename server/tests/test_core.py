@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 from django.core.management import call_command
 
 from iki_server.core import crypto, ids
+from iki_server.plugins import makemigrations
 
 
 def test_uuid7_is_time_ordered_and_well_formed() -> None:
@@ -138,4 +139,5 @@ def test_every_encrypted_field_is_one_rotation_re_encrypts() -> None:
 
 @pytest.mark.django_db
 def test_models_and_migrations_are_in_sync() -> None:
-    call_command("makemigrations", "--check", "--dry-run", stdout=StringIO())
+    """Compare the logical graph with the same detector the plugin builder uses."""
+    call_command(makemigrations._command(), "--check", "--dry-run", stdout=StringIO())

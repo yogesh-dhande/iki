@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Refines: [0037](0037-entity-search.md), [0033](0033-plugin-codegen-and-migrations.md)
+- Refined by [0384](0384-the-release-owns-word-indexes.md) for how Iki installs the word index
 
 ## Context
 
@@ -74,9 +75,9 @@ in the database.
 ## Consequences
 
 Any text value the field allows saves. A long note's later words aren't
-found by `matches`, only by `contains`. Every text field's index is rebuilt
-once by a migration in its plugin: core 0006, and one named
-`bounded_word_search` in each first-party plugin with text fields. Marking
-a field `searchable: false` drops its index in its plugin's next migration.
-A saved search that uses `matches` on such a field then fails validation,
-with a message saying which operators the field takes.
+found by `matches`, only by `contains`. The original implementation rebuilt
+each text field's index in its plugin's migrations. The release now owns that
+work under [ADR 0384](0384-the-release-owns-word-indexes.md). When a field is
+marked `searchable: false`, deployment sync drops its word index. A saved
+search that uses `matches` on such a field then fails validation, with a
+message saying which operators the field takes.

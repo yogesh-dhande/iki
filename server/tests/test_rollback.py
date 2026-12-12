@@ -20,6 +20,8 @@ from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery, rollback
 from iki_server.files import storage
 from iki_server.files.models import Blob, File
+from iki_server.plugins import physical, sync
+from iki_spec import conditions
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -206,6 +208,7 @@ def test_a_whole_rollback_passes_and_is_recorded(scenario: dict[str, Any]) -> No
         "Restore point",
         "Source build",
         "Key versions",
+        "Release word indexes",
         "File versions",
     }
     files = next(c for c in report.checks if c.name == "File versions")
@@ -213,6 +216,36 @@ def test_a_whole_rollback_passes_and_is_recorded(scenario: dict[str, Any]) -> No
     recorded = AuditEvent.objects.get(action=rollback.VERIFIED)
     assert recorded.data["attempt"] == str(point.attempt)
     assert recorded.actor_label == "Alice on call"
+
+
+def test_rollback_preserves_the_plan_and_checks_the_restored_indexes(
+    scenario: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = scenario["marker"]
+    expected = marker.data["word_indexes"]
+    assert expected
+    monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
+    steps = sync.word_index_plan()
+    assert steps and all(step.action == "replace" for step in steps)
+    point = scenario["point"]
+    attempt = started(point.recovery, marker)
+    attempt["word_index_plan"] = [step.model_dump(mode="json") for step in steps]
+    point = rollback.point_from_stream([line(recovery.STARTED, attempt, str(point.attempt))])
+    assert point.candidate["word_index_plan"] == attempt["word_index_plan"]
+    assert any(f"replace word index {steps[0].name}" in line for line in point.describe())
+
+    manifest = rollback.read_manifest(scenario["manifest"], point)
+    report = rollback.verify(point, SOURCE, manifest)
+    assert report.ok
+    checked = next(check for check in report.checks if check.name == "Release word indexes")
+    assert checked.checked == len(expected)
+    monkeypatch.setattr(physical, "snapshot", lambda: expected[1:])
+    report = rollback.verify(point, SOURCE, manifest)
+    assert not report.ok
+    checked = next(check for check in report.checks if check.name == "Release word indexes")
+    assert checked.problems == [
+        f"Word index {expected[0]['name']} differs from the source recovery marker."
+    ]
 
 
 def test_another_manifest_is_refused(scenario: dict[str, Any]) -> None:

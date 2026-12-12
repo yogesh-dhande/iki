@@ -185,8 +185,11 @@ for the supported majors and the upgrade procedure.
 
 ## Apply the exact hop
 
-Before applying, confirm the source rollout and capacity still match the
-report. Prepare a fresh, verified recovery point using the
+Before applying, confirm the source rollout still matches the report and the
+measured headroom is still available. The report records the database size and
+the resulting space requirement at the time of preflight. Apply measures the
+size again and requires the supplied headroom to cover the new requirement.
+Prepare a fresh, verified recovery point using the
 [disaster recovery procedure](disaster-recovery.md). Turn on
 [read-only mode](read-only-mode.md) as part of your scheduled change.
 
