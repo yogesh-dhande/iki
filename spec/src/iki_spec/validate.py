@@ -168,9 +168,10 @@ DIRECTORIES = {
 
 #: Where a plugin's action tests are (ADR 0093): `iki plugin test` reads and checks them.
 TESTS_DIR = "tests"
-#: What a plugin's own tests read, which may hold Iki documents on purpose: not looked in for
-#: manifests out of place.
-TEST_DATA = (TESTS_DIR, "data")
+#: Where a plugin keeps Iki documents on purpose that nothing loads, so they aren't looked in
+#: for manifests out of place: what its own tests read, and its worked examples (README "A
+#: plugin").
+UNREAD = frozenset({(TESTS_DIR, "data"), ("examples",)})
 #: A plugin's dependencies installed beside it, such as a component's packages.
 DEPENDENCY_TREES = frozenset({"node_modules"})
 
@@ -736,8 +737,9 @@ def _misplaced(root: FilePath, checker: _Checker) -> None:
     type beside plugin.yaml. Else the plugin would be valid without it, and nobody told.
 
     Documents in those directories are checked as they're read, `wrong-file` among them, and
-    action tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees
-    and `tests/data`, which a plugin's tests read, aren't looked in."""
+    action tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees,
+    `tests/data`, which a plugin's tests read, and the worked examples in a top-level
+    `examples/` aren't looked in."""
     read_from = set(DIRECTORIES.values())
     for here, directories, names in os.walk(root):
         at = FilePath(here).relative_to(root).parts
@@ -747,7 +749,7 @@ def _misplaced(root: FilePath, checker: _Checker) -> None:
             if not d.startswith(".")
             and d not in DEPENDENCY_TREES
             and not (not at and d in read_from)
-            and (*at, d) != TEST_DATA
+            and (*at, d) not in UNREAD
         )
         for name in sorted(names):
             path = FilePath(here) / name
@@ -809,7 +811,8 @@ def _misplaced_message(kind: str | None) -> tuple[str, str]:
     what = f"`{kind}` documents" if kind else "Iki documents without a `kind`"
     return (
         f"Nothing in a plugin reads {what}, so Iki doesn't read this one.",
-        "Move it out of the plugin. A fixture a test reads belongs under tests/data/.",
+        "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+        "worked example under examples/.",
     )
 
 

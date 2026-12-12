@@ -47,7 +47,8 @@ Every manifest starts with `apiVersion: iki/v1` and a `kind`. Iki reads each kin
 only from its own directory. An `apiVersion: iki/…` document anywhere else in
 the plugin is a `misplaced-manifest` error, so a misspelt directory can't leave
 a manifest out without a word. The exceptions are action tests under `tests/`,
-fixtures under `tests/data/`, hidden directories and `node_modules/`.
+fixtures under `tests/data/`, worked examples under `examples/`, hidden
+directories and `node_modules/`.
 `iki plugin validate` ends by counting what it loaded of each kind, by directory.
 
 ```yaml
