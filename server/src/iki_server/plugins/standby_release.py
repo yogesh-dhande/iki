@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from itertools import groupby
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from django.apps.registry import Apps
@@ -19,12 +20,16 @@ Step = tuple[Migration, bool]
 Plan = list[Step]
 
 
+class UpdatePublication(Protocol):
+    def __call__(self, *, registry: Apps) -> object: ...
+
+
 def apply(
     *,
     standby: str,
     subscription: str,
     plan: Sequence[Step],
-    update_publication: Callable[[Apps], object],
+    update_publication: UpdatePublication,
     preserve: Callable[[UUID], None],
     apply_timeout: int,
     finalize: Callable[[], object] | None = None,
@@ -59,7 +64,7 @@ def apply(
                 deploy.unguard(executor, group)
             state = executor.migrate([], plan=group)
             if schema:
-                update_publication(state.apps)
+                update_publication(registry=state.apps)
             replay_schema_segment(
                 connections[standby],
                 subscription=subscription,

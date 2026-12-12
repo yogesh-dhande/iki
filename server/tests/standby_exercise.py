@@ -1,11 +1,15 @@
 """Run the recovery exercise in the candidate plugin build's Python process."""
 
+from __future__ import annotations
+
 import json
 import os
 import secrets
 import subprocess
 import sys
 from datetime import timedelta
+from io import StringIO
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -16,7 +20,50 @@ from psycopg.conninfo import make_conninfo
 
 from iki_server.core.recovery_standby import format_lsn
 
+if TYPE_CHECKING:
+    from iki_server.core.recovery_authority import RecoveryPoint
+
 PUBLICATION = "iki_test_pub"
+
+
+def run_release_command(
+    authority: dict[str, str],
+    retained_point: RecoveryPoint,
+    *,
+    generation: str,
+    subscription: str,
+    publication: str,
+    reader: str,
+    app_role: str,
+    apply_timeout: int,
+) -> UUID:
+    from django.core.management import call_command
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    from iki_server.plugins.management.commands.apply_standby_release import Approval
+
+    executor = MigrationExecutor(connection)
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    approval = Approval(
+        generation=generation,
+        retained_point=retained_point,
+        steps=[(migration.app_label, migration.name) for migration, _ in plan],
+    )
+    output = StringIO()
+    with patch("sys.stdin", StringIO(approval.model_dump_json())):
+        call_command(
+            "apply_standby_release",
+            standby="recovery",
+            subscription=subscription,
+            publication=publication,
+            reader=reader,
+            app_role=app_role,
+            apply_timeout=apply_timeout,
+            stdout=output,
+            **authority,
+        )
+    return UUID(json.loads(output.getvalue())["applied_marker"])
 
 
 def main() -> None:
@@ -25,12 +72,11 @@ def main() -> None:
     django.setup()
 
     from django.db import connection, connections
-    from django.db.migrations.executor import MigrationExecutor
     from django.utils import timezone
 
+    from iki_server.core import read_only, recovery_mode, standby_subscription
     from iki_server.core import recovery_authority as journal
-    from iki_server.core import standby_subscription
-    from iki_server.plugins import standby_release
+    from iki_server.core.standby_publisher import configure_publication
 
     for name in ("historical", "replacement"):
         connections.databases[name] = {
@@ -38,11 +84,7 @@ def main() -> None:
             "NAME": urlsplit(inputs[name]).path[1:],
         }
 
-    with connection.cursor() as source:
-        source.execute(
-            "CREATE PUBLICATION iki_test_pub FOR TABLE "
-            "acme__lab_sample, acme__lab_sample__history, iki_recovery_seed_marker"
-        )
+    configure_publication(PUBLICATION, "postgres")
     first = _seed("recovery", "iki_test_initial", inputs["publisher"])
     with connection.cursor() as source:
         source.execute(
@@ -71,10 +113,8 @@ def main() -> None:
                 sql.Literal(rotated)
             )
         )
-        source.execute(
-            "GRANT SELECT ON acme__lab_sample, acme__lab_sample__history, iki_recovery_seed_marker "
-            "TO iki_test_publisher_rotated"
-        )
+        source.execute("CREATE ROLE iki_test_standby_app NOLOGIN")
+    configure_publication(PUBLICATION, "iki_test_publisher_rotated")
     assert (
         standby_subscription.rotate_publisher(
             "iki_test_initial",
@@ -108,9 +148,6 @@ def main() -> None:
     )
     record = journal.Authority(generation="primary", deposed=set(), selected=old, state="migrating")
 
-    def retain(_marker: UUID) -> None:
-        assert record.selected == old
-
     # Keep the matching old schema and cutoff in a recovery-owned point. The provider
     # proof will make this a physical backup. Here pg_dump supplies the local fixture.
     _copy_fixture(
@@ -120,17 +157,20 @@ def main() -> None:
     )
 
     def release() -> UUID:
-        executor = MigrationExecutor(connection)
-        plan = executor.migration_plan(executor.loader.graph.leaf_nodes("acme__lab"))
-        return standby_release.apply(
-            standby="recovery",
-            subscription="iki_test_initial",
-            plan=plan,
-            update_publication=lambda _: None,
-            preserve=retain,
-            apply_timeout=20,
-        )
+        with patch.object(journal, "read_version", return_value=(record, "version-1")):
+            return run_release_command(
+                {"provider": "gcp", "bucket": "local", "key": "authority"},
+                old,
+                generation="primary",
+                subscription="iki_test_initial",
+                publication=PUBLICATION,
+                reader="iki_test_publisher_rotated",
+                app_role="iki_test_standby_app",
+                apply_timeout=20,
+            )
 
+    read_only.set_mode(enabled=True, operator="test", explanation="Release test")
+    recovery_mode.enable(operator="test", explanation="Release test")
     with patch.object(standby_subscription, "resume", side_effect=RuntimeError("interrupted")):
         try:
             release()
@@ -151,6 +191,8 @@ def main() -> None:
 
     standby_subscription.resume("iki_test_initial", using="recovery", refresh=True)
     marker = release()
+    read_only.set_mode(enabled=False, operator="test", explanation="Release applied")
+    recovery_mode.disable(operator="test", explanation="Release applied")
     assert marker != first and not _compare("recovery")
     with connections["recovery"].cursor() as cursor:
         cursor.execute("SELECT title, count FROM acme__lab_sample")

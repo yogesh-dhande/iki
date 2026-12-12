@@ -2798,7 +2798,7 @@ def test_release_across_recovery_standby(lab: Path, database: str) -> None:
     """Copy a quiet cutoff, migrate both sides, verify, then exercise failure and detach."""
     made("lab", "--no-input", cwd=lab.parent)
     out = build(lab.parent, "lab")
-    migrate(out, database)
+    deployed(out, database)
     orm(
         out,
         database,
