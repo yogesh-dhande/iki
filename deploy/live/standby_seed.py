@@ -170,33 +170,47 @@ class GcpSeed:
     source: Tools
     source_project: str
 
-    def clone(self, point: QuietPoint) -> None:
+    def _run_operation(self, *command: str) -> None:
+        # The default CLI waiter can expire while Cloud SQL is still working.
+        created = self.source.run(
+            "gcloud",
+            "sql",
+            *command,
+            "--async",
+            f"--project={self.source_project}",
+            "--quiet",
+            "--format=json",
+            timeout=60,
+        )
+        operation = json.loads(created.stdout)["name"]
         self.source.run(
             "gcloud",
             "sql",
+            "operations",
+            "wait",
+            operation,
+            f"--project={self.source_project}",
+            "--timeout=1200",
+            "--quiet",
+            timeout=1230,
+        )
+
+    def clone(self, point: QuietPoint) -> None:
+        self._run_operation(
             "instances",
             "clone",
             point.source,
             point.name,
             f"--point-in-time={point.timestamp}",
-            f"--project={self.source_project}",
-            "--quiet",
-            "--format=json",
-            timeout=1200,
         )
 
     def snapshot(self, point: QuietPoint) -> int:
-        command = [
-            "gcloud",
-            "sql",
+        self._run_operation(
             "backups",
             "create",
             f"--instance={point.name}",
             f"--description={point.name}",
-            f"--project={self.source_project}",
-            "--quiet",
-        ]
-        self.source.run(*command, timeout=1200)
+        )
         listing = self.source.run(
             "gcloud",
             "sql",

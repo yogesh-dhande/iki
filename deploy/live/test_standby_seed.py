@@ -84,10 +84,49 @@ def test_gcp_seed_uses_the_pitr_clone_and_owns_its_backup_selection() -> None:
                     "publisher",
                     "ikic-standby-probe",
                     "--point-in-time=2030-01-01T00:00:00Z",
+                    "--async",
+                    "--project=source-project",
+                    "--quiet",
+                    "--format=json",
+                ),
+                {"name": "clone-operation", "status": "RUNNING"},
+            ),
+            (
+                (
+                    "gcloud",
+                    "sql",
+                    "operations",
+                    "wait",
+                    "clone-operation",
+                    "--project=source-project",
+                    "--timeout=1200",
                 ),
                 {},
             ),
-            (("gcloud", "sql", "backups", "create", "--instance=ikic-standby-probe"), {}),
+            (
+                (
+                    "gcloud",
+                    "sql",
+                    "backups",
+                    "create",
+                    "--instance=ikic-standby-probe",
+                    "--description=ikic-standby-probe",
+                    "--async",
+                ),
+                {"name": "backup-operation", "status": "RUNNING"},
+            ),
+            (
+                (
+                    "gcloud",
+                    "sql",
+                    "operations",
+                    "wait",
+                    "backup-operation",
+                    "--project=source-project",
+                    "--timeout=1200",
+                ),
+                {},
+            ),
             (
                 ("gcloud", "sql", "backups", "list", "--instance=ikic-standby-probe"),
                 [
@@ -100,6 +139,25 @@ def test_gcp_seed_uses_the_pitr_clone_and_owns_its_backup_selection() -> None:
     seed = GcpSeed(runner, "source-project")
     seed.clone(point)
     assert seed.snapshot(point) == 20
+    assert not runner.expected
+
+
+def test_timed_out_cloud_sql_wait_does_not_submit_another_clone() -> None:
+    point = QuietPoint("ikic-standby-probe", "publisher", datetime(2030, 1, 1, tzinfo=UTC))
+    runner = Cli(
+        [
+            (
+                ("gcloud", "sql", "instances", "clone"),
+                {"name": "clone-operation", "status": "RUNNING"},
+            ),
+            (
+                ("gcloud", "sql", "operations", "wait", "clone-operation"),
+                RuntimeError("Operation is taking longer than expected."),
+            ),
+        ]
+    )
+    with pytest.raises(RuntimeError, match="Operation is taking longer than expected"):
+        GcpSeed(runner, "source-project").clone(point)
     assert not runner.expected
 
 

@@ -44,6 +44,8 @@ its position.
 Use this sequence for first setup, lost slots and failed apply or verification.
 Use a new recovery candidate and keep the last retained point available.
 A disconnected standby with an intact slot uses the same slot to reconnect.
+On a new Cloud SQL source, wait until `gcloud sql instances get-latest-recovery-time`
+reports a usable recovery window before taking the quiet-window marker.
 
 1. Run `capture_standby_seed --slot SLOT --publication PUBLICATION
 --clock-error-ms BOUND` on the source. Save the JSON result. It captures
@@ -55,8 +57,10 @@ A disconnected standby with an intact slot uses the same slot to reconnect.
    take a manual snapshot of the restored instance, share that snapshot and
    temporary KMS use with recovery, then copy it into the recovery account
    and Region encrypted with the recovery key. Set `database.snapshot` to
-   that copy's ARN. On Google Cloud, take an on-demand backup of the PITR
-   clone. Set the source clone and backup run in the recovery root's
+   that copy's ARN. On Google Cloud, submit the PITR clone and its on-demand
+   backup asynchronously. Wait for each returned operation ID with
+   `gcloud sql operations wait` and an explicit timeout before proceeding.
+   Set the source clone and backup run in the recovery root's
    `publisher` input and restore under the recovery CMEK. In a private seed
    scenario, set `gcp_seed_access` with `source_instance`, `clone`,
    `restore_at`, `backup_run` and `recovery_service_account`. Prefix the restore command
