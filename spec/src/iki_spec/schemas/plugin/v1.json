@@ -19,7 +19,7 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/pluginRef"
     },
     "version": {
-      "description": "The plugin's release, as a semantic version such as `1.4.0`. Deployments pin the git commit; this is for people.",
+      "description": "The plugin's release, as a semantic version such as `1.4.0`. Other plugins can constrain this version. Deployments pin the git commit.",
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
     },
@@ -47,13 +47,20 @@
       "pattern": "^\\s*(==|!=|>=|<=|>|<)\\s*[0-9]+(\\.[0-9]+){0,2}(\\s*,\\s*(==|!=|>=|<=|>|<)\\s*[0-9]+(\\.[0-9]+){0,2})*\\s*$"
     },
     "dependencies": {
-      "description": "Other plugins this one uses, by name (such as `iki/protein`), with the schema versions of their types it works with.",
+      "description": "Other plugins this one uses, by name (such as `iki/protein`), with optional release, type and field group constraints.",
       "type": "object",
       "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/pluginRef" },
       "additionalProperties": {
-        "description": "A plugin this one needs, which a deployment must install with it. `types` pins the schema versions of the types this one uses, and `groups` the version of each field group it includes; `{}` needs the plugin without pinning any, such as one whose lab roles it uses.",
+        "description": "A plugin this one needs. Its release, type and field group constraints must all hold. `{}` still requires the plugin.",
         "type": "object",
         "properties": {
+          "version": {
+            "description": "Stable provider releases this plugin works with for actions, lab roles, review procedures and components. All comparisons must hold, as in `>=1.2,<2`. Omitted numbers are zero. Build metadata is ignored.",
+            "x-iki-since": "0.1",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^\\s*(==|!=|>=|<=|>|<)\\s*(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){0,2}(\\s*,\\s*(==|!=|>=|<=|>|<)\\s*(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){0,2})*\\s*$"
+          },
           "groups": {
             "description": "The schema version of each of its field groups this plugin's types include (ADR 0313), such as `TestResult: 1`: the version its tables have the fields of, which its migrations made. Exactly one, since another version's fields aren't its tables' columns.",
             "type": "object",

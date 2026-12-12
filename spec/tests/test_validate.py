@@ -4623,3 +4623,44 @@ holds: {holds}
     found = only(make(tmp_path, parent + widened, ROLES_PLUGIN), "holds-widened")
     assert "`acme/lab.stock_keeper` lifts a hold set as `acme/lab.qa`" in found
     assert "a hold doesn't stop `transfer`" in found
+
+
+def test_provider_range_round_trips_independently_of_schema_versions(tmp_path: Path) -> None:
+    plugin = (
+        PLUGIN
+        + """dependencies:
+  acme/dna:
+    version: '>=1.2,<2'
+    types: { DNASequence: '>=2' }
+"""
+    )
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert result.ok and result.plugin is not None, result.problems
+    assert result.plugin.dependency_versions == {"acme/dna": ">=1.2,<2"}
+    assert result.plugin.dependencies == {"acme/dna": {"DNASequence": ">=2"}}
+    compiled = plugin_to_dict(result.plugin)
+    assert plugin_from_dict(compiled) == result.plugin
+    compiled.pop("dependency_versions")
+    assert plugin_to_dict(plugin_from_dict(compiled)) == compiled
+    incompatible = make(tmp_path, plugin=plugin.replace("'>=2'", "'>=3'"), with_=(DNA,))
+    assert codes(incompatible) == ["dependency-version"]
+
+
+@pytest.mark.parametrize("constraint", ["^1.2", ">=1.2.3.4", ">=01", "", "1.2", ">=1.2 || <2"])
+def test_provider_range_syntax(tmp_path: Path, constraint: str) -> None:
+    plugin = PLUGIN + f"dependencies:\n  acme/dna: {{ version: '{constraint}' }}\n"
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert "stable plugin releases" in only(result, "schema")
+    assert ">=1.2,<2" in (result.problems[0].hint or "")
+
+
+def test_provider_range_points_to_the_constraint(tmp_path: Path) -> None:
+    plugin = PLUGIN + "dependencies:\n  acme/dna: { version: '>=1.3,<2' }\n"
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert "acme/lab requires acme/dna >=1.3,<2" in only(result, "dependency-plugin-version")
+    problem = result.problems[0]
+    assert "1.2.0" in problem.message
+    assert problem.path == ("dependencies", "acme/dna", "version")
+    assert "Pin a matching" in (problem.hint or "")
+    empty = make(tmp_path, plugin=plugin.replace("<2", "<1"), with_=(DNA,))
+    assert "allows no release" in only(empty, "dependency-plugin-version")
