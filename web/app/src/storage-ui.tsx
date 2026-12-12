@@ -513,12 +513,13 @@ export function showsStock(
   return rows.some((r) => r.amount != null || r.material != null || keepsAmount(types, r.type));
 }
 
-/** How an amount's hold reads: on hold, or held by the state field that holds it. */
+/** Why an amount can't be used: its record is on hold (ADR 0321), or its state blocks the
+ * amount, such as a lot's disposition while it's quarantined (ADR 0389). */
 function heldText(amount: Amount, types: readonly EntityType[], type: string | undefined) {
   if (!amount.held_by) return null;
   if (amount.held_by === "on_hold") return "On hold";
   const field = types.find((t) => t.name === type)?.fields.find((f) => f.name === amount.held_by);
-  return field ? `Held by its ${field.label.toLowerCase()}` : "Held";
+  return field ? `Blocked by its ${field.label.toLowerCase()}` : "Blocked";
 }
 
 /** The headings of the columns StockCells fills. */

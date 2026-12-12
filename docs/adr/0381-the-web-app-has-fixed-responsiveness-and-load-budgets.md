@@ -68,6 +68,14 @@ run, and holds the median of each measurement to its budget. A failure names
 the page or interaction, the budget and the measurement, and lists the three
 runs.
 
+The slow-CPU notebook check calibrates Chromium before opening the app. A
+blank page runs five rounds of fixed JavaScript work after warming up. The
+check uses their median to select and verify a slowdown that targets 104 ms
+per round, the duration measured at the original 4× slowdown on the test VM.
+It runs at native speed when the machine already takes that long. Its failure
+message gives the baseline, chosen rate, measured duration and target. The
+main-thread budget is still 200 ms.
+
 ## Changing a budget
 
 A budget is changed only when the work has legitimately changed: the page

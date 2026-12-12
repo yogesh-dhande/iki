@@ -182,6 +182,16 @@ params: { mode: fast }
 """)
 
 
+def test_trigger_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
+    previous = make(tmp_path, GOOD)
+    preferred = make(tmp_path, GOOD.replace("on: created", "event: created"))
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert any(n.path == ("on",) for n in previous.notices)
+    assert all(n.path != ("on",) for n in preferred.notices)
+
+
 def test_a_good_trigger(tmp_path: Path) -> None:
     result = make(tmp_path, GOOD)
     assert result.problems == []

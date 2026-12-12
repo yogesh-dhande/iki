@@ -144,7 +144,7 @@ describe("a record's hold", () => {
     );
     expect(banner).toHaveTextContent("Lifted by QA.");
     expect(within(banner).queryByRole("button", { name: "Lift hold" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Held for review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs review" })).not.toBeInTheDocument();
     expect(screen.getByText("On hold", { selector: ".badge" })).toBeInTheDocument();
   });
 

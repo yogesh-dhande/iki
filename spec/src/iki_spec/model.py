@@ -107,6 +107,7 @@ FIELD_TYPES = (
     "float",
     "bool",
     "enum",
+    "state",
     "date",
     "datetime",
     "quantity",
