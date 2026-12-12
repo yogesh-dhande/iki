@@ -2514,6 +2514,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     from django.db import transaction
 
     from iki_server.bundles import export
+    from iki_server.core import identity
     from iki_server.entities import comments
     from iki_server.entities import services as entities
     from iki_server.entities.models import CommentAnchor, Entity, Revision
@@ -2580,7 +2581,10 @@ def test_importing_a_bundle_and_reading_its_plan(
     assert_clean(page)
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
-    page.get_by_text(re.compile("^test’s Kinase Atlas, where it’s PRT-")).wait_for()
+    # Named by the label the bundle carries: the organization, or "Iki <environment>", and
+    # the host (ADR 0380).
+    source = re.escape(identity.label())
+    page.get_by_text(re.compile(f"^{source}’s Kinase Atlas, where it’s PRT-")).wait_for()
     assert_clean(page)
 
     # Its audit trail has what happened there apart, labelled with where it happened.
