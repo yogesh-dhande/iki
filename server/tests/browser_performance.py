@@ -25,7 +25,7 @@ from django.conf import settings
 from psycopg import sql
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Frame, Page
+    from playwright.sync_api import Browser, Frame, Page
     from real_server import Server
 
 #: Budgets (ADR 0381). Responsiveness: each interaction's next paint, INP's "good".
@@ -39,6 +39,31 @@ LONG_TASK_BUDGET_MS = 200.0
 QUIET_MS = 300.0
 #: The timed runs of each flow; a budget holds for their median.
 RUNS = 3
+
+#: Observed on the test VM at the original 4× slowdown.
+NOTEBOOK_CPU_TARGET_MS = 104.0
+
+# Fixed work on the renderer thread with one warm-up and five timed rounds. Return
+# the state too, so the optimizer has to keep the work that produced it.
+_CPU_BENCHMARK = """() => {
+  const table = new Uint32Array(4096);
+  let state = 1;
+  function work() {
+    for (let i = 0; i < 2_500_000; i++) {
+      const slot = i & 4095;
+      state = (Math.imul(state ^ table[slot], 1664525) + 1013904223) | 0;
+      table[slot] = state;
+    }
+  }
+  work();
+  const times = Array.from({length: 5}, () => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  });
+  return [times, state];
+}"""
+
 
 #: The person the seed is loaded for.
 EMAIL = "performance.lead@example.org"
@@ -80,7 +105,13 @@ OBSERVE = """(() => {
         .slice()
         .sort((a, b) => b.duration - a.duration)
         .slice(0, 3)
-        .map((s) => `${s.sourceFunctionName || s.invoker} (${Math.round(s.duration)} ms)`),
+        .map((s) => {
+          const name = s.sourceFunctionName || s.invoker;
+          const source = s.sourceURL
+            ? ` at ${s.sourceURL.split("/").at(-1)} offset ${s.sourceCharPosition}`
+            : "";
+          return `${name} (${Math.round(s.duration)} ms)${source}`;
+        }),
     }),
   );
 })();"""
@@ -414,6 +445,46 @@ class Watched:
             self.settle()
             if len(self.page.evaluate("window.__perf.longTasks")) == len(tasks):
                 return usable
+
+
+@dataclass(frozen=True)
+class CPUCalibration:
+    baseline_ms: float
+    rate: float
+    effective_ms: float
+
+    def __str__(self) -> str:
+        return (
+            f"CPU calibration measured a median of {self.baseline_ms:.1f} ms at native speed "
+            f"and {self.effective_ms:.1f} ms at {self.rate:.2f}× CDP slowdown "
+            f"(target {NOTEBOOK_CPU_TARGET_MS:.1f} ms, 5 rounds per sample)."
+        )
+
+
+def calibrate_notebook_cpu(browser: Browser) -> CPUCalibration:
+    """Choose and check a CPU slowdown on a blank page before opening the app."""
+    page = browser.new_page()
+    try:
+        cdp = page.context.new_cdp_session(page)
+
+        def measure() -> float:
+            times, _checksum = page.evaluate(_CPU_BENCHMARK)
+            return median_of(times)
+
+        baseline = measured = measure()
+        rate = 1.0
+        # Recheck the selected rate since emulation and load can make scaling
+        # approximate. A machine slower than the reference runs at native speed.
+        for _ in range(2):
+            corrected = max(1.0, rate * NOTEBOOK_CPU_TARGET_MS / measured)
+            if corrected == rate:
+                break
+            rate = corrected
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": rate})
+            measured = measure()
+        return CPUCalibration(baseline, rate, measured)
+    finally:
+        page.close()
 
 
 def median_of(runs: list[float]) -> float:
