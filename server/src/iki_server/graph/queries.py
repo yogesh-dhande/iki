@@ -252,6 +252,9 @@ class Step:
     revision: int | None = None
 
 
+_NEAREST = "SELECT DISTINCT ON (node) node, depth, rec, open FROM walk ORDER BY node, depth, rec"
+
+
 @dataclass
 class Reach:
     """A walk's reach, in the temporary table ``iki_reach`` (node, depth, rec, open): each
@@ -332,14 +335,16 @@ class Reach:
             )[0][0]
         )
 
-    def nodes(self, limit: int) -> list[tuple[uuid.UUID, int, bool]]:
+    def nodes(self, limit: int, *, from_walk: bool = False) -> list[tuple[uuid.UUID, int, bool]]:
         """What the caller can read in it, root first, then nearest first: (ID, depth,
         whether it's a registry entry), up to the ``limit``-th that isn't. An entry is drawn
-        as its record (ADR 0115), so it doesn't count against what can be drawn."""
+        as its record (ADR 0115), so it doesn't count against what can be drawn. A header
+        preview only reads the reach once, directly from the walk."""
+        prefix = f"{walk(self.query, self.reader)}, iki_reach AS ({_NEAREST}) " if from_walk else ""
         return [
             (row[0], int(row[1]), bool(row[2]))
             for row in self._rows(
-                "SELECT s.node, s.depth, s.entry FROM (SELECT r.node, r.depth, r.rec, "
+                f"{prefix}SELECT s.node, s.depth, s.entry FROM (SELECT r.node, r.depth, r.rec, "
                 "x.registry_id IS NOT NULL AS entry, count(*) FILTER (WHERE x.registry_id IS "
                 "NULL) OVER (ORDER BY r.depth, r.rec, r.node) AS n FROM iki_reach r JOIN "
                 "iki_entity x ON x.id = r.node WHERE r.open) s WHERE s.n <= %s "
@@ -389,9 +394,7 @@ def reach(user: Any, q: Query) -> Reach:  # noqa: ANN401 - User
     with connection.cursor() as cursor:
         cursor.execute("DROP TABLE IF EXISTS pg_temp.iki_reach")
         cursor.execute(
-            f"CREATE TEMPORARY TABLE iki_reach ON COMMIT DROP AS {walk(q, r)} "
-            "SELECT DISTINCT ON (node) node, depth, rec, open FROM walk "
-            "ORDER BY node, depth, rec"
+            f"CREATE TEMPORARY TABLE iki_reach ON COMMIT DROP AS {walk(q, r)} {_NEAREST}"
         )
         cursor.execute("CREATE UNIQUE INDEX ON iki_reach (node)")
         cursor.execute("ANALYZE iki_reach")
@@ -499,27 +502,36 @@ def graph(
     *,
     max_nodes: int = 200,
     max_edges: int = 500,
+    preview: bool = False,
 ) -> Graph:
     """``up`` steps upstream and ``down`` downstream of ``root``, with the edges between
     what's in it: at most ``max_nodes`` entities besides registry entries (each drawn as its
-    record, ADR 0115) and ``max_edges`` edges. Inside search's time limit."""
+    record, ADR 0115) and ``max_edges`` edges. Inside search's time limit. A ``preview`` reads the
+    nodes and edges for the header, which has no counts for hidden or more distant nodes."""
     nodes: dict[uuid.UUID, int] = {root: 0}
     entries: set[uuid.UUID] = set()
     hidden = 0
     more = {"upstream": False, "downstream": False}
     capped = False
+    preview_reader = reader(user) if preview else None
     for direction, depth in (("upstream", up), ("downstream", down)):
         if depth == 0:
-            more[direction] = _any_way(user, root, direction, kinds)
+            if not preview:
+                more[direction] = _any_way(user, root, direction, kinds)
             continue
-        found = reach(user, Query(root, direction, depth, kinds))
-        if direction == "upstream":
-            hidden = found.hidden()
-        more[direction] = found.beyond()
+        query = Query(root, direction, depth, kinds)
+        if preview_reader is not None:
+            found = Reach(query, preview_reader)
+        else:
+            found = reach(user, query)
+            if direction == "upstream":
+                hidden = found.hidden()
+            more[direction] = found.beyond()
         sign = -1 if direction == "upstream" else 1
         # Registry entries come with their records and don't count (``Reach.nodes``).
         room = max_nodes - sum(1 for n in nodes if n not in entries)
-        got = found.nodes(room + 2)  # the root, room more and one to tell there are more
+        # The root, room more and one to tell there are more.
+        got = found.nodes(room + 2, from_walk=preview)
         records = 0
         for node, at, entry in got:
             if node == root:

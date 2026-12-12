@@ -217,6 +217,14 @@ check-performance: ## Check endpoint SQL budgets on the shared large dataset (ru
 check-science-timing: ## Check the nightly science budgets (run make test-wasm first)
 	uv run --locked python scripts/ci/check_science_performance.py
 
+.PHONY: check-ui-performance
+check-ui-performance: ## Check the web app's main thread and list bounds on the large seed (run make test-wasm and make web first)
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s server/tests/test_browser_performance.py
+
+.PHONY: check-ui-timing
+check-ui-timing: ## Check the web app's nightly timing budgets on the large seed (run make test-wasm and make web first)
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
+
 .PHONY: check-scale
 check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime ## Load tests for imports, grid, queue, files, notebook search and live updates
 
