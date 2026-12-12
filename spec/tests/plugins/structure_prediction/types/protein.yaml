@@ -12,3 +12,13 @@ rules:
     label: Its predictor is named
     check: record.predicted_by != "unknown"
     message: Name what predicted it, not “unknown”.
+notifications:
+  prediction_changed:
+    label: Prediction method changed
+    on: changed
+    field: predicted_by
+    notify: { creator: true }
+    message:
+      title: "{{ hrid }}: Prediction method changed"
+      body: "Predicted by {{ predicted_by }}."
+    required: true

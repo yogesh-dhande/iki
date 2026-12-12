@@ -20075,6 +20075,18 @@
             "title": "Description",
             "type": "string"
           },
+          "extension_plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin that adds it as a notification a project must enable.",
+            "title": "Extension Plugin"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -20093,7 +20105,7 @@
             "type": "boolean"
           },
           "required": {
-            "description": "Its plugin requires it: it can't be turned off in Iki.",
+            "description": "Whether recipients always see it in Iki when it sends.",
             "title": "Required",
             "type": "boolean"
           },
@@ -36705,6 +36717,96 @@
           "lab_roles"
         ],
         "title": "ProjectMemberOut",
+        "type": "object"
+      },
+      "ProjectNotificationPolicyIn": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "maxLength": 225,
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "enabled"
+        ],
+        "title": "ProjectNotificationPolicyIn",
+        "type": "object"
+      },
+      "ProjectNotificationRuleOut": {
+        "properties": {
+          "declared_by": {
+            "description": "The type the notification was added to.",
+            "title": "Declared By",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "extension_plugin": {
+            "description": "The plugin declaring the notification.",
+            "title": "Extension Plugin",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "only_some": {
+            "title": "Only Some",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "tells": {
+            "description": "Whom it tells, in words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tells",
+            "type": "array"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "description",
+          "declared_by",
+          "extension_plugin",
+          "when",
+          "only_some",
+          "tells",
+          "required",
+          "enabled"
+        ],
+        "title": "ProjectNotificationRuleOut",
         "type": "object"
       },
       "ProjectOut": {
@@ -55700,7 +55802,7 @@
         "description": "A notification a type declares (ADR 0129), as its page previews it, with the events\nit's sent on as its manifest says them (ADR 0312).",
         "properties": {
           "declared_by": {
-            "description": "The type that declares it: this one or a parent.",
+            "description": "The type it is declared on: this one or a parent.",
             "title": "Declared By",
             "type": "string"
           },
@@ -55719,6 +55821,18 @@
             "description": "Whether it's emailed unless someone chooses otherwise.",
             "title": "Email",
             "type": "boolean"
+          },
+          "extension_plugin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin adding it through a type extension (ADR 0386).",
+            "title": "Extension Plugin"
           },
           "field": {
             "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
@@ -55778,7 +55892,7 @@
             "type": "boolean"
           },
           "required": {
-            "description": "Whether nobody can turn it off in Iki.",
+            "description": "Whether recipients always see it in Iki when it sends.",
             "title": "Required",
             "type": "boolean"
           },
@@ -104820,6 +104934,261 @@
         "summary": "List starters for a project's notebook template library",
         "tags": [
           "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/notification-policy": {
+      "get": {
+        "operationId": "iki_server_api_notifications_notification_policy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectNotificationRuleOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Which extension notifications a project sends",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "patch": {
+        "operationId": "iki_server_api_notifications_change_notification_policy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectNotificationPolicyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectNotificationRuleOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Enable or disable an extension notification in a project",
+        "tags": [
+          "notifications"
         ]
       }
     },

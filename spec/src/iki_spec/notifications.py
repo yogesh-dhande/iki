@@ -24,14 +24,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from iki_spec import schemas, selectors
-from iki_spec.model import EntityType, Field, TypeNotification, names_people
+from iki_spec.model import EntityType, Extension, Field, TypeNotification, names_people
 from iki_spec.problems import Path, Severity
 
 if TYPE_CHECKING:
     from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
-__all__ = ["MESSAGE_TYPES", "check"]
+__all__ = ["MESSAGE_TYPES", "check", "check_extension"]
 
 #: The kinds of field a message can show: a display title's, and a state's label, a
 #: person's name, and the HRID of the record a reference names.
@@ -58,8 +58,7 @@ def check(s: CheckerContext, entity_type: EntityType, source: Document) -> None:
     lab roles the plugin can name."""
     if not entity_type.notifications:
         return
-    every = {n: f for n, (f, _) in s.all_fields(entity_type).items() if not f.removed}
-    owners = {n: owner for n, (_, owner) in s.all_fields(entity_type).items()}
+    fields = s.all_fields(entity_type)
     inherited = {
         name: ancestor for ancestor in s.ancestors(entity_type) for name in ancestor.notifications
     }
@@ -75,7 +74,25 @@ def check(s: CheckerContext, entity_type: EntityType, source: Document) -> None:
                 key=True,
                 hint="Name it differently.",
             )
-        _Notification(s, entity_type, notification, source, at, every, owners).run()
+        _Notification(s, entity_type, notification, source, at, fields).run()
+
+
+def check_extension(
+    s: CheckerContext, target: EntityType, extension: Extension, source: Document
+) -> None:
+    if not extension.notifications:
+        return
+    if target.is_lab_list:
+        s.add(
+            "list-extension-notifications",
+            "A lab list has entries shared by projects, with no records that send notifications.",
+            source,
+            ("notifications",),
+        )
+        return
+    fields = selectors.fields_in_scope(s, target)
+    for name, notification in extension.notifications.items():
+        _Notification(s, target, notification, source, ("notifications", name), fields).run()
 
 
 class _Notification:
@@ -86,16 +103,15 @@ class _Notification:
         n: TypeNotification,
         source: Document,
         at: Path,
-        every: dict[str, Field],
-        owners: Mapping[str, EntityType],
+        fields: Mapping[str, tuple[Field, EntityType]],
     ) -> None:
         self.s = s
         self.entity_type = entity_type
         self.n = n
         self.source = source
         self.at = at
-        self.every = every
-        self.owners = owners
+        self.every = {name: f for name, (f, _) in fields.items() if not f.removed}
+        self.owners = {name: owner for name, (_, owner) in fields.items()}
 
     def add(
         self,

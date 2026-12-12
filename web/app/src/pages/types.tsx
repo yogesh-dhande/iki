@@ -504,6 +504,12 @@ function TypeNotifications({
                   From <TypeLink name={n.declared_by} types={types} />
                 </span>
               ) : null}
+              {n.extension_plugin ? (
+                <span className="row-meta">
+                  Added by {n.extension_plugin}. A project Admin enables it in the project’s
+                  notification policy.
+                </span>
+              ) : null}
             </div>
             <div className="row-tags">
               {n.required ? <Badge>Required</Badge> : null}

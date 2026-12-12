@@ -908,6 +908,38 @@ describe("members", () => {
 });
 
 describe("settings", () => {
+  it("shows the notification's origin and recipients and enables it for the project", async () => {
+    signedIn();
+    onProjectPage();
+    const path = `/api/v1/projects/${PROJECT.id}/notification-policy`;
+    const rule = {
+      kind: "iki/protein.Protein.acme/qa.needs_review",
+      label: "Needs review",
+      description: null,
+      declared_by: "iki/protein.Protein",
+      extension_plugin: "acme/qa",
+      when: "When its Status changes to In review",
+      only_some: false,
+      tells: ["Everyone with the Reviewer role in its project"],
+      required: false,
+      enabled: false,
+    } satisfies Schemas["ProjectNotificationRuleOut"];
+    answer(`GET ${path}`, [rule]);
+    answer(`PATCH ${path}`, [{ ...rule, enabled: true }]);
+
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const setting = await screen.findByRole("region", { name: "Notification policy" });
+    expect(setting).toHaveTextContent("Added by acme/qa to iki/protein.Protein");
+    expect(setting).toHaveTextContent(/everyone with the Reviewer role/);
+    const enable = within(setting).getByRole("checkbox", { name: /Enable Needs review/ });
+    expect(enable).not.toBeChecked();
+    await user.click(enable);
+    await waitFor(() => {
+      expect(enable).toBeChecked();
+    });
+    expect(calls("PATCH")[0]?.body).toEqual({ kind: rule.kind, enabled: true });
+  });
+
   it("asks before archiving, then shows the project archived", async () => {
     signedIn();
     onProjectPage();

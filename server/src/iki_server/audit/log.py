@@ -78,6 +78,7 @@ ACTIONS: dict[str, str] = {
     "team.admin_revoked": "Removed a Team Admin",
     "deployment.time_zone_changed": "Changed the deployment time zone",
     "project.time_zone_changed": "Changed the project time zone",
+    "project.notification_policy_changed": "Changed the project's notification policy",
     "run.import_date_rules_checked": "Checked date rules on imported records",
     "entity.date_rules_checked": "Checked date rules on a saved record",
     "project.created": "Created a project",

@@ -588,6 +588,10 @@ def _read(root: FilePath) -> _Loaded:
                     rules=_rules(body, added, name, extension=True),
                     referred_by=_referred_by(body.get("referred_by"), name),
                     guards=_added_guards(body.get("guards"), name),
+                    notifications={
+                        n: TypeNotification.from_manifest(qualify(n, name), x, plugin=name)
+                        for n, x in (body.get("notifications") or {}).items()
+                    },
                 )
             )
             loaded.extension_sources.append(document)
@@ -5788,6 +5792,7 @@ class _Semantics:
             self.referred_by(target, extension.referred_by, source, sets)
         if extension.guards:
             self.added_guards(extension, target, source)
+        notifications.check_extension(self, target, extension, source)
         taken = {
             name: f"`{owner.qualified_name}`"
             for name, (_, owner) in self.all_fields(target).items()

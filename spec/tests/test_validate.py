@@ -2150,6 +2150,37 @@ def test_extensions(tmp_path: Path) -> None:
     assert result.plugin.extensions[0].table == "acme__lab__acme__dna_dnasequence"
 
 
+def test_extension_notifications_are_qualified_and_use_extension_fields(tmp_path: Path) -> None:
+    from iki_spec.model import plugin_from_dict, plugin_to_dict
+
+    source = extension("""
+        checked: { type: bool }
+        checker: { type: person }
+        """) + textwrap.dedent("""\
+        notifications:
+          checked:
+            label: Record checked
+            on: changed
+            field: checked
+            to: true
+            notify: { fields: [checker] }
+            message: { title: "{{ hrid }} was checked", body: "Checked by {{ checker }}." }
+        """)
+    result = make(tmp_path, source, DNA_PIN, with_=(DNA,))
+    assert result.problems == []
+    assert result.plugin is not None
+    saved = plugin_to_dict(result.plugin)
+    restored = plugin_from_dict(saved)
+    notification = restored.extensions[0].notifications["checked"]
+    assert notification.name == "acme/lab.checked"
+    assert notification.when.fields == ("checked",)
+    assert notification.notify_fields == ("checker",)
+    assert restored == result.plugin
+
+    del saved["extensions"][0]["notifications"]
+    assert plugin_from_dict(saved).extensions[0].notifications == {}
+
+
 def test_extension_fields_cant_clash_with_the_types(tmp_path: Path) -> None:
     result = make(tmp_path, extension("name: { type: string }\n"), DNA_PIN, with_=(DNA,))
     message = only(result, "extension-field-conflict")

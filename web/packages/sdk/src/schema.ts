@@ -5563,6 +5563,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/notification-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which extension notifications a project sends */
+        get: operations["iki_server_api_notifications_notification_policy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable an extension notification in a project */
+        patch: operations["iki_server_api_notifications_change_notification_policy"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/outside-apis": {
         parameters: {
             query?: never;
@@ -17529,6 +17547,11 @@ export interface components {
             delivery: "email" | "in_app" | "off";
             /** Description */
             description: string;
+            /**
+             * Extension Plugin
+             * @description The plugin that adds it as a notification a project must enable.
+             */
+            extension_plugin?: string | null;
             /** Group */
             group: string;
             /** Kind */
@@ -17542,7 +17565,7 @@ export interface components {
             per_project: boolean;
             /**
              * Required
-             * @description Its plugin requires it: it can't be turned off in Iki.
+             * @description Whether recipients always see it in Iki when it sends.
              */
             required: boolean;
             /**
@@ -24184,6 +24207,45 @@ export interface components {
              */
             team_size: number | null;
             user: components["schemas"]["UserOut"] | null;
+        };
+        /** ProjectNotificationPolicyIn */
+        ProjectNotificationPolicyIn: {
+            /** Enabled */
+            enabled: boolean;
+            /** Kind */
+            kind: string;
+        };
+        /** ProjectNotificationRuleOut */
+        ProjectNotificationRuleOut: {
+            /**
+             * Declared By
+             * @description The type the notification was added to.
+             */
+            declared_by: string;
+            /** Description */
+            description: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Extension Plugin
+             * @description The plugin declaring the notification.
+             */
+            extension_plugin: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Only Some */
+            only_some: boolean;
+            /** Required */
+            required: boolean;
+            /**
+             * Tells
+             * @description Whom it tells, in words.
+             */
+            tells: string[];
+            /** When */
+            when: string;
         };
         /** ProjectOut */
         ProjectOut: {
@@ -32501,7 +32563,7 @@ export interface components {
         TypeNotificationOut: {
             /**
              * Declared By
-             * @description The type that declares it: this one or a parent.
+             * @description The type it is declared on: this one or a parent.
              */
             declared_by: string;
             /** Description */
@@ -32511,6 +32573,11 @@ export interface components {
              * @description Whether it's emailed unless someone chooses otherwise.
              */
             email: boolean;
+            /**
+             * Extension Plugin
+             * @description The plugin adding it through a type extension (ADR 0386).
+             */
+            extension_plugin?: string | null;
             /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
@@ -32542,7 +32609,7 @@ export interface components {
             only_some: boolean;
             /**
              * Required
-             * @description Whether nobody can turn it off in Iki.
+             * @description Whether recipients always see it in Iki when it sends.
              */
             required: boolean;
             /**
@@ -59155,6 +59222,165 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notifications_notification_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNotificationRuleOut"][];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notifications_change_notification_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectNotificationPolicyIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNotificationRuleOut"][];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

@@ -9,6 +9,9 @@ from django.utils import timezone
 
 from iki_server.core.ids import uuid7
 
+#: Two plugin names (61 each), a type and local notification name (50 each), and three dots.
+KIND_LENGTH = 225
+
 
 class Notification(models.Model):
     """Something one person should know about, shown in Iki and maybe emailed.
@@ -24,7 +27,7 @@ class Notification(models.Model):
     )
     #: A kind (see ``kinds.py``), such as ``project.added``, or a type's declared one,
     #: such as ``iki/samples.ReviewedSample.in_review``.
-    kind = models.CharField(max_length=200)
+    kind = models.CharField(max_length=KIND_LENGTH)
     title = models.CharField(max_length=300)
     body = models.TextField(blank=True)
     #: Where it leads in Iki: a path on this site, never another site.
@@ -126,7 +129,7 @@ class NotificationSetting(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notification_settings"
     )
-    kind = models.CharField(max_length=200)
+    kind = models.CharField(max_length=KIND_LENGTH)
     #: The project it's for, or None for every project.
     project = models.ForeignKey(
         "iki_org.Project", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
