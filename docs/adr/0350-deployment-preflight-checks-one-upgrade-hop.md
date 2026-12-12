@@ -43,9 +43,13 @@ check incomplete. The operator can supply measured database headroom and
 migration-specific space from a rehearsal.
 
 The approved report carries an HMAC bound to the source database, report
-schema, both builds and the exact hop. Under the deployment advisory lock,
-apply verifies the report, compares the current identities and plan, and
-reruns the read-only checks. An approved hop also requires a fresh, one-use
+schema, both builds and the exact hop. It covers the plan, findings, supplied
+capacity and capacity verdict. The observed database size and the
+requirement derived from it stay in the report as measurements. Under the
+deployment advisory lock, apply verifies the HMAC, compares the current
+identities and plan, and reruns the read-only checks. It recalculates the
+exact capacity requirement and refuses the hop if the supplied headroom
+is insufficient. An approved hop also requires a fresh, one-use
 verified recovery point under ADR 0344. Only the migration command records
 and consumes recovery evidence. A configuration-only invocation using the
 same image and lockfile with an empty migration graph still runs the recovery

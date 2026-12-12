@@ -779,10 +779,12 @@ class Upgrade(install.ClusterTools):
                 f"The new release couldn't check this installation: {detail} Nothing was changed."
             ) from None
         install.write_private(self.directory / "preflight.json", json.dumps(report).encode())
+        physical = report.get("physical_plan", [])
         self.record["preflight"] = {
             "verdict": report["verdict"],
             "approval": report.get("approval"),
             "steps": len(report.get("migration_plan", [])),
+            "physical_steps": len(physical),
         }
         self.judge(report)
         self.preflight_report = report
@@ -792,6 +794,19 @@ class Upgrade(install.ClusterTools):
             f"  Iki can move from {self.source['tag']} to {self.release['tag']} in one step, "
             f"with {migrations} database migration{'' if migrations == 1 else 's'}."
         )
+
+        for step in physical:
+            blocks = {
+                "blocks_reads_and_writes": "can block reads and writes",
+                "blocks_writes": "can block writes",
+                "no_data_lock": "allows reads and writes",
+            }[step["lock"]]
+            self.say(
+                f"  {step['action'].capitalize()} word index {step['name']} "
+                f"on {step['table']}.{step['column']} "
+                f"({blocks}, up to {step['lock_timeout_ms'] / 1000:g} s waiting for a lock "
+                f"and {step['statement_timeout_ms'] / 1000:g} s per statement)."
+            )
 
     def judge(self, report: dict[str, Any]) -> None:
         verdict = report["verdict"]

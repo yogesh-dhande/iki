@@ -32,7 +32,8 @@ def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None
         "-c",
         "import django; django.setup(); "
         "from test_performance_seed import check_seed; check_seed(); "
-        "from performance_queries import check_queries; check_queries()",
+        "from performance_queries import check_queries; check_queries(); "
+        "from test_performance_seed import check_word_index; check_word_index()",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     sys.stdout.write(result.stdout)
@@ -76,3 +77,54 @@ def check_seed() -> None:
         len(values.get("assignments", [])) == 384
         for values in services.current_values_of(list(plates)).values()
     )
+
+
+def check_word_index() -> None:
+    from django.db import connection, transaction
+    from psycopg import sql
+
+    from iki_server.entities import registry
+    from iki_server.plugins import physical, sync
+    from iki_server.samples import performance
+    from iki_spec import conditions
+
+    index = physical.WordIndex(registry.model(performance.REQUEST)._meta.db_table, "instructions")
+
+    def locks() -> set[str]:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT mode FROM pg_locks WHERE pid = pg_backend_pid() AND granted "
+                "AND relation = %s::regclass",
+                [index.table],
+            )
+            return {mode for (mode,) in cursor.fetchall()}
+
+    def build(action: str, lock: str) -> None:
+        with transaction.atomic():
+            (step,) = (step for step in sync.word_index_plan() if step.name == index.name)
+            assert step.name == index.name and step.action == action, step
+            (build,) = physical.apply([step])
+            assert lock in locks(), f"{step.describe()}: expected {lock}, held {locks()}"
+            budget_ms = 5_000
+            sys.stdout.write(
+                f"{step.describe()} on {rows:,} text rows: {build.elapsed_ms:.1f} ms "
+                f"of {budget_ms:,} ms, {lock} through commit.\n"
+            )
+            assert build.elapsed_ms <= budget_ms, (
+                f"{step.describe()}: budget {budget_ms} ms, measured {build.elapsed_ms:.1f} ms"
+            )
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("SELECT count({}) FROM {}").format(
+                sql.Identifier(index.column), sql.Identifier(index.table)
+            )
+        )
+        rows = cursor.fetchone()[0]
+        assert rows >= 5_000, f"{index.name}: expected at least 5,000 text rows, found {rows}"
+        cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(index.name)))
+
+    build("create", "ShareLock")
+    with pytest.MonkeyPatch.context() as recipe:
+        recipe.setattr(conditions, "WORDS_SEARCHED", 99_999)
+        build("replace", "AccessExclusiveLock")

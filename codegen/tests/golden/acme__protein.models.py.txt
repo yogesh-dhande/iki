@@ -9,10 +9,9 @@ import datetime
 
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
-from django.contrib.postgres.search import SearchVector
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Left, Length
+from django.db.models.functions import Length
 from django.db.models.lookups import GreaterThanOrEqual, LessThanOrEqual
 
 from iki_server.accounts.models import User
@@ -105,16 +104,6 @@ class AssayRequest(Entity):
             models.CheckConstraint(
                 condition=Q(status__in=['submitted', 'accepted', 'delivered', 'declined']),
                 name='acme__protein_assayrequest__status__known',
-            ),
-        ]
-        indexes = [
-            GinIndex(
-                SearchVector(Left('instructions', 100000), config='simple'),
-                name='instructio_fts_6d8ee9eeea08520',
-            ),
-            GinIndex(
-                SearchVector(Left('core_notes', 100000), config='simple'),
-                name='core_notes_fts_78bb93fba8fb721',
             ),
         ]
 
@@ -466,10 +455,6 @@ class Batch(Entity):
             ),
         ]
         indexes = [
-            GinIndex(
-                SearchVector(Left('hold_reason', 100000), config='simple'),
-                name='hold_reaso_fts_923bd975dfa0d6c',
-            ),
             GinIndex(
                 fields=['held_as'],
                 opclasses=['gin_trgm_ops'],
@@ -852,10 +837,6 @@ class CaseFinding(Entity):
         ]
         indexes = [
             GinIndex(
-                SearchVector(Left('finding', 100000), config='simple'),
-                name='finding_fts_3a3da19ab17503eaa8',
-            ),
-            GinIndex(
                 fields=['review_procedure'],
                 opclasses=['gin_trgm_ops'],
                 name='review_pro_trgm_a2e436bbc249e2',
@@ -993,10 +974,6 @@ class Compound(Entity):
                 fields=['name'],
                 opclasses=['gin_trgm_ops'],
                 name='name_trgm_a82352d5f75bd93d9577',
-            ),
-            GinIndex(
-                SearchVector(Left('description', 100000), config='simple'),
-                name='descriptio_fts_f1b87780ad0e0e7',
             ),
         ]
 
@@ -1186,10 +1163,6 @@ class CorrectiveAction(Entity):
         ]
         indexes = [
             GinIndex(
-                SearchVector(Left('action', 100000), config='simple'),
-                name='action_fts_02b9740f7d8d540ec5e',
-            ),
-            GinIndex(
                 fields=['review_procedure'],
                 opclasses=['gin_trgm_ops'],
                 name='review_pro_trgm_54ac1be069059f',
@@ -1371,10 +1344,6 @@ class Freezer(Entity):
                 fields=['asset_tag'],
                 opclasses=['gin_trgm_ops'],
                 name='asset_tag_trgm_ad1080392746384',
-            ),
-            GinIndex(
-                SearchVector(Left('hold_reason', 100000), config='simple'),
-                name='hold_reaso_fts_caf29893f178c22',
             ),
             GinIndex(
                 fields=['held_as'],
@@ -1679,10 +1648,6 @@ class MethodCategory_Entry(Entity):
                 fields=['label'],
                 opclasses=['gin_trgm_ops'],
                 name='label_trgm_e4be91afaa12d73bca6',
-            ),
-            GinIndex(
-                SearchVector(Left('description', 100000), config='simple'),
-                name='descriptio_fts_7a10b5227ffebf9',
             ),
         ]
 
@@ -2190,10 +2155,6 @@ class Protein(iki_plugin_acme__dna.models.Sequence):
                 name='lims_id_trgm_8eb1fa52d218dbeb4',
             ),
             GinIndex(
-                SearchVector(Left('summary', 100000), config='simple'),
-                name='summary_fts_44d975f33c3986725e',
-            ),
-            GinIndex(
                 fields=['host'],
                 opclasses=['gin_trgm_ops'],
                 name='host_trgm_cddab9a24b0992877899',
@@ -2554,10 +2515,6 @@ class PurificationMethod_Entry(Entity):
                 fields=['label'],
                 opclasses=['gin_trgm_ops'],
                 name='label_trgm_f304aaf3807adb25096',
-            ),
-            GinIndex(
-                SearchVector(Left('description', 100000), config='simple'),
-                name='descriptio_fts_0bcfd444c4571d8',
             ),
         ]
 
@@ -2966,10 +2923,6 @@ class RetainTube(Tube):
         ]
         indexes = [
             GinIndex(
-                SearchVector(Left('hold_reason', 100000), config='simple'),
-                name='hold_reaso_fts_7f1b91dcf09698a',
-            ),
-            GinIndex(
                 fields=['held_as'],
                 opclasses=['gin_trgm_ops'],
                 name='held_as_trgm_306ad88e70a6ff9b8',
@@ -3103,10 +3056,6 @@ class Sample(Entity):
                 fields=['label'],
                 opclasses=['gin_trgm_ops'],
                 name='label_trgm_569071a1e789b3a1e52',
-            ),
-            GinIndex(
-                SearchVector(Left('notes', 100000), config='simple'),
-                name='notes_fts_a5bf4641b5eb98a678ff',
             ),
         ]
 
@@ -3332,10 +3281,6 @@ class SequencingRequest(Entity):
             ),
         ]
         indexes = [
-            GinIndex(
-                SearchVector(Left('core_notes', 100000), config='simple'),
-                name='core_notes_fts_232631245097e65',
-            ),
             GinIndex(
                 fields=['review_procedure'],
                 opclasses=['gin_trgm_ops'],

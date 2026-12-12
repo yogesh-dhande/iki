@@ -7,11 +7,10 @@ alone to make them again outside a deploy. See :mod:`iki_server.plugins.sync`.
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
-from django.db import transaction
 
 from iki_server.audit import log as audit
 from iki_server.entities import constraints, narrowings, targets
-from iki_server.plugins import sync
+from iki_server.plugins import physical, sync
 from iki_server.reviews import sync as reviews
 
 
@@ -29,9 +28,15 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
-            with audit.cli(), transaction.atomic():
+            with audit.cli():
                 report = sync.sync(analyst)
-        except (constraints.Clash, narrowings.Unfit, targets.Mismatch, reviews.Changed) as error:
+        except (
+            constraints.Clash,
+            narrowings.Unfit,
+            targets.Mismatch,
+            reviews.Changed,
+            physical.PhysicalError,
+        ) as error:
             raise CommandError(str(error)) from None
         for line in sync.describe(report):
             self.stdout.write(line)

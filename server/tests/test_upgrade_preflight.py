@@ -29,11 +29,13 @@ from iki_server.core.postgresql import version as postgres_version
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity
 from iki_server.org.models import ProjectMembership, ProjectRole
-from iki_server.plugins import baseline, deploy
+from iki_server.plugins import baseline, deploy, physical, sync
 from iki_server.plugins import upgrade_preflight as upgrade
 from iki_server.plugins.deploy import Report as DeployReport
-from iki_spec import migration_api
+from iki_server.plugins.models import PluginBaseline
+from iki_spec import conditions, migration_api
 from iki_spec.migration_api import Anchor
+from iki_spec.model import plugin_to_dict
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -167,6 +169,7 @@ def test_management_report_repeats_without_database_changes(
         return check(*args, **kwargs)
 
     monkeypatch.setattr(deploy, "plugin_reports", read_only)
+    monkeypatch.setattr(upgrade, "_database_size", Mock(side_effect=[100, 101]))
     request = tmp_path / "request.json"
     request.write_text(proposal.model_dump_json())
 
@@ -176,7 +179,11 @@ def test_management_report_repeats_without_database_changes(
         return upgrade.DeploymentPreflightReport.model_validate_json(output.getvalue())
 
     report = run()
-    assert report == run()
+    repeated = run()
+    assert (report.capacity.database_bytes, repeated.capacity.database_bytes) == (100, 101)
+    assert (report.capacity.required_bytes, repeated.capacity.required_bytes) == (200, 202)
+    exclude = {"capacity": {"database_bytes", "required_bytes"}}
+    assert report.model_dump(exclude=exclude) == repeated.model_dump(exclude=exclude)
     assert report.verdict == "approved", report
     assert report.source and report.source.build_revision == OLD_BUILD
     assert report.candidate and report.candidate.build_revision == NEW_BUILD
@@ -315,7 +322,9 @@ def test_incompatible_plugin_reports_deployed_records(
     assert made.entity.hrid in findings["purity"].examples
 
 
-@pytest.mark.parametrize("drift", ["revision", "candidate_image", "candidate_lock", "source_lock"])
+@pytest.mark.parametrize(
+    "drift", ["revision", "candidate_image", "candidate_lock", "source_lock", "physical_plan"]
+)
 def test_apply_refuses_drift_before_recovery(
     proposal: upgrade.DeploymentPreflightRequest,
     tmp_path: Path,
@@ -338,6 +347,8 @@ def test_apply_refuses_drift_before_recovery(
         monkeypatch.setattr(registry, "installed", lambda: {"lockfile_sha256": "1" * 64})
     elif drift == "source_lock":
         baseline.keep()
+    elif drift == "physical_plan":
+        monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
     authorize = Mock(side_effect=AssertionError("guard reached recovery after drift"))
     monkeypatch.setattr(recovery, "authorize", authorize)
     with pytest.raises(CommandError, match="Deployment preflight drift"):
@@ -350,6 +361,41 @@ def test_apply_refuses_drift_before_recovery(
             str(report),
         )
     authorize.assert_not_called()
+
+
+@pytest.mark.parametrize("available", [202, 200], ids=["still-fits", "outgrows-headroom"])
+def test_apply_rechecks_capacity_after_database_growth(
+    proposal: upgrade.DeploymentPreflightRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    available: int,
+) -> None:
+    size = Mock(side_effect=[100, 101])
+    monkeypatch.setattr(upgrade, "_database_size", size)
+    proposal.capacity = upgrade.CapacityMeasurement(
+        available_bytes=available, evidence="test meter"
+    )
+    previous = upgrade.assess(proposal, TARGET)
+    assert previous.verdict == "approved" and previous.approval
+    assert previous.capacity.required_bytes == 200
+    report = tmp_path / "preflight.json"
+    report.write_text(previous.model_dump_json())
+
+    authorize = Mock(return_value=None)
+    migrate = Mock(return_value=DeployReport())
+    monkeypatch.setattr(recovery, "authorize", authorize)
+    monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
+    args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(report))
+    if available == 202:
+        call_command("migrate_deployment", *args)
+        authorize.assert_called_once()
+        migrate.assert_called_once()
+    else:
+        with pytest.raises(CommandError, match="Free at least 2 more bytes of usable headroom"):
+            call_command("migrate_deployment", *args)
+        authorize.assert_not_called()
+        migrate.assert_not_called()
+    assert size.call_count == 2
 
 
 def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
@@ -374,10 +420,14 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     settings.IKI_BUILD_REVISION = NEW_BUILD
     evidence_path = tmp_path / "evidence.json"
     evidence_path.write_text(evidence.model_dump_json())
+    monkeypatch.setattr(conditions, "WORDS_SEARCHED", 99_999)
     previous = upgrade.assess(proposal, TARGET)
     assert previous.approval, previous
+    assert previous.physical_plan
+    assert all(step.action == "replace" for step in previous.physical_plan)
     output.write_text(previous.model_dump_json())
-    migrate = Mock(return_value=DeployReport())
+    applied = [physical.AppliedStep(step=step, elapsed_ms=1.25) for step in previous.physical_plan]
+    migrate = Mock(return_value=DeployReport(synced=sync.Report(word_indexes=applied)))
     monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
     args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(output))
     with pytest.raises(CommandError, match="needs an approved deployment preflight"):
@@ -396,7 +446,13 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     assert not AuditEvent.objects.filter(action=recovery.STARTED).exists()
     call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
     migrate.assert_called_once()
-    assert AuditEvent.objects.filter(action=recovery.STARTED).count() == 1
+    started = AuditEvent.objects.get(action=recovery.STARTED)
+    assert started.data["word_index_plan"] == [
+        step.model_dump(mode="json") for step in previous.physical_plan
+    ]
+    finished = AuditEvent.objects.filter(action=recovery.FINISHED).first()
+    assert finished is not None
+    assert finished.data["word_indexes"] == [item.model_dump(mode="json") for item in applied]
     with pytest.raises(CommandError, match="preflight drift"):
         call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
     migrate.assert_called_once()
@@ -453,3 +509,49 @@ def test_framework_version_refusal_still_reports_the_major(
     report = upgrade.assess(proposal, TARGET)
     assert report.verdict == "refused"
     assert report.postgres_major == 14
+
+
+@pytest.mark.parametrize(
+    ("version", "remove_roles", "requirement", "refusal"),
+    [
+        ("3.1.0", False, ">=3,<4", None),
+        ("3.1.0", True, ">=3,<4", "release 4.0.0"),
+        ("4.0.0", False, ">=3,<4", "acme/prediction requires acme/protein >=3,<4"),
+        ("4.0.0", True, ">=3", "Cap the range with `<4`"),
+    ],
+)
+def test_preflight_checks_only_the_provider_changed(
+    proposal: upgrade.DeploymentPreflightRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    remove_roles: bool,
+    requirement: str,
+    refusal: str | None,
+) -> None:
+    deployed = registry.plugins()
+    provider = deployed["acme/protein"]
+    consumer = replace(
+        deployed["acme/prediction"], dependency_versions={provider.name: requirement}
+    )
+    before = {**deployed, consumer.name: consumer}
+    PluginBaseline.objects.filter(pk=1).update(
+        manifests={name: plugin_to_dict(plugin) for name, plugin in before.items()}
+    )
+    candidate = replace(provider, version=version, roles={} if remove_roles else provider.roles)
+    monkeypatch.setattr(registry, "plugins", lambda: {**before, provider.name: candidate})
+
+    report = upgrade.assess(proposal, TARGET)
+    if refusal is None:
+        assert report.verdict == "approved", report
+        assert report.approval
+        return
+    assert report.verdict == "refused", report
+    assert not report.approval
+    (reason,) = report.reasons
+    assert reason.code == "plugin_dependency_incompatible"
+    assert refusal in reason.message
+    if remove_roles:
+        assert "removed role acme/protein.qa" in reason.message
+    with pytest.raises(deploy.DependencyCompatibilityError) as exc:
+        deploy.migrate_deployment()
+    assert refusal in str(exc.value)

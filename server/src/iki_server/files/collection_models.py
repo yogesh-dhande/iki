@@ -28,6 +28,9 @@ class CollectionRule(models.Model):
     preview_id = models.UUIDField(null=True)
     preview_at = models.DateTimeField(null=True)
     folder_missing = models.BooleanField(default=False, db_default=False)
+    #: Why it can't collect here until an admin edits it, such as a rule imported from
+    #: another deployment whose collector isn't here (ADR 0378); empty when it can.
+    paused = models.TextField(default="", blank=True, db_default="")
 
     class Meta:
         app_label = "iki_files"
@@ -81,7 +84,12 @@ class Collection(models.Model):
         CollectionSource, on_delete=models.PROTECT, related_name="collections"
     )
     edition = models.ForeignKey(CollectionRuleVersion, on_delete=models.PROTECT, related_name="+")
-    worker = models.ForeignKey("iki_runs.Worker", on_delete=models.PROTECT, related_name="+")
+    #: The worker that observed it; none when that was another deployment's, whose
+    #: collection was imported here (ADR 0378). Its name says which it was either way.
+    worker = models.ForeignKey(
+        "iki_runs.Worker", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    worker_name = models.CharField(max_length=200, default="", blank=True, db_default="")
     sha256 = models.CharField(max_length=64)
     size = models.BigIntegerField()
     source_created_at = models.DateTimeField(null=True)
@@ -121,7 +129,11 @@ class CollectionFlag(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     source = models.ForeignKey(CollectionSource, on_delete=models.PROTECT, related_name="flags")
     edition = models.ForeignKey(CollectionRuleVersion, on_delete=models.PROTECT, related_name="+")
-    worker = models.ForeignKey("iki_runs.Worker", on_delete=models.PROTECT, related_name="+")
+    #: As a collection's: none for one imported from another deployment's worker.
+    worker = models.ForeignKey(
+        "iki_runs.Worker", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    worker_name = models.CharField(max_length=200, default="", blank=True, db_default="")
     kind = models.CharField(max_length=16)
     previous_sha256 = models.CharField(max_length=64)
     observed_sha256 = models.CharField(max_length=64, null=True)

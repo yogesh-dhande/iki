@@ -28,7 +28,8 @@ from iki_codegen import REGISTRY
 from iki_codegen import build as build_apps
 from iki_codegen.build import with_hosts
 from iki_spec import compute as compute_spec
-from iki_spec import naming, plugin_runtime
+from iki_spec import naming, plugin_runtime, providers
+from iki_spec.builtin import core_plugin
 from iki_spec.lockfile import FILENAME, Lock, LockedPlugin, lock_to_dict
 from iki_spec.model import Plugin, plugin_from_dict
 from iki_spec.validate import load_plugin, read_settings
@@ -73,7 +74,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         "--baseline",
         type=Path,
         metavar="FILE",
-        help="Check schema versions against the deployed export_plugin_baseline JSON.",
+        help="Check schema versions and provider contracts against export_plugin_baseline JSON.",
     )
     build.add_argument(
         "--workers",
@@ -175,9 +176,11 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
             or not _detached_alone(fetched, err)
         ):
             return 1
-        version_problems = upgrade_test.version_problems(
-            deployed, (item.plugin for item in fetched if item.plugin is not None)
-        )
+        proposed = {item.plugin.name: item.plugin for item in fetched if item.plugin is not None}
+        version_problems = upgrade_test.version_problems(deployed, proposed.values())
+        if deployed:
+            proposed[naming.CORE] = core_plugin()
+            version_problems.extend(providers.problems(deployed, proposed))
         if version_problems:
             err.writelines(f"error: {problem}\n" for problem in version_problems)
             return 1

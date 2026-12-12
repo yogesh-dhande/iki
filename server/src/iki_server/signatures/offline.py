@@ -15,13 +15,17 @@ each of ``signatures.ndjson``'s lines against the bundle itself:
   0148, and people and registry entries named as an import named them, ADR 0096). That
   list is vouched for by the signing key of the deployment that exported it, which must
   be one the reader trusts, as the signature's is: nothing else explains a difference.
-  A record of a registry entry's entry fields, which its content names, are bound by the
-  signature alone: the bundle has the entry as it is now, not at the revision signed;
+  A record of a registry entry's entry fields, which its content names, are checked
+  against the entry's own history at the entry revision signed, when the bundle carries
+  that history (ADR 0378), as an import checks them; otherwise they're bound by the
+  signature alone, the bundle having the entry only as it is now;
 - if a revision of the record carries it, that revision is the one after it and sets
   the state it signed for.
 
 Before those, each notebook amendment chain the bundle states must be the one its
-history derives (``bundles.amendments``, ADR 0361), or the bundle doesn't check out.
+history derives (``bundles.amendments``, ADR 0361), and each registry entry's history it
+carries must be whole and agree with the entry's values (``bundles.entry_history``, ADR
+0378), as an import checks them, or the bundle doesn't check out.
 
 No Django: this module, ``proof`` and ``bundles.reading`` run anywhere ``iki`` does.
 """
@@ -33,7 +37,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from iki_server.bundles import amendments, reading
+from iki_server.bundles import amendments, entry_history, reading
 from iki_server.signatures import proof
 
 
@@ -68,6 +72,7 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> lis
         partial=inspection,
         copies=bundle.lines("inspection.ndjson") if inspection else (),
     )
+    entries = entry_history.validate(bundle.lines("entries.ndjson"))
     files = {line["id"]: line["sha256"] for line in bundle.lines("files.ndjson")}
     lines: dict[str, dict[str, Any]] = {}
     for line in bundle.lines("signatures.ndjson"):
@@ -75,7 +80,8 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> lis
             raise reading.BundleError(f"Signature {line['id']} appears twice in the bundle.")
         lines[line["id"]] = line
     verified = {
-        sid: _one(line, trusted, records.get(line["record"]), files) for sid, line in lines.items()
+        sid: _one(line, trusted, records.get(line["record"]), files, entries)
+        for sid, line in lines.items()
     }
     # A QA signature additionally vouches for an earlier review. Check earlier revisions
     # first so every referenced signature has already had all of its own checks.
@@ -131,6 +137,7 @@ def _one(
     trusted: Mapping[str, str],
     record: Mapping[str, Any] | None,
     files: Mapping[str, str],
+    entries: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> Verified:
     document = _parsed(line["document"])
     checks = proof.check_document(line["document"], proof.unb64(line["signature"]), trusted)
@@ -161,7 +168,7 @@ def _one(
     if record is None:
         checks.append(proof.Check("record", False, "The bundle doesn't hold its record."))
     else:
-        checks.append(_history_check(line, record, files, trusted))
+        checks.append(_history_check(line, record, files, trusted, entries or {}))
         carried = _carried(line, record, document)
         if carried is not None:
             checks.append(carried)
@@ -206,6 +213,7 @@ def _history_check(
     record: Mapping[str, Any],
     files: Mapping[str, str],
     trusted: Mapping[str, str],
+    entries: Mapping[str, Mapping[str, Any]],
 ) -> proof.Check:
     revision = int(line["revision"])
     own = _values_at(record, revision)
@@ -222,6 +230,13 @@ def _history_check(
     except (ValueError, TypeError, KeyError):
         signed = {}
     entry_fields = set(signed.get("entry_fields") or ())
+    entry = _entry_signed(line, record, signed, entries)
+    if entry is not None:
+        # Its entry came with its history: the entry revision signed is in the bundle, so
+        # its values signed are checked as the record's are.
+        at = entry_history.values_at(entry, int(line["entry_revision"]))
+        own = {**own, **{k: v for k, v in at.items() if k in entry_fields}}
+        entry_fields = set()
     held = {k: v for k, v in own.items() if v is not None and v != [] and k not in entry_fields}
     mine = {k: v for k, v in (signed.get("values") or {}).items() if k not in entry_fields}
     changed = sorted(
@@ -240,14 +255,33 @@ def _history_check(
             + ", ".join([f"`{c}`" for c in changed] + [f"file {f}" for f in wrong_files])
             + " changed.",
         )
-    return proof.Check(
-        "record",
-        True,
-        f"The bundle's history of revision {revision} holds what was signed"
-        + (
-            f", read through what was done to it since: {proof.described(since)}." if since else "."
-        ),
+    said = f"The bundle's history of revision {revision} holds what was signed" + (
+        f", read through what was done to it since: {proof.described(since)}." if since else "."
     )
+    if entry is not None:
+        said = (
+            said[:-1] + f"; its entry's values signed are its revision {line['entry_revision']}'s, "
+            "as its history came with the bundle."
+        )
+    return proof.Check("record", True, said)
+
+
+def _entry_signed(
+    line: Mapping[str, Any],
+    record: Mapping[str, Any],
+    signed: Mapping[str, Any],
+    entries: Mapping[str, Mapping[str, Any]],
+) -> Mapping[str, Any] | None:
+    """The registry entry the signature pins a revision of, when the bundle carries its
+    history through that revision (ADR 0378): the record's entry, as the signature names it."""
+    pinned = line.get("entry_revision")
+    named = (signed.get("entry") or {}).get("id")
+    if pinned is None or not named or str(named) != str(record.get("entry") or ""):
+        return None
+    entry = entries.get(str(named))
+    if entry is None or int(pinned) > len(entry.get("revisions") or ()):
+        return None
+    return entry
 
 
 def _carried(
