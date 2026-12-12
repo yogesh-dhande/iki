@@ -27,7 +27,7 @@ from iki_spec.model import (
     WorkflowStep,
     qualify,
 )
-from iki_spec.problems import Path
+from iki_spec.problems import Path, Severity
 from iki_spec.values import literal, value_problems
 
 if TYPE_CHECKING:
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from iki_spec.yamlsource import Document
 
 __all__ = ["Source", "check", "literal", "read_workflow", "source_of"]
+
+_IGNORED_WORKFLOW_INPUT_KEYS = ("derived_from", "from_project", "include", "reads")
 
 
 def read_workflow(plugin: str, body: dict[str, Any], document: Document) -> Workflow:
@@ -157,9 +159,21 @@ class _Rules:
 
     def workflow(self, workflow: Workflow, source: Document) -> None:
         for name, put in workflow.inputs.items():
-            self.actions.input(put, source, ("inputs", name))
+            path: Path = ("inputs", name)
+            self.actions.input(put, source, path)
+            for key in _IGNORED_WORKFLOW_INPUT_KEYS:
+                if key in source.data["inputs"][name]:
+                    self.add(
+                        "workflow-input-ignored",
+                        f"`{key}` has no effect on a workflow input.",
+                        source,
+                        (*path, key),
+                        key=True,
+                        severity=Severity.NOTICE,
+                        hint=f"Remove `{key}` here. Set it on an action input where needed.",
+                    )
         for name, param in workflow.params.items():
-            path: Path = ("params", name)
+            path = ("params", name)
             if name in workflow.inputs:
                 self.add(
                     "duplicate-name",
@@ -203,19 +217,14 @@ class _Rules:
                     "where it comes from.",
                     source,
                     (*path, "inputs") if step.inputs else path,
-                    hint=f"Add `{name}: $inputs.<name>`, or a step's created entities.",
+                    hint=f"Wire `{name}` to a source that supplies `{put.type}` entities.",
                 )
         for name, value in step.params.items():
             self.step_param(workflow, action, name, value, source, (*path, "params", name))
         for name, param in action.params.items():
-            if name not in step.params and param.required:
-                self.add(
-                    "workflow-param-missing",
-                    f"`{self.s.shown(step.action)}` needs the param `{name}`, and this step "
-                    "doesn't give it.",
-                    source,
-                    (*path, "params") if step.params else path,
-                    hint=f"Add `{name}:` with a value, or `$params.<name>` for the workflow's.",
+            if name not in step.params and param.required and not param.has_default:
+                self.step_param_missing(
+                    action, name, source, (*path, "params") if step.params else path
                 )
         for index, condition in enumerate(step.when):
             self.condition(workflow, step, condition, source, (*path, "when", index))
@@ -236,7 +245,8 @@ class _Rules:
                 f"`{self.s.shown(step.action)}` has no input `{step.each}`.",
                 source,
                 path,
-                hint=schemas._did_you_mean(step.each or "", list(action.inputs)),
+                hint=schemas._did_you_mean(step.each or "", list(action.inputs))
+                or "Set `each` to one of the action's single-entity inputs, or remove it.",
             )
         elif put.cardinality != "one":
             self.add(
@@ -274,7 +284,8 @@ class _Rules:
                 source,
                 path,
                 key=True,
-                hint=schemas._did_you_mean(name, list(action.inputs)),
+                hint=schemas._did_you_mean(name, list(action.inputs))
+                or f"Remove `{name}` or wire an input declared by the action.",
             )
             return
         if wanted.from_project:
@@ -315,6 +326,7 @@ class _Rules:
                 f"`{wanted.type}`.",
                 source,
                 path,
+                hint=f"Wire `{name}` to a source of `{wanted.type}` or one of its subtypes.",
             )
         if found.cardinality == "many" and wanted.cardinality == "one" and name != step.each:
             self.add(
@@ -339,11 +351,12 @@ class _Rules:
         if wanted is None:
             self.add(
                 "workflow-unknown-param",
-                f"`{action.name}` has no param `{name}`.",
+                f"`{self.s.shown(action.qualified_name)}` has no param `{name}`.",
                 source,
                 path,
                 key=True,
-                hint=schemas._did_you_mean(name, list(action.params)),
+                hint=schemas._did_you_mean(name, list(action.params))
+                or f"Remove `{name}` or set a param declared by the action.",
             )
             return
         if isinstance(value, str) and value.startswith("$") and not value.startswith("$$"):
@@ -364,14 +377,28 @@ class _Rules:
             if not _fits(given, wanted):
                 self.add(
                     "workflow-wrong-type",
-                    f"`{value}` is {_kind(given)}, and `{action.name}`'s `{name}` takes "
-                    f"{_kind(wanted)}.",
+                    f"`{value}` is {_kind(given)}, and "
+                    f"`{self.s.shown(action.qualified_name)}`'s `{name}` takes {_kind(wanted)}.",
                     source,
                     path,
+                    hint=f"Give `{name}` a value or workflow param that fits its declaration.",
                 )
             return
-        for message in value_problems(wanted, literal(value)):
+        problems = value_problems(wanted, literal(value))
+        if value is None and not problems and wanted.required and not wanted.has_default:
+            self.step_param_missing(action, name, source, path)
+        for message in problems:
             self.add("workflow-invalid-param", f"The value {message}", source, path)
+
+    def step_param_missing(self, action: Action, name: str, source: Document, path: Path) -> None:
+        self.add(
+            "workflow-param-missing",
+            f"`{self.s.shown(action.qualified_name)}` needs the param `{name}`, and this step "
+            "doesn't give it.",
+            source,
+            path,
+            hint=f"Give `{name}` a value or wire it to a workflow param.",
+        )
 
     def condition(
         self,
@@ -525,6 +552,8 @@ def _why_nothing(
 
 
 def _kind(param: Field) -> str:
+    if param.type == "list" and param.items is not None:
+        return f"a list whose items are each {_kind(param.items)}"
     if param.type == "enum":
         return "one of " + ", ".join(f"`{v}`" for v in param.values or ())
     bounds = [
@@ -537,11 +566,35 @@ def _kind(param: Field) -> str:
 
 
 def _fits(given: Field, wanted: Field) -> bool:
-    """Whether every value of the workflow's param is one the step's param takes."""
+    """Check the param contracts, preserving v1 list wirings that can launch."""
     if given.type != wanted.type and not (given.type == "int" and wanted.type == "float"):
         return False
     if given.type == "enum":
         return set(given.values or ()) <= set(wanted.values or ())
+    if given.type == "list":
+        return _list_can_fit(given, wanted)
     if wanted.min is not None and (given.min is None or given.min < wanted.min):
         return False
     return wanted.max is None or (given.max is not None and given.max <= wanted.max)
+
+
+# Files are resolved as IDs at launch. The other list item types have these JSON kinds.
+_ITEM_KIND = {
+    "bool": "boolean",
+    "enum": "string",
+    "string": "string",
+    "int": "number",
+    "float": "number",
+}
+
+
+def _list_can_fit(given: Field, wanted: Field) -> bool:
+    if not (given.required or given.has_default or (wanted.required and not wanted.has_default)):
+        return True  # The source can be omitted, and the step can launch without it.
+    if not (given.min_items or wanted.min_items):
+        return True  # Both declarations accept an empty list.
+    if given.items is None or wanted.items is None:
+        return True
+    source_kind = _ITEM_KIND.get(given.items.type)
+    target_kind = _ITEM_KIND.get(wanted.items.type)
+    return source_kind is None or target_kind is None or source_kind == target_kind

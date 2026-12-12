@@ -2836,13 +2836,19 @@ dependency, use its qualified name in the created-output reference. A step
 parameter can take a literal value or a workflow parameter (`$params.<name>`).
 Write an initial `$` as `$$` in a literal string.
 
+Workflow inputs declare the type, supported schema versions, cardinality,
+maximum count, whether a selection is optional, and display text. The step's
+action controls `derived_from`, `from_project`, `include` and `reads`. For v1
+compatibility, those keys on a workflow input are still accepted and ignored
+with a `workflow-input-ignored` notice.
+
 ```yaml
 apiVersion: iki/v1
 kind: Workflow
 name: translate_and_characterize # acme/protein_translation.translate_and_characterize
 label: Translate and characterize
 inputs:
-  sequence: { type: iki/dna.DNASequence, schema_version: ">=1" } # as an action's inputs
+  sequence: { type: iki/dna.DNASequence, schema_version: ">=1" }
 params:
   frame: { type: int, min: 1, max: 3, default: 1 } # as an action's params
 steps:
@@ -2916,13 +2922,17 @@ steps:
     approval: { role: admin, instructions: Check the alignment covers the kinase domain. }
 ```
 
-The build checks each step against its action: every input it needs comes from
-somewhere, of a type it takes and, where it takes one entity, not from
-something that can be many; every required param is given, each value fits,
-and a workflow param given to a step's param takes no value the step's
-doesn't. A condition reads a metric its step's action declares, and compares
-it, or a param, with a value of its type, or a param of the same type; the
-ordering comparisons take numbers. No step may come before itself.
+The build checks each step against its action. Every wired input and param
+names one the action declares. Give each required input its source unless
+the action takes it from the project, and supply each required param without
+a default. An entity source must supply the input's type or a subtype. An
+input that takes one entity needs `each` to take from a source of many. The
+build checks literal params against the action's declaration and checks the
+declared types of wired workflow params. For example, a list of strings
+cannot supply a required nonempty list of numbers. A condition reads a metric
+its step's action declares, and compares it, or a param, with a value of its
+type, or a param of the same type. The ordering comparisons take numbers.
+No step may come before itself.
 
 ## Triggers
 
@@ -4648,7 +4658,11 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `unknown-environment`, `tier-not-supported`, `lifecycle-wrong-tier`, `gpu-wrong-tier`, `self-hosted-secrets`, `self-hosted-network`, `reserved-secret`, `absolute-path-on-backend`, `missing-file` | Where actions run |
 | `network-unknown-setting`, `network-setting-not-hostname`, `requires-unknown-setting`, `requires-setting-always-set` (warning), `deterministic-with-network`, `retries-deterministic-failure` (warnings) | Reuse and retries |
 | `self-hosted-apis`, `api-in-network`, `api-credential-is-secret`, `api-credential-header`, `webhook-needs-header`, `webhook-header`, `webhook-secret-is-credential`, `api-status-twice`, `api-polls-too-often`, `api-job-timeout`, `unknown-api`, `batch-parks`, `deterministic-with-api`; `unused-api` (warning) | Outside APIs |
-| `workflow-unknown-action`, `workflow-unknown-input`, `workflow-unknown-param`, `workflow-input-missing`, `workflow-param-missing`, `workflow-unknown-reference`, `workflow-unknown-step`, `workflow-wrong-type`, `workflow-many-into-one`, `workflow-each-takes-many`, `workflow-unknown-metric`, `workflow-condition-type`, `workflow-condition-each`, `workflow-invalid-param`, `workflow-cycle`, `duplicate-workflow`, `workflow-input-from-project` | Workflows |
+| `workflow-unknown-input`, `workflow-unknown-param` | The step names an input or param the action does not declare. |
+| `workflow-input-missing`, `workflow-param-missing` | The step omits an entity source or a required param value. |
+| `workflow-wrong-type` | The wired entity source or workflow param has an incompatible declaration. |
+| `workflow-input-ignored` | A workflow input uses a key that only has an effect on action inputs. An advisory notice. |
+| `workflow-unknown-action`, `workflow-unknown-reference`, `workflow-unknown-step`, `workflow-many-into-one`, `workflow-each-takes-many`, `workflow-unknown-metric`, `workflow-condition-type`, `workflow-condition-each`, `workflow-invalid-param`, `workflow-cycle`, `duplicate-workflow`, `workflow-input-from-project` | Other workflow problems. |
 | `trigger-unknown-action`, `trigger-unknown-input`, `trigger-input-ambiguous`, `trigger-input-missing`, `trigger-wrong-type`, `trigger-unknown-param`, `trigger-invalid-param`, `trigger-param-missing`, `trigger-type-missing`, `trigger-related-one`, `trigger-related-is-input`, `trigger-schedule-missing`, `trigger-schedule-invalid`, `trigger-schedule-never`, `trigger-timezone-unknown`, `duplicate-trigger`, `trigger-input-from-project`, `trigger-runs-calculation` | Triggers |
 | `keeps-unknown-input`, `keeps-not-updated`, `keeps-updates-other`, `keeps-input-missing`, `keeps-param-missing`, `keeps-not-backend`, `keeps-not-deterministic`, `keeps-creates`, `keeps-reaches-out`, `keeps-read-not-included`, `keeps-reference-unread`, `keeps-read-state`, `keeps-read-written`, `keeps-read-not-sent`, `keeps-recheck`, `calculation-cycle`; `keeps-reads-undeclared` (from `iki plugin test`) | Calculations |
 | `duplicate-component`, `element-twice`, `component-too-big`, `missing-file`, `unreadable-file`, `symlink`, `slot-needs-entities`, `slot-twice`, `home-not-personal`, `tab-on-every-record`, `unknown-operator`, `unsortable-field`, `unknown-context`, `context-misplaced`, `search-too-big` | Components |
