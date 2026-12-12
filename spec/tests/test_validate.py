@@ -202,6 +202,13 @@ def test_a_manifest_out_of_place_is_reported_not_skipped(tmp_path: Path) -> None
     assert assay.location is not None and assay.location.line == 2  # its `kind`
 
 
+def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) -> None:
+    """A directory named examples/ deeper in the plugin is scanned like any other."""
+    result = make(tmp_path, {"docs/examples/assay.yaml": TYPE})
+    (problem,) = problems(result)
+    assert (problem.code, problem.file) == ("misplaced-manifest", "docs/examples/assay.yaml")
+
+
 @pytest.mark.parametrize(
     ("path", "text", "message", "hint"),
     [
@@ -234,13 +241,6 @@ def test_a_manifest_out_of_place_is_reported_not_skipped(tmp_path: Path) -> None
         ),
     ],
 )
-def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) -> None:
-    """A directory named examples/ deeper in the plugin is scanned like any other."""
-    result = make(tmp_path, {"docs/examples/assay.yaml": TYPE})
-    (problem,) = problems(result)
-    assert (problem.code, problem.file) == ("misplaced-manifest", "docs/examples/assay.yaml")
-
-
 def test_each_kind_out_of_place_says_where_it_belongs(
     tmp_path: Path, path: str, text: str, message: str, hint: str
 ) -> None:
