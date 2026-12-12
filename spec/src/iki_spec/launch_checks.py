@@ -9,8 +9,8 @@ from iki_spec import effective, rules, wasm
 from iki_spec.model import Action, Field, Input, LaunchCheck
 
 if TYPE_CHECKING:
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.problems import Path
-    from iki_spec.validate import _Semantics
     from iki_spec.yamlsource import Document
 
 
@@ -64,7 +64,7 @@ def expressions(rule: LaunchCheck) -> dict[str, tuple[str, str]]:
     }
 
 
-def validate(semantics: _Semantics, action: Action, source: Document, path: Path) -> None:
+def validate(semantics: CheckerContext, action: Action, source: Document, path: Path) -> None:
     if not action.checks:
         return
     asked: list[tuple[str, str]] = []

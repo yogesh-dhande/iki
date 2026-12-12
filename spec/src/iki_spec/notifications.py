@@ -28,7 +28,7 @@ from iki_spec.model import EntityType, Field, TypeNotification, names_people
 from iki_spec.problems import Path, Severity
 
 if TYPE_CHECKING:
-    from iki_spec.validate import _Semantics
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["MESSAGE_TYPES", "check"]
@@ -53,7 +53,7 @@ MESSAGE_TYPES = frozenset(
 )
 
 
-def check(s: _Semantics, entity_type: EntityType, source: Document) -> None:
+def check(s: CheckerContext, entity_type: EntityType, source: Document) -> None:
     """Checks a type's notifications against its fields, its references' types, and the
     lab roles the plugin can name."""
     if not entity_type.notifications:
@@ -81,7 +81,7 @@ def check(s: _Semantics, entity_type: EntityType, source: Document) -> None:
 class _Notification:
     def __init__(
         self,
-        s: _Semantics,
+        s: CheckerContext,
         entity_type: EntityType,
         n: TypeNotification,
         source: Document,
