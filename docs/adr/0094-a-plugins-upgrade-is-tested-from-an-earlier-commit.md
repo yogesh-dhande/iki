@@ -42,6 +42,8 @@ Both lockfiles use the deployment source resolver (ADR 0034). The earlier
 fixture inputs are checked against the earlier build's plugin types and
 the candidate's expectations are read against its own types. A missing
 base dependency names the plugin to pin with `--from-lock`.
+The rehearsal compares each plugin present in both builds using the same
+contract checks as `iki deploy build --baseline`.
 
 When the earlier commit contains Iki's source and generated core app,
 the earlier build uses those core manifests, models and migrations.

@@ -23,7 +23,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit, urlunsplit
@@ -33,7 +33,18 @@ from iki_cli.fetch import FetchError
 from iki_codegen import build as build_apps
 from iki_spec import action_tests, naming
 from iki_spec.builtin import using_core
-from iki_spec.model import BUILTIN_TYPES, EntityType, Field, Plugin, included_reference
+from iki_spec.model import (
+    BUILTIN_TYPES,
+    Amount,
+    EntityType,
+    Field,
+    Plugin,
+    Refinement,
+    ReviewSpec,
+    Rule,
+    Storage,
+    included_reference,
+)
 
 #: How much of a failing step's log is shown.
 LOG_LINES = 20
@@ -96,10 +107,16 @@ def run(
             if earlier_inputs is None:
                 return False
             with using_core(earlier_core):
-                built = _built(earlier_dir, earlier_inputs, earlier_build, err, historical=True)
-                if built is None:
+                earlier_plugins = _built(
+                    earlier_dir, earlier_inputs, earlier_build, err, historical=True
+                )
+                if earlier_plugins is None:
                     return False
-                earlier, earlier_types = built
+                earlier = earlier_plugins[plugin.name]
+                earlier_types = {
+                    **BUILTIN_TYPES,
+                    **{name: t for p in earlier_plugins.values() for name, t in p.types.items()},
+                }
                 marked = _samples(earlier_dir, earlier, earlier_types, marked_only=True)
                 fallback = [] if marked else _samples(earlier_dir, earlier, earlier_types)
         except (FetchError, RuntimeError) as error:
@@ -107,7 +124,8 @@ def run(
             return False
         if earlier_core is not None:
             shutil.copytree(checkout / _CORE_APP, earlier_build / _CORE_APP.name)
-        if _built(directory, inputs, work / "build-current", err) is None:
+        current_plugins = _built(directory, inputs, work / "build-current", err)
+        if current_plugins is None:
             return False
         sample_source = "earlier"
         current = _samples(directory, plugin, types, marked_only=True)
@@ -152,10 +170,10 @@ def run(
                     f"          The earlier commit has no action tests with entities in "
                     f"{action_tests.DIRECTORY}/, so only its migrations run.\n"
                 )
-            unversioned = _unversioned(earlier, plugin)
+            unversioned = version_problems(earlier_plugins, current_plugins.values())
             out.write(
-                f"  {'ok    ' if not unversioned else 'FAILED'}  each type whose fields changed "
-                "has a higher schema_version\n"
+                f"  {'ok    ' if not unversioned else 'FAILED'}  each type whose record contract "
+                "changed has a higher schema_version\n"
             )
             if unversioned:
                 out.write("".join(f"          {p}\n" for p in unversioned))
@@ -192,7 +210,7 @@ _SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
-    """Each type whose entities may hold something new without a higher schema_version."""
+    """Version problems for changed record contracts and field groups."""
     out = []
     for name, now in current.types.items():
         then = earlier.types.get(name)
@@ -226,7 +244,7 @@ def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
             )
             continue
         changes = _field_changes(before.fields, group.fields)
-        if before.rules != group.rules:
+        if _rules(before.rules) != _rules(group.rules):
             changes.append("changed its rules")
         if changes and group.schema_version == before.schema_version:
             out.append(
@@ -238,14 +256,86 @@ def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
     return out
 
 
+def version_problems(earlier: Mapping[str, Plugin], current: Iterable[Plugin]) -> list[str]:
+    """Check each plugin in both builds against its earlier record contract."""
+    return [
+        problem
+        for plugin in current
+        if plugin.name in earlier
+        for problem in _unversioned(earlier[plugin.name], plugin)
+    ]
+
+
 def _changes(then: EntityType, now: EntityType) -> list[str]:
     out = _field_changes(then.current_fields, now.current_fields)
-    out += [
-        f"changed its {attr}"
-        for attr in ("extends", "abstract", "identity")
-        if getattr(then, attr) != getattr(now, attr)
-    ]
+    old, new = _contract(then), _contract(now)
+    out += [f"changed its {attr}" for attr in old if old[attr] != new[attr]]
     return out
+
+
+def _contract(declared: EntityType) -> dict[str, Any]:
+    """Behavior declared by this type, apart from its own fields."""
+    return {
+        "extends": declared.extends,
+        "abstract": declared.abstract,
+        "identity": declared.identity,
+        "refines": _refinements(declared.refines),
+        "rules": _rules(declared.rules),
+        "review": _review(declared.review),
+        "holds": declared.holds,
+        "storage": _storage(declared.storage),
+        "amount": _amount(declared.amount),
+    }
+
+
+def _refinements(refines: Mapping[str, Refinement]) -> dict[str, dict[str, Any]]:
+    out = {}
+    for name, refinement in refines.items():
+        semantic = dataclasses.replace(
+            refinement, label=None, description=None, fields={}, roles={}, cells={}
+        )
+        fields = {key: _held(value) for key, value in refinement.fields.items()}
+        roles = {key: dataclasses.replace(role, label="") for key, role in refinement.roles.items()}
+        cells = _refinements(refinement.cells)
+        if semantic != Refinement() or fields or roles or cells:
+            out[name] = {"constraints": semantic, "fields": fields, "roles": roles, "cells": cells}
+    return out
+
+
+def _rules(rules: Mapping[str, Rule]) -> dict[str, Rule]:
+    return {
+        name: dataclasses.replace(rule, label="", description=None, message="", fields=(), reads=())
+        for name, rule in rules.items()
+    }
+
+
+def _review(review: ReviewSpec | None) -> ReviewSpec | None:
+    if review is None:
+        return None
+    return dataclasses.replace(
+        review,
+        label="",
+        guards={
+            name: dataclasses.replace(
+                guard,
+                guard=dataclasses.replace(guard.guard, message="", description=None, reads=()),
+            )
+            for name, guard in review.guards.items()
+        },
+        inherited=False,
+    )
+
+
+def _storage(storage: Storage | None) -> Storage | None:
+    return dataclasses.replace(storage, label=None) if storage is not None else None
+
+
+def _amount(amount: Amount | None) -> Amount | None:
+    return (
+        dataclasses.replace(amount, label="", description=None, display_unit=None)
+        if amount is not None
+        else None
+    )
 
 
 def _field_changes(old: Mapping[str, Field], new: Mapping[str, Field]) -> list[str]:
@@ -404,8 +494,8 @@ def _built(
     err: TextIO,
     *,
     historical: bool = False,
-) -> tuple[Plugin, dict[str, EntityType]] | None:
-    """Builds the plugin and returns it with the types available for its test fixtures."""
+) -> dict[str, Plugin] | None:
+    """Builds the plugin and returns each manifest that went into the build."""
     dependencies = inputs.dependencies
     loaded = []
     for d in [directory, *dependencies]:
@@ -426,8 +516,7 @@ def _built(
     except ValueError as error:
         err.write(f"error: {error}.\n")
         return None
-    types = {**BUILTIN_TYPES, **{name: t for p, _ in loaded for name, t in p.types.items()}}
-    return loaded[0][0], types
+    return {p.name: p for p, _ in loaded}
 
 
 def _samples(

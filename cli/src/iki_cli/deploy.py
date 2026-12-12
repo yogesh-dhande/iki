@@ -15,7 +15,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import plugin_loading, plugin_sources, server_tools, upgrade_preflight, workers
+from iki_cli import (
+    plugin_loading,
+    plugin_sources,
+    server_tools,
+    upgrade_preflight,
+    upgrade_test,
+    workers,
+)
 from iki_cli.fetch import FetchError
 from iki_codegen import REGISTRY
 from iki_codegen import build as build_apps
@@ -23,7 +30,7 @@ from iki_codegen.build import with_hosts
 from iki_spec import compute as compute_spec
 from iki_spec import naming, plugin_runtime
 from iki_spec.lockfile import FILENAME, Lock, LockedPlugin, lock_to_dict
-from iki_spec.model import Plugin
+from iki_spec.model import Plugin, plugin_from_dict
 from iki_spec.validate import load_plugin, read_settings
 from iki_spec.yamlsource import read_documents
 
@@ -61,6 +68,12 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         type=Path,
         metavar="DIRECTORY",
         help="Where to write the plugins, for the image's /opt/iki/plugins.",
+    )
+    build.add_argument(
+        "--baseline",
+        type=Path,
+        metavar="FILE",
+        help="Check schema versions against the deployed export_plugin_baseline JSON.",
     )
     build.add_argument(
         "--workers",
@@ -124,6 +137,15 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     lock = plugin_sources.read_lock(args.deployment, options, err)
     if lock is None:
         return 1
+    deployed: dict[str, Plugin] = {}
+    if args.baseline is not None:
+        try:
+            deployed = _deployed(args.baseline)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            err.write(
+                f"error: {args.baseline}: cannot read the deployed plugin baseline: {error}.\n"
+            )
+            return 1
     with tempfile.TemporaryDirectory(prefix="iki-deploy-") as tmp:
         workspace = Path(tmp)
         fetched = _fetch_all(lock, workspace / "sources", options, out, err)
@@ -152,6 +174,12 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
             or not _load_all(fetched, err, lock.hrids)
             or not _detached_alone(fetched, err)
         ):
+            return 1
+        version_problems = upgrade_test.version_problems(
+            deployed, (item.plugin for item in fetched if item.plugin is not None)
+        )
+        if version_problems:
+            err.writelines(f"error: {problem}\n" for problem in version_problems)
             return 1
         settings = _settings(lock, fetched, err)
         if settings is None or not _setups_call_no_apis(fetched, settings, err):
@@ -215,6 +243,21 @@ def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     return 0
 
 
+def _deployed(path: Path) -> dict[str, Plugin]:
+    snapshot = json.loads(path.read_text("utf-8"))
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("revision"), str):
+        raise ValueError("expected a snapshot from iki-server export_plugin_baseline")
+    manifests = snapshot.get("manifests")
+    if not isinstance(manifests, dict):
+        raise ValueError("the snapshot must contain a map of deployed plugin manifests")
+    plugins = {}
+    for name, data in manifests.items():
+        if not isinstance(data, dict) or data.get("name") != name:
+            raise ValueError(f"invalid plugin manifest for {name}")
+        plugins[name] = plugin_from_dict(data)
+    return plugins
+
+
 def _fetch_all(
     lock: Lock,
     into: Path,
@@ -253,10 +296,11 @@ def _load_all(fetched: list[_Fetched], err: TextIO, hrids: Mapping[str, str] | N
     for item in fetched:
         others = [d for d in directories if d != item.directory]
         result = load_plugin(item.directory, dependencies=others, hrids=hrids)
-        if result.problems:
-            sources = {p.file: item.directory / p.file for p in result.problems if p.file}
+        diagnostics = [*result.problems, *result.notices]
+        if diagnostics:
+            sources = {p.file: item.directory / p.file for p in diagnostics if p.file}
             plugin_loading.write_problems(
-                err, result.problems, item.directory, sources, label=item.label
+                err, diagnostics, item.directory, sources, label=item.label
             )
         if result.plugin is None or result.errors:
             ok = False

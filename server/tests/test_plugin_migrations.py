@@ -2271,7 +2271,9 @@ def test_an_upgrade_keeps_the_samples_and_rolls_back(versioned: Path, _postgres_
         lines[0],
     )
     assert header is not None, lines[0]
-    assert lines[1] == "  ok      each type whose fields changed has a higher schema_version"
+    assert (
+        lines[1] == "  ok      each type whose record contract changed has a higher schema_version"
+    )
     assert lines[2].startswith("  ok      migrated to the earlier commit and made the samples")
     assert lines[3].startswith("  ok      upgraded: the samples and their history are intact")
     assert lines[4].startswith("  ok      rolled back: the samples have their values")
@@ -2336,17 +2338,20 @@ def test_an_upgrade_uses_each_sides_dependency_versions(
         deployed = repo.parent / "deployed-provider"
         shutil.copytree(provider, deployed)
         older = ["--from-lock", str(lock("baseline.lock.yaml", deployed))]
-    material.write_text(
-        material.read_text().replace("schema_version: 1", "schema_version: 2")
-        + "  notes: { type: text }\n"
-    )
+    args = ["--lock", str(candidate), "--allow-local", "-k", "none"]
+    changed = material.read_text() + "  notes: { type: text }\n"
+    if not external:
+        material.write_text(changed)
+        refused = upgrade(lab, _postgres_url, *args)
+        assert refused.returncode == 1
+        assert "acme/provider.Material changed (added notes)" in refused.stdout
+    material.write_text(changed.replace("schema_version: 1", "schema_version: 2"))
     provider_yaml.write_text(provider_yaml.read_text().replace("1.0.0", "1.1.0"))
     (lab / "plugin.yaml").write_text(
         LAB.replace("1.0.0", "1.1.0") + dependency.replace("==1", "==2")
     )
     made(provider, "--no-input", cwd=repo)
 
-    args = ["--lock", str(candidate), "--allow-local", "-k", "none"]
     if external:
         missing = upgrade(lab, _postgres_url, *args)
         assert missing.returncode == 1
@@ -2424,7 +2429,10 @@ def test_a_type_that_changes_needs_a_higher_schema_version(
     made("lab", "--name", "notes", "--no-input", cwd=versioned.parent)
     result = upgrade(versioned, _postgres_url, "-k", "none")
     assert result.returncode == 1
-    assert "  FAILED  each type whose fields changed has a higher schema_version" in result.stdout
+    assert (
+        "  FAILED  each type whose record contract changed has a higher schema_version"
+        in result.stdout
+    )
     assert (
         "acme/lab.Sample changed (added notes; changed name's max_length), and its "
         "schema_version is still 1. Increase it to 2: plugins that depend on acme/lab pin its "
@@ -2448,7 +2456,10 @@ def test_how_a_field_is_shown_isnt_a_new_schema(versioned: Path, _postgres_url: 
     made("lab", "--name", "count_index", "--no-input", cwd=versioned.parent)
     result = upgrade(versioned, _postgres_url, "-k", "none", "--no-rollback")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "  ok      each type whose fields changed has a higher schema_version" in result.stdout
+    assert (
+        "  ok      each type whose record contract changed has a higher schema_version"
+        in result.stdout
+    )
     # The index is a migration, and the plugin is still 1.0.0.
     assert (
         "Note: the migrations changed, and acme/lab's version is still 1.0.0. Increase it when you "

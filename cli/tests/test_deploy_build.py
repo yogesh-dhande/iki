@@ -31,9 +31,8 @@ pytestmark = pytest.mark.server_tools
 
 
 def errors(err: str) -> str:
-    """What a build wrote besides the warning that acme/protein's samples draw by purpose, a
-    provisional key (ADR 0293): every build of the fixtures says it."""
-    return re.sub(r"[^\n]*warning: `draws.purposes` is provisional:.*?\n\n", "", err, flags=re.S)
+    """What a build wrote besides the provisional-key notices from its fixtures."""
+    return re.sub(r"[^\n]*notice: [^\n]+ \[provisional-key\].*?\n\n", "", err, flags=re.S)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -156,6 +155,44 @@ def test_a_pinned_build_checks_the_historical_modules_digest_on_arm(
     lock.write_text(lock.read_text().replace(pin, git(repo, "rev-parse", "HEAD")))
     assert main(command) == 0, capsys.readouterr().err
     assert (workers / "plugins/acme__dna/tool.wasm").read_bytes() == native.read_bytes()
+
+
+@pytest.mark.usefixtures("allow_file")
+def test_checks_versions_against_the_deployed_baseline(
+    tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, sha = upstream
+    deployed = tmp_path / "deployed"
+    command = ["deploy", "build", str(deployment(tmp_path, sha)), "-o"]
+    assert main([*command, str(deployed)]) == 0
+    manifests = {
+        data["plugin"]["name"]: data["plugin"]
+        for path in deployed.glob("iki_plugin_*/manifest.json")
+        if (data := json.loads(path.read_text()))
+    }
+    snapshot = tmp_path / "deployed-plugins.json"
+    baseline = {"revision": "a" * 64, "manifests": manifests}
+    snapshot.write_text(json.dumps(baseline))
+    candidate = tmp_path / "candidate"
+    build = [*command, str(candidate), "--baseline", str(snapshot)]
+    assert main(build) == 0, capsys.readouterr().err
+    built = tree_hash(candidate)
+    protein = manifests["acme/protein"]["types"]["acme/protein.Protein"]
+    protein["rules"] = {
+        **(protein.get("rules") or {}),
+        "old_limit": {
+            "name": "old_limit",
+            "label": "Former limit",
+            "plugin": "acme/protein",
+            "check": "true",
+        },
+    }
+    snapshot.write_text(json.dumps(baseline))
+    assert main(build) == 1
+    error = capsys.readouterr().err
+    assert "acme/protein.Protein changed (changed its rules)" in error
+    assert f"Increase it to {protein['schema_version'] + 1}" in error
+    assert tree_hash(candidate) == built
 
 
 @pytest.mark.usefixtures("allow_file")
