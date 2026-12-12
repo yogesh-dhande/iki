@@ -232,7 +232,13 @@ class _Notification:
     def message(self, part: str, template: str) -> None:
         from iki_spec.validate import _title_problems
 
+        path: Path = ("message", part)
         for problem, hint in _title_problems(
-            template, self.every, noun=f"The message's {part}", kinds=MESSAGE_TYPES, constant=True
+            template,
+            self.every,
+            noun=f"The message's {part}",
+            kinds=MESSAGE_TYPES,
+            constant=True,
+            explicit=(*self.at, *path) in self.source.source_aliases,
         ):
-            self.add("notification-message", problem, ("message", part), hint=hint)
+            self.add("notification-message", problem, path, hint=hint)

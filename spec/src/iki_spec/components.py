@@ -301,10 +301,10 @@ class _Rules:
         if slot.slot == "person.home" and "me" not in found.context:
             self.add(
                 "home-not-personal",
-                "A section on a person's home is theirs: its search names them, with `{{ me }}`.",
+                "A home section's search must name its viewer with `value_from: me`.",
                 self.source,
                 (*at, "search"),
-                hint='Add a condition such as `{ field: created_by, op: eq, value: "{{ me }}" }`.',
+                hint="Add a condition such as `{ field: created_by, op: eq, value_from: me }`.",
             )
 
     def _every_record(self, at: Path) -> None:
@@ -429,7 +429,8 @@ class _Search:
                 self.add(
                     "unknown-context",
                     f"`{value}` isn't a value a search can take: `{{{{ entity }}}}` and "
-                    "`{{ me }}` are, as the whole value, and `{{ now }}` for a date or a time.",
+                    "`{{ me }}` are accepted as legacy values. Use `value_from: entity`, "
+                    "`value_from: me`, or `value_from: now` for a date or time.",
                     self.source,
                     at,
                 )

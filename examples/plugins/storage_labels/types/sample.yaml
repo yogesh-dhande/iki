@@ -23,4 +23,4 @@ fields:
   construct: { type: ref, to: iki/dna.DNASequence, description: The construct it carries. }
   notes: { type: text }
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

@@ -432,7 +432,7 @@
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
     },
     "referred_by": {
-      "description": "Named sets of the records that refer to its records (ADR 0320), which its states' guards read as `referrers.<name>`: each the records of a type whose reference field names it, and that a `where` finds. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
+      "description": "Named sets of the records that refer to its records (ADR 0320), which its states' guards read as `referrers.<name>`: each the records of a type whose reference field names it, and that a `where_cel` finds. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/referredBy"
     },
     "draws": {
@@ -708,7 +708,15 @@
           "description": "How an entity is named in lists and links, such as `{{ name or hrid }}`.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "x-iki-preferred-key": "title_template"
+        },
+        "title_template": {
+          "description": "The display title in lists and links. For example, `[[ name or hrid ]]`.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/displayTemplate",
+          "maxLength": 200,
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "title"
         },
         "viewers": {
           "description": "Iki's own viewers for its entities, each a tab on their pages, configured by naming the fields they show. Its subtypes' pages show them too, unless they declare their own.",
@@ -719,7 +727,14 @@
           }
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": ["title", "title_template"]
+          }
+        }
+      ]
     },
     "exports": {
       "description": "The files Iki writes of its records, offered on their pages and through the API at any revision, each download audited (ADR 0171). Configured by naming the fields each file is written from. Its subtypes have them too, unless they declare their own. Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
@@ -778,7 +793,15 @@
           "description": "A label's line under its title: text with `{{ }}` parts, as a display title has.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "x-iki-preferred-key": "label_template"
+        },
+        "label_template": {
+          "description": "The display template for the printed line under the title.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/displayTemplate",
+          "maxLength": 200,
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "label"
         },
         "confirm": {
           "description": "What needs its code scanned first, to confirm the record in someone's hand is the one they chose: a `draw` from its amount, or a `move`.",
@@ -789,7 +812,14 @@
             "enum": ["draw", "move"]
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["label", "label_template"]
+          }
+        }
+      ]
     },
     "stock_catalogue": {
       "type": "object",
@@ -1435,7 +1465,7 @@
           "$ref": "#/$defs/notify"
         },
         "message": {
-          "description": "What it says in Iki, written as a display title is: text with `{{ field or \"text\" }}` parts naming the record's fields or `hrid`. Emails never carry it: only what it is, the record's HRID and a link.",
+          "description": "The heading and message displayed in Iki, using the display renderer. Email carries the notification label, the record's HRID and a link.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1443,15 +1473,43 @@
               "description": "Its headline, such as `{{ hrid }} is ready for QA`. The record's HRID and the notification's label if left out.",
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "x-iki-preferred-key": "title_template"
+            },
+            "title_template": {
+              "description": "The display template for its headline. Defaults to the record's HRID and the notification label.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/displayTemplate",
+              "maxLength": 200,
+              "x-iki-since": "0.1",
+              "x-iki-source-alias": "title"
             },
             "body": {
               "description": "A line or two under it.",
               "type": "string",
               "minLength": 1,
-              "maxLength": 1000
+              "maxLength": 1000,
+              "x-iki-preferred-key": "body_template"
+            },
+            "body_template": {
+              "description": "The display template for its message body.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/displayTemplate",
+              "maxLength": 1000,
+              "x-iki-since": "0.1",
+              "x-iki-source-alias": "body"
             }
-          }
+          },
+          "allOf": [
+            {
+              "not": {
+                "required": ["title", "title_template"]
+              }
+            },
+            {
+              "not": {
+                "required": ["body", "body_template"]
+              }
+            }
+          ]
         },
         "email": {
           "description": "Whether it's emailed to those who haven't chosen otherwise. Defaults to true.",

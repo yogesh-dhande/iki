@@ -7,5 +7,5 @@ on: changed
 type: Sample
 field: custody
 to: quarantined
-where: { field: due_on, op: gte, value: "{{ now }}" }
+where: { field: due_on, op: gte, value_from: now }
 action: measure_purity
