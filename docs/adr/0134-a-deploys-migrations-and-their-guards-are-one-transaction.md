@@ -10,6 +10,9 @@
 - [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md)
   requires a verified recovery point before any migrations run.
 - [0212](0212-migrations-attribute-and-check-record-values.md) adds the transactional check that migrated values agree with their history.
+- [0384](0384-the-release-owns-word-indexes.md) prepares release-owned word
+  indexes on committed columns before the transaction and activates them
+  with the guards.
 
 ## Context
 
@@ -80,6 +83,9 @@ If any step fails, nothing of the transaction is kept: not the plugins'
 migrations, not the triggers, the views, the plugins' states, the audit
 of them, nor the grants. The error says so. Iki's own migrations, if any
 ran, stay: they're forward-only, and old pods run on them, as before.
+An auxiliary word index prepared concurrently can also remain after failure.
+The source index stays active. Only the guard transaction activates a
+replacement, so a failed deployment never changes which index is active.
 
 The Job is one container after waiting for Postgres. `sync_plugins` and
 `grant_app_privileges` remain commands of their own, for a database
