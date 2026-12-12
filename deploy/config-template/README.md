@@ -144,6 +144,19 @@ environment: iki/protein.protein-tools
 templates: [{ template: backend-small }]
 ```
 
+For several environments that share the same templates and priorities,
+replace the binding's `environment` with an explicit `environments` list:
+
+```yaml
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environments: [iki/dna.sequence-tools, iki/protein.protein-tools]
+templates: [{ template: backend-small }]
+```
+
+Give each environment one binding across the file. New environments get
+their own binding or an explicit entry in a group.
+
 `iki deploy build` checks every binding against the plugins the lockfile
 pins: each template is big enough for the environment, each action fits one
 of them, and each data volume has a way to reach the machines. It warns

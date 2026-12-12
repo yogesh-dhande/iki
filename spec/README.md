@@ -3841,6 +3841,24 @@ templates:
   - { template: a100-on-demand, priority: 1 }
 ```
 
+When several environments share templates and priorities, list their
+qualified names in one binding using `environments`:
+
+```yaml
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environments:
+  - iki/dna.sequence-tools
+  - iki/protein.protein-tools
+templates: [{ template: backend-small }]
+```
+
+Use either `environment` or `environments` in a binding. Each environment
+can appear once across the file. Iki expands the group and applies the
+same checks to every member. A group's `labels`, when given, apply to
+each member's self-hosted runs. See
+[ADR 0390](../docs/adr/0390-deployments-can-group-equivalent-environment-bindings.md).
+
 For each job, Iki picks among the bound templates on the action's tier that
 it fits and whose lifecycle the action asks for: the lowest priority number
 first, then the smallest. A persistent template keeps `min_warm` machines

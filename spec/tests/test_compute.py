@@ -364,6 +364,89 @@ def test_names_are_unique(tmp_path: Path, plugins: list[Plugin]) -> None:
     assert only(result, "duplicate-binding")
 
 
+def test_a_group_compiles_to_the_same_bindings_as_single_entries(
+    tmp_path: Path, plugins: list[Plugin]
+) -> None:
+    protein = plugins[1]
+    first = protein.environments["protein-tools"]
+    first = replace(first, tiers=(*first.tiers, "self_hosted"))
+    second = replace(first, name="second-tools")
+    third = replace(first, name="unlisted-tools")
+    protein = replace(
+        protein,
+        environments={**protein.environments, **{e.name: e for e in (first, second, third)}},
+    )
+    installed = [plugins[0], protein, plugins[2]]
+    prefix = "apiVersion: iki/v1\nkind: EnvironmentBinding\n"
+    shared = "templates: [{ template: backend-small, priority: 3 }]\nlabels: [site-a]\n"
+    names = [f"{protein.name}.{env.name}" for env in (first, second)]
+    separate = load(
+        tmp_path,
+        installed,
+        BACKEND,
+        *(prefix + f"environment: {name}\n" + shared for name in names),
+    )
+    group = load(
+        tmp_path, installed, BACKEND, prefix + f"environments: [{', '.join(names)}]\n" + shared
+    )
+    assert separate.ok and separate.compute is not None, separate.problems
+    assert group.ok and group.compute is not None, group.problems
+    compiled = compute_to_dict(group.compute)
+    assert compiled == compute_to_dict(separate.compute)
+    assert compiled["bindings"].keys() == set(names)
+
+
+def test_each_member_of_a_group_is_checked_against_its_environment(
+    tmp_path: Path, plugins: list[Plugin]
+) -> None:
+    grouped = """\
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environments:
+  - acme/protein.protein-tools
+  - acme/prediction.alphafold-gpu
+  - acme/protein.protein-tool
+templates: [{ template: backend-small }]
+"""
+    result = load(tmp_path, plugins, BACKEND, grouped)
+    assert result.compute is None
+    unknown = next(p for p in result.problems if p.code == "unknown-environment")
+    assert unknown.path == ("environments", 2)
+    assert unknown.hint == "Did you mean `acme/protein.protein-tools`?"
+    incompatible = next(p for p in result.problems if p.code == "template-wrong-tier")
+    assert "acme/prediction.alphafold-gpu" in incompatible.message
+
+
+def test_binding_groups_cannot_overlap_other_bindings(
+    tmp_path: Path, plugins: list[Plugin]
+) -> None:
+    separate = BINDINGS.split("---\n")[0]
+    grouped = separate.replace(
+        "environment: acme/protein.protein-tools",
+        "environments: [acme/prediction.alphafold-gpu, acme/protein.protein-tools]",
+    )
+    result = load(tmp_path, plugins, BACKEND, separate, grouped)
+    assert "`acme/protein.protein-tools` is bound twice" in only(result, "duplicate-binding")
+    assert result.problems[0].path == ("environments", 1)
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        "environments: []",
+        "environments: [acme/protein.protein-tools, acme/protein.protein-tools]",
+        "environment: acme/protein.protein-tools\nenvironments: [acme/prediction.alphafold-gpu]",
+    ],
+)
+def test_binding_group_members_are_nonempty_unique_and_use_one_spelling(
+    tmp_path: Path, plugins: list[Plugin], members: str
+) -> None:
+    binding = BINDINGS.split("---\n")[0].replace("environment: acme/protein.protein-tools", members)
+    result = load(tmp_path, plugins, BACKEND, binding)
+    assert result.compute is None
+    assert set(codes(result)) == {"schema"}
+
+
 def test_bindings_name_real_environments_and_templates(
     tmp_path: Path, plugins: list[Plugin]
 ) -> None:
