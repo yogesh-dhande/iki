@@ -2357,7 +2357,10 @@ main.admin-main {
   margin-bottom: calc(12rem / 13);
 }
 
-.toolbar:not(:has(> .field)) > :where(.button, select) {
+/* What compact controls render: a select and its hidden label (with its help or error), a
+   button, a segmented choice, and what goes at the toolbar's end. Named, not `> *`: a universal
+   child of a `:has()` makes the browser restyle far more of a long page on each change. */
+.toolbar:not(:has(> .field)) > :where(.button, select, label, p, .segmented, .toolbar-end) {
   margin-bottom: 0;
 }
 
@@ -3548,10 +3551,7 @@ a.lineage-node:focus-visible {
 }
 
 .record-main {
-  display: flex;
   flex: 999 1 calc(512rem / 13);
-  flex-direction: column;
-  gap: calc(14rem / 13);
   min-width: 0;
 }
 
@@ -3574,9 +3574,12 @@ a.lineage-node:focus-visible {
   margin-top: 0;
 }
 
-/* The columns' gaps set card spacing. */
+/* Its cards apart, as the rail's are, their margins collapsing with a notice's above them.
+   `:not(:first-child)`, not `* + *`: a universal sibling selector makes the browser restyle
+   far more of a long notebook on each change. */
+.record-main > :where(:not(:first-child)),
 .record-main > .card + .card {
-  margin-top: 0;
+  margin-top: calc(14rem / 13);
 }
 
 .record-section {
