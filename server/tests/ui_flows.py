@@ -82,6 +82,8 @@ def records(w: Watched, pages: dict[str, str]) -> None:
         ready=heading("Development retain 01234"),
         loaded="A record opened from the list",
     )
+    # Only a viewer tab or a saved view needs this viewer's module.
+    assert page.evaluate("customElements.get('iki-sequence-viewer') === undefined")
 
 
 def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
