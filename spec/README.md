@@ -1883,13 +1883,37 @@ on `iki/protein.ProteinStructure`).
 apiVersion: iki/v1
 kind: EntityTypeExtension
 adds_to: iki/protein.ProteinStructure
+field_namespace: plugin
 fields:
-  plddt_mean: { type: float, computed: true, indexed: true, min: 0, max: 100 }
+  e15_acme_prediction_plddt_mean: { type: float, computed: true, indexed: true, min: 0, max: 100 }
 ```
 
 Extension fields can't be `required` (existing entities, and the owning
 plugin, wouldn't have them), can't reuse a name the type already has, and
 `iki/core.Entity` can't be extended.
+
+When a lab plugin adds fields, use its extension prefix
+([ADR 0386](../docs/adr/0386-extension-fields-use-the-extending-plugins-prefix.md)).
+Replace the slash in the plugin's full name with an underscore, then put
+`e<length>_` in front and `_` after it. For `acme/prediction`, that gives
+`e15_acme_prediction_`. Set `field_namespace: plugin` to require the prefix
+on each active field in that extension. Iki-owned extensions may use their
+existing short names. Iki-owned base fields leave extension namespaces free.
+
+Existing v1 extensions without `field_namespace` can keep their unprefixed
+fields. Validation reports an `extension-field-prefix` notice and keeps
+the names in the API, stored data and history. You can prefix new fields
+while keeping the older names and leaving the option unset. To adopt the
+prefix for a field already in use, update references in manifests, rules,
+actions, components and clients. Finish queued actions and workflows that
+use the old field before switching names. Run `iki plugin makemigrations` with the
+target plugin and its declared dependencies supplied by `--with`, and
+confirm the rename interactively. Review that it renames the live and
+history fields and records the rename with `RecordRename`. Include any
+associated unit field or list table in the review. Rehearse the upgrade
+against a copy of the deployment and verify current values and retained
+revisions before rolling out the plugin and its consumers. An old field
+marked `removed: true` may keep its name for history even after opting in.
 
 An extension can also add [`referred_by`](#the-records-referring-to-it-referred_by)
 sets and guards to the type's states, beside or instead of fields (ADR 0320).
@@ -2410,9 +2434,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0010_user_time_zone`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0012_waiting_rows`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0008_personal_passkey`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0011_people_across_providers`, iki_amounts `0006_project_calendar`, iki_audit `0006_via_calculation`, iki_bundles `0014_moves`, iki_core `0011_backup_copy_health`, iki_entities `0057_imported_step_work`, iki_files `0017_collection_imports`, iki_graph `0004_used_edges`, iki_notifications `0004_comment_message`, iki_oauth `0005_delegations`, iki_org `0010_project_calendar`, iki_plugins `0009_versioned_baseline`, iki_reviews `0004_review_imports`, iki_runs `0070_versioned_run_specs`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -4609,7 +4633,7 @@ Its selection may be the whole project
 It's a `.tar.gz`:
 
 ```text
-people.ndjson      # each person a record names, matched by email where it's imported
+people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0382)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
 entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
@@ -4653,6 +4677,15 @@ collections.ndjson # a whole project's instrument collection rules: each with it
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
+
+A person's line says how the source knew them
+([ADR 0382](../docs/adr/0382-people-move-by-what-their-identity-provider-vouched-for.md)):
+the provider that verified their address (`email_verified_by`), whether a
+personal install's owner typed it (`email_typed`), and the IDs providers gave
+them (`identities`). The importing deployment matches them by an ID the same
+provider gave them, then by an address verified on both sides; anyone else by
+the email mapping its admin reviews, or as a placeholder. A line from before
+these fields counts as unverified.
 
 ## YAML
 
@@ -4698,6 +4731,8 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing` | Writers and their exports |
 | `file-too-large`, `invalid-json-schema`, `display-title` | Files, JSON fields and titles |
 | `extends-builtin`, `extension-of-own-type`, `duplicate-extension`, `extension-field-conflict`, `extension-field-required` | Extensions |
+| `extension-field-prefix` | An active extension field is outside its plugin's namespace. A notice for legacy lab extensions and an error when the extension opts in. Iki-owned extensions may use short names and must respect other plugins' prefixes. |
+| `reserved-extension-field-name` | A field declared outside an extension uses an extension namespace. A notice for lab plugins and an error in Iki-owned manifests. |
 | `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-plugin-version`, `dependency-unpinned` (warning) | Dependencies |
 | `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning) | Settings |
 | `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted` | Lockfiles |

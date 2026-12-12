@@ -235,7 +235,11 @@ from django.db import connection, transaction
 from iki_server.plugins import physical, sync
 from iki_spec import conditions
 
-plan = lambda: [step for step in sync.word_index_plan() if step.table.startswith("acme__dna_")]
+def plan():
+    return [
+        step for step in sync.word_index_plan(online=False)
+        if step.table.startswith("acme__dna_")
+    ]
 with transaction.atomic(), connection.cursor() as cursor:
     # The current generated migration creates the field, but leaves the index to sync.
     expected, = plan()
@@ -298,6 +302,146 @@ with transaction.atomic(), connection.cursor() as cursor:
     migrate(app, database)
     result = django(
         app, database, "-c", "import django; django.setup(); from psycopg import sql\n" + code
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_word_index_timeout_swap_and_rollback(database: str, tmp_path: Path) -> None:
+    result = django(
+        tmp_path,
+        database,
+        "-c",
+        """
+import os
+
+import django
+import psycopg
+from psycopg import sql
+
+django.setup()
+
+from django.db import connection, transaction
+from iki_server.plugins import physical
+from iki_spec import conditions
+
+index = physical.WordIndex("test__word_index", "instructions")
+with connection.cursor() as cursor:
+    cursor.execute("CREATE TABLE public.test__word_index (instructions text NOT NULL)")
+    cursor.execute("INSERT INTO public.test__word_index VALUES ('original protocol')")
+    first, = physical.plan([index])
+    assert first.concurrent and first.action == "create"
+prepared = physical.prepare([first])
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), prepared)
+original = physical.snapshot()
+
+def catalog():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT c.relname, c.oid, i.indisvalid FROM pg_class c "
+            "JOIN pg_index i ON i.indexrelid = c.oid WHERE i.indrelid = %s::regclass",
+            [index.table],
+        )
+        return {name: (oid, valid) for name, oid, valid in cursor}
+
+initial_oid, valid = catalog()[index.name]
+assert valid
+old_limit = conditions.WORDS_SEARCHED
+conditions.WORDS_SEARCHED -= 1
+replacement, = physical.plan([index])
+assert replacement.concurrent and replacement.action == "replace"
+
+# Hold an existing writer open. PostgreSQL inserts the side index in the catalog
+# before waiting for this transaction. The lower statement limit must be respected.
+with psycopg.connect(os.environ["IKI_DATABASE_URL"]) as writer, connection.cursor() as cursor:
+    writer.execute("INSERT INTO public.test__word_index VALUES ('in progress')")
+    cursor.execute("SET statement_timeout = '150ms'")
+    try:
+        physical.prepare([replacement])
+    except physical.PhysicalError as error:
+        assert "statement timeout" in str(error), error
+        assert "current word index is still in place" in str(error), error
+    else:
+        raise AssertionError("The concurrent build should have timed out waiting for a writer.")
+    cursor.execute("SHOW statement_timeout")
+    assert cursor.fetchone() == ("150ms",)
+    cursor.execute("RESET statement_timeout")
+    assert catalog()[index.name] == (initial_oid, True)
+    assert catalog()[index.side][1] is False
+    assert physical.snapshot() == original
+
+# Retry cleans up the interrupted build and offers the same plan and approval.
+assert physical.plan([index]) == [replacement]
+prepared = physical.prepare([replacement])
+assert physical.plan([index]) == [replacement]
+assert physical.snapshot() == original
+assert catalog()[index.side][1]
+
+with transaction.atomic(), connection.cursor() as cursor:
+    (changed,) = physical.apply(physical.plan([index], online=False), prepared)
+    assert changed.step == replacement, changed
+    assert catalog()[index.side] == (initial_oid, True)
+    cursor.execute(
+        "SELECT mode FROM pg_locks WHERE relation = %s::regclass "
+        "AND pid = pg_backend_pid() AND granted",
+        [index.table],
+    )
+    assert {mode for (mode,) in cursor} <= {"AccessShareLock"}
+    with psycopg.connect(os.environ["IKI_DATABASE_URL"], autocommit=True) as app:
+        app.execute("SET lock_timeout = '250ms'")
+        app.execute("SELECT * FROM public.test__word_index")
+        app.execute("INSERT INTO public.test__word_index VALUES ('from an old pod')")
+    # A failure of the guarded transaction rolls back the activation, even though
+    # the valid side index was prepared in a separate transaction.
+    transaction.set_rollback(True)
+assert catalog()[index.name] == (initial_oid, True)
+assert physical.snapshot() == original
+assert catalog()[index.side][1]
+
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), prepared)
+assert physical.plan([index]) == []
+assert catalog()[index.side] == (initial_oid, True)
+conditions.WORDS_SEARCHED = old_limit
+reverse = physical.prepare(physical.plan([index]))
+assert catalog()[index.side] == (initial_oid, True)
+with transaction.atomic():
+    physical.apply(physical.plan([index], online=False), reverse)
+assert catalog()[index.name] == (initial_oid, True)
+assert physical.snapshot() == original
+
+# An object sharing a generated name in the catalog remains out of Iki's ownership.
+with connection.cursor() as cursor:
+    cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier("public", index.side)))
+    cursor.execute(
+        sql.SQL("CREATE INDEX {} ON public.test__word_index (instructions)").format(
+            sql.Identifier(index.side)
+        )
+    )
+conditions.WORDS_SEARCHED -= 2
+(conflict,) = physical.plan([index])
+assert conflict.action == "conflict" and conflict.name == index.side
+before = catalog()
+try:
+    physical.prepare([conflict])
+except physical.PhysicalError as error:
+    assert "object Iki does not own" in str(error), error
+else:
+    raise AssertionError("An unrelated index at the reserved name was accepted.")
+assert catalog() == before
+
+# A logical migration can drop and reintroduce a field with the same name.
+# Its new column needs an index built in that transaction.
+with connection.cursor() as cursor:
+    cursor.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier("public", index.side)))
+prepared = physical.prepare(physical.plan([index]))
+with transaction.atomic(), connection.cursor() as cursor:
+    cursor.execute("ALTER TABLE public.test__word_index DROP COLUMN instructions")
+    cursor.execute("ALTER TABLE public.test__word_index ADD COLUMN instructions text")
+    (created,) = physical.apply(physical.plan([index], online=False), prepared)
+    assert created.step.action == "create" and created.step.lock == "blocks_writes"
+assert physical.plan([index]) == []
+""",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -2162,6 +2306,68 @@ def test_deploy_requires_matching_live_and_history_renames_in_both_directions(
     deployed(second, database)
     assert "needs matching RenameField operations" in refused(first, database)
     assert "title" in columns(database, "acme__lab_sample__history")
+
+
+def test_an_extension_adopts_its_field_prefix_without_losing_values(
+    lab: Path, database: str
+) -> None:
+    plugins = lab.parent
+    lims = plugins / "lims"
+    (lims / "types").mkdir(parents=True)
+    (lims / "plugin.yaml").write_text(
+        LAB.replace("acme/lab", "acme/lims") + "dependencies:\n  acme/lab: {}\n"
+    )
+    manifest = lims / "types" / "sample.yaml"
+    original = (
+        "apiVersion: iki/v1\nkind: EntityTypeExtension\nadds_to: acme/lab.Sample\n"
+        "fields:\n  external_id: { type: string }\n"
+    )
+    manifest.write_text(original)
+    made("lab", "--no-input", cwd=plugins)
+    made("lims", "--with", "lab", "--no-input", cwd=plugins)
+    first = build_to(plugins, "unprefixed", "lab", "lims")
+    deployed(first, database)
+    orm(
+        first,
+        database,
+        """
+        from iki_server.accounts.models import User
+        from iki_server.entities import services
+        from iki_server.org.models import ProjectMembership, ProjectRole
+        user = User.objects.create_user("a@example.com", "A")
+        ProjectMembership.objects.create(project=project, user=user, role=ProjectRole.ADMIN)
+        record = services.create(
+            user, "acme/lab.Sample", project, {"name": "S1", "external_id": "LIMS-1"}
+        ).entity
+        services.update(user, record, {"external_id": "LIMS-2"}, expected_revision=1)
+        result = None
+        """,
+    )
+
+    manifest.write_text(
+        original.replace("fields:", "field_namespace: plugin\nfields:").replace(
+            "external_id:", "e9_acme_lims_external_id:"
+        )
+    )
+    made("lims", "--with", "lab", "--name", "prefix", cwd=plugins, answers="y\n")
+    migration = (lims / "migrations" / "0002_prefix.py").read_text()
+    assert "part='acme/lims:acme/lab.Sample'" in migration
+    second = build_to(plugins, "prefixed", "lab", "lims")
+    deployed(second, database)
+    assert query(database, "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample") == [
+        ("LIMS-2",)
+    ]
+    assert query(
+        database,
+        "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample__history "
+        "ORDER BY revision",
+    ) == [("LIMS-1",), ("LIMS-2",)]
+
+    deployed(first, database)
+    assert query(database, "SELECT external_id FROM acme__lims__acme__lab_sample") == [("LIMS-2",)]
+    assert query(
+        database, "SELECT external_id FROM acme__lims__acme__lab_sample__history ORDER BY revision"
+    ) == [("LIMS-1",), ("LIMS-2",)]
 
 
 def applied(database: str, app: str) -> list[str]:

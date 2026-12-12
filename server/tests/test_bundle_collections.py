@@ -20,10 +20,9 @@ import pytest
 import requests
 from api_client import Api
 from django.db import transaction
-from django.test import override_settings
 from django.utils import timezone
 from org_world import World
-from test_bundle_imports import SOURCE, applied, run_tasks, upload, world
+from test_bundle_imports import SOURCE, applied, made_at, run_tasks, same_people, upload, world
 from test_workers import ROOMY, WorkerClient
 
 from iki_server.audit.models import AuditEvent
@@ -41,6 +40,13 @@ from iki_server.files.collection_models import (
 from iki_server.files.models import Upload
 
 pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 SHARE = r"\\lab-nas01\plate-reader\exports"
@@ -202,9 +208,9 @@ def exported(world: World, tmp_path: Path, make: Callable[[], Any]) -> Path:
     """The whole project's bundle of what ``make`` makes at Lab A, which is then undone."""
     path = tmp_path / f"project-{len(list(tmp_path.iterdir()))}.tar.gz"
     with (
-        override_settings(IKI_ENVIRONMENT=SOURCE),
         contextlib.suppress(_UndoError),
         transaction.atomic(),
+        made_at(SOURCE),
     ):
         make()
         export.write(

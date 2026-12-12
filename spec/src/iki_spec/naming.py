@@ -41,6 +41,7 @@ refuses two plugins that would share it (``acme_bio/assays`` and
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Collection
 
 __all__ = [
@@ -56,6 +57,7 @@ __all__ = [
     "entry_model",
     "entry_related_name",
     "entry_table",
+    "extension_field_prefix",
     "extension_model",
     "extension_related_name",
     "extension_table",
@@ -63,6 +65,7 @@ __all__ = [
     "history_table",
     "identifier",
     "index_name",
+    "is_extension_field_name",
     "is_reserved",
     "list_model",
     "list_table",
@@ -183,6 +186,30 @@ def identifier(plugin: str) -> str:
     """The plugin in a Django field or reverse name, which can't hold ``__``: ``iki_protein``."""
     namespace, name = split(plugin)
     return f"{namespace}_{name}"
+
+
+def extension_field_prefix(plugin: str) -> str:
+    """The prefix an extension owns, for example ``e8_acme_lab_`` for ``acme/lab``.
+
+    The length makes the end of the identifier unambiguous even if another plugin's
+    identifier starts with this one. A build already requires distinct identifiers.
+    """
+    owner = identifier(plugin)
+    return f"e{len(owner)}_{owner}_"
+
+
+_EXTENSION_FIELD = re.compile(r"^e([1-9][0-9]?)_")
+
+
+def is_extension_field_name(name: str) -> bool:
+    """Whether the field name claims a plugin's extension namespace."""
+    match = _EXTENSION_FIELD.match(name)
+    if match is None:
+        return False
+    start = match.end()
+    end = start + int(match[1])
+    owner = name[start:end]
+    return "_" in owner.strip("_") and name[end : end + 1] == "_" and end + 1 < len(name)
 
 
 def model_label(qualified: str) -> str:

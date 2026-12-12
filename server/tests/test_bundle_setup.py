@@ -20,11 +20,10 @@ from typing import Any
 import pytest
 from api_client import Api
 from django.db import transaction
-from django.test import override_settings
 from django.utils import timezone
 from org_world import World
 from test_bundle_history import plasmid
-from test_bundle_imports import SOURCE, applied, run_tasks, upload, world
+from test_bundle_imports import SOURCE, applied, made_at, run_tasks, same_people, upload, world
 from test_spreadsheet_imports import change, committed, previewed, seen, started
 from workbook_files import xlsx
 
@@ -53,6 +52,13 @@ from iki_server.spreadsheets.models import SavedMapping, SpreadsheetImport
 from iki_spec.model import Keeps
 
 pytestmark = [pytest.mark.django_db, pytest.mark.wasm]
+
+
+@pytest.fixture(autouse=True)
+def _same_people(world: World) -> None:
+    same_people(world)
+
+
 __all__ = ["world"]
 
 COMPUTE = "acme/protein.compute_properties"
@@ -97,9 +103,9 @@ def at_lab_a(world: World, tmp_path: Path, make: Callable[[], dict[str, Any]]) -
     path = tmp_path / f"project-{len(list(tmp_path.iterdir()))}.tar.gz"
     made: dict[str, Any] = {}
     with (
-        override_settings(IKI_ENVIRONMENT=SOURCE),
         contextlib.suppress(_UndoError),
         transaction.atomic(),
+        made_at(SOURCE),
     ):
         made.update(make())
         export.write(

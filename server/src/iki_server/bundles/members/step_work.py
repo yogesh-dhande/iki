@@ -446,6 +446,23 @@ def _drawn(context: members.Completing, ends: _Ends, line: dict[str, Any]) -> bo
     return not m or m["id"] in ends.movements or context.coming(m["entity"])
 
 
+def _joins(project: Project) -> set[uuid.UUID]:
+    """For a move (ADR 0380): the projects whose stock the project's entries drew from, and
+    those whose entries drew from its stock. A draw is both bundles', so the two are applied
+    together and it's written with both ends, never left waiting."""
+    drew = (
+        NotebookStepWork.objects.filter(entity__owner_project=project, movement__isnull=False)
+        .exclude(movement__entity__owner_project=project)
+        .values_list("movement__entity__owner_project_id", flat=True)
+    )
+    drawn = (
+        NotebookStepWork.objects.filter(movement__entity__owner_project=project)
+        .exclude(entity__owner_project=project)
+        .values_list("entity__owner_project_id", flat=True)
+    )
+    return {*drew, *drawn}
+
+
 members.register(
     members.Member(
         name=NAME,
@@ -455,5 +472,6 @@ members.register(
         apply=_apply,
         follow=_follow,
         complete=_complete,
+        joins=_joins,
     )
 )
