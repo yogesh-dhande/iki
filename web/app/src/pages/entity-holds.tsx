@@ -1,10 +1,14 @@
 /**
- * What a record's plugins' rules say of it (ADR 0127): the holds a save opened, kept with
- * a reason and waiting for review by a lab role, and the rules a deploy found it breaks.
- * A hold's reviewer says why it may stand, and that clears it; a breach clears at the next
- * save that keeps the rule. And the states it's in whose standing guards no longer hold
- * (ADR 0320), since a record referring to it changed: they clear once the guard holds again,
- * or it leaves the state.
+ * What a record's plugins' rules say of it (ADR 0127): the rule reviews a save opened, kept
+ * with a reason until someone with a lab role reviews them, and the rules a deploy found it
+ * breaks. A reviewer says why it may stand, and that closes the review; a breach clears at
+ * the next save that keeps the rule. And the states it's in whose standing guards are no
+ * longer met (ADR 0320), since a record referring to it changed: they clear once the guard
+ * is met again, or it leaves the state.
+ *
+ * A rule review isn't a hold (ADR 0321, ADR 0389): a record on hold can't be used, and its
+ * hold is lifted; a record that needs review can't be locked, and its review is recorded.
+ * The words people read keep the two apart.
  */
 
 import { unwrap, type Schemas, isStale } from "@ikisci/sdk";
@@ -21,7 +25,7 @@ import { Button, ConfirmDialog, RelativeTime, TextField, useMessages } from "../
 type Hold = Schemas["HoldOut"];
 type Lapse = Schemas["LapseOut"];
 
-/** The lab roles (ADR 0116) that review a hold, as their plugins label them: “QA”, not
+/** The lab roles (ADR 0116) that review a record for a rule, as their plugins label them: “QA”, not
  * `iki/lab_roles.qa`. A role no plugin declares now is named by its own short name. */
 function roles(names: string[], declared: readonly LabRole[]): string {
   const labels = names.map(
@@ -95,18 +99,18 @@ export function EntityHolds({ entity }: { entity: Entity }) {
       {lapses.length ? (
         <section className="alert alert-warning" aria-labelledby={`${id}-lapses`}>
           <h2 className="section-title" id={`${id}-lapses`}>
-            No longer holds since it was set
+            No longer met since it was set
           </h2>
           <p>
             Records referring to it changed since it was set to{" "}
             {lapses.length === 1 ? "its state" : "its states"}, so{" "}
             {lapses.length === 1
-              ? "a condition on it no longer holds"
-              : "conditions on them no longer hold"}
+              ? "a condition on it is no longer met"
+              : "conditions on them are no longer met"}
             . {lapses.length === 1 ? "This clears" : "These clear"} once{" "}
-            {lapses.length === 1 ? "it holds" : "they hold"} again, or it leaves the state.
+            {lapses.length === 1 ? "it’s" : "they’re"} met again, or it leaves the state.
           </p>
-          <ul className="rows" aria-label="Conditions that no longer hold">
+          <ul className="rows" aria-label="Conditions no longer met">
             {lapses.map((l) => (
               <li key={`${l.field}:${l.guard}`} className="row">
                 <div className="row-main">
@@ -124,15 +128,15 @@ export function EntityHolds({ entity }: { entity: Entity }) {
       {holds.length ? (
         <section className="alert alert-warning" aria-labelledby={`${id}-holds`}>
           <h2 className="section-title" id={`${id}-holds`}>
-            Held for review
+            Needs review
           </h2>
           <p>
             Saved though it breaks {holds.length === 1 ? "a rule" : "rules"} that{" "}
-            {holds.length === 1 ? "holds" : "hold"} it for review. Until{" "}
-            {holds.length === 1 ? "it’s" : "they’re"} reviewed, it can’t be set to a state that
-            locks it.
+            {holds.length === 1 ? "asks" : "ask"} for review. Until it’s reviewed for{" "}
+            {holds.length === 1 ? "this rule" : "each one"}, it can’t be set to a state that locks
+            it.
           </p>
-          <ul className="rows" aria-label="Holds">
+          <ul className="rows" aria-label="Rules to review">
             {holds.map((h) => (
               <li key={h.id} className="row">
                 <div className="row-main">
@@ -147,6 +151,7 @@ export function EntityHolds({ entity }: { entity: Entity }) {
                 <div className="row-actions">
                   <Button
                     disabled={!h.can_review}
+                    label={`Review ${h.label}`}
                     describedBy={h.can_review ? undefined : `${id}-${h.id}-why`}
                     onClick={() => {
                       setReviewing(h);
@@ -198,7 +203,7 @@ export function EntityHolds({ entity }: { entity: Entity }) {
   );
 }
 
-/** The hold on a record, by its ID, as the record was read. */
+/** A record's rule review, by its ID, as the record was read. */
 function holdIn(entity: Entity, id: string): Hold | undefined {
   return entity.holds?.find((h) => h.id === id);
 }
@@ -226,7 +231,7 @@ function ReviewDialog({
       }),
     ),
   );
-  // The record and the hold as they were read, which the reviewer reviews: if either
+  // The record and the review as they were read, which the reviewer reviews: if either
   // changes, the reason they gave is for what they saw, so they give it again.
   const rev = useRevisioned(entity, {
     error: review.error,
@@ -243,8 +248,8 @@ function ReviewDialog({
   return (
     <ConfirmDialog
       isOpen
-      title={`Review the hold on ${entity.hrid}`}
-      confirmLabel="Clear the hold"
+      title={`Review ${entity.hrid} for “${opened.label}”`}
+      confirmLabel="Record review"
       confirmVariant="primary"
       confirmDisabled={!hold}
       busy={review.isPending || rev.rereading}
@@ -252,8 +257,8 @@ function ReviewDialog({
         rev.changed
           ? changedProblem(
               hold
-                ? "Someone changed the record or its hold while this was open. Check what it says now, then give your reason again."
-                : "Someone changed the record while this was open, and it’s no longer held by this rule.",
+                ? "Someone changed the record or this review while this was open. Check what it says now, then give your reason again."
+                : "Someone changed the record while this was open, and it no longer needs review for this rule.",
             )
           : problem && !errors["reason"]
             ? problem
@@ -273,7 +278,7 @@ function ReviewDialog({
               onSuccess: (saved) => {
                 client.setQueryData(entityQuery(saved.hrid).queryKey, saved);
                 onClose();
-                say(`The hold on ${saved.hrid} (“${hold.label}”) is reviewed.`);
+                say(`${saved.hrid} is reviewed for “${hold.label}”.`);
               },
             },
           );
@@ -286,7 +291,8 @@ function ReviewDialog({
           <Observations hold={hold} />
           <p>
             As one of its {roles(hold.reviewed_by, declared)} reviewers, you say why it may stand as
-            it is. Your name and reason are kept in its history, and the hold is cleared.
+            it is. Your name and reason are kept in its history, and it no longer needs review for
+            this rule.
           </p>
         </>
       ) : null}

@@ -39,7 +39,7 @@ REPORT = {
                 {
                     "kind": "rule",
                     "subject": "sequence_ok",
-                    "message": "The proposed rule would hold these records for review.",
+                    "message": "These records would need review under the proposed rule.",
                     "blocking": True,
                     "sampled": True,
                     "count": 3,

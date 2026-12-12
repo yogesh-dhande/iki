@@ -8895,7 +8895,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -10462,7 +10462,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.",
+            "description": "Why to save it though it breaks rules that ask for review, such as a result outside its specification (ADR 0127): it's saved, and needs review. Without it, such a save is refused with `hold_reason_required`.",
             "title": "Hold Reason"
           },
           "project": {
@@ -10638,7 +10638,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -10817,7 +10817,7 @@
                 "type": "null"
               }
             ],
-            "description": "As for creating one: why to save values that break rules that hold.",
+            "description": "As for creating one: why to save values that break rules that ask for review.",
             "title": "Hold Reason"
           },
           "reason": {
@@ -10996,7 +10996,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -17250,7 +17250,7 @@
         "type": "object"
       },
       "HoldReasonRequiredProblem": {
-        "description": "`hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it.",
+        "description": "`hold_reason_required` (422): A rule asks for review: save again with a `hold_reason` to keep the values.",
         "properties": {
           "code": {
             "enum": [
@@ -22942,7 +22942,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -23966,6 +23966,72 @@
         "title": "NotebookAutosaveIn",
         "type": "object"
       },
+      "NotebookAutosaveOut": {
+        "properties": {
+          "block_count": {
+            "description": "Number of blocks in the saved draft.",
+            "minimum": 0,
+            "title": "Block Count",
+            "type": "integer"
+          },
+          "changes": {
+            "description": "Blocks whose saved content differs from the request, in document order.",
+            "items": {
+              "$ref": "#/components/schemas/NotebookSavedBlock"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "correction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookCorrectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
+          },
+          "edit": {
+            "description": "The draft version. Send it as edit on autosave and checkpoint.",
+            "title": "Edit",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "needs_signing_checkpoint": {
+            "description": "Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.",
+            "title": "Needs Signing Checkpoint",
+            "type": "boolean"
+          },
+          "pending": {
+            "description": "Whether autosaves are waiting for a checkpoint.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "The current entity revision. Its ETag is the write precondition.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "edit",
+          "pending",
+          "needs_signing_checkpoint",
+          "correction",
+          "block_count",
+          "changes"
+        ],
+        "title": "NotebookAutosaveOut",
+        "type": "object"
+      },
       "NotebookBlockChangeOut": {
         "properties": {
           "block_id": {
@@ -24680,8 +24746,8 @@
           "edit",
           "pending",
           "needs_signing_checkpoint",
-          "body",
-          "correction"
+          "correction",
+          "body"
         ],
         "title": "NotebookDraftOut",
         "type": "object"
@@ -25949,6 +26015,80 @@
         "title": "NotebookResultTable",
         "type": "object"
       },
+      "NotebookSavedBlock": {
+        "properties": {
+          "block": {
+            "discriminator": {
+              "mapping": {
+                "checklist": "#/components/schemas/ChecklistBlock",
+                "file": "#/components/schemas/FileBlock",
+                "image": "#/components/schemas/ImageBlock",
+                "mention": "#/components/schemas/MentionBlock",
+                "prompt": "#/components/schemas/PromptBlock",
+                "prose": "#/components/schemas/ProseBlock",
+                "record": "#/components/schemas/RecordBlock",
+                "section": "#/components/schemas/SectionBlock",
+                "step": "#/components/schemas/ProtocolStepBlock",
+                "table": "#/components/schemas/ResultTableBlock",
+                "working_table": "#/components/schemas/WorkingTableBlock",
+                "working_values": "#/components/schemas/WorkingValuesBlock"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProseBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ChecklistBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBlock"
+              },
+              {
+                "$ref": "#/components/schemas/FileBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProtocolStepBlock"
+              },
+              {
+                "$ref": "#/components/schemas/PromptBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ResultTableBlock"
+              },
+              {
+                "$ref": "#/components/schemas/MentionBlock"
+              },
+              {
+                "$ref": "#/components/schemas/RecordBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingTableBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingValuesBlock"
+              }
+            ],
+            "title": "Block"
+          },
+          "index": {
+            "description": "The zero-based position in the saved draft.",
+            "minimum": 0,
+            "title": "Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "block"
+        ],
+        "title": "NotebookSavedBlock",
+        "type": "object"
+      },
       "NotebookSavedEditOut": {
         "properties": {
           "agent": {
@@ -26535,7 +26675,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -36973,7 +37113,7 @@
             "type": "string"
           },
           "hold": {
-            "description": "The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it.",
+            "description": "The rule asks for review rather than refusing the save: saving with a `hold_reason` keeps it, and the record needs review.",
             "type": "boolean"
           },
           "kind": {
@@ -37664,7 +37804,7 @@
             "type": "boolean"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -44954,7 +45094,7 @@
             "type": "object"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -45151,7 +45291,7 @@
             "type": "boolean"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -45481,7 +45621,7 @@
                 "type": "null"
               }
             ],
-            "description": "It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`."
+            "description": "Earlier name for `review_required`."
           },
           "key_field": {
             "anyOf": [
@@ -45539,6 +45679,17 @@
             },
             "title": "Reads",
             "type": "array"
+          },
+          "review_required": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldRuleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A save that breaks this rule can stand with a `hold_reason`. The listed roles can review it before the record enters a locking state."
           },
           "unique": {
             "description": "No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.",
@@ -50904,7 +51055,7 @@
             "title": "Entity"
           },
           "held": {
-            "description": "Rules that hold it for review once saved (ADR 0127): saving needs `hold_reason`.",
+            "description": "Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`.",
             "items": {
               "type": "string"
             },
@@ -51010,7 +51161,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why to save rows that break rules holding records for review (ADR 0127).",
+            "description": "Why to save rows that break rules that ask for review (ADR 0127).",
             "title": "Hold Reason"
           },
           "locale": {
@@ -53333,7 +53484,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then held for review by a plugin's rule).",
+            "description": "Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then needing review for a plugin's rule).",
             "title": "Counts",
             "type": "object"
           },
@@ -54570,6 +54721,18 @@
       "StateOut": {
         "description": "One of a state field's states (ADR 0125).",
         "properties": {
+          "blocks_amount": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This state prevents draws, transfers and splits from the record's amount.",
+            "title": "Blocks Amount"
+          },
           "description": {
             "anyOf": [
               {
@@ -54591,7 +54754,7 @@
           },
           "holds_amount": {
             "default": false,
-            "description": "A record in it is held (ADR 0139): none of its amount can be drawn, transferred or split off until its state field is set to a state that doesn't.",
+            "description": "Earlier name for `blocks_amount`.",
             "title": "Holds Amount",
             "type": "boolean"
           },
@@ -71854,7 +72017,7 @@
     },
     "/api/v1/entities/search": {
       "post": {
-        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds\nfor review now, and records that break a rule they were saved before (one its plugin\nadded or changed since, or one a bundle brought). They take a rule's name with ``eq``,\n``ne`` and ``in``, as ``{\"field\": \"held\", \"op\": \"eq\", \"value\": \"mass_within_tolerance\"}``,\nand ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``\nsay which, and why.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
+        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``review_required`` finds records with an open rule review. ``breaks`` finds records\nthat break a rule added or changed since the save, including rules a bundle brought.\nBoth take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.\nEach result's ``holds`` and ``breaches`` say which, and why. The earlier filter\nspelling ``held`` remains available, including on a type with a field named\n``review_required``.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
         "operationId": "iki_server_api_entities_search_entities",
         "parameters": [],
         "requestBody": {
@@ -76028,7 +76191,7 @@
     },
     "/api/v1/entities/{ref}/holds/{hold_id}/review": {
       "post": {
-        "description": "Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the\nrecord's `ETag` as `If-Match` and the hold's `review_version` from the same read. If the\nrecord, hold or deployed rule changed, it answers 412 and you need to read it again.\nIt takes a person with one of the rule's lab roles in the record's project, other than\nwhoever saved what held it: `holds[].can_review` says whether you may.",
+        "description": "Records the review of a record that broke a rule asking for review (ADR 0127), with\nwhy it may stand. Send the record's `ETag` as `If-Match` and the review's\n`review_version` from the same read. If the record, its review or the deployed rule\nchanged, it answers 412 and you need to read it again. It takes a person with one of the\nrule's lab roles in the record's project, other than whoever saved the values that broke\nit: `holds[].can_review` says whether you may.",
         "operationId": "iki_server_api_entities_review_hold",
         "parameters": [
           {
@@ -76240,7 +76403,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Review a hold",
+        "summary": "Review a record that broke a rule",
         "tags": [
           "entities"
         ]
@@ -93499,7 +93662,7 @@
         ]
       },
       "put": {
-        "description": "Append the edit with its actor and changed block IDs. The entity's numbered\nrevision stays fixed until checkpoint. If the draft changed, 409 includes its current\nedit number. If the entity revision changed, this answers 412 with its current ETag.",
+        "description": "Append the edit with its actor and changed block IDs. The entity's numbered\nrevision stays fixed until checkpoint. If the draft changed, 409 includes its current\nedit number. If the entity revision changed, this answers 412 with its current ETag.\n\nWith changes_only, take the first block_count blocks of the request and use changes\nto replace or append blocks by index. This gives the saved body without echoing it.",
         "operationId": "iki_server_api_notebooks_save_notebook_draft",
         "parameters": [
           {
@@ -93528,6 +93691,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "in": "query",
+            "name": "changes_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Changes Only",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -93545,7 +93718,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotebookDraftOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotebookDraftOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotebookAutosaveOut"
+                    }
+                  ],
+                  "title": "Response"
                 }
               }
             },

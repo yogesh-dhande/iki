@@ -212,7 +212,7 @@ def row_findings(
                     unknown.append(row)
         if broken:
             message = (
-                "The proposed rule would hold these records for review."
+                "These records would need review under the proposed rule."
                 if rule.hold
                 else "These records fail the proposed rule."
             )

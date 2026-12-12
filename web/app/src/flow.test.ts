@@ -224,6 +224,10 @@ describe("a flow as a diagram has it", () => {
     expect(whatItMeans(node("submitted"), model)).toBe(
       "It locks the record: its values can’t change.",
     );
+    // A state that blocks the amount says so, apart from a hold on the record.
+    expect(whatItMeans({ ...node("submitted"), locks: false, holds: true }, model)).toBe(
+      "It blocks its amount: none of it can be drawn, transferred or split off.",
+    );
     expect(node("released").checks.map((c) => c.message)).toContain(
       "It must be signed by someone other than whoever created the record, whoever changed it " +
         "since it was Recorded and whoever signed it Submitted and Independently reviewed.",

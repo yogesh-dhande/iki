@@ -660,10 +660,10 @@ class _Compiler:
             self.fail(
                 at,
                 f"{what} have no rules that "
-                + ("hold them for review." if holding else "they can break once saved."),
+                + ("ask for review." if holding else "they can break once saved."),
             )
         else:
-            kind = "that holds them for review" if holding else "they can break once saved"
+            kind = "that asks for review" if holding else "they can break once saved"
             self.fail(at, f"isn't a rule {kind}: {what} have {_either(tuple(known))}.")
         return None
 
@@ -981,11 +981,9 @@ def column(form: Shape | None, name: str) -> Column | None:
     """The column a search names, on a type (with its parents and extensions), or None."""
     if name in _BUILT_IN:
         return _BUILT_IN[name]
-    if form is None:
-        return None
-    f = form.fields().get(name)
-    if f is None:
-        return None
+    if form is None or (f := form.fields().get(name)) is None:
+        # A type may already have a field with this name. Its existing meaning takes precedence.
+        return _BUILT_IN["held"] if name == conditions.REVIEW_REQUIRED else None
     part = form.part_of(name)
     entry = None
     if part.entry:

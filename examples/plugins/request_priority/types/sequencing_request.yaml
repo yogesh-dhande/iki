@@ -16,7 +16,7 @@ service:
 fields:
   project_rank:
     type: int
-    computed: true
+    set_by_runs: true
     label: Project rank
     description: >-
       The asking project's rank in the core's agreed ranking when it was last

@@ -74,7 +74,7 @@ def test_a_type_lists_its_rules_and_what_forms_check_them_against(world: World) 
         ["purity"],
         ["purity"],
     )
-    assert purity["hold"] == {"reviewed_by": ["acme/protein.qa"]}
+    assert purity["review_required"] == purity["hold"] == {"reviewed_by": ["acme/protein.qa"]}
     assert rules["one_per_well"]["unique"] == ["plate", "well"]
     assert rules["one_per_well"]["while"] == {"field": "stored", "states": ["true"]}
     assert rules["one_at_a_time"]["no_overlap"] == {
@@ -291,6 +291,7 @@ def test_breaking_a_rule_that_holds_asks_why_then_saves_and_holds_it(world: Worl
     assert event.data["rule"] == "purity_in_specification"
     told = Notification.objects.filter(kind="rules.held")
     assert {n.recipient.email for n in told} == {"admin@example.com", "viewer@example.com"}
+    assert {n.title for n in told} == {f"{saved['hrid']} needs review: Purity in specification"}
 
 
 def test_a_rule_that_holds_reads_what_a_reference_refers_to(world: World) -> None:
@@ -352,7 +353,9 @@ def test_a_held_record_stays_held_until_its_reviewed(world: World) -> None:
     assert (hold["revision"], hold["last_revision"]) == (1, 2)
     # Whoever saved it doesn't review it, nor does a token.
     mine = list(api_as(world, "editor").get(f"/entities/{saved['id']}").json()["holds"])
-    assert mine[0]["why_not"] == "Someone else reviews it: you saved what held it."
+    assert (
+        mine[0]["why_not"] == "Someone else reviews it: you saved the values that broke this rule."
+    )
     review = f"/entities/{saved['id']}/holds/{hold['id']}/review"
     payload = {"reason": "Retest within specification.", "review_version": hold["review_version"]}
     headers = {"If-Match": f'"{body["revision"]}"'}
@@ -577,8 +580,8 @@ def test_a_held_record_cant_be_set_to_a_state_that_locks_it(world: World) -> Non
     body = api_as(world, "admin").get(f"/entities/{saved['id']}").json()
     why = {s["name"]: s["why_not"] for s in body["can"]["states"]["status"]}
     assert why["approved"] == (
-        f"{saved['hrid']} is held for review (“Purity in specification”): it can't be set to a "
-        "state that locks it until its holds are reviewed."
+        f"{saved['hrid']} needs review (“Purity in specification”): it can't be set to a state "
+        "that locks it until it's reviewed."
     )
     api = api_as(world, "admin")
     answer = api.post(
@@ -1301,6 +1304,10 @@ def test_a_search_finds_what_rules_hold_and_break_and_says_which(world: World) -
     records = caught(world)
     held = {"field": "held", "op": "is_set", "value": True}
     assert found(world, held) == ["Held"]
+    assert found(world, {**held, "field": "review_required"}) == ["Held"]
+    assert found(
+        world, {"field": "review_required", "op": "eq", "value": "purity_in_specification"}
+    ) == ["Held"]
     assert found(world, {"field": "held", "op": "eq", "value": "purity_in_specification"}) == [
         "Held"
     ]
@@ -1357,7 +1364,7 @@ def test_a_search_by_rule_names_one_of_its_types(world: World) -> None:
     assert refused({"field": "held", "op": "eq", "value": "expires_after_made"}) == [
         (
             "#/where/value",
-            "isn't a rule that holds them for review: Batches have `purity_in_specification` "
+            "isn't a rule that asks for review: Batches have `purity_in_specification` "
             "or `biosafety_reviewed`.",
         )
     ]
@@ -1390,7 +1397,7 @@ def test_a_search_by_rule_names_one_of_its_types(world: World) -> None:
         },
     )
     body = problem(protein_search, 422, "validation_failed")
-    assert body["errors"][0]["detail"] == "Proteins have no rules that hold them for review."
+    assert body["errors"][0]["detail"] == "Proteins have no rules that ask for review."
 
 
 def test_a_search_finds_only_what_you_can_read_held(world: World) -> None:

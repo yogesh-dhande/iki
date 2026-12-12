@@ -4,7 +4,7 @@ kind: Plugin
 name: acme/hosted_models
 version: 0.2.3
 iki: ">=0.1"
-title: Hosted model adapter
+label: Hosted model adapter
 description: >-
   Predicts protein structures with a model behind an outside API: each run
   sends a protein's sequence to the API, waits for its job without holding a

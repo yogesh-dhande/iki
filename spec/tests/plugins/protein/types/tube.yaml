@@ -10,7 +10,7 @@ hrid: { prefix: TUB }
 amount: { unit: uL, label: Volume, follows: [sample, lot] }
 storage:
   barcode: barcode
-  label: "{{ barcode }}"
+  label_template: "[[ barcode ]]"
   confirm: [draw]
 fields:
   barcode: { type: string, unique: true, indexed: true, max_length: 64 }
