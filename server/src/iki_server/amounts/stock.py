@@ -208,7 +208,7 @@ def _balances(cfg: StockCatalogue, records: list[Entity], evaluation: Evaluation
         reason = (
             "The lot is on hold."
             if hold == "on_hold"
-            else f"Stock is held by its {hold} state."
+            else f"Its {_state_label(lot, hold)} blocks drawing from it."
             if hold
             else None
         )
@@ -375,3 +375,11 @@ def order_details(project: Project, records: list[Entity]) -> list[OpenOrder]:
             )
         )
     return result
+
+
+def _state_label(entity: Entity, name: str) -> str:
+    """The state field blocking ``entity``'s amount, as people read it: its disposition."""
+    from iki_server.entities import states
+
+    field = states.state_fields_of(entity).get(name)
+    return field.label.lower() if field is not None else name

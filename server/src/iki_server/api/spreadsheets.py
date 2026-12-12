@@ -283,7 +283,7 @@ class SpreadsheetPreviewOut(Schema):
         description="Rows by what importing does: create, register (a new registry entry), "
         "add (a new record of an entry registered already), reuse (the project's record of "
         "it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held "
-        "(written, then held for review by a plugin's rule)."
+        "(written, then needing review for a plugin's rule)."
     )
 
 

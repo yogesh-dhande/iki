@@ -1899,7 +1899,7 @@ class CreatedOut(TypedDict):
     files: dict[str, FileRef]
     #: Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`.
     hold: NotRequired[OnHoldOut | None]
-    #: The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+    #: The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
     holds: NotRequired[list[HoldOut]]
     hrid: str
     id: str
@@ -2233,7 +2233,7 @@ class EntityIn(TypedDict):
     amount: NotRequired[AmountIn | None]
     #: A folder of the project to file it in, as it's made (ADR 0337). Filing changes nothing in the record.
     folder: NotRequired[str | None]
-    #: Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.
+    #: Why to save it though it breaks rules that ask for review, such as a result outside its specification (ADR 0127): it's saved, and needs review. Without it, such a save is refused with `hold_reason_required`.
     hold_reason: NotRequired[str | None]
     #: The project it belongs to. It needs you as an Editor.
     project: str
@@ -2269,7 +2269,7 @@ class EntityOut(TypedDict):
     files: dict[str, FileRef]
     #: Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`.
     hold: NotRequired[OnHoldOut | None]
-    #: The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+    #: The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
     holds: NotRequired[list[HoldOut]]
     hrid: str
     id: str
@@ -2308,7 +2308,7 @@ class EntityOut(TypedDict):
 class EntityPatch(TypedDict):
     #: Archived entities can't change: restore one to change it.
     archived: NotRequired[bool | None]
-    #: As for creating one: why to save values that break rules that hold.
+    #: As for creating one: why to save values that break rules that ask for review.
     hold_reason: NotRequired[str | None]
     #: Why the values changed. Required for an edit that returns a state field to its declared `on_edit` destination or clears a true Boolean with `reason_on_clear`.
     reason: NotRequired[str]
@@ -2344,7 +2344,7 @@ class EntitySearchOut(TypedDict):
     files: dict[str, FileRef]
     #: Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`.
     hold: NotRequired[OnHoldOut | None]
-    #: The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+    #: The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
     holds: NotRequired[list[HoldOut]]
     hrid: str
     id: str
@@ -3697,7 +3697,7 @@ with a reason.
 
 
 class HoldReasonRequiredProblem(TypedDict):
-    """`hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it."""
+    """`hold_reason_required` (422): A rule asks for review: save again with a `hold_reason` to keep the values."""
     code: Literal['hold_reason_required']
     #: What went wrong, for people.
     detail: str
@@ -4840,7 +4840,7 @@ class MovedOut(TypedDict):
     files: dict[str, FileRef]
     #: Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`.
     hold: NotRequired[OnHoldOut | None]
-    #: The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+    #: The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
     holds: NotRequired[list[HoldOut]]
     hrid: str
     id: str
@@ -5518,7 +5518,7 @@ class NotebookStartOut(TypedDict):
     files: dict[str, FileRef]
     #: Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`.
     hold: NotRequired[OnHoldOut | None]
-    #: The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+    #: The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
     holds: NotRequired[list[HoldOut]]
     hrid: str
     id: str
@@ -7559,7 +7559,7 @@ class ProblemError(TypedDict):
     date_rule: NotRequired[DateRuleOut]
     #: What's wrong there, for people.
     detail: str
-    #: The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it.
+    #: The rule asks for review rather than refusing the save: saving with a `hold_reason` keeps it, and the record needs review.
     hold: NotRequired[bool]
     #: For a sheet's `sheet_problems`: what kind of problem it is.
     kind: NotRequired[str]
@@ -7733,7 +7733,7 @@ class ProjectChangeOut(TypedDict):
     entity: ChangedOut
     #: It's a revision of the record's registry entry (ADR 0115), not of the record. Who made it, how and when are told only to the project it was made through, and for a registrar's change, to every holder: for others they're empty.
     entry: NotRequired[bool]
-    #: The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+    #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
@@ -9183,7 +9183,7 @@ class RevisionDetailOut(TypedDict):
     entry: NotRequired[bool]
     #: The files its values and changes refer to that you can read, by ID.
     files: dict[str, FileRef]
-    #: The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+    #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
@@ -9222,7 +9222,7 @@ class RevisionOut(TypedDict):
     date_rules: NotRequired[list[DateRuleOut]]
     #: It's a revision of the record's registry entry (ADR 0115), not of the record. Who made it, how and when are told only to the project it was made through, and for a registrar's change, to every holder: for others they're empty.
     entry: NotRequired[bool]
-    #: The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+    #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
@@ -10415,7 +10415,7 @@ class SheetEditRowOut(TypedDict):
     amount_shown: NotRequired[str | None]
     #: The record it changes; none for a new one.
     entity: str | None
-    #: Rules that hold it for review once saved (ADR 0127): saving needs `hold_reason`.
+    #: Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`.
     held: list[str]
     hrid: str | None
     key: str
@@ -10432,7 +10432,7 @@ class SheetEditRowOut(TypedDict):
 
 
 class SheetEditSaveIn(TypedDict):
-    #: Why to save rows that break rules holding records for review (ADR 0127).
+    #: Why to save rows that break rules that ask for review (ADR 0127).
     hold_reason: NotRequired[str | None]
     #: How the cells were read, for the audit trail.
     locale: NotRequired[SheetEditLocaleIn | None]
@@ -10942,7 +10942,7 @@ class SpreadsheetImportOut(TypedDict):
 
 
 class SpreadsheetPreviewOut(TypedDict):
-    #: Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then held for review by a plugin's rule).
+    #: Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then needing review for a plugin's rule).
     counts: dict[str, int]
     message: str
     phase: str

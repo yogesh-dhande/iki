@@ -598,8 +598,8 @@ def test_a_state_that_holds_it_stops_it_being_taken(world: World) -> None:
     assert shown["amount"]["held_by"] == "custody"
     held = api.post(f"/entities/{made['hrid']}/amount/draw", {"amount": {"value": 1, "unit": "uL"}})
     assert errors(held) == {
-        "#/amount": f"{made['hrid']} is held by its custody: none of it can be taken until that "
-        "changes."
+        "#/amount": f"{made['hrid']}'s custody is Quarantined, which blocks its amount: none of "
+        "it can be taken until that changes."
     }
     sampling = api.post(
         f"/entities/{made['hrid']}/amount/draw",

@@ -660,10 +660,10 @@ class _Compiler:
             self.fail(
                 at,
                 f"{what} have no rules that "
-                + ("hold them for review." if holding else "they can break once saved."),
+                + ("ask for review." if holding else "they can break once saved."),
             )
         else:
-            kind = "that holds them for review" if holding else "they can break once saved"
+            kind = "that asks for review" if holding else "they can break once saved"
             self.fail(at, f"isn't a rule {kind}: {what} have {_either(tuple(known))}.")
         return None
 

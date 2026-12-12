@@ -365,10 +365,10 @@ function HoldReason({
     <div className="alert alert-warning" role="note" ref={box}>
       <p>
         {labels.length
-          ? `It breaks ${labels.join(" and ")}, which ${labels.length === 1 ? "holds" : "hold"} it for review.`
-          : "It breaks rules that hold it for review."}{" "}
-        It’s saved as it is, with your reason, and held until someone with the rule’s lab role,
-        other than you, reviews it. While it’s held, it can’t be set to a state that locks it.
+          ? `It breaks ${labels.join(" and ")}, so it needs review.`
+          : "It breaks rules that ask for review."}{" "}
+        It’s saved as it is, with your reason. Someone with the rule’s lab role, other than you,
+        then reviews it. Until then, it can’t be set to a state that locks it.
       </p>
       <TextField
         label="Why save it anyway"
@@ -377,7 +377,7 @@ function HoldReason({
         error={error}
         maxLength={2000}
         multiline
-        help="Such as what was measured, and how. It’s kept with the hold, and its reviewer reads it."
+        help="Such as what was measured, and how. It’s kept in the record’s history, and its reviewer reads it."
       />
     </div>
   );

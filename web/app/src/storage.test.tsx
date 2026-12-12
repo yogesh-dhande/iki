@@ -937,7 +937,7 @@ describe("what's in each thing", () => {
     expect(first).toHaveTextContent("PLOT-000003ADH1-P3400 μL0.4 mL");
     // A lot the reader can't read is named as such, and nothing of it is shown.
     expect(row("TUBE-000012")).toHaveTextContent(
-      "A record you can’t read250 μL0.25 mLHeld by its disposition",
+      "A record you can’t read250 μL0.25 mLBlocked by its disposition",
     );
     expect(row("TUBE-000023")).toHaveTextContent("0 μL0 mLOn hold");
     expect(row("TUBE-000024")).toHaveTextContent("None recorded");
@@ -955,7 +955,7 @@ describe("what's in each thing", () => {
     );
     expect(
       within(grid).getByRole("gridcell", {
-        name: "A2, TUBE-000012 Lysate 12, holds a record you can’t read, 250 μL left, held",
+        name: "A2, TUBE-000012 Lysate 12, holds a record you can’t read, 250 μL left, blocked",
       }),
     ).toBeInTheDocument();
     expect(

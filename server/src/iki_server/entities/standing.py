@@ -69,9 +69,9 @@ log = structlog.get_logger(__name__)
 LAPSED = kinds.register(
     kinds.Kind(
         "records.guard_lapsed",
-        "A record's state no longer holds",
+        "A condition on a record's state is no longer met",
         "A record you may set to its state is in it, and a record referring to it was "
-        "made or revised since, so a condition on that state no longer holds: such as "
+        "made or revised since, so a condition on that state is no longer met: such as "
         "an investigation opened on a released lot (ADR 0320).",
         group="Work",
     )
@@ -511,8 +511,8 @@ def _tell(
     notifications.notify(
         people,
         LAPSED,
-        title=f"{record.hrid} is {target.label}, but a condition on it no longer holds",
-        body=f"This no longer holds: {condition} Its page says what changed and what to do.",
+        title=f"{record.hrid} is {target.label}, but a condition on it is no longer met",
+        body=f"This is no longer met: {condition} Its page says what changed and what to do.",
         path=f"/entities/{record.pk}",
         project=record.owner_project,
         about=[record],

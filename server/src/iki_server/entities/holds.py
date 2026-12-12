@@ -1,4 +1,7 @@
-"""Records held by a rule a save broke, until someone reviews them (ADR 0127).
+"""Records that need review because a save broke a rule, until someone reviews them
+(ADR 0127). People read this as a rule review: the code and stored names say ``hold``
+(``RuleHold``, ``entity.held``, ``rules.held``), which stay as they are. It isn't a
+record's hold (ADR 0321), which is lifted rather than reviewed (ADR 0389).
 
 A rule with ``hold`` is a specification, such as a result's limits: a result outside
 them is recorded, never refused (an out-of-specification result is data, and refusing it
@@ -68,8 +71,8 @@ class ReviewChanged(Exception):  # noqa: N818 - the review's content changed
 HELD = kinds.register(
     kinds.Kind(
         "rules.held",
-        "A record is held for review",
-        "A save breaks a rule that holds records, such as a result outside its "
+        "A record needs review",
+        "A save breaks a rule that asks for review, such as a result outside its "
         "specification, and you have a lab role that reviews it (ADR 0127).",
         group="Work",
     )
@@ -211,7 +214,7 @@ def _tell(entity: Entity, made: RuleHold, user: User | None) -> None:
     notifications.notify(
         list(who),
         HELD,
-        title=f"{entity.hrid} is held for review: {made.label}",
+        title=f"{entity.hrid} needs review: {made.label}",
         body=made.message,
         path=f"/entities/{entity.pk}",
         project=project,
@@ -241,18 +244,18 @@ def why_not_review(
         return "It's been reviewed already.", False
     project = entity.owner_project
     if project is None:
-        return "It's a registry entry: its projects' records are held, not it.", False
+        return "It's a registry entry: its projects' records are reviewed, not it.", False
     if not permissions.can(user, permissions.Action.PROJECT_SET_STATE, project):
         return f"It needs a role in {project.name}.", True
     # A token can't, whatever its scopes: an agent doesn't sign off its own work, nor
     # anyone's (as runs' approvals, ADR 0013).
     if permissions.token_limits(user) is not None or getattr(user, "is_service_account", False):
-        return "A person reviews holds, in Iki, not an agent or a service account.", True
+        return "A person reviews it, in Iki, not an agent or a service account.", True
     if not permissions.lab_roles(user, project) & set(made.roles):
         roles = " or ".join(lab_roles.label(r) for r in made.roles)
         return f"It needs someone with the {roles} role in {project.name}.", True
     if made.held_by_id is not None and made.held_by_id == user.pk:
-        return "Someone else reviews it: you saved what held it.", True
+        return "Someone else reviews it: you saved the values that broke this rule.", True
     if any(o.held_by_id == user.pk for o in occurrences):
         return "Someone else reviews it: you saved a reading that broke this rule.", True
     return None
@@ -313,7 +316,7 @@ def review(
     and :class:`Invalid` without a reason."""
     reason = reason.strip()
     if not reason:
-        raise Invalid({"reason": ["Reviewing a hold needs a reason: say why it may stand."]})
+        raise Invalid({"reason": ["A review needs a reason: say why it may stand."]})
     if len(reason) > MAX_REASON:
         raise Invalid({"reason": [f"Say why in {MAX_REASON} characters or fewer."]})
     with transaction.atomic():
@@ -395,8 +398,8 @@ def blocks_locking(entity: Entity, held: Sequence[RuleHold]) -> str | None:
         return None
     named = ", ".join(f"“{label}”" for label in labels)
     return (
-        f"{entity.hrid} is held for review ({named}): it can't be set to a state that locks "
-        "it until its holds are reviewed."
+        f"{entity.hrid} needs review ({named}): it can't be set to a state that locks it "
+        "until it's reviewed."
     )
 
 
@@ -454,8 +457,8 @@ def hold_imported(run: Any) -> int:  # noqa: ANN401 - an ActionRun
         notifications.notify(
             list(reviewers(run.project, roles)),
             HELD,
-            title=f"{run.hrid} held {count:,} records for review",
-            body="Their results break rules that hold records, such as specifications.",
+            title=f"{run.hrid} saved {count:,} records that need review",
+            body="Their results break rules that ask for review, such as specifications.",
             path=f"/runs/{run.hrid}/",
             project=run.project,
             actor=run.requested_by,

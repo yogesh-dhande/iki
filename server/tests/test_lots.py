@@ -1862,8 +1862,8 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
     assert mass["unheld"] == ["measured_mass"]
     assert mass["edited"] == ["mass_within_tolerance"]
     assert mass["held_release"] == (
-        f"{mass['held_hrid']} is held for review (“Its mass is its oligonucleotide's”): "
-        "it can't be set to a state that locks it until its holds are reviewed."
+        f"{mass['held_hrid']} needs review (“Its mass is its oligonucleotide's”): "
+        "it can't be set to a state that locks it until it's reviewed."
     )
     assert mass["edge"] == []
     assert mass["past"] == ["measured_mass"]

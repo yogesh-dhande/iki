@@ -206,7 +206,7 @@ export function whatItMeans(node: FlowNode, model: FlowModel): string {
   const parts = [
     node.initial ? "New records start here." : "",
     node.locks ? "It locks the record: its values can’t change." : "",
-    node.holds ? "None of its amount can be used." : "",
+    node.holds ? "It blocks its amount: none of it can be drawn, transferred or split off." : "",
     node.onEdit ? `Correcting a value returns it to ${label(node.onEdit)}, with a reason.` : "",
   ];
   return parts.filter(Boolean).join(" ");

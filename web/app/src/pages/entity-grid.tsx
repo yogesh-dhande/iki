@@ -448,8 +448,8 @@ function statusText(entity: Entity, types: EntityType[]): string {
   return [said, entity.locked ? "Locked" : ""].filter(Boolean).join(" ");
 }
 
-/** Why a record is in a search of what rules caught (ADR 0127): the rules holding it for
- * review, and those it breaks, each with what it was told. */
+/** Why a record is in a search of what rules caught (ADR 0127): the rules it needs review
+ * for, and those it breaks, each with what it was told. */
 const CAUGHT: Column = {
   key: "caught",
   label: "Rules",
@@ -458,7 +458,7 @@ const CAUGHT: Column = {
     const holds = e.holds ?? [];
     const breaches = e.breaches ?? [];
     const why = [
-      ...holds.map((h) => `Held for review: ${h.label}`),
+      ...holds.map((h) => `Needs review: ${h.label}`),
       ...breaches.map((b) => `Breaks: ${b.label}`),
     ].join("; ");
     const told = holds[0]?.message ?? breaches[0]?.message;
@@ -923,7 +923,7 @@ export function EntityGrid({
             type?.fields.some((f) => f.assignment)
               ? `Search by ID, name, or assigned:me`
               : type?.rules?.some((r) => r.hold)
-                ? `Search by ID, name, or is:held`
+                ? `Search by ID, name, or needs:review`
                 : type
                   ? `Search ${inSentence(type.label_plural)} by ID or name`
                   : across

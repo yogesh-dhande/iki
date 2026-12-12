@@ -8895,7 +8895,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -10462,7 +10462,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.",
+            "description": "Why to save it though it breaks rules that ask for review, such as a result outside its specification (ADR 0127): it's saved, and needs review. Without it, such a save is refused with `hold_reason_required`.",
             "title": "Hold Reason"
           },
           "project": {
@@ -10638,7 +10638,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -10817,7 +10817,7 @@
                 "type": "null"
               }
             ],
-            "description": "As for creating one: why to save values that break rules that hold.",
+            "description": "As for creating one: why to save values that break rules that ask for review.",
             "title": "Hold Reason"
           },
           "reason": {
@@ -10996,7 +10996,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -17250,7 +17250,7 @@
         "type": "object"
       },
       "HoldReasonRequiredProblem": {
-        "description": "`hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it.",
+        "description": "`hold_reason_required` (422): A rule asks for review: save again with a `hold_reason` to keep the values.",
         "properties": {
           "code": {
             "enum": [
@@ -22215,7 +22215,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -25784,7 +25784,7 @@
             "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
-            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "description": "The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.",
             "items": {
               "$ref": "#/components/schemas/HoldOut"
             },
@@ -35951,7 +35951,7 @@
             "type": "string"
           },
           "hold": {
-            "description": "The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it.",
+            "description": "The rule asks for review rather than refusing the save: saving with a `hold_reason` keeps it, and the record needs review.",
             "type": "boolean"
           },
           "kind": {
@@ -36642,7 +36642,7 @@
             "type": "boolean"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -43932,7 +43932,7 @@
             "type": "object"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -44129,7 +44129,7 @@
             "type": "boolean"
           },
           "holds": {
-            "description": "The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.",
+            "description": "The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.",
             "items": {
               "$ref": "#/components/schemas/HeldOut"
             },
@@ -49893,7 +49893,7 @@
             "title": "Entity"
           },
           "held": {
-            "description": "Rules that hold it for review once saved (ADR 0127): saving needs `hold_reason`.",
+            "description": "Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`.",
             "items": {
               "type": "string"
             },
@@ -49999,7 +49999,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why to save rows that break rules holding records for review (ADR 0127).",
+            "description": "Why to save rows that break rules that ask for review (ADR 0127).",
             "title": "Hold Reason"
           },
           "locale": {
@@ -52277,7 +52277,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then held for review by a plugin's rule).",
+            "description": "Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then needing review for a plugin's rule).",
             "title": "Counts",
             "type": "object"
           },
@@ -74984,7 +74984,7 @@
     },
     "/api/v1/entities/{ref}/holds/{hold_id}/review": {
       "post": {
-        "description": "Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the\nrecord's `ETag` as `If-Match` and the hold's `review_version` from the same read. If the\nrecord, hold or deployed rule changed, it answers 412 and you need to read it again.\nIt takes a person with one of the rule's lab roles in the record's project, other than\nwhoever saved what held it: `holds[].can_review` says whether you may.",
+        "description": "Records the review of a record that broke a rule asking for review (ADR 0127), with\nwhy it may stand. Send the record's `ETag` as `If-Match` and the review's\n`review_version` from the same read. If the record, its review or the deployed rule\nchanged, it answers 412 and you need to read it again. It takes a person with one of the\nrule's lab roles in the record's project, other than whoever saved the values that broke\nit: `holds[].can_review` says whether you may.",
         "operationId": "iki_server_api_entities_review_hold",
         "parameters": [
           {
@@ -75196,7 +75196,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Review a hold",
+        "summary": "Review a record that broke a rule",
         "tags": [
           "entities"
         ]

@@ -496,7 +496,7 @@ def exercise() -> None:
         recipient=world.users["admin"], kind="records.guard_lapsed", entity=lot
     ).latest("pk")
     assert told.title.startswith(
-        f"{lot.hrid} is Released, but a condition on it no longer holds"
+        f"{lot.hrid} is Released, but a condition on it is no longer met"
     ), told.title
     assert AuditEvent.objects.filter(action="entity.guard_lapsed", target_id=str(lot.pk)).exists()
     # The paths that write around the pipeline find it as it does: a bundle brought, or a
