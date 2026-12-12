@@ -2,6 +2,8 @@
 (ADR 0380): the same API calls the web app makes, printed for a terminal or as JSON."""
 
 import json
+import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +11,7 @@ import pytest
 
 from iki import Client, Conflict, NotFound
 from iki_cli import transfer
-from iki_cli.main import main
+from iki_cli.main import build_parser, main
 
 MOVE = "0193a3f2-7c1e-7d42-9a51-3c6f0b2d8e41"
 KINASE = "0193a3f2-0000-7000-8000-000000000001"
@@ -379,3 +381,25 @@ def test_importing_a_bundle_shows_its_plan_and_how_to_apply_it(
     out = capsys.readouterr().out
     assert "Entities: 4 new, 0 updated, 0 here already, 0 in conflict; 9 revisions added" in out
     assert f"--planned-at {planned['planned_at']}" in out
+
+
+GUIDE = (
+    Path(__file__).resolve().parents[2] / "docs/guides/move-a-personal-iki-to-your-labs-server.md"
+)
+FENCE = re.compile(r"^\s*```bash\n(.*?)^\s*```", re.S | re.M)
+
+
+def test_each_iki_command_in_the_move_guide_parses() -> None:
+    """The guide runs the command line as it is: each `iki` command parses with its options."""
+    parser = build_parser()
+    seen = set()
+    for block in FENCE.findall(GUIDE.read_text(encoding="utf-8")):
+        for line in re.sub(r"\\\n\s*", " ", block).splitlines():
+            words = shlex.split(line.strip())
+            if not words or words[0] != "iki":
+                continue
+            args = parser.parse_args(words[1:])
+            assert args.handler is not None, words
+            seen.add(" ".join(words[1:3]))
+    assert {"move start", "move import", "move apply", "move receipt", "move end"} <= seen
+    assert "move abandon" in seen and "move status" in seen

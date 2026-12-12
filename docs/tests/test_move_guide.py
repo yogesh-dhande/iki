@@ -1,6 +1,7 @@
 """The guide to moving a personal Iki's work to a lab's server (ADR 0380) runs the tools as
-they are: each `iki` command parses with the command line's own options, the installer's
-`trust-bundle-key` with the installer's, and the API calls it lists are the API's."""
+they are: the installer's `trust-bundle-key` parses with the installer's options, and the API
+calls it lists are the API's. Its `iki` commands are checked in cli/tests/test_move_cli.py,
+where the command line is installed."""
 
 from __future__ import annotations
 
@@ -25,21 +26,6 @@ def commands() -> list[list[str]]:
             if words:
                 found.append(words)
     return found
-
-
-def test_each_iki_command_parses() -> None:
-    from iki_cli.main import build_parser
-
-    parser = build_parser()
-    seen = set()
-    for words in commands():
-        if words[0] != "iki":
-            continue
-        args = parser.parse_args(words[1:])
-        assert args.handler is not None, words
-        seen.add(" ".join(words[1:3]))
-    assert {"move start", "move import", "move apply", "move receipt", "move end"} <= seen
-    assert "move abandon" in seen and "move status" in seen
 
 
 def test_the_installer_trusts_the_key_it_names() -> None:
