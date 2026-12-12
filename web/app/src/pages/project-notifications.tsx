@@ -45,12 +45,16 @@ function optionsFor(kind: Kind) {
   ];
 }
 
-function helpFor(kind: Kind): string {
-  if (kind.extension_plugin) {
-    const policy = "Sends only after a project Admin enables it.";
-    return kind.required ? `${policy} When enabled, recipients always see it in Iki.` : policy;
-  }
-  return kind.required ? "Its plugin requires it, so it’s always shown in Iki." : kind.description;
+/** Its description, or that its plugin requires it; and, if a plugin adds it to another
+ * plugin's type (ADR 0386), that it's sent only where Admins turn it on. */
+function helpFor(kind: Kind): { help?: string } {
+  const notes = [
+    kind.required ? "Its plugin requires it, so it’s always shown in Iki." : kind.description,
+    kind.extension_plugin
+      ? `The ${kind.extension_plugin} plugin adds it. It’s sent only in projects whose Admins turn it on.`
+      : null,
+  ].filter(Boolean);
+  return notes.length ? { help: notes.join(" ") } : {};
 }
 
 /** The project header's button. Nothing when no type declares a notification. */
@@ -144,7 +148,7 @@ export function ProjectNotifications({ project }: { project: Project }) {
               setDraft({ ...draft, [kind.kind]: value });
             }}
             options={optionsFor(kind)}
-            help={helpFor(kind)}
+            {...helpFor(kind)}
           />
         ))}
       </ConfirmDialog>

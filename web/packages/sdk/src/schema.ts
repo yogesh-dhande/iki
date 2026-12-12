@@ -5577,14 +5577,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Which extension notifications a project sends */
+        /** Notifications plugins add to other plugins' types, and which the project sends */
         get: operations["iki_server_api_notifications_notification_policy"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Enable or disable an extension notification in a project */
+        /** Turn a plugin's notification on or off in a project */
         patch: operations["iki_server_api_notifications_change_notification_policy"];
         trace?: never;
     };
@@ -17684,7 +17684,7 @@ export interface components {
             description: string;
             /**
              * Extension Plugin
-             * @description The plugin that adds it as a notification a project must enable.
+             * @description The plugin that adds it to another plugin's type (ADR 0386). It's sent only in projects whose Admins turn it on.
              */
             extension_plugin?: string | null;
             /** Group */
@@ -24413,16 +24413,19 @@ export interface components {
         ProjectNotificationRuleOut: {
             /**
              * Declared By
-             * @description The type the notification was added to.
+             * @description The type the plugin adds it to.
              */
             declared_by: string;
             /** Description */
             description: string | null;
-            /** Enabled */
+            /**
+             * Enabled
+             * @description Whether the project sends it.
+             */
             enabled: boolean;
             /**
              * Extension Plugin
-             * @description The plugin declaring the notification.
+             * @description The plugin that adds it.
              */
             extension_plugin: string;
             /** Kind */
@@ -24431,7 +24434,10 @@ export interface components {
             label: string;
             /** Only Some */
             only_some: boolean;
-            /** Required */
+            /**
+             * Required
+             * @description Whether recipients always see it in Iki once it's on.
+             */
             required: boolean;
             /**
              * Tells

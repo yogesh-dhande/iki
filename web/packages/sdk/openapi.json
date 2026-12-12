@@ -20315,7 +20315,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plugin that adds it as a notification a project must enable.",
+            "description": "The plugin that adds it to another plugin's type (ADR 0386). It's sent only in projects whose Admins turn it on.",
             "title": "Extension Plugin"
           },
           "group": {
@@ -37134,7 +37134,7 @@
       "ProjectNotificationRuleOut": {
         "properties": {
           "declared_by": {
-            "description": "The type the notification was added to.",
+            "description": "The type the plugin adds it to.",
             "title": "Declared By",
             "type": "string"
           },
@@ -37150,11 +37150,12 @@
             "title": "Description"
           },
           "enabled": {
+            "description": "Whether the project sends it.",
             "title": "Enabled",
             "type": "boolean"
           },
           "extension_plugin": {
-            "description": "The plugin declaring the notification.",
+            "description": "The plugin that adds it.",
             "title": "Extension Plugin",
             "type": "string"
           },
@@ -37171,6 +37172,7 @@
             "type": "boolean"
           },
           "required": {
+            "description": "Whether recipients always see it in Iki once it's on.",
             "title": "Required",
             "type": "boolean"
           },
@@ -105515,7 +105517,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Which extension notifications a project sends",
+        "summary": "Notifications plugins add to other plugins' types, and which the project sends",
         "tags": [
           "notifications"
         ]
@@ -105652,7 +105654,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Enable or disable an extension notification in a project",
+        "summary": "Turn a plugin's notification on or off in a project",
         "tags": [
           "notifications"
         ]

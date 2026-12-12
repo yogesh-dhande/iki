@@ -124,7 +124,9 @@ class KindOut(Schema):
         description="The type that declares it (ADR 0129), or null for one of Iki's own."
     )
     extension_plugin: str | None = Field(
-        None, description="The plugin that adds it as a notification a project must enable."
+        None,
+        description="The plugin that adds it to another plugin's type (ADR 0386). It's sent "
+        "only in projects whose Admins turn it on.",
     )
     required: bool = Field(description="Whether recipients always see it in Iki when it sends.")
     can_turn_off: bool = Field(description="Whether the recipient can turn this kind off.")
@@ -176,13 +178,13 @@ class ProjectNotificationRuleOut(Schema):
     kind: str
     label: str
     description: str | None
-    declared_by: str = Field(description="The type the notification was added to.")
-    extension_plugin: str = Field(description="The plugin declaring the notification.")
+    declared_by: str = Field(description="The type the plugin adds it to.")
+    extension_plugin: str = Field(description="The plugin that adds it.")
     when: str
     only_some: bool
     tells: list[str] = Field(description="Whom it tells, in words.")
-    required: bool
-    enabled: bool
+    required: bool = Field(description="Whether recipients always see it in Iki once it's on.")
+    enabled: bool = Field(description="Whether the project sends it.")
 
 
 class ProjectNotificationPolicyIn(Schema):
@@ -193,7 +195,7 @@ class ProjectNotificationPolicyIn(Schema):
 @router.get(
     "/projects/{project_id}/notification-policy",
     response=Page[ProjectNotificationRuleOut],
-    summary="Which extension notifications a project sends",
+    summary="Notifications plugins add to other plugins' types, and which the project sends",
 )
 def notification_policy(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
@@ -215,7 +217,7 @@ def notification_policy(
 @router.patch(
     "/projects/{project_id}/notification-policy",
     response=ProjectNotificationPolicyIn,
-    summary="Enable or disable an extension notification in a project",
+    summary="Turn a plugin's notification on or off in a project",
 )
 def change_notification_policy(
     request: HttpRequest, project_id: UUID, body: ProjectNotificationPolicyIn
@@ -226,14 +228,14 @@ def change_notification_policy(
     if kind is None or kind.extension_plugin is None:
         raise Problem(
             422,
-            "Choose an installed type extension notification.",
+            "Choose a notification that a plugin adds to another plugin’s type.",
             code="validation_failed",
-            errors=[{"pointer": "#/kind", "detail": "isn’t an installed extension notification."}],
+            errors=[{"pointer": "#/kind", "detail": "isn’t a notification a project can turn on."}],
         )
     with transaction.atomic():
         found = Project.objects.select_for_update().get(pk=found.pk)
         if found.is_archived:
-            raise Problem(409, "Restore the project before changing its notification policy.")
+            raise Problem(409, "Restore the project to change which notifications it sends.")
         enabled = set(found.enabled_extension_notifications)
         if (kind.key in enabled) != body.enabled:
             if body.enabled:

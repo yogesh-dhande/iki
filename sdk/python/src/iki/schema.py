@@ -4385,7 +4385,7 @@ class KindOut(TypedDict):
     #: How you're told of it: in Iki and by email, in Iki only, or not at all.
     delivery: Literal['email', 'in_app', 'off']
     description: str
-    #: The plugin that adds it as a notification a project must enable.
+    #: The plugin that adds it to another plugin's type (ADR 0386). It's sent only in projects whose Admins turn it on.
     extension_plugin: NotRequired[str | None]
     group: str
     kind: str
@@ -7827,15 +7827,17 @@ class ProjectNotificationPolicyIn(TypedDict):
 
 
 class ProjectNotificationRuleOut(TypedDict):
-    #: The type the notification was added to.
+    #: The type the plugin adds it to.
     declared_by: str
     description: str | None
+    #: Whether the project sends it.
     enabled: bool
-    #: The plugin declaring the notification.
+    #: The plugin that adds it.
     extension_plugin: str
     kind: str
     label: str
     only_some: bool
+    #: Whether recipients always see it in Iki once it's on.
     required: bool
     #: Whom it tells, in words.
     tells: list[str]

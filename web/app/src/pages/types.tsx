@@ -506,8 +506,8 @@ function TypeNotifications({
               ) : null}
               {n.extension_plugin ? (
                 <span className="row-meta">
-                  Added by {n.extension_plugin}. A project Admin enables it in the project’s
-                  notification policy.
+                  The {n.extension_plugin} plugin adds it. It’s sent only in projects whose Admins
+                  turn it on in their settings.
                 </span>
               ) : null}
             </div>
