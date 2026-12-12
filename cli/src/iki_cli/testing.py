@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import plugin_loading, server_tools
+from iki_cli import plugin_loading, plugin_sources, server_tools
 from iki_cli.workers import prepared_source
 from iki_spec import action_tests, outputs, schemas
 from iki_spec.action_tests import ActionTest
@@ -59,6 +59,7 @@ def add_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "source checkout find their declared dependencies there. Explicit paths take priority."
         ),
     )
+    plugin_sources.add_author_options(test)
     test.add_argument(
         "-k",
         dest="select",
@@ -79,6 +80,12 @@ def add_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "scratch database to it, make its action tests' entities, migrate to the plugin "
             "now, and roll back."
         ),
+    )
+    test.add_argument(
+        "--from-lock",
+        type=Path,
+        metavar="FILE",
+        help="Resolve the earlier build's dependencies from this baseline PluginLock.",
     )
     test.add_argument(
         "--database",
@@ -114,50 +121,42 @@ def _test_dependencies(directory: Path, explicit: Sequence[Path]) -> Sequence[Pa
     metadata = documents[0].data if documents else None
     if not isinstance(metadata, dict) or metadata.get("name") != f"iki/{target.name}":
         return explicit
-    given = (*explicit, *_fixture_type_plugins(target))
+    fixtures = (
+        plugins / name.removeprefix("iki/")
+        for name in plugin_sources.fixture_plugins(directory)
+        if name.startswith("iki/") and name != metadata["name"]
+    )
+    given = (*explicit, *(path for path in fixtures if (path / "plugin.yaml").is_file()))
     return tuple(path for path in build_order(plugins, directory, *given) if path != directory)
-
-
-def _fixture_type_plugins(target: Path) -> list[Path]:
-    """The sibling first-party plugins whose types the tests' records have, besides the
-    plugin's own: a plugin that depends on this one, as the conjugate plugin depends on
-    the complex plugin, whose composition takes a conjugate as any complex."""
-    found: set[str] = set()
-
-    def walk(node: object) -> None:
-        if isinstance(node, dict):
-            kind = node.get("type")
-            if isinstance(kind, str) and kind.startswith("iki/") and "." in kind:
-                found.add(kind.removeprefix("iki/").split(".", 1)[0])
-            for value in node.values():
-                walk(value)
-        elif isinstance(node, list):
-            for value in node:
-                walk(value)
-
-    for file in action_tests.fixture_files(target):
-        documents, _ = read_documents(file, file.name)
-        for document in documents:
-            if isinstance(document.data, dict) and document.data.get("kind") == "ActionTest":
-                walk(document.data.get("inputs"))
-    return [
-        target.parent / name
-        for name in sorted(found - {target.name, "core"})
-        if (target.parent / name / "plugin.yaml").is_file()
-    ]
 
 
 def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     err = sys.stderr
+    if args.from_lock and not args.upgrade_from:
+        err.write("error: --from-lock needs --upgrade-from.\n")
+        return 1
     if args.upgrade_from and not server_tools.available(err):
         return 1
+    fixtures = plugin_sources.fixture_plugins(args.directory) if args.lock is not None else ()
+    with plugin_sources.author_inputs(args, err, fixture_plugins=fixtures, report=out) as inputs:
+        if inputs is None:
+            return 1
+        if args.lock is None:
+            try:
+                dependencies = _test_dependencies(args.directory, inputs.dependencies)
+            except ValueError as error:
+                err.write(f"error: {error}\n")
+                return 1
+            inputs = plugin_sources.Inputs(dependencies)
+        return _run_test(args, inputs, out, err)
+
+
+def _run_test(
+    args: argparse.Namespace, inputs: plugin_sources.Inputs, out: TextIO, err: TextIO
+) -> int:
     directory: Path = args.directory
-    try:
-        dependencies = _test_dependencies(directory, args.dependencies)
-    except ValueError as error:
-        err.write(f"error: {error}\n")
-        return 1
+    dependencies = inputs.dependencies
     missing = plugin_loading.missing_dependencies([directory, *dependencies])
     if missing:
         err.write(
@@ -167,12 +166,12 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
             )
         )
         return 1
-    result = plugin_loading.load(directory, dependencies, err)
+    result = plugin_loading.load(directory, dependencies, err, hrids=inputs.hrids)
     if result is None:
         return 1
     plugin = result.plugin
     assert plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
-    dependencies_loaded = _fixture_plugins(directory, dependencies, err)
+    dependencies_loaded = _fixture_plugins(directory, inputs, err)
     if dependencies_loaded is None:
         return 1
     types = {name: t for dep in dependencies_loaded for name, t in dep.types.items()}
@@ -213,10 +212,12 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
 
         upgraded = upgrade_test.run(
             directory,
-            dependencies,
+            inputs,
             plugin,
             types,
             args.upgrade_from,
+            from_lock=args.from_lock,
+            source_options=plugin_sources.Options.from_args(args),
             database=args.database or os.environ.get("IKI_TEST_DATABASE_URL"),
             rollback=not args.no_rollback,
             out=out,
@@ -260,16 +261,16 @@ def _action_tests(
 
 
 def _fixture_plugins(
-    directory: Path, dependencies: Sequence[Path], err: TextIO
+    directory: Path, inputs: plugin_sources.Inputs, err: TextIO
 ) -> list[Plugin] | None:
     """The core plugin and the other plugins whose types the tests' records may have: the
     action's dependencies, and any plugin given with `--with` that depends on the one
     tested, as a conjugate's plugin depends on the complex plugin whose action takes a
     conjugate as a complex."""
     found = [core_plugin()]
-    for dependency in dependencies:
-        others = [d for d in (directory, *dependencies) if d != dependency]
-        result = plugin_loading.load(dependency, others, err)
+    for dependency in inputs.dependencies:
+        others = [d for d in (directory, *inputs.dependencies) if d != dependency]
+        result = plugin_loading.load(dependency, others, err, hrids=inputs.hrids)
         if result is None:
             return None
         assert result.plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
