@@ -190,6 +190,22 @@ Built build/plugins/iki_plugin_iki__dna
 Built build/plugins/iki_plugin_iki__protein
 ```
 
+## `iki plugin stubs`
+
+Generate action-specific Python type hints for the projected input record
+values, parameters, and plugin settings.
+
+```sh
+iki plugin stubs assign_storage . --output scripts/assign_storage_types.pyi
+```
+
+The second argument is the plugin directory, which defaults to the current
+directory. Omit `--output` to write the module to standard output. Use
+`--with DIRECTORY` or `--lock FILE` for dependencies as with
+`iki plugin validate`. Regenerate the stub after changing the action or
+the declarations it uses. See [typed Python actions](../spec/README.md#typed-python-actions)
+for how to use the module with `iki_action`.
+
 ## `iki plugin test`
 
 Runs the plugin's action tests: each `kind: ActionTest` fixture in its
@@ -317,7 +333,7 @@ Upgrading iki/protein from 3f2a1c9b7e0d (0.7.0) to 0.8.0 on the scratch database
 iki plugin test . --lock path/to/plugins.lock.yaml
 ```
 
-`validate`, `makemigrations`, and `test` take the deployment's `PluginLock`
+`validate`, `makemigrations`, `stubs`, and `test` take the deployment's `PluginLock`
 with `--lock`. The directory argument supplies the plugin you are editing.
 The command follows all of its declared dependencies and, for `test`,
 the plugins named by fixture input types. The deployment fetcher uses the

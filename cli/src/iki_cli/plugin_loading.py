@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from iki_spec import API_VERSION, naming
+from iki_spec.builtin import core_plugin
 from iki_spec.lockfile import redact_credentials
 from iki_spec.model import Plugin
 from iki_spec.problems import Problem, Severity
@@ -33,6 +34,25 @@ def load(
     errors = sum(p.is_error for p in problems)
     write_text(out, result, problems, directory, sources, errors, len(problems) - errors)
     return None
+
+
+def load_dependencies(
+    directory: Path,
+    dependencies: Sequence[Path],
+    err: TextIO,
+    *,
+    hrids: Mapping[str, str] | None = None,
+) -> list[Plugin] | None:
+    """Load the core plugin and each supplied plugin with the same local declarations."""
+    found = [core_plugin()]
+    for dependency in dependencies:
+        others = [d for d in (directory, *dependencies) if d != dependency]
+        result = load(dependency, others, err, hrids=hrids)
+        if result is None:
+            return None
+        assert result.plugin is not None  # noqa: S101 - load returns loaded plugins
+        found.append(result.plugin)
+    return found
 
 
 def defaults(plugin: Plugin) -> dict[str, Any]:

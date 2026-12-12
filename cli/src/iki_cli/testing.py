@@ -19,7 +19,6 @@ from iki_cli import plugin_loading, plugin_sources, server_tools
 from iki_cli.workers import prepared_source
 from iki_spec import action_tests, outputs, schemas
 from iki_spec.action_tests import ActionTest
-from iki_spec.builtin import core_plugin
 from iki_spec.first_party_dependencies import build_order
 from iki_spec.formats import FormatRegistry
 from iki_spec.model import Action, EntityType, Plugin
@@ -171,7 +170,9 @@ def _run_test(
         return 1
     plugin = result.plugin
     assert plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
-    dependencies_loaded = _fixture_plugins(directory, inputs, err)
+    dependencies_loaded = plugin_loading.load_dependencies(
+        directory, dependencies, err, hrids=inputs.hrids
+    )
     if dependencies_loaded is None:
         return 1
     types = {name: t for dep in dependencies_loaded for name, t in dep.types.items()}
@@ -258,24 +259,6 @@ def _action_tests(
     passed = len(tests) - failed
     out.write(f"{passed} passed{f', {failed} failed' if failed else ''} in {took:.1f}s.\n")
     return not failed
-
-
-def _fixture_plugins(
-    directory: Path, inputs: plugin_sources.Inputs, err: TextIO
-) -> list[Plugin] | None:
-    """The core plugin and the other plugins whose types the tests' records may have: the
-    action's dependencies, and any plugin given with `--with` that depends on the one
-    tested, as a conjugate's plugin depends on the complex plugin whose action takes a
-    conjugate as a complex."""
-    found = [core_plugin()]
-    for dependency in inputs.dependencies:
-        others = [d for d in (directory, *inputs.dependencies) if d != dependency]
-        result = plugin_loading.load(dependency, others, err, hrids=inputs.hrids)
-        if result is None:
-            return None
-        assert result.plugin is not None  # noqa: S101 - plugin_loading.load returns loaded plugins
-        found.append(result.plugin)
-    return found
 
 
 def _worker(given: Path | None, err: TextIO) -> Path | None:
