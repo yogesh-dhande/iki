@@ -18,6 +18,13 @@ router = Router(tags=["plugins"])
 class PluginCandidateIn(Schema):
     model_config = ConfigDict(extra="forbid")
     api_version: Literal["iki/v1"] = Field(alias="apiVersion")
+    format_version: int = Field(
+        default=1,
+        strict=True,
+        ge=1,
+        le=1,
+        description="Storage layout of the compiled manifest. Older manifests use 1.",
+    )
     plugin: dict[str, Any] = Field(description="The plugin object in the built manifest.json.")
     effective: dict[str, Any] | None = Field(
         default=None,

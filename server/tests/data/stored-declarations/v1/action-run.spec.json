@@ -1,0 +1,61 @@
+{
+  "apis": [],
+  "file": "actions/compute_properties.yaml",
+  "name": "compute_properties",
+  "tier": "backend",
+  "holds": [],
+  "keeps": null,
+  "label": "Compute properties",
+  "checks": {},
+  "inputs": {
+    "protein": {
+      "max": null,
+      "name": "protein",
+      "type": "acme/protein.Protein",
+      "label": "Protein",
+      "reads": [],
+      "include": [],
+      "optional": false,
+      "cardinality": "one",
+      "description": null,
+      "derived_from": null,
+      "from_project": false,
+      "schema_version": ">=1"
+    }
+  },
+  "params": {},
+  "plugin": "acme/protein",
+  "command": ["python", "./scripts/properties.py"],
+  "creates": [],
+  "metrics": {},
+  "network": [],
+  "secrets": [],
+  "timeout": 300,
+  "updates": [
+    {
+      "input": "protein",
+      "fields": ["molecular_weight"]
+    }
+  ],
+  "retry_on": ["worker_lost", "interrupted"],
+  "software": [],
+  "artifacts": [],
+  "batchable": 100,
+  "lifecycle": null,
+  "resources": {
+    "cpu": null,
+    "memory": null,
+    "gpu_count": 0,
+    "gpu_memory": null,
+    "scratch_disk": null
+  },
+  "retry_max": 2,
+  "annotations": {},
+  "description": null,
+  "environment": "protein-tools",
+  "deterministic": true,
+  "checkpointable": false,
+  "project_calendar": false,
+  "requires_settings": [],
+  "artifact_retention": null
+}

@@ -170,6 +170,7 @@
             }
           },
           "then": {
+            "properties": { "slot": { "x-iki-provisional": true } },
             "required": ["search"]
           }
         },
@@ -182,6 +183,7 @@
             }
           },
           "then": {
+            "properties": { "slot": { "x-iki-provisional": true } },
             "not": {
               "required": ["search"]
             }

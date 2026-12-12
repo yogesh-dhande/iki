@@ -174,6 +174,9 @@ def test_a_workflow_chains_its_dependencys_actions(tmp_path: Path) -> None:
     flow = WORKFLOW.format(measure="acme/lab.measure", metric="wells")
     result = make(tmp_path, **{"workflows/flow.yaml": flow})
     assert result.problems == [], [(p.code, p.message) for p in result.problems]
+    assert [(n.code, n.path) for n in result.notices] == [
+        ("provisional-key", ("steps", "summarize", "when")),
+    ]
     assert result.plugin is not None
     workflow = result.plugin.workflows["measure_and_summarize"]
     assert [s.action for s in workflow.steps.values()] == ["acme/lab.measure", "acme/lab.summarize"]
