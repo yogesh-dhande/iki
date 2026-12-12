@@ -1074,8 +1074,9 @@ flows:
   signature is the maker's. A procedure can't name a type's fields or read
   its records: the type adds those.
 - A state can instead declare `signatures:`, two to five, each with
-  `meaning`, `label`, an optional `statement` and `by`, one of its `set_by`
-  slots: stages signed in parallel, in any order, each by a different person,
+  `meaning`, `label`, an optional `statement` and `role`, one of its `set_by`
+  slots. The earlier spelling `by` also reads in iki/v1. Declare one signer
+  key per signature. The stage is signed in parallel, each by a different person,
   all on the same revision. The state's `independent_of` applies to each of
   its signers, and `{signers: [state]}` naming it excludes every one of them.
   It can't hold an authorship signature or declare `maker`
@@ -1087,8 +1088,8 @@ flows:
     set_by: [reviewer]
     locks: true
     signatures:
-      - { meaning: review, label: Scientific review, by: reviewer }
-      - { meaning: review, label: Statistical review, by: reviewer }
+      - { meaning: review, label: Scientific review, role: reviewer }
+      - { meaning: review, label: Statistical review, role: reviewer }
     independent_of: [creator, editors, signers: [submitted]]
   ```
 
