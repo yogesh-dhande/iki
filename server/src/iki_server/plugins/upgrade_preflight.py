@@ -401,10 +401,14 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
         )
 
 
-def _space(report: DeploymentPreflightReport) -> None:
+def _database_size() -> int:
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_database_size(current_database())")
-        database_bytes = int(cursor.fetchone()[0])
+        return int(cursor.fetchone()[0])
+
+
+def _space(report: DeploymentPreflightReport) -> None:
+    database_bytes = _database_size()
     measured = report.request.capacity
     extra = measured.extra_required_bytes if measured else None
     available = measured.available_bytes if measured else None
@@ -436,8 +440,13 @@ def _space(report: DeploymentPreflightReport) -> None:
 
 
 def _signature(report: DeploymentPreflightReport, key: str, database: list[str]) -> str:
+    # Apply recalculates the requirement from the current size before accepting the hop.
+    signed = report.model_dump(
+        mode="json",
+        exclude={"approval": True, "capacity": {"database_bytes", "required_bytes"}},
+    )
     payload = json.dumps(
-        [database, report.model_dump(mode="json", exclude={"approval"})],
+        [database, signed],
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),

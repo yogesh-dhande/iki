@@ -169,6 +169,7 @@ def test_management_report_repeats_without_database_changes(
         return check(*args, **kwargs)
 
     monkeypatch.setattr(deploy, "plugin_reports", read_only)
+    monkeypatch.setattr(upgrade, "_database_size", Mock(side_effect=[100, 101]))
     request = tmp_path / "request.json"
     request.write_text(proposal.model_dump_json())
 
@@ -178,7 +179,11 @@ def test_management_report_repeats_without_database_changes(
         return upgrade.DeploymentPreflightReport.model_validate_json(output.getvalue())
 
     report = run()
-    assert report == run()
+    repeated = run()
+    assert (report.capacity.database_bytes, repeated.capacity.database_bytes) == (100, 101)
+    assert (report.capacity.required_bytes, repeated.capacity.required_bytes) == (200, 202)
+    exclude = {"capacity": {"database_bytes", "required_bytes"}}
+    assert report.model_dump(exclude=exclude) == repeated.model_dump(exclude=exclude)
     assert report.verdict == "approved", report
     assert report.source and report.source.build_revision == OLD_BUILD
     assert report.candidate and report.candidate.build_revision == NEW_BUILD
@@ -352,6 +357,41 @@ def test_apply_refuses_drift_before_recovery(
             str(report),
         )
     authorize.assert_not_called()
+
+
+@pytest.mark.parametrize("available", [202, 200], ids=["still-fits", "outgrows-headroom"])
+def test_apply_rechecks_capacity_after_database_growth(
+    proposal: upgrade.DeploymentPreflightRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    available: int,
+) -> None:
+    size = Mock(side_effect=[100, 101])
+    monkeypatch.setattr(upgrade, "_database_size", size)
+    proposal.capacity = upgrade.CapacityMeasurement(
+        available_bytes=available, evidence="test meter"
+    )
+    previous = upgrade.assess(proposal, TARGET)
+    assert previous.verdict == "approved" and previous.approval
+    assert previous.capacity.required_bytes == 200
+    report = tmp_path / "preflight.json"
+    report.write_text(previous.model_dump_json())
+
+    authorize = Mock(return_value=None)
+    migrate = Mock(return_value=DeployReport())
+    monkeypatch.setattr(recovery, "authorize", authorize)
+    monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
+    args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(report))
+    if available == 202:
+        call_command("migrate_deployment", *args)
+        authorize.assert_called_once()
+        migrate.assert_called_once()
+    else:
+        with pytest.raises(CommandError, match="Free at least 2 more bytes of usable headroom"):
+            call_command("migrate_deployment", *args)
+        authorize.assert_not_called()
+        migrate.assert_not_called()
+    assert size.call_count == 2
 
 
 def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
