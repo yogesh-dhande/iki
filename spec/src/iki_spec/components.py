@@ -43,7 +43,7 @@ from iki_spec.problems import Path
 from iki_spec.selectors import now_of
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["MAX_MODULE_BYTES", "check", "context_of", "read_component"]
@@ -128,7 +128,7 @@ def _slot(
     )
 
 
-def check(semantics: _validate._Semantics) -> dict[str, Component]:
+def check(semantics: CheckerContext) -> dict[str, Component]:
     """Check the plugin's components. Returns them with each module's digest."""
     out: dict[str, Component] = {}
     elements: dict[str, str] = {}
@@ -154,9 +154,7 @@ def check(semantics: _validate._Semantics) -> dict[str, Component]:
 class _Rules:
     """One component's entities and slots."""
 
-    def __init__(
-        self, semantics: _validate._Semantics, component: Component, source: Document
-    ) -> None:
+    def __init__(self, semantics: CheckerContext, component: Component, source: Document) -> None:
         self.s = semantics
         self.add = semantics.add
         self.component = component
@@ -506,7 +504,7 @@ class _Search:
             )
 
 
-def _module(semantics: _validate._Semantics, component: Component, source: Document) -> str | None:
+def _module(semantics: CheckerContext, component: Component, source: Document) -> str | None:
     """The module's SHA-256, or None after saying why it can't be used."""
     root: FilePath = semantics.loaded.directory
     relative = component.module.removeprefix("./")
