@@ -154,7 +154,8 @@ def sync(
 ) -> Report:
     """Runs every step in one transaction, within the caller's transaction if it has one."""
     holds.lock_rule_deploy(shared=False)
-    report = Report()
+    # Fresh columns need ordinary DDL before the seed writes queue deferred triggers.
+    report = Report(word_indexes=physical.apply(word_index_plan(online=False), word_indexes))
     with connection.cursor() as cursor:
         prefixes = sorted(_prefixes())
         here = hrids.existing(hrids.sequence_name(p) for p in prefixes)
@@ -203,8 +204,6 @@ def sync(
                 cursor.execute(statement)
             report.analyst = analyst_role
         baseline.keep()
-    # The slow builds on committed columns already ran. Keep catalog changes at the end.
-    report.word_indexes = physical.apply(word_index_plan(online=False), word_indexes)
     return report
 
 
