@@ -312,6 +312,18 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
             hint=_type_hint(expected, error.instance),
         )
         return
+    if (
+        validator == "pattern"
+        and len(path) == 3
+        and path[0] == "dependencies"
+        and path[2] == "version"
+    ):
+        yield SchemaIssue(
+            path,
+            f"`{where}` must compare stable plugin releases.",
+            hint='Use comma-separated comparisons, such as `version: ">=1.2,<2"`.',
+        )
+        return
     if validator == "pattern":
         yield SchemaIssue(path, _bad_value(where, error.instance, str(error.validator_value)))
         return

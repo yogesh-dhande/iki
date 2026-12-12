@@ -491,6 +491,8 @@ def assess(
                 return report
             try:
                 _plan_and_plugins(report)
+            except deploy.DependencyCompatibilityError as error:
+                report.stopped("refused", "plugin_dependency_incompatible", str(error))
             except (
                 deploy.DeployError,
                 BadMigrationError,

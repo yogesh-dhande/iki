@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from referencing.jsonschema import DRAFT202012
 
 from iki_server.entities import registry
-from iki_spec import API_VERSION, schemas, units
+from iki_spec import API_VERSION, providers, schemas, units
 from iki_spec.effective import lineage
 from iki_spec.model import (
     BUILTIN_TYPES,
@@ -73,11 +73,21 @@ def read(
         manifest["formats"] = {
             key.removeprefix(f"{name}."): value for key, value in manifest["formats"].items()
         }
+    if proposed.dependency_versions:
+        for owner in proposed.dependency_versions:
+            if owner == name or owner not in proposed.dependencies:
+                raise ValueError(f"A version range must name another declared dependency: {owner}.")
+        manifest["dependencies"] = {
+            owner: {"version": requirement}
+            for owner, requirement in proposed.dependency_versions.items()
+        }
     if issues := schemas.check("plugin", manifest):
         raise ValueError(issues[0].message)
 
     if installed is None:
         installed = registry.plugins()
+    if issues_found := list(providers.problems(installed, {**installed, name: proposed})):
+        raise ValueError("\n".join(issues_found))
     pinned_groups = _pinned_groups(proposed, installed)
     types = dict(BUILTIN_TYPES)
     types.update({q: t for p in installed.values() if p.name != name for q, t in p.types.items()})
