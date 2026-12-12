@@ -5235,7 +5235,7 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     # The form checks the rule as it's typed, with iki-wasm: it holds, so it asks why.
     why = page.get_by_role("textbox", name=re.compile("^Why save it anyway"))
     why.wait_for()
-    page.get_by_text("It breaks “Purity in specification”, which holds it for review.").wait_for()
+    page.get_by_text("It breaks “Purity in specification”, so it needs review.").wait_for()
     page.get_by_role("button", name="Create batch").click()
     page.get_by_text(
         "Say why it’s saved though it breaks these rules.", exact=True
@@ -5247,32 +5247,36 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     page.wait_for_url(re.compile(r"/entities/BTC-\d+/"))
     hrid = Entity.objects.get(type=BATCH).hrid
 
-    heading = page.get_by_role("heading", name="Held for review")
+    heading = page.get_by_role("heading", name="Needs review")
     heading.wait_for()
     held = page.locator("section", has=heading)
     held.get_by_text("Purity in specification", exact=True).wait_for()
     held.get_by_text("“As measured on the SEC; retest booked.”", exact=False).wait_for()
     # Whoever saved it doesn't review it, though they're QA too: the button says why.
-    review = held.get_by_role("button", name="Review")
+    review = held.get_by_role("button", name="Review Purity in specification", exact=True)
     assert review.get_attribute("aria-disabled") == "true"
-    held.get_by_text("Someone else reviews it: you saved what held it.").wait_for()
+    held.get_by_text(
+        "Someone else reviews it: you saved the values that broke this rule."
+    ).wait_for()
     assert_clean(page)
     page.context.close()
 
     page = open_as("admin", f"/entities/{hrid}/")
-    heading = page.get_by_role("heading", name="Held for review")
+    heading = page.get_by_role("heading", name="Needs review")
     heading.wait_for()
-    page.locator("section", has=heading).get_by_role("button", name="Review").click()
-    dialog = page.get_by_role("alertdialog", name=f"Review the hold on {hrid}")
+    page.locator("section", has=heading).get_by_role(
+        "button", name="Review Purity in specification", exact=True
+    ).click()
+    dialog = page.get_by_role("alertdialog", name=f"Review {hrid} for “Purity in specification”")
     dialog.get_by_text(re.compile("^As one of its QA reviewers")).wait_for()
-    dialog.get_by_role("button", name="Clear the hold").click()
+    dialog.get_by_role("button", name="Record review").click()
     dialog.get_by_text("Say why it may stand as it is.", exact=True).wait_for()
     assert_clean(page)
     dialog.get_by_role("textbox", name=re.compile("^Why it may stand")).fill(
         "Investigated: the SEC column was failing."
     )
-    dialog.get_by_role("button", name="Clear the hold").click()
-    page.get_by_text(f"The hold on {hrid} (“Purity in specification”) is reviewed.").wait_for()
+    dialog.get_by_role("button", name="Record review").click()
+    page.get_by_text(f"{hrid} is reviewed for “Purity in specification”.").wait_for()
     heading.wait_for(state="detached")
     assert_clean(page)
     page.context.close()
@@ -5311,7 +5315,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
         expect(why).to_be_focused()
         assert picker.get_attribute("aria-invalid") != "true"
         page.get_by_text(
-            "It breaks “Biosafety reviews a BSL-2 protein's batch”, which holds it for review."
+            "It breaks “Biosafety reviews a BSL-2 protein's batch”, so it needs review."
         ).wait_for()
         page.get_by_text(f"{toxin.hrid} is BSL-2: biosafety reviews a batch of it.").wait_for()
         # The refusal the form learns the hold from is expected.
@@ -5319,7 +5323,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
         assert_clean(page)
         why.fill(why_text)
         page.get_by_role("button", name=button).click()
-        heading = page.get_by_role("heading", name="Held for review")
+        heading = page.get_by_role("heading", name="Needs review")
         heading.wait_for()
         held = page.locator("section", has=heading)
         held.get_by_text("Biosafety reviews a BSL-2 protein's batch", exact=True).wait_for()
@@ -5350,7 +5354,7 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
 
 
 def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: World) -> None:
-    """Search filters for what rules caught (ADR 0135): `is:held` in the search box, and a
+    """Search filters for what rules caught (ADR 0135): `needs:review` in the search box, and a
     rule's filter in the panel, with the Rules column saying which caught each record."""
     from django.db import connection
 
@@ -5382,12 +5386,10 @@ def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: Worl
     page: Page = open_as("viewer", f"/projects/kinase-atlas/entities/?type={BATCH}")
     page.get_by_role("table", name="3 batches").wait_for()
     assert page.get_by_role("columnheader", name="Rules").count() == 0
-    page.get_by_role("searchbox", name="Search").fill("is:held")
+    page.get_by_role("searchbox", name="Search").fill("needs:review")
     grid = page.get_by_role("table", name="1 of 3 batches")
     grid.get_by_role("columnheader", name="Rules").wait_for()
-    grid.get_by_role(
-        "cell", name=re.compile("^Held for review: Purity in specification")
-    ).wait_for()
+    grid.get_by_role("cell", name=re.compile("^Needs review: Purity in specification")).wait_for()
     assert_clean(page)
 
     page.get_by_role("searchbox", name="Search").fill("")

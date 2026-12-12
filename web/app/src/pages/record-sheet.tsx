@@ -1219,7 +1219,7 @@ export function RecordSheet({
                       <th scope="row" rowSpan={fields.length + extra.length}>
                         {rowName(row)}
                         {checked.held.length ? (
-                          <span className="muted"> (held for review)</span>
+                          <span className="muted"> (needs review)</span>
                         ) : null}
                       </th>
                     ) : null}
@@ -1250,8 +1250,8 @@ export function RecordSheet({
         />
         {held.length ? (
           <TextField
-            label="Why save values a rule holds for review"
-            help={`${plural(held.length, "row breaks", "rows break")} a rule that holds a record for review: ${held
+            label="Why save values that need review"
+            help={`${plural(held.length, "row breaks a rule", "rows break rules")} that ${held.length === 1 ? "asks" : "ask"} for review: ${held
               .flatMap((a) => a.checked.held)
               .join(" ")}`}
             value={holdReason}

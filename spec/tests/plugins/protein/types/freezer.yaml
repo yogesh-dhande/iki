@@ -13,4 +13,4 @@ fields:
   asset_tag: { type: string, unique: true, indexed: true, max_length: 64 }
   temperature_c: { type: int, min: -196, max: 25 }
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

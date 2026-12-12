@@ -41,6 +41,12 @@
         }
       ]
     },
+    "set_by_runs": {
+      "type": "boolean",
+      "description": "Whether action runs set the value. Use computed.cel for a value Iki derives at save time.",
+      "x-iki-since": "0.1",
+      "x-iki-source-alias": "computed"
+    },
     "reason_on_clear": {
       "type": "boolean",
       "description": "For an editable Boolean: changing true to false or unsetting it requires a reason in the edit. The record's revision keeps the reason."
@@ -440,6 +446,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "unique",
@@ -480,6 +487,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "searchable",
@@ -513,6 +521,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "unique",
@@ -554,6 +563,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -587,6 +597,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -620,6 +631,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -678,6 +690,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -710,6 +723,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed"
@@ -736,6 +750,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -772,6 +787,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -800,6 +816,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -826,6 +843,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "assignment",
                 "indexed",
@@ -854,6 +872,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "assignment",
                 "indexed",
@@ -889,6 +908,7 @@
                 "required",
                 "immutable",
                 "computed",
+                "set_by_runs",
                 "registry",
                 "indexed",
                 "removed",
@@ -1144,7 +1164,14 @@
         },
         "holds_amount": {
           "description": "A record in this state is held: none of its amount is drawn, transferred or split into aliquots (ADR 0139), as for a sample in quarantine.",
-          "type": "boolean"
+          "type": "boolean",
+          "x-iki-preferred-key": "blocks_amount"
+        },
+        "blocks_amount": {
+          "description": "Whether this state prevents draws, transfers and splits from the record's amount.",
+          "type": "boolean",
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "holds_amount"
         },
         "locks": {
           "description": "A record with the field in this state is locked: its other fields can't change, nor can it be archived or restored, until someone sets a state field to a state that doesn't lock.",
@@ -1186,7 +1213,7 @@
           "$ref": "https://ikisci.org/schemas/review-procedure/v1#/$defs/independentOf"
         },
         "evidence": {
-          "description": "The records a signed state is set on (ADR 0333), by name, such as the certificate of analysis a lot is released on: each the members of one of the type's `referred_by` sets that `where` is true of. Each signature names each of them, at the revision it's in with the SHA-256 of its content then, and the signing page opens each.",
+          "description": "The records a signed state is set on (ADR 0333), by name, such as the certificate of analysis a lot is released on: each the members of one of the type's `referred_by` sets that `where_cel` is true of. Each signature names each of them, at the revision it's in with the SHA-256 of its content then, and the signing page opens each.",
           "type": "object",
           "minProperties": 1,
           "maxProperties": 5,
@@ -1197,7 +1224,14 @@
             "$ref": "#/$defs/evidence"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["holds_amount", "blocks_amount"]
+          }
+        }
+      ]
     },
     "evidence": {
       "type": "object",
@@ -1218,9 +1252,25 @@
           "description": "CEL over each of the set's members, as `member` (as a guard reads one in `referrers`): only those it's true of are evidence, such as `member.final && !member.archived`.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 2000
+          "maxLength": 2000,
+          "x-iki-preferred-key": "where_cel"
+        },
+        "where_cel": {
+          "description": "CEL over each of the set's members, as `member` (as a guard reads one in `referrers`): only those it's true of are evidence, such as `member.final && !member.archived`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "where"
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["where", "where_cel"]
+          }
+        }
+      ]
     },
     "signature": {
       "type": "object",
@@ -1290,8 +1340,40 @@
       }
     },
     "eventWhere": {
-      "description": "Only for records these conditions find, as the search API takes them, checked as the event happens: the type's own fields compared with values, or with `{{ now }}` for a date or a time.",
+      "description": "Only for records these structured search conditions find as the event happens. `value_from: now` uses the event time and is available on date and datetime fields.",
       "$ref": "https://ikisci.org/schemas/component/v1#/$defs/condition"
+    },
+    "displayTemplate": {
+      "description": "Display text with `[[ field or \"text\" ]]` parts. Use the record’s fields or `hrid`.",
+      "type": "string",
+      "minLength": 1,
+      "not": {
+        "pattern": "\\{\\{|\\}\\}"
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "not": {
+        "required": ["computed", "set_by_runs"]
+      }
+    },
+    {
+      "if": {
+        "required": ["computed"],
+        "properties": {
+          "computed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "computed": {
+            "x-iki-preferred-key": "set_by_runs"
+          }
+        }
+      }
+    }
+  ]
 }

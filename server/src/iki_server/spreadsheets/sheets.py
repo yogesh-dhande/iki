@@ -759,7 +759,7 @@ def _problems(error: Exception, fields: Mapping[str, Field]) -> list[Problem]:
         for name in b.fields or ("",):
             told.setdefault(name, []).append(b.message)
             at = f"values/{name}" if name in fields else ""
-            held = " Saved, it's held for review: say why to save it so." if b.held else ""
+            held = " To save it anyway, say why: it then needs review." if b.held else ""
             # A unique field's rule is said of the field, as its other errors are.
             said = b.message
             if b.rule.from_field and name in fields:

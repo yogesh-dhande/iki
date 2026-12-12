@@ -144,6 +144,29 @@ def test_rules_and_guards_are_checked_and_say_what_they_read(tmp_path: Path) -> 
     assert released.guards["passed"].reads == ("result",)
 
 
+def test_preferred_review_and_amount_spellings_keep_their_meaning(tmp_path: Path) -> None:
+    assay = rules(
+        """\
+  purity_in_spec:
+    check: record.purity >= 95.0
+    message: Out of specification.
+    hold: { reviewed_by: [qa] }
+"""
+    ).replace("fields:\n", "amount: { unit: mg }\nfields:\n", 1)
+    assay = assay.replace("        locks: true", "        locks: true\n        holds_amount: true")
+    previous = make(tmp_path, assay, ROLES)
+    preferred = make(
+        tmp_path,
+        assay.replace("hold: {", "review_required: {").replace("holds_amount:", "blocks_amount:"),
+        ROLES,
+    )
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert {n.path[-1] for n in previous.notices} == {"hold", "holds_amount"}
+    assert preferred.notices == []
+
+
 def test_a_rule_that_misnames_a_field_says_what_was_meant(tmp_path: Path) -> None:
     body = "  bad:\n    check: record.purty >= 95.0\n    message: No.\n"
     message = only(make(tmp_path, rules(body), ROLES), "invalid-expression")

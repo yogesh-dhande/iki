@@ -8,6 +8,7 @@ import pytest
 
 from iki_spec.model import EventSelector, Related, Trigger, plugin_from_dict, plugin_to_dict
 from iki_spec.validate import Result, load_plugin
+from iki_spec.values import literal
 
 PLUGIN = """\
 apiVersion: iki/v1
@@ -181,6 +182,16 @@ params: { mode: fast }
 """)
 
 
+def test_trigger_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
+    previous = make(tmp_path, GOOD)
+    preferred = make(tmp_path, GOOD.replace("on: created", "event: created"))
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert any(n.path == ("on",) for n in previous.notices)
+    assert all(n.path != ("on",) for n in preferred.notices)
+
+
 def test_a_good_trigger(tmp_path: Path) -> None:
     result = make(tmp_path, GOOD)
     assert result.problems == []
@@ -200,6 +211,20 @@ def test_a_good_trigger(tmp_path: Path) -> None:
     )
     assert found.qualified_name == "acme/lab.on_assay"
     assert found.file is not None and found.file.endswith("t0.yaml")
+
+
+@pytest.mark.parametrize("dollars", ["$", "$$"])
+def test_trigger_literal_params_preserve_leading_dollars(tmp_path: Path, dollars: str) -> None:
+    old = make(tmp_path, GOOD.replace("mode: fast", f'mode: fast, tag: "${dollars}20"'))
+    explicit = make(
+        tmp_path,
+        GOOD.replace("params: { mode: fast", f'literal_params: {{ mode: fast, tag: "{dollars}20"'),
+    )
+    assert old.problems == explicit.problems == []
+    assert old.plugin is not None and explicit.plugin is not None
+    assert plugin_to_dict(old.plugin) == plugin_to_dict(explicit.plugin)
+    assert literal(explicit.plugin.triggers["on_assay"].params["tag"]) == f"{dollars}20"
+    assert any(p.path == ("params",) and p.code == "legacy-source-spelling" for p in old.notices)
 
 
 def test_it_survives_the_json_the_server_reads(tmp_path: Path) -> None:

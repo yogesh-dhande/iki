@@ -67,7 +67,7 @@ describe("the type browser", () => {
     await screen.findByRole("heading", { level: 1, name: "Protein structure" });
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.map((r) => r.textContent)).toEqual([
-      "FieldHoldsRules",
+      "FieldKindRules",
       "StructurestructureFileRequired",
       "ResolutionresolutionQuantity in Å",
       "ChainschainsList of: Reference to Protein",
@@ -1591,14 +1591,14 @@ describe("an entity's page", () => {
     );
     await renderApp("/entities/PST-000001/audit/");
     await screen.findByText("Revision 1: Created by Rosalind Franklin");
-    const first = screen.getByRole("list", { name: "Holds at revision 1" });
+    const first = screen.getByRole("list", { name: "Rule reviews at revision 1" });
     expect(within(first).getByRole("listitem")).toHaveTextContent(
-      /^Held for review: Purity in specification\. Purity must be at least 95%\. Saved anyway by Rosalind Franklin: “Kept: the measurement is valid\.” Reviewed by Grace Hopper .+: “SEC rerun within limits\.”$/,
+      /^Rule review: Purity in specification\. Purity must be at least 95%\. Saved anyway by Rosalind Franklin: “Kept: the measurement is valid\.” Reviewed by Grace Hopper .+: “SEC rerun within limits\.”$/,
     );
-    const second = screen.getByRole("list", { name: "Holds at revision 2" });
+    const second = screen.getByRole("list", { name: "Rule reviews at revision 2" });
     expect(within(second).getByRole("listitem")).toHaveTextContent("Retest purity is 84%.");
-    expect(within(second).getByRole("listitem")).toHaveTextContent(/Still held, for review\.$/);
-    expect(screen.queryByRole("list", { name: "Holds at revision 3" })).toBeNull();
+    expect(within(second).getByRole("listitem")).toHaveTextContent(/Not reviewed yet\.$/);
+    expect(screen.queryByRole("list", { name: "Rule reviews at revision 3" })).toBeNull();
   });
 
   it("watches a record, or mutes it", async () => {

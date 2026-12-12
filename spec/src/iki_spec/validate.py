@@ -123,6 +123,7 @@ from iki_spec.model import (
     with_entered_units,
 )
 from iki_spec.problems import Location, Path, Problem, Severity, describe_path
+from iki_spec.selectors import now_of
 from iki_spec.values import field_kind_with_article, pattern_problems, takes_default, value_problems
 from iki_spec.writers import manifest as writer_manifest
 from iki_spec.yamlsource import MAX_BYTES, Document, parse_documents, read_documents
@@ -143,6 +144,7 @@ KINDS = {
     "EntityType": "entity-type",
     "EntityTypeExtension": "entity-type-extension",
     "List": "list",
+    "Vocabulary": "list",
     "FieldGroup": "field-group",
     "Action": "action",
     "Environment": "environment",
@@ -158,6 +160,7 @@ DIRECTORIES = {
     "EntityType": TYPES_DIR,
     "EntityTypeExtension": TYPES_DIR,
     "List": TYPES_DIR,
+    "Vocabulary": TYPES_DIR,
     "FieldGroup": groups.DIRECTORY,
     "Action": "actions",
     "Environment": "environments",
@@ -320,6 +323,8 @@ class _Checker:
         file: str | None = None,
     ) -> None:
         diagnostics = self.notices if severity is Severity.NOTICE else self.problems
+        if source is not None:
+            path = source.authored_path(path)
         diagnostics.append(
             Problem(
                 code=code,
@@ -1041,7 +1046,7 @@ def _manifests(
                 usable.append(document)
             elif (
                 invalid_types is not None
-                and kind in ("EntityType", "List")
+                and kind in ("EntityType", "List", "Vocabulary")
                 and isinstance(name := document.data.get("name"), str)
             ):
                 invalid_types.add(name)
@@ -1121,6 +1126,7 @@ def _kind_phrase(document: Document) -> str:
         "EntityType": "an entity type",
         "EntityTypeExtension": "an extension",
         "List": "a lab list",
+        "Vocabulary": "a lab list",
         "FieldGroup": "a field group",
         "Action": "an action",
         "Environment": "an environment",
@@ -1137,6 +1143,7 @@ def _kind_phrase_plural(kind: str) -> str:
         "EntityType": "entity types",
         "EntityTypeExtension": "extensions",
         "List": "lab lists",
+        "Vocabulary": "lab lists",
         "FieldGroup": "field groups",
         "Action": "actions",
         "Environment": "environments",
@@ -1230,6 +1237,16 @@ def _schema_ok(document: Document, checker: _Checker) -> bool:
         )
     if not issues:
         _versioned_keys(schema, document, checker)
+        if document.data["kind"] == "List":
+            checker.add(
+                "legacy-source-spelling",
+                "`List` uses an earlier spelling. Use `Vocabulary` in new declarations.",
+                document,
+                ("kind",),
+                severity=Severity.NOTICE,
+            )
+        elif document.data["kind"] == "Vocabulary":
+            document.data["kind"] = "List"
     return not issues
 
 
@@ -1251,9 +1268,9 @@ def _rules(
 
 
 def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
-    """Check the keys a manifest uses against when they came, whether they're deprecated,
-    and whether they're provisional (ADR 0293)."""
-    for mark in schemas.marks(schema, document.data):
+    """Check source spellings before normalizing aliases to existing compiled keys."""
+    marks = schemas.marks(schema, document.data)
+    for mark in marks:
         key = describe_path(mark.path)
         if mark.keyword == "x-iki-since":
             since = str(mark.schema["x-iki-since"])
@@ -1291,6 +1308,47 @@ def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
                 severity=Severity.NOTICE,
                 hint="Use it if you need it, and read each release's notes before upgrading.",
             )
+
+        elif mark.keyword == "x-iki-preferred-key":
+            preferred = mark.schema[mark.keyword]
+            value = schemas._at(document.data, mark.path)
+            if preferred == "value_from":
+                values = value if isinstance(value, list) else [value]
+                if not any(
+                    now_of(v) or components.context_of(v) in {"me", "entity"} for v in values
+                ):
+                    continue
+            checker.add(
+                "legacy-source-spelling",
+                f"`{key}` uses an earlier spelling. Use `{preferred}` in new declarations.",
+                document,
+                mark.path,
+                key=True,
+                severity=Severity.NOTICE,
+            )
+    for mark in marks:
+        if mark.keyword == "x-iki-source-alias":
+            _compile_source_alias(document, mark)
+
+
+def _compile_source_alias(document: Document, mark: schemas.Mark) -> None:
+    """Normalize an explicit source spelling without changing the stored declaration."""
+    parent = schemas._at(document.data, mark.path[:-1])
+    key = mark.path[-1]
+    target = mark.schema[mark.keyword]
+    value = parent.pop(key)
+    if key == "value_from":
+        value = "{{ " + value + " }}"
+    elif key == "literal_params":
+        # Existing trigger readers remove one leading dollar from an escaped value.
+        value = {
+            name: "$" + each if isinstance(each, str) and each.startswith("$") else each
+            for name, each in value.items()
+        }
+    elif key in {"title_template", "body_template", "label_template"}:
+        value = value.replace("[[", "{{").replace("]]", "}}")
+    parent[target] = value
+    document.source_aliases[(*mark.path[:-1], target)] = mark.path
 
 
 def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> EntityType:
@@ -3787,8 +3845,11 @@ class _Semantics:
                     hint="Such as `barcode: { type: string, unique: true, max_length: 64 }`.",
                 )
         if spec.label is not None:
-            for problem, hint in _title_problems(spec.label, present):
-                self.add("storage-label", problem, source, ("storage", "label"), hint=hint)
+            path: Path = ("storage", "label")
+            for problem, hint in _title_problems(
+                spec.label, present, explicit=path in source.source_aliases
+            ):
+                self.add("storage-label", problem, source, path, hint=hint)
         if "draw" in spec.confirm and not any(t.amount for t in lineage):
             self.add(
                 "storage-confirm-without-amount",
@@ -5318,7 +5379,9 @@ class _Semantics:
 
     def title(self, template: str, source: Document, fields: dict[str, Field]) -> None:
         path: Path = ("display", "title")
-        for problem, hint in _title_problems(template, fields):
+        for problem, hint in _title_problems(
+            template, fields, explicit=path in source.source_aliases
+        ):
             self.add("display-title", problem, source, path, hint=hint)
 
     def viewers(self, entity_type: EntityType, source: Document, fields: dict[str, Field]) -> None:
@@ -7072,48 +7135,52 @@ def _title_problems(
     noun: str = "The title",
     kinds: frozenset[str] = TITLE_TYPES,
     constant: bool = False,
+    explicit: bool = False,
 ) -> Iterable[tuple[str, str | None]]:
-    """Check a title template: text with `{{ a or b or "text" }}` parts. A notification's
-    message (ADR 0129) is checked the same way, as ``noun``, showing ``kinds`` of field, and
-    may be the same text every time (``constant``)."""
+    """Check the compiled template and describe problems with the source delimiter."""
+    opening, closing = ("[[", "]]") if explicit else ("{{", "}}")
+    example = f"`{opening} name or hrid {closing}`"
     position = 0
     found = False
     while True:
         start = template.find("{{", position)
         stray = template.find("}}", position)
         if stray != -1 and (start == -1 or stray < start):
-            yield (f"{noun} has a `}}}}` without a `{{{{`.", None)
+            yield (f"{noun} has a `{closing}` without a `{opening}`.", None)
             return
         if start == -1:
             break
         end = template.find("}}", start + 2)
         if end == -1:
-            yield (f"{noun} has a `{{{{` without a `}}}}`.", None)
+            yield (f"{noun} has a `{opening}` without a `{closing}`.", None)
             return
         found = True
-        yield from _title_expression(template[start + 2 : end], fields, noun=noun, kinds=kinds)
+        yield from _title_expression(
+            template[start + 2 : end], fields, noun, kinds, example, f"`{opening} {closing}`"
+        )
         position = end + 2
     if not found and not constant:
         yield (
             f"{noun} is the same text for every entity.",
-            "Name fields in it, such as `{{ name or hrid }}`.",
+            f"Name fields in it, such as {example}.",
         )
 
 
 def _title_expression(
     expression: str,
     fields: dict[str, Field],
-    *,
-    noun: str = "The title",
-    kinds: frozenset[str] = TITLE_TYPES,
+    noun: str,
+    kinds: frozenset[str],
+    example: str,
+    empty: str,
 ) -> Iterable[tuple[str, str | None]]:
     tokens = [m for m in _TOKEN.finditer(expression) if m.group().strip()]
     if not tokens:
-        yield (f"{noun} has an empty `{{{{ }}}}`.", None)
+        yield (f"{noun} has an empty {empty}.", None)
         return
     combine = (
         "Titles combine" if noun == "The title" else "Messages combine"
-    ) + " fields and quoted text with `or`, as in `{{ name or hrid }}`."
+    ) + f" fields and quoted text with `or`, as in {example}."
     expect_operand = True
     for token in tokens:
         word, string = token.group("word"), token.group("string")

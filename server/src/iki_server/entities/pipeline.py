@@ -343,7 +343,7 @@ def _held(
     if plan.locking and any(b.held for b in found):
         held = next(b for b in found if b.held)
         raise Refused(
-            f"It would break “{held.rule.label}”, which holds records for review, so it isn't "
+            f"It would break “{held.rule.label}”, which asks for review, so it isn't "
             f"set to {plan.locking}: {held.message}"
         )
     return checking.raise_broken(found, hold_reason=plan.hold_reason, errors=unworked)

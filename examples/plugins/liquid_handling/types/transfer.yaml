@@ -16,7 +16,7 @@ fields:
     type: string
     max_length: 64
     description: The liquid class the instrument pipettes it with, if not the method's own.
-display: { title: "{{ source_well }} to {{ destination_well }}, {{ volume }} µL" }
+display: { title_template: "[[ source_well ]] to [[ destination_well ]], [[ volume ]] µL" }
 exports:
   - export: tecan_worklist
     fields:

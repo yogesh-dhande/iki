@@ -93,6 +93,58 @@ def only(result: Result, code: str) -> str:
     return found[0].message
 
 
+def test_preferred_plugin_vocabulary_and_field_spellings_keep_their_meaning(tmp_path: Path) -> None:
+    vocabulary = """\
+apiVersion: iki/v1
+kind: List
+name: Method
+schema_version: 1
+options: [{ code: pcr, label: PCR }]
+"""
+    assay = fields("score: { type: float, computed: true }")
+    files = {"types/method.yaml": vocabulary, "types/assay.yaml": assay}
+    previous = make(tmp_path, files, PLUGIN + "title: Lab\n")
+    preferred = make(
+        tmp_path,
+        {
+            "types/method.yaml": vocabulary.replace("kind: List", "kind: Vocabulary"),
+            "types/assay.yaml": assay.replace("computed: true", "set_by_runs: true"),
+        },
+        PLUGIN + "label: Lab\n",
+    )
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert {(n.code, n.path) for n in previous.notices} == {
+        ("legacy-source-spelling", ("title",)),
+        ("legacy-source-spelling", ("kind",)),
+        ("legacy-source-spelling", ("fields", "score", "computed")),
+    }
+    assert preferred.notices == []
+    assert (
+        schemas.check(
+            "manifest",
+            {"apiVersion": "iki/v1", "kind": "Vocabulary", "name": "Method", "schema_version": 1},
+        )
+        == []
+    )
+
+
+def test_a_nested_preferred_spelling_carries_its_release_requirement(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("score: { type: float, set_by_runs: true }"),
+        PLUGIN.replace(">=0.1", ">=0.0"),
+    )
+    (problem,) = result.problems
+    assert (problem.code, problem.path) == ("iki-range", ("fields", "score", "set_by_runs"))
+
+
+def test_preferred_name_cannot_be_combined_with_its_earlier_spelling(tmp_path: Path) -> None:
+    result = make(tmp_path, TYPE, PLUGIN + "label: Lab\ntitle: Lab\n")
+    assert not result.ok
+
+
 # --- The first-party style examples ------------------------------------------------------------
 
 
@@ -1785,6 +1837,74 @@ def test_display_titles_combine_fields_and_text(tmp_path: Path) -> None:
     assert make(tmp_path, text).problems == []
 
 
+def test_explicit_engines_preserve_compiled_type_declarations(tmp_path: Path) -> None:
+    legacy = (
+        fields("name: { type: string }\ndue_on: { type: date }\nassay: { type: ref, to: Assay }\n")
+        + """
+display: { title: '{{ name or hrid }}' }
+referred_by:
+  assays: { type: Assay, field: assay, where: 'record.name != null' }
+notifications:
+  due:
+    label: Due
+    event: created
+    where: { field: due_on, op: gte, value: '{{ now }}' }
+    notify: { creator: true }
+    message: { title: 'Sample {{ hrid }}', body: '{{ name or "Untitled" }}' }
+"""
+    )
+    explicit = (
+        legacy.replace(" title:", " title_template:")
+        .replace(" body:", " body_template:")
+        .replace("{{ name or hrid }}", "[[ name or hrid ]]")
+        .replace("{{ hrid }}", "[[ hrid ]]")
+        .replace('{{ name or "Untitled" }}', '[[ name or "Untitled" ]]')
+        .replace("where: 'record.name", "where_cel: 'record.name")
+        .replace("value: '{{ now }}'", "value_from: now")
+    )
+    old = make(tmp_path, legacy)
+    new = make(tmp_path, explicit)
+    assert old.problems == new.problems == []
+    assert old.plugin is not None and new.plugin is not None
+    assert plugin_to_dict(old.plugin) == plugin_to_dict(new.plugin)
+    notices = {p.path for p in old.notices if p.code == "legacy-source-spelling"}
+    assert notices == {
+        ("display", "title"),
+        ("referred_by", "assays", "where"),
+        ("notifications", "due", "where", "value"),
+        ("notifications", "due", "message", "title"),
+        ("notifications", "due", "message", "body"),
+    }
+    assert not any(p.code == "legacy-source-spelling" for p in new.notices)
+
+
+def test_display_alias_has_the_authored_location(tmp_path: Path) -> None:
+    result = make(
+        tmp_path, fields("name: { type: string }\n") + "display: { title_template: '[[ nme ]]' }\n"
+    )
+    assert "names `nme`" in only(result, "display-title")
+    assert result.problems[0].path == ("display", "title_template")
+    assert result.problems[0].location is not None
+
+
+def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n")
+        + "display: { title: '{{ name }}', title_template: '[[ name ]]' }\n",
+    )
+    assert not result.ok
+
+
+def test_legacy_title_brackets_are_literal(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n") + "display: { title: '[[sample]] {{ name }}' }\n",
+    )
+    assert result.plugin is not None and result.problems == []
+    assert result.plugin.types["acme/lab.Assay"].display_title == "[[sample]] {{ name }}"
+
+
 # --- Subtypes and references ---------------------------------------------------------------------
 
 
@@ -2610,8 +2730,8 @@ def test_the_manifest_schema_dispatches_on_kind() -> None:
     issues = schemas.check("manifest", {"apiVersion": "iki/v1", "kind": "Nope"})
     assert [i.message for i in issues] == [
         "`kind` can't be `Nope`. Choose one of: `Plugin`, `EntityType`, `EntityTypeExtension`, "
-        "`List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, `Component`, "
-        "`ActionTest`, "
+        "`Vocabulary`, `List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
+        "`Component`, `ActionTest`, "
         "`ReviewProcedure`, `Starter`."
     ]
 
@@ -3251,6 +3371,16 @@ def declared(body: str = NOTIFICATIONS) -> str:
     return people(BASE.replace("due: due_on", "due: due_on\n" + body.rstrip("\n")))
 
 
+def test_notification_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
+    previous = make(tmp_path, declared(), ROLES)
+    preferred = make(tmp_path, declared(NOTIFICATIONS.replace("    on:", "    event:")), ROLES)
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert sum(notice.path[-1] == "on" for notice in previous.notices) == 5
+    assert all(notice.path[-1] != "on" for notice in preferred.notices)
+
+
 def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
     result = make(tmp_path, declared(), ROLES)
     assert result.problems == []
@@ -3563,7 +3693,7 @@ def test_work_items_require_one_request_and_cannot_be_results(
             'value: "{{ now }}" }',
             'value: "{{ me }}" }',
             "event-where",
-            "`{{ now }}`",
+            "`value_from: now`",
         ),
         (
             "{ field: result, op: in, value: [fail] }",

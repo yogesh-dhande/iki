@@ -116,8 +116,8 @@ notifications:
     to: in_review
     notify: { roles: [reviewer], watchers: true }
     message:
-      title: "{{ label }} is ready for review"
-      body: "Purity {{ purity or 'not measured' }}, by {{ analyst or 'nobody' }}, on {{ protein or 'no protein' }}."
+      title_template: "[[ label ]] is ready for review"
+      body_template: "Purity [[ purity or 'not measured' ]], by [[ analyst or 'nobody' ]], on [[ protein or 'no protein' ]]."
   released:
     label: Released
     description: Its analyst and whoever logged it hear when QA releases it.
@@ -132,7 +132,7 @@ notifications:
     on: changed
     field: custody
     to: quarantined
-    where: { field: due_on, op: gte, value: "{{ now }}" }
+    where: { field: due_on, op: gte, value_from: now }
     notify: { fields: [received_by, helpers] }
     email: false
   relabelled:

@@ -287,7 +287,7 @@ export function TypeDetail() {
             <thead>
               <tr>
                 <th scope="col">Field</th>
-                <th scope="col">Holds</th>
+                <th scope="col">Kind</th>
                 <th scope="col">Rules</th>
                 {type.identity.length && !type.lab_list ? <th scope="col">Kept in</th> : null}
               </tr>

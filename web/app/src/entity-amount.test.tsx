@@ -503,7 +503,7 @@ describe("a record's amount", () => {
     const draw = within(card).getByRole("button", { name: "Draw" });
     expect(draw).toHaveAttribute("aria-disabled", "true");
     expect(draw).toHaveAccessibleDescription(
-      "Held: its custody is Quarantined, so none of it can be drawn, transferred or split off until that changes.",
+      "Blocked: its custody is Quarantined, so none of it can be drawn, transferred or split off until that changes.",
     );
     expect(within(card).getByRole("button", { name: "Adjust" })).not.toHaveAttribute(
       "aria-disabled",

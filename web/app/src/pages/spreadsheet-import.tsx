@@ -1467,7 +1467,7 @@ export function PreviewSummary({ made }: { made: SheetImport }) {
         ) : null}
         {counts["held"] ? (
           <li className="sheet-count">
-            <strong>{counts["held"].toLocaleString("en")}</strong> held for review by a rule once
+            <strong>{counts["held"].toLocaleString("en")}</strong> will need review for a rule once
             imported
           </li>
         ) : null}
@@ -1572,7 +1572,7 @@ export function PreviewRows({
                     ) : null}
                     {row.held.length ? (
                       <p className="muted">
-                        Held for review: {row.held.map((h) => h["rule"]).join(", ")}
+                        Needs review once imported: {row.held.map((h) => h["rule"]).join(", ")}
                       </p>
                     ) : null}
                   </td>

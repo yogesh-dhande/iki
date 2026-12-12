@@ -156,9 +156,9 @@ HoldReason = Annotated[
     Field(
         max_length=2000,
         description="Only when an error says `hold_reason_required`: why to save values "
-        "outside a rule that holds records for review, such as a result outside its "
-        "specification. Say what was measured and why it stands; it's kept, the record is "
-        "held, and a person with the rule's lab role reviews it in Iki.",
+        "outside a rule that asks for review, such as a result outside its specification. "
+        "Say what was measured and why it stands; it's kept, and a person with the rule's "
+        "lab role reviews the record in Iki.",
     ),
 ]
 
@@ -1069,7 +1069,7 @@ def build() -> MCPServer:
                 "state field takes its states' names. Fields naming people take an ID, an "
                 "email address or {{ me }}; assigned finds what someone is assigned, and "
                 "needs_reassigning work whose assignee can't be any more. held finds what "
-                "a plugin's rule holds for review, and breaks what breaks a rule it was "
+                "needs review for a plugin's rule, and breaks what breaks a rule it was "
                 "saved before: by the rule's name (eq, ne, in), or by any (is_set true); "
                 "each record's holds and breaches say which, and why."
             ),
@@ -2581,8 +2581,8 @@ def build() -> MCPServer:
         other: those get_entity lists in can.states, with whether the person may set each
         and why not. It takes one of the state's lab roles in the record's project. Some
         states need a reason. A state's guards may refuse it (`guard_refused`, its message
-        says why), and a record held for review can't be set to a state that locks it. A
-        state may lock the record. A declared on_edit allows a reasoned correction when
+        says why), and a record that needs review for a rule can't be set to a state that
+        locks it. A state may lock the record. A declared on_edit allows a reasoned correction when
         can.correct is true. A signed transition, including a review procedure's return for
         correction, is listed in can.sign. It needs a person signing in again in Iki's web
         app (ADR 0126); this tool returns `signatures_required`."""
