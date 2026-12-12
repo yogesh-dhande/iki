@@ -1731,14 +1731,11 @@ function ProseBlock(
     const found = caret === undefined ? null : mentionQuery(spans, caret);
     if (found?.start !== dismissed.current) dismissed.current = null;
     // Another text, another list: its first is chosen again.
-    setMention((was) =>
-      found && found.start !== dismissed.current
-        ? {
-            ...found,
-            index: was?.start === found.start && was.query === found.query ? was.index : 0,
-          }
-        : null,
-    );
+    setMention((was) => {
+      if (!found || found.start === dismissed.current) return null;
+      if (was?.start === found.start && was.query === found.query) return was;
+      return { ...found, index: 0 };
+    });
   };
   // The caret moving away from the "@", by keys or the pointer, closes its list.
   useEffect(() => {
