@@ -7,7 +7,7 @@
   <meta name="referrer" content="same-origin">
   {% if user.is_authenticated %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
   <title>{% block title %}Iki{% endblock %}{% if organization_name %} · {{ organization_name }}{% endif %}</title>
-  {% include "_head_links.html" %}
+  {% block head_links %}{% include "_head_links.html" %}{% endblock %}
 </head>
 {% with nav=sidebar %}
 <body>

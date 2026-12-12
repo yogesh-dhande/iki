@@ -32,6 +32,17 @@ def test_fresh_install_sends_everyone_to_setup(client: Browser) -> None:
     assert "isn’t set up yet" in login.content.decode()
 
 
+def test_setup_forms_load_inter_through_the_stylesheet(client: Browser) -> None:
+    start = client.get("/setup/")
+    assert client.submit("/setup/", {"token": setup_link_token()}).status_code == 302
+    organization = client.get("/setup/organization/")
+
+    for page in (start, organization):
+        assert page.status_code == 200
+        assert b'href="/static/iki/fonts.css"' in page.content
+        assert b'as="font"' not in page.content
+
+
 def test_wizard_configures_sso_and_makes_the_first_person_to_sign_in_admin(
     client: Browser, fake_idp: FakeIdP
 ) -> None:
