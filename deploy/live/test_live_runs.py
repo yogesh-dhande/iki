@@ -279,6 +279,28 @@ def stage_entries(sha: str) -> list[live_runs.StageEntry]:
     [
         (None, None, []),
         ("deploy/gcp/scripts/prepare-standby-serving.sh", None, ["gcp B"]),
+        ("deploy/helm/iki/tests/test_chart.py", None, []),
+        ("deploy/aws/modules/database/tests/database.tftest.hcl", None, []),
+        ("deploy/gcp/modules/database/tests/recovery.tftest.hcl", None, []),
+        ("deploy/gcp/recovery-standby/tests/ownership.tftest.hcl", None, []),
+        ("deploy/gcp/scripts/restore-database.sh", None, []),
+        ("deploy/gcp/recovery-standby/docs/provider.md", None, []),
+        ("web/packages/sdk/openapi.json", None, []),
+        ("web/packages/sdk/src/schema.ts", None, []),
+        ("sdk/python/src/iki/schema.py", None, []),
+        ("server/tests/standby_exercise.py", None, ["gcp C", "aws C"]),
+        ("server/tests/org_world.py", None, ["gcp B", "gcp C", "aws B", "aws C"]),
+        (
+            "server/src/iki_server/core/migrations/0013_example.py",
+            None,
+            [
+                "gcp B",
+                "gcp C",
+                "aws B",
+                "aws C",
+            ],
+        ),
+        ("deploy/helm/iki/templates/_helpers.tpl", None, ["gcp B", "aws B"]),
         (None, ("aws", "A", 17), ["aws A PG17"]),
         (None, ("gcp", "D", 18), ["gcp D"]),
     ],
@@ -305,7 +327,7 @@ def test_independent_standby_stages_gate_the_clouds(
     assert live_runs.main(["due", "--strict"]) == bool(late)
     output = capsys.readouterr().out
     if change:
-        assert change in output
+        assert (change in output) == bool(late)
     assert live_runs.main(["gate", "HEAD"]) == bool(late)
 
 

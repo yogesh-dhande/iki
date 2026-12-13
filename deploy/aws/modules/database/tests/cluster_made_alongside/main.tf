@@ -5,17 +5,12 @@
 
 provider "aws" {}
 
-provider "aws" {
-  alias = "dr"
-}
-
 resource "terraform_data" "cluster_security_group" {
   input = timestamp()
 }
 
 module "database" {
-  source    = "../.."
-  providers = { aws = aws, aws.dr = aws.dr }
+  source = "../.."
 
   name                   = "iki-test"
   vpc_id                 = "vpc-0123"

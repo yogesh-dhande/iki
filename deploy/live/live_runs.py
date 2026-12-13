@@ -292,6 +292,18 @@ _STANDBY_COMMON = (
     "server/src/iki_server/core/management/commands/standby_subscription.py",
 )
 
+# Promotion bootstraps the deployment with the real migration executor. Release
+# exercises the same migration graph and runs the shared proof helper.
+_STANDBY_MIGRATIONS = (
+    "server/tests/org_world.py",
+    "server/src/iki_server/core/migrations/",
+    "server/src/iki_server/entities/migrations/",
+    "server/src/iki_server/plugins/",
+    "spec/src/iki_spec/migration_api.json",
+    "spec/src/iki_spec/migration_api.py",
+    "spec/src/iki_spec/migration_policy.py",
+)
+
 _STANDBY_STAGE_PATHS = {
     "A": (
         "deploy/live/rds_audit.py",
@@ -300,7 +312,9 @@ _STANDBY_STAGE_PATHS = {
         "server/src/iki_server/core/management/commands/plan_standby_wal.py",
     ),
     "B": (
+        *_STANDBY_MIGRATIONS,
         "deploy/helm/",
+        ":(exclude,glob)deploy/helm/iki/tests/**",
         "server/Dockerfile",
         "worker/Dockerfile",
         "worker/Cargo.lock",
@@ -322,12 +336,8 @@ _STANDBY_STAGE_PATHS = {
     "C": (
         "server/src/iki_server/core/recovery_authority.py",
         "server/src/iki_server/core/standby_verify.py",
-        "server/src/iki_server/core/migrations/",
-        "server/src/iki_server/entities/migrations/",
-        "server/src/iki_server/plugins/",
-        "spec/src/iki_spec/migration_api.json",
-        "spec/src/iki_spec/migration_api.py",
-        "spec/src/iki_spec/migration_policy.py",
+        *_STANDBY_MIGRATIONS,
+        "server/tests/standby_exercise.py",
     ),
     "D": (
         "server/src/iki_server/core/backup_health.py",
@@ -338,7 +348,6 @@ _STANDBY_STAGE_PATHS = {
 
 _STANDBY_PROVIDER_STAGE_PATHS = {
     ("gcp", "B"): ("deploy/gcp/scripts/prepare-standby-serving.sh",),
-    ("gcp", "D"): ("deploy/gcp/scripts/restore-database.sh",),
 }
 
 
@@ -353,6 +362,9 @@ def standby_paths(cloud: str, stage: str) -> tuple[str, ...]:
         f"{root}/production/standby.tf",
         f"{root}/recovery-standby/",
         f"{root}/scripts/create-database-roles.sh",
+        f":(exclude,glob){root}/modules/database/tests/**",
+        f":(exclude,glob){root}/modules/network/tests/**",
+        f":(exclude,glob){root}/recovery-standby/tests/**",
         *_STANDBY_STAGE_PATHS[stage],
         *_STANDBY_PROVIDER_STAGE_PATHS.get((cloud, stage), ()),
     )

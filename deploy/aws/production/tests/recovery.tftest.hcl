@@ -60,7 +60,15 @@ mock_provider "aws" {
     defaults = { id = "iki-lost-files-dr-123456789012", arn = "arn:aws:s3:::iki-lost-files-dr-123456789012" }
   }
   mock_data "aws_kms_key" {
-    defaults = { arn = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
+    # The provider validates the key ARN even with mocked reads.
+    defaults = {
+      arn         = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-4222-8222-222222222222"
+      enabled     = true
+      key_state   = "Enabled"
+      key_manager = "CUSTOMER"
+      key_spec    = "SYMMETRIC_DEFAULT"
+      key_usage   = "ENCRYPT_DECRYPT"
+    }
   }
 }
 
@@ -121,7 +129,7 @@ run "attach_the_recovery_owned_database_and_adopt_the_files" {
       name                = "iki-lost"
       source_files_bucket = "iki-lost-files-111111111111"
       files_bucket        = "iki-lost-files-dr-123456789012"
-      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-4222-8222-222222222222"
       database = {
         identifier          = "iki-lost-standby"
         arn                 = "arn:aws:rds:eu-west-1:123456789012:db:iki-lost-standby"
@@ -145,6 +153,10 @@ run "attach_the_recovery_owned_database_and_adopt_the_files" {
     condition     = yamldecode(output.helm_values).files.bucketAliases["iki-lost-files-111111111111"] == "iki-lost-files-dr-123456789012"
     error_message = "Read records naming the lost source bucket from the adopted files."
   }
+  assert {
+    condition     = module.storage.kms_key_arn == var.recovery.files_key_arn
+    error_message = "The adopted files keep using their existing recovery-owned encryption key."
+  }
 }
 
 run "refuses_a_database_outside_the_recovery_account" {
@@ -154,7 +166,7 @@ run "refuses_a_database_outside_the_recovery_account" {
       name                = "iki-lost"
       source_files_bucket = "iki-lost-files-111111111111"
       files_bucket        = "iki-lost-files-dr-123456789012"
-      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-4222-8222-222222222222"
       database = {
         identifier          = "iki-lost-standby"
         arn                 = "arn:aws:rds:eu-west-1:111111111111:db:iki-lost-standby"
