@@ -32,7 +32,7 @@ at least one of them, and every volume has a way to reach the machines.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -60,6 +60,7 @@ __all__ = [
     "ImageBinding",
     "Template",
     "TemplateVolume",
+    "binding_members",
     "compute_from_dict",
     "compute_to_dict",
     "load_compute",
@@ -339,6 +340,23 @@ class _Problems:
         )
 
 
+@dataclass(frozen=True)
+class _BindingSource:
+    binding: Binding
+    document: Document
+    path: DocPath
+
+
+def binding_members(document: dict[str, Any]) -> Iterator[tuple[dict[str, Any], DocPath]]:
+    """Expand a schema-checked EnvironmentBinding into per-environment source documents."""
+    if "environments" not in document:
+        yield document, ("environment",)
+        return
+    common = {key: value for key, value in document.items() if key != "environments"}
+    for index, environment in enumerate(document["environments"]):
+        yield {**common, "environment": environment}, ("environments", index)
+
+
 def load_compute(file: Path, plugins: Sequence[Plugin], name: str | None = None) -> ComputeResult:
     """Read a deployment's compute.yaml and check it against its plugins.
 
@@ -353,7 +371,7 @@ def load_compute(file: Path, plugins: Sequence[Plugin], name: str | None = None)
         if read_problems:
             return ComputeResult(None, read_problems)
     templates: dict[str, tuple[Template, Document]] = {}
-    bindings: dict[str, tuple[Binding, Document]] = {}
+    bindings: dict[str, _BindingSource] = {}
     prices: dict[str, tuple[ApiPrice, Document]] = {}
     image_bindings: list[tuple[ImageBinding, Document]] = []
     for document in documents:
@@ -426,30 +444,31 @@ def load_compute(file: Path, plugins: Sequence[Plugin], name: str | None = None)
                 )
             )
         else:
-            binding = Binding(
-                environment=data["environment"],
-                templates=tuple(
-                    (t["template"], t.get("priority", 0)) for t in data.get("templates", ())
-                ),
-                labels=tuple(sorted(set(data.get("labels", ())))),
-            )
-            if binding.environment in bindings:
-                problems.add(
-                    "duplicate-binding",
-                    f"`{binding.environment}` is bound twice (first on line "
-                    f"{bindings[binding.environment][1].start.line}).",
-                    document,
-                    ("environment",),
-                    hint="List all its templates in one binding.",
+            for member, path in binding_members(data):
+                binding = Binding(
+                    environment=member["environment"],
+                    templates=tuple(
+                        (t["template"], t.get("priority", 0)) for t in member.get("templates", ())
+                    ),
+                    labels=tuple(sorted(set(member.get("labels", ())))),
                 )
-                continue
-            bindings[binding.environment] = (binding, document)
+                if (earlier := bindings.get(binding.environment)) is not None:
+                    problems.add(
+                        "duplicate-binding",
+                        f"`{binding.environment}` is bound twice (first on line "
+                        f"{earlier.document.locate(earlier.path).line}).",
+                        document,
+                        path,
+                        hint="List all its templates in one binding.",
+                    )
+                    continue
+                bindings[binding.environment] = _BindingSource(binding, document, path)
     if any(p.is_error for p in problems.problems):
         return ComputeResult(None, problems.problems)
     _Rules(templates, bindings, plugins, problems, prices, image_bindings).run()
     compute = Compute(
         templates={n: t for n, (t, _) in templates.items()},
-        bindings={n: b for n, (b, _) in bindings.items()},
+        bindings={n: source.binding for n, source in bindings.items()},
         prices={n: p for n, (p, _) in prices.items()},
         image_bindings=tuple(binding for binding, _ in image_bindings),
     )
@@ -590,7 +609,7 @@ class _Rules:
     def __init__(
         self,
         templates: dict[str, tuple[Template, Document]],
-        bindings: dict[str, tuple[Binding, Document]],
+        bindings: dict[str, _BindingSource],
         plugins: Sequence[Plugin],
         problems: _Problems,
         prices: dict[str, tuple[ApiPrice, Document]] | None = None,
@@ -619,9 +638,9 @@ class _Rules:
         for template, document in self.templates.values():
             self.template(template, document)
         self.prices()
-        for binding, document in self.bindings.values():
-            used.update(t for t, _ in binding.templates)
-            self.binding(binding, document)
+        for source in self.bindings.values():
+            used.update(t for t, _ in source.binding.templates)
+            self.binding(source.binding, source.document, source.path)
         self.images()
         for name, (_, document) in self.templates.items():
             if name not in used:
@@ -653,7 +672,7 @@ class _Rules:
             return False
         return any(
             name in self.templates and self.templates[name][0].tier == tier
-            for name, _ in binding[0].templates
+            for name, _ in binding.binding.templates
         )
 
     def images(self) -> None:
@@ -695,7 +714,7 @@ class _Rules:
             compute_binding = self.bindings.get(name)
             if binding.pull_secret is None or compute_binding is None:
                 continue
-            for template_name, _ in compute_binding[0].templates:
+            for template_name, _ in compute_binding.binding.templates:
                 template = self.templates.get(template_name)
                 if (
                     template is not None
@@ -1013,7 +1032,7 @@ class _Rules:
                 key=True,
             )
 
-    def binding(self, binding: Binding, document: Document) -> None:
+    def binding(self, binding: Binding, document: Document, member: DocPath) -> None:
         env = self.environments.get(binding.environment)
         if env is None:
             plugin = binding.environment.split(".")[0]
@@ -1022,7 +1041,7 @@ class _Rules:
                 "unknown-environment",
                 f"No plugin this deployment installs has the environment `{binding.environment}`.",
                 document,
-                ("environment",),
+                member,
                 hint=schemas._did_you_mean(binding.environment, known)
                 or (
                     "Its environments: " + ", ".join(f"`{e}`" for e in known) + "."
