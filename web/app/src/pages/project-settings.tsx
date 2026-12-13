@@ -24,6 +24,7 @@ import {
 import { Exports } from "./project-exports";
 import { Imports } from "./project-imports";
 import { Intake } from "./project-intake";
+import { NotificationPolicy } from "./project-notification-policy";
 import { useProject } from "../project";
 
 function usePatchProject(project: Project) {
@@ -71,6 +72,7 @@ export function ProjectSettings() {
       <TimeZone project={project} />
       <Dashboard project={project} />
       <Sharing project={project} />
+      <NotificationPolicy project={project} />
       <Intake project={project} />
       <Starters project={project} />
       {project.can.export ? <Exports project={project} /> : null}

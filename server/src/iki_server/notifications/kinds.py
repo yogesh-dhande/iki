@@ -13,6 +13,10 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from iki_server.org.models import Project
 
 
 class Audience(StrEnum):
@@ -39,6 +43,7 @@ class Kind:
     #: A declared notification nobody can turn off in Iki.
     required: bool = False
     optional: bool = False
+    extension_plugin: str | None = None
 
     @property
     def declared(self) -> bool:
@@ -48,6 +53,11 @@ class Kind:
     def can_turn_off(self) -> bool:
         """Whether someone can choose to turn this kind off."""
         return self.optional or (self.declared and not self.required)
+
+    def enabled_in(self, project: "Project | None") -> bool:
+        return self.extension_plugin is None or (
+            project is not None and self.key in project.enabled_extension_notifications
+        )
 
 
 KINDS: dict[str, Kind] = {}
@@ -91,16 +101,18 @@ def declared() -> dict[str, Kind]:
     """The installed types' declared notifications (ADR 0129), as kinds, by key: each type's
     own, grouped by type. A subtype's records send its ancestors' too, as theirs."""
     from iki_server.entities import registry
+    from iki_server.notifications.declared import extension_declarations
 
     plugins = registry.plugins()
+    extensions = extension_declarations()
     out: dict[str, Kind] = {}
     for name, entity_type in sorted(registry.types().items()):
-        if not entity_type.notifications:
-            continue
         plugin = plugins.get(entity_type.plugin)
         title = (plugin.title if plugin is not None else "") or entity_type.plugin
         group = f"{entity_type.label_plural or entity_type.label or entity_type.name} ({title})"
-        for n in entity_type.notifications.values():
+        owned = [(n, None) for n in entity_type.notifications.values()]
+        added = [(d.n, d.extension_plugin) for d in extensions.get(name, ())]
+        for n, extension_plugin in [*owned, *added]:
             key = key_of(name, n.name)
             out[key] = Kind(
                 key,
@@ -111,6 +123,7 @@ def declared() -> dict[str, Kind]:
                 type=name,
                 name=n.name,
                 required=n.required,
+                extension_plugin=extension_plugin,
             )
     return out
 

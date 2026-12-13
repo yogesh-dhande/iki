@@ -128,6 +128,8 @@ def send_email(notification_id: str) -> str:
         kind = kinds.find(notification.kind)
         if kind is None:
             raise GiveUp(f"The notification kind {notification.kind!r} isn't registered anymore.")
+        if not kind.enabled_in(notification.project):
+            return "disabled in this project"
         if deliveries([recipient], kind, notification.project)[recipient.pk] != Delivery.EMAIL:
             return "turned off"
         if not inbox(recipient).filter(pk=notification.pk).exists():

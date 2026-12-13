@@ -12,7 +12,7 @@ from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
 from org_world import World
-from test_api_entities import api_as, create
+from test_api_entities import api_as, create, patch
 from test_runs import world
 from test_states import ANALYST, QA, REVIEWER, SAMPLE, roles, set_
 from test_workers import keep_connection
@@ -25,6 +25,7 @@ from iki_server.entities.models import Entity
 from iki_server.notifications import services, watches
 from iki_server.notifications.models import Notification, NotificationRecord, NotificationSetting
 from iki_server.org import services as org
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.setup.models import Installation
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
@@ -38,6 +39,7 @@ RELEASED = f"{SAMPLE}.released"
 QUARANTINED = f"{SAMPLE}.quarantined"
 RELABELLED = f"{SAMPLE}.relabelled"
 LOGGED = f"{SAMPLE}.logged"
+PREDICTION_CHANGED = "acme/protein.Protein.acme/prediction.prediction_changed"
 
 
 @pytest.fixture
@@ -99,6 +101,7 @@ def test_a_types_page_previews_its_notifications(world: World) -> None:
         "label": "Ready for review",
         "description": "Reviewers hear when an analyst submits a sample's results for review.",
         "declared_by": SAMPLE,
+        "extension_plugin": None,
         "when": "When its Status changes to In review",
         # Its events, as its manifest says them: as a trigger's are (ADR 0312).
         "on": ["changed"],
@@ -121,6 +124,73 @@ def test_a_types_page_previews_its_notifications(world: World) -> None:
         "op": "gte",
         "value": "{{ now }}",
     }
+
+
+def test_extension_notifications_follow_each_projects_policy(world: World, email_on: None) -> None:
+    editor, admin = api_as(world, "editor"), api_as(world, "admin")
+    kind = PREDICTION_CHANGED
+    other = Project.objects.create(team=world.team, name="Other Proteins")
+    ProjectMembership.objects.bulk_create(
+        [
+            ProjectMembership(project=other, user=world.users["editor"], role=ProjectRole.EDITOR),
+            ProjectMembership(project=other, user=world.users["admin"], role=ProjectRole.ADMIN),
+        ]
+    )
+
+    def path(project: Project) -> str:
+        return f"/projects/{project.pk}/notification-policy"
+
+    def announced(enabled: bool) -> None:
+        result = admin.patch(path(world.project), {"kind": kind, "enabled": enabled})
+        assert result.status_code == 200, result.content
+        assert result.json() == {"kind": kind, "enabled": enabled}
+
+    def protein(project: Project, sequence: str) -> str:
+        response = create(editor, project, {"sequence": sequence}, "acme/protein.Protein")
+        assert response.status_code == 201, response.content
+        return str(response.json()["id"])
+
+    def change(record: str, predictor: str) -> None:
+        etag = admin.get(f"/entities/{record}")["ETag"]
+        response = patch(admin, record, {"values": {"predicted_by": predictor}}, etag)
+        assert response.status_code == 200, response.content
+
+    rule = next(n for n in admin.get(path(world.project)).json()["items"] if n["kind"] == kind)
+    assert rule["extension_plugin"] == "acme/prediction"
+    assert rule["declared_by"] == "acme/protein.Protein"
+    assert rule["tells"] == ["Whoever made it"]
+    assert rule["enabled"] is False
+    shown = admin.get("/entity-types/acme/protein.Protein").json()["notifications"]
+    extension = next(n for n in shown if n["kind"] == kind)
+    assert extension["name"] == "acme/prediction.prediction_changed"
+    assert extension["extension_plugin"] == "acme/prediction"
+    assert editor.patch(path(world.project), {"kind": kind, "enabled": True}).status_code == 403
+    assert admin.patch(path(world.project), {"kind": IN_REVIEW, "enabled": True}).status_code == 422
+    assert admin.patch(path(world.archived), {"kind": kind, "enabled": True}).status_code == 409
+
+    record = protein(world.project, "MA")
+    elsewhere = protein(other, "MV")
+    change(record, "Pilot")
+    assert told(world, "editor", kind) == []
+
+    announced(True)
+    change(elsewhere, "Pilot")
+    assert told(world, "editor", kind) == []
+    change(record, "Production")
+    note = Notification.objects.get(kind=kind, recipient=world.users["editor"])
+    assert str(note.entity_id) == record
+    assert note.body == "Predicted by Production."
+
+    announced(False)
+    change(record, "Retired")
+    assert told(world, "editor", kind) == [note]
+    assert sent(record)[0].data["kind"] == kind
+    assert len(sent(record)) == 1
+    assert AuditEvent.objects.filter(action="project.notification_policy_changed").count() == 2
+    send_emails()
+    note.refresh_from_db()
+    assert note.emailed_at is None
+    assert len(mail.outbox) == 0
 
 
 # --- Who is told --------------------------------------------------------------------------------
