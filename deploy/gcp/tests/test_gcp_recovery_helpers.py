@@ -1314,6 +1314,96 @@ PATCH_CA = (
     " --server-ca-mode GOOGLE_MANAGED_CAS_CA --quiet"
 )
 
+PREPARE_STANDBY_SERVING = RESTORE.with_name("prepare-standby-serving.sh")
+
+FAKE_STANDBY_SQL = r"""#!/usr/bin/env bash
+set -eu
+echo "$*" >>"$CALLS"
+if [[ $* == *--clear-psc-network-attachment-uri* && $* == *--availability-type=* ]]; then
+  printf '%s %s\n' \
+    "HTTPError 400: Invalid request: Network attachment used for Private Service Connect" \
+    "interfaces and the availability type of the instance can not be updated together.." >&2
+  exit 1
+fi
+case "$1 $2 $3" in
+  "sql instances describe")
+    attachment='"publisher-attachment"'
+    [[ -e $PSC_CLEARED && $MODE != stuck ]] && attachment=null
+    availability=ZONAL
+    [[ -e $HA_READY ]] && availability=REGIONAL
+    printf '{"state":"RUNNABLE","settings":{"availabilityType":"%s",' "$availability"
+    printf '"ipConfiguration":{"pscConfig":{"networkAttachmentUri":%s}}}}\n' "$attachment"
+    ;;
+  "beta sql instances")
+    [[ $* == *--clear-psc-network-attachment-uri* ]]
+    echo '{"name":"clear-psc"}'
+    ;;
+  "sql instances patch")
+    [[ $* == *--availability-type=REGIONAL* && -e $PSC_CLEARED ]]
+    echo '{"name":"enable-ha"}'
+    ;;
+  "sql operations wait")
+    case "$4" in
+      clear-psc) touch "$PSC_CLEARED" ;;
+      enable-ha) touch "$HA_READY" ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.parametrize("mode", ["normal", "stuck", "already-regional"])
+def test_standby_promotion_waits_for_psc_before_enabling_ha(tmp_path: Path, mode: str) -> None:
+    cli = tmp_path / "gcloud"
+    cli.write_text(FAKE_STANDBY_SQL)
+    cli.chmod(0o755)
+    calls = tmp_path / "calls"
+    clear = tmp_path / "psc-clear"
+    high_availability = tmp_path / "ha-ready"
+    if mode == "already-regional":
+        clear.touch()
+        high_availability.touch()
+    result = subprocess.run(  # noqa: S603 - the runbook script under test
+        [str(PREPARE_STANDBY_SERVING), "lab-recovery", "standby"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "CALLS": str(calls),
+            "PSC_CLEARED": str(clear),
+            "HA_READY": str(high_availability),
+            "MODE": mode,
+        },
+    )
+    commands = calls.read_text().splitlines()
+    describe = "sql instances describe standby --project lab-recovery --format=json"
+    assert commands[0] == describe
+    if mode == "already-regional":
+        assert result.returncode == 0, result.stderr
+        assert commands == [describe]
+        return
+    assert commands[1:4] == [
+        "beta sql instances patch standby --project lab-recovery --quiet --async --format=json"
+        " --clear-psc-network-attachment-uri",
+        "sql operations wait clear-psc --project lab-recovery --timeout 900 --quiet",
+        describe,
+    ]
+    if mode == "stuck":
+        assert result.returncode == 1
+        assert "still has its publisher network attachment" in result.stderr
+        assert commands == commands[:4]
+        return
+    assert result.returncode == 0, result.stderr
+    assert commands[4:] == [
+        "sql instances patch standby --project lab-recovery --quiet --async --format=json"
+        " --availability-type=REGIONAL",
+        "sql operations wait enable-ha --project lab-recovery --timeout 1900 --quiet",
+        describe,
+    ]
+
 
 @pytest.mark.parametrize("there", [False, True])
 def test_a_database_restored_from_the_vault_gets_its_certificate_from_cas(

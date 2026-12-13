@@ -1,4 +1,7 @@
 mock_provider "google" {
+  mock_data "google_sql_database_instances" {
+    defaults = { instances = [] }
+  }
   mock_resource "google_backup_dr_backup_vault" {
     defaults = { service_account = "vault@example-recovery.iam.gserviceaccount.com" }
   }

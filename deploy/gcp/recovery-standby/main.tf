@@ -185,6 +185,12 @@ resource "google_kms_crypto_key_iam_member" "backup" {
   member        = google_project_service_identity.backup.member
 }
 
+data "google_sql_database_instances" "serving" {
+  count   = var.database.serving ? 1 : 0
+  project = var.project_id
+  region  = var.region
+}
+
 resource "google_sql_database_instance" "standby" {
   #checkov:skip=CKV_GCP_6:ENCRYPTED_ONLY requires TLS for the database. The subscriber verifies the publisher hostname.
   #checkov:skip=CKV_GCP_14:The recovery-owned enhanced backup plan below manages PITR and locked retention.
@@ -284,6 +290,14 @@ resource "google_sql_database_instance" "standby" {
 
   lifecycle {
     ignore_changes = [restore_backup_context, settings[0].disk_size]
+    precondition {
+      condition = alltrue([
+        for instance in flatten(data.google_sql_database_instances.serving[*].instances) :
+        try(length(instance.settings[0].ip_configuration[0].psc_config[0].network_attachment_uri), 0) == 0
+        if instance.name == local.name
+      ])
+      error_message = "Run prepare-standby-serving.sh to remove the publisher PSC attachment before applying the serving configuration."
+    }
     precondition {
       condition = alltrue([
         for role, key in var.keys : startswith(key, "projects/${var.project_id}/locations/${var.region}/")

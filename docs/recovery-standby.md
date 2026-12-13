@@ -164,8 +164,14 @@ a concurrent promotion.
    writer generation, journal version, incoming generation and confirmation.
 2. Run `standby_subscription detach` on the selected database. It stops
    apply, disassociates the remote slot and removes the local subscription.
-   Set `database.serving` on the recovery root and raise it to the selected
-   serving size. The root closes publisher egress and sets in-region HA.
+   Keep the recovery database fenced while changing its network and HA.
+   On AWS, apply `database.publisher_egress = false` to the recovery root
+   before enabling serving. On Google Cloud, run
+   `deploy/gcp/scripts/prepare-standby-serving.sh <recovery-project> <instance>`
+   with recovery credentials. It clears outbound PSC, waits for Cloud SQL
+   to confirm the attachment is gone, and then enables regional HA and waits
+   for the database to become runnable. Apply the recovery root with
+   `database.serving = true` and the selected serving size.
    Run `recovery_sequence_watermark restore` before any writer connects.
    If recovering a historical point, allocate the restored endpoint in isolated
    networking and prove the same steps against the saved build and backup.
