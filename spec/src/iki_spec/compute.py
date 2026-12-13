@@ -15,7 +15,7 @@ which::
     ---
     apiVersion: iki/v1
     kind: EnvironmentBinding
-    environment: structure_prediction.alphafold-gpu
+    environment: acme/prediction.alphafold-gpu
     templates: [{ template: gpu-a100-spot }, { template: gpu-a100, priority: 1 }]
     ---
     apiVersion: iki/v1
