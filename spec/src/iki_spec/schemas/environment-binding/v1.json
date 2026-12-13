@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ikisci.org/schemas/environment-binding/v1",
   "title": "Iki environment binding (iki/v1)",
-  "description": "How a plugin's environment runs in this deployment: the compute templates it runs on, and the labels its self-hosted runs need. For each job, Iki picks the template with the lowest priority number it fits, then the smallest of those.",
+  "description": "How one or more explicitly named plugin environments run in this deployment: the compute templates it runs on, and the labels its self-hosted runs need. For each job, Iki picks the template with the lowest priority number it fits, then the smallest of those.",
   "type": "object",
-  "required": ["apiVersion", "kind", "environment"],
+  "required": ["apiVersion", "kind"],
+  "oneOf": [{ "required": ["environment"] }, { "required": ["environments"] }],
   "anyOf": [{ "required": ["templates"] }, { "required": ["labels"] }],
   "patternProperties": {
     "^x-": {
@@ -15,11 +16,13 @@
     "annotations": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations" },
     "apiVersion": { "const": "iki/v1" },
     "kind": { "const": "EnvironmentBinding" },
-    "environment": {
-      "description": "The plugin and its environment, such as `iki/protein.structure-tools`.",
-      "type": "string",
-      "maxLength": 200,
-      "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*/[a-z][a-z0-9]*(_[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    "environment": { "$ref": "#/$defs/environment" },
+    "environments": {
+      "description": "The explicit list of plugin environments that share this binding.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/environment" }
     },
     "templates": {
       "type": "array",
@@ -52,5 +55,13 @@
       "items": { "$ref": "https://ikisci.org/schemas/environment/v1#/$defs/label" }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "environment": {
+      "description": "The plugin and its environment, such as `iki/protein.structure-tools`.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*/[a-z][a-z0-9]*(_[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    }
+  }
 }

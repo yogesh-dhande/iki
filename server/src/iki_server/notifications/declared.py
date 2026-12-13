@@ -57,7 +57,15 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("iki.notifications")
 
-__all__ = ["Declared", "describe", "happened", "of_type", "released", "sent"]
+__all__ = [
+    "Declared",
+    "describe",
+    "extension_declarations",
+    "happened",
+    "of_type",
+    "released",
+    "sent",
+]
 
 #: The most people a firing's audit event names, told and not.
 MAX_AUDITED = 500
@@ -72,11 +80,30 @@ class Declared:
     kind: str
     type: EntityType
     n: TypeNotification
+    extension_plugin: str | None = None
+
+
+@cache
+def extension_declarations() -> dict[str, list[Declared]]:
+    """Active extension notifications, grouped by the type the extension adds to."""
+    from iki_server.entities import registry
+
+    types = registry.types()
+    detached = registry.detached()
+    found: dict[str, list[Declared]] = {}
+    for extension in registry.extensions():
+        target = types.get(extension.adds_to)
+        if target is not None and extension.notifications and extension.plugin not in detached:
+            found.setdefault(extension.adds_to, []).extend(
+                Declared(kinds.key_of(extension.adds_to, n.name), target, n, extension.plugin)
+                for n in extension.notifications.values()
+            )
+    return found
 
 
 @cache
 def of_type(type_name: str) -> tuple[Declared, ...]:
-    """The notifications a type's records send: its own and its ancestors'."""
+    """The notifications declared on a type and its ancestors, including extensions."""
     from iki_server.entities import registry
 
     if type_name not in registry.types():
@@ -86,6 +113,9 @@ def of_type(type_name: str) -> tuple[Declared, ...]:
     for name, n in declared.notifications.items():
         owner = declared.sources[f"notifications.{name}"]
         out.append(Declared(kinds.key_of(owner, n.name), registry.types()[owner], n))
+    extensions = extension_declarations()
+    for name in reversed(declared.chain):
+        out.extend(extensions.get(name, ()))
     return tuple(out)
 
 
@@ -204,8 +234,10 @@ def _fire(d: Declared, record: Entity, change: Change, *, project: Project | Non
         project = Project.objects.select_related("team").filter(pk=record.owner_project_id).first()
     if project is None or record.archived_at is not None:
         return
-    values = entities.current_values_of([record])[record.pk]
     kind = kinds.get(d.kind)
+    if not kind.enabled_in(project):
+        return
+    values = entities.current_values_of([record])[record.pk]
     candidates = _candidates(d.n, record, values, project, change)
     told: list[dict[str, Any]] = []
     untold: list[dict[str, Any]] = []
@@ -467,7 +499,9 @@ def _names_of(ids: Sequence[Any]) -> dict[uuid.UUID, str]:
 # --- What a type's page shows -------------------------------------------------------------------
 
 
-def describe(entity_type: EntityType) -> list[dict[str, Any]]:
+def describe(
+    entity_type: EntityType, *, notifications: Sequence[Declared] | None = None
+) -> list[dict[str, Any]]:
     """A type's notifications as its page previews them: when each is sent and whom it
     tells, in words, from the manifest."""
     from iki_server.entities import registry
@@ -478,7 +512,7 @@ def describe(entity_type: EntityType) -> list[dict[str, Any]]:
         return []
     fields = shape(entity_type.qualified_name).fields()
     out = []
-    for d in of_type(entity_type.qualified_name):
+    for d in of_type(entity_type.qualified_name) if notifications is None else notifications:
         n = d.n
         out.append(
             {
@@ -487,6 +521,7 @@ def describe(entity_type: EntityType) -> list[dict[str, Any]]:
                 "label": n.label,
                 "description": n.description,
                 "declared_by": d.type.qualified_name,
+                "extension_plugin": d.extension_plugin,
                 "when": _when(n, fields),
                 "only_some": n.when.where is not None,
                 **selectors.shown(n.when),

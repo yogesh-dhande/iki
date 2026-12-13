@@ -47,7 +47,7 @@ class TriggerOut(EventSelectorOut):
     plugin: str
     label: str
     description: str | None
-    on: list[TriggerEvent] = Field(  # type: ignore[assignment]
+    event: list[TriggerEvent] = Field(  # type: ignore[assignment]
         description="What fires it (ADR 0311): a record of its type made (`created`), "
         "registered as a new registry entry (`registered`, ADR 0115) or edited or set to "
         "another state (`changed`), any of those listed; a request of its type sent to the "

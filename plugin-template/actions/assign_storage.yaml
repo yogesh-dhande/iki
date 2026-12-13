@@ -8,7 +8,8 @@ name: assign_storage
 label: Assign storage
 description: Record the storage location for a sample that has none.
 inputs:
-  sample: { type: Sample, schema_version: ">=1" }
+  # The command reads storage. Iki supplies the sample ID separately.
+  sample: { type: Sample, schema_version: ">=1", reads: [storage] }
 params:
   location: { type: string, max_length: 100, default: "-80 °C freezer" }
 effects:

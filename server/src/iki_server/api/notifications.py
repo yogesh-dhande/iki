@@ -4,16 +4,20 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
-from iki_server.api.common import caller, require_scope
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.common import caller, project, require_scope
+from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
-from iki_server.notifications import kinds, services, watches
-from iki_server.notifications.models import Notification
+from iki_server.audit import log as audit
+from iki_server.notifications import declared, kinds, services, watches
+from iki_server.notifications.models import KIND_LENGTH, Notification
+from iki_server.org.models import Project
+from iki_server.org.permissions import Action
 
 router = Router(tags=["notifications"])
 
@@ -119,7 +123,12 @@ class KindOut(Schema):
     type: str | None = Field(
         description="The type that declares it (ADR 0129), or null for one of Iki's own."
     )
-    required: bool = Field(description="Its plugin requires it: it can't be turned off in Iki.")
+    extension_plugin: str | None = Field(
+        None,
+        description="The plugin that adds it to another plugin's type (ADR 0387). It's sent "
+        "only in projects whose Admins turn it on.",
+    )
+    required: bool = Field(description="Whether recipients always see it in Iki when it sends.")
     can_turn_off: bool = Field(description="Whether the recipient can turn this kind off.")
     per_project: bool = Field(description="Whether it can be chosen for one project.")
     default: DeliveryName = Field(description="How it's told to those who haven't chosen.")
@@ -163,6 +172,86 @@ class SettingsIn(Schema):
         default_factory=list,
         description="How you're told of a type's notification in one project. Others keep theirs.",
     )
+
+
+class ProjectNotificationRuleOut(Schema):
+    kind: str
+    label: str
+    description: str | None
+    declared_by: str = Field(description="The type the plugin adds it to.")
+    extension_plugin: str = Field(description="The plugin that adds it.")
+    when: str
+    only_some: bool
+    tells: list[str] = Field(description="Whom it tells, in words.")
+    required: bool = Field(description="Whether recipients always see it in Iki once it's on.")
+    enabled: bool = Field(description="Whether the project sends it.")
+
+
+class ProjectNotificationPolicyIn(Schema):
+    kind: str = Field(max_length=KIND_LENGTH)
+    enabled: bool
+
+
+@router.get(
+    "/projects/{project_id}/notification-policy",
+    response=Page[ProjectNotificationRuleOut],
+    summary="Notifications plugins add to other plugins' types, and which the project sends",
+)
+def notification_policy(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    found = project(caller(request), project_id, Action.PROJECT_MANAGE)
+    extensions = (d for group in declared.extension_declarations().values() for d in group)
+    paged = page_sorted(extensions, params, by=("kind",), key=lambda d: (d.kind,))
+    enabled = set(found.enabled_extension_notifications)
+    return {
+        **paged,
+        "items": [
+            {**row, "enabled": row["kind"] in enabled}
+            for d in paged["items"]
+            for row in declared.describe(d.type, notifications=(d,))
+        ],
+    }
+
+
+@router.patch(
+    "/projects/{project_id}/notification-policy",
+    response=ProjectNotificationPolicyIn,
+    summary="Turn a plugin's notification on or off in a project",
+)
+def change_notification_policy(
+    request: HttpRequest, project_id: UUID, body: ProjectNotificationPolicyIn
+) -> ProjectNotificationPolicyIn:
+    user = caller(request)
+    found = project(user, project_id, Action.PROJECT_MANAGE)
+    kind = kinds.find(body.kind)
+    if kind is None or kind.extension_plugin is None:
+        raise Problem(
+            422,
+            "Choose a notification that a plugin adds to another plugin’s type.",
+            code="validation_failed",
+            errors=[{"pointer": "#/kind", "detail": "isn’t a notification a project can turn on."}],
+        )
+    with transaction.atomic():
+        found = Project.objects.select_for_update().get(pk=found.pk)
+        if found.is_archived:
+            raise Problem(409, "Restore the project to change which notifications it sends.")
+        enabled = set(found.enabled_extension_notifications)
+        if (kind.key in enabled) != body.enabled:
+            if body.enabled:
+                enabled.add(kind.key)
+            else:
+                enabled.discard(kind.key)
+            found.enabled_extension_notifications = sorted(enabled)
+            found.save(update_fields=["enabled_extension_notifications"])
+            audit.record(
+                "project.notification_policy_changed",
+                actor=user,
+                target=found,
+                project=found,
+                data={"kind": kind.key, "plugin": kind.extension_plugin, "enabled": body.enabled},
+            )
+    return body
 
 
 class WatchOut(Schema):
@@ -272,6 +361,7 @@ def _settings(request: HttpRequest) -> dict[str, Any]:
                 "description": kind.description,
                 "group": kind.group,
                 "type": kind.type or None,
+                "extension_plugin": kind.extension_plugin,
                 "required": kind.required,
                 "can_turn_off": kind.can_turn_off,
                 "per_project": kind.declared,

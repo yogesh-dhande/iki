@@ -4,12 +4,14 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
+from deploy.dev import config
 from deploy.dev.config import DEV, compose
 
-from iki_spec import lockfile, naming
+from iki_spec import compute, lockfile, naming
 
 FIXTURE_PLUGINS = {
     "acme/lims_connector",
@@ -18,6 +20,19 @@ FIXTURE_PLUGINS = {
     "acme/liquid_handling",
     "fixtures/compound_stocks",
 }
+
+
+def _product_bindings() -> list[dict[str, Any]]:
+    data = yaml.safe_load_all((DEV / "compute.yaml").read_text())
+    return [
+        member
+        for document in data
+        for member in (
+            [b for b, _ in compute.binding_members(document)]
+            if document["kind"] == "EnvironmentBinding"
+            else [document]
+        )
+    ]
 
 
 def test_fixture_lock_only_adds_its_plugins_and_compute(tmp_path: Path) -> None:
@@ -35,7 +50,7 @@ def test_fixture_lock_only_adds_its_plugins_and_compute(tmp_path: Path) -> None:
         actual = yaml.safe_load((tmp_path / plugin.local / "plugin.yaml").read_text())
         assert actual["name"] == plugin.name
 
-    product_compute = list(yaml.safe_load_all((DEV / "compute.yaml").read_text()))
+    product_compute = _product_bindings()
     combined_compute = list(yaml.safe_load_all((tmp_path / "compute.yaml").read_text()))
     assert combined_compute[: len(product_compute)] == product_compute
     for docs, expected in ((product_compute, base), (combined_compute, base | FIXTURE_PLUGINS)):
@@ -47,7 +62,7 @@ def test_fixture_lock_only_adds_its_plugins_and_compute(tmp_path: Path) -> None:
 
 def test_slurm_overlay_adds_its_template_and_rebinds_only_its_environment(tmp_path: Path) -> None:
     compose(tmp_path, ["slurm"])
-    product = list(yaml.safe_load_all((DEV / "compute.yaml").read_text()))
+    product = _product_bindings()
     overlay = list(yaml.safe_load_all((DEV / "slurm" / "compute.yaml").read_text()))
     combined = list(yaml.safe_load_all((tmp_path / "compute.yaml").read_text()))
     rebound = {d["environment"] for d in overlay if d["kind"] == "EnvironmentBinding"}
@@ -65,6 +80,32 @@ def test_slurm_overlay_adds_its_template_and_rebinds_only_its_environment(tmp_pa
     assert product_lock.lock is not None, product_lock.problems
     assert {p.name for p in combined_lock.lock.plugins} == {
         p.name for p in product_lock.lock.plugins
+    }
+
+
+def test_an_overlay_rebinds_one_member_of_a_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    product = tmp_path / "product"
+    overlay = product / "overlay"
+    overlay.mkdir(parents=True)
+    monkeypatch.setattr(config, "DEV", product)
+    (product / "compute.yaml").write_text(
+        "apiVersion: iki/v1\nkind: EnvironmentBinding\n"
+        "environments: [acme/lab.first, acme/lab.second]\n"
+        "templates: [{template: backend-small}]\n"
+    )
+    (overlay / "compute.yaml").write_text(
+        "apiVersion: iki/v1\nkind: EnvironmentBinding\n"
+        "environment: acme/lab.second\n"
+        "templates: [{template: backend-large}]\n"
+    )
+    destination = tmp_path / "combined"
+    compose(destination, ["overlay"])
+    bindings = list(yaml.safe_load_all((destination / "compute.yaml").read_text()))
+    assert {b["environment"]: b["templates"] for b in bindings} == {
+        "acme/lab.first": [{"template": "backend-small"}],
+        "acme/lab.second": [{"template": "backend-large"}],
     }
 
 
