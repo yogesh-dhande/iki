@@ -195,7 +195,7 @@ describe("the type browser", () => {
               description: "Its owner hears when it's renamed.",
               declared_by: "iki/protein.Protein",
               when: "When its Name changes",
-              on: ["changed"],
+              event: ["changed"],
               field: ["name"],
               to: [],
               from: [],

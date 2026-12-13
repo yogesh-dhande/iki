@@ -9,7 +9,7 @@ released back (``released``). Each consumer gives :func:`matching` the selectors
 fire, as :class:`Selecting`, and gets back each one that does with the record it fires for:
 
 - the record itself, if it's of the selector's type (or a subtype), the event is one of its
-  ``on``, and for ``changed``, one of its own ``field`` changed, into its ``to`` values and
+  ``event``, and for ``changed``, one of its own ``field`` changed, into its ``to`` values and
   out of its ``from`` ones (or, without ``field``, any of the record's own did);
 - for ``changed``, each record of the selector's type whose reference names the record that
   changed, for a ``ref.field`` whose field changed that way: a booking whose instrument went
@@ -75,7 +75,7 @@ class Selecting[K]:
 def shown(when: EventSelector) -> dict[str, Any]:
     """A selector's keys, as its manifest says them (ADR 0312), for the API."""
     return {
-        "on": list(when.on),
+        "event": list(when.on),
         "field": list(when.fields),
         "to": list(when.to_values),
         "from": list(when.from_values),

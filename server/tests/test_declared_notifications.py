@@ -104,7 +104,7 @@ def test_a_types_page_previews_its_notifications(world: World) -> None:
         "extension_plugin": None,
         "when": "When its Status changes to In review",
         # Its events, as its manifest says them: as a trigger's are (ADR 0312).
-        "on": ["changed"],
+        "event": ["changed"],
         "field": ["status"],
         "to": ["in_review"],
         "from": [],
@@ -164,6 +164,8 @@ def test_extension_notifications_follow_each_projects_policy(world: World, email
     extension = next(n for n in shown if n["kind"] == kind)
     assert extension["name"] == "acme/prediction.prediction_changed"
     assert extension["extension_plugin"] == "acme/prediction"
+    assert extension["event"] == ["changed"]
+    assert "on" not in extension
     assert editor.patch(path(world.project), {"kind": kind, "enabled": True}).status_code == 403
     assert admin.patch(path(world.project), {"kind": IN_REVIEW, "enabled": True}).status_code == 422
     assert admin.patch(path(world.archived), {"kind": kind, "enabled": True}).status_code == 409

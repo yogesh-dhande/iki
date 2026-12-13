@@ -103,10 +103,10 @@ def test_lists_installed_triggers(world: World) -> None:
     assert [t["name"] for t in every] == sorted(found)
     assert {NIGHTLY, FLAG, IN_TESTING, RANK, CHANGED, NEW, BOTH, RELEASED} <= set(found)
     # A state change is a change of its field (ADR 0311), said as a notification says it.
-    assert (found[IN_TESTING]["on"], found[IN_TESTING]["field"]) == (["changed"], ["status"])
+    assert (found[IN_TESTING]["event"], found[IN_TESTING]["field"]) == (["changed"], ["status"])
     assert (found[IN_TESTING]["to"], found[IN_TESTING]["from"]) == (["in_testing"], [])
     assert (found[RELEASED]["to"], found[RELEASED]["from"]) == (["released"], ["reviewed"])
-    assert found[BOTH]["on"] == ["created", "changed"]
+    assert found[BOTH]["event"] == ["created", "changed"]
     assert found[QUARANTINED]["where"] == {
         "field": "due_on",
         "op": "gte",
@@ -118,13 +118,13 @@ def test_lists_installed_triggers(world: World) -> None:
         "structures": {"direction": "downstream", "depth": 10, "edges": []},
     }
     assert (found[NIGHTLY]["runs_as_account"], found[RANK]["runs_as_account"]) == (True, True)
-    assert (found[NIGHTLY]["on"], found[RANK]["on"]) == (["schedule"], ["received"])
+    assert (found[NIGHTLY]["event"], found[RANK]["event"]) == (["schedule"], ["received"])
     assert found[NEW] == {
         "name": NEW,
         "plugin": "acme/protein",
         "label": "Weigh new proteins",
         "description": None,
-        "on": ["created"],
+        "event": ["created"],
         "field": [],
         "to": [],
         "from": [],
@@ -872,7 +872,7 @@ def due(world: World) -> ProjectTrigger:
 
 def test_a_scheduled_trigger_runs_as_a_service_account(world: World) -> None:
     before = listed(world, "admin")[NIGHTLY]
-    assert (before["on"], before["schedule"], before["timezone"]) == (
+    assert (before["event"], before["schedule"], before["timezone"]) == (
         ["schedule"],
         "0 3 * * *",
         "Europe/Zurich",

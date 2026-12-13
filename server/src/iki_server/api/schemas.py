@@ -224,7 +224,7 @@ class EventSelectorOut(Schema):
     """Which events a trigger or a type's notification fires on, as its manifest says them
     (ADR 0312)."""
 
-    on: list[Event] = Field(
+    event: list[Event] = Field(
         description="Its events: a record made (`created`), registered as a new registry "
         "entry (`registered`), edited or set to another state (`changed`); a request "
         "arriving at a service (`received`) or a result of it released back (`released`); "
