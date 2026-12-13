@@ -25489,6 +25489,11 @@ export interface components {
             /** @description Who turned it on last: whom an entity trigger's runs are launched as, and on whose authority a service account's are. Null if nobody ever has. */
             enabled_by: components["schemas"]["PersonRef"] | null;
             /**
+             * Event
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
+            /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
@@ -25527,11 +25532,6 @@ export interface components {
              * @description On a schedule, while it's on: when it next runs.
              */
             next_run_at: string | null;
-            /**
-             * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -33422,6 +33422,11 @@ export interface components {
             /** Description */
             description: string | null;
             /**
+             * Event
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
+            /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
@@ -33453,11 +33458,6 @@ export interface components {
              * @description Its qualified name, such as `iki/inventory.hold_derived_tubes`.
              */
             name: string;
-            /**
-             * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -33652,6 +33652,11 @@ export interface components {
              */
             email: boolean;
             /**
+             * Event
+             * @description Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "released" | "schedule")[];
+            /**
              * Extension Plugin
              * @description The plugin adding it through a type extension (ADR 0387).
              */
@@ -33675,11 +33680,6 @@ export interface components {
             label: string;
             /** Name */
             name: string;
-            /**
-             * On
-             * @description Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "released" | "schedule")[];
             /**
              * Only Some
              * @description Whether only records its conditions find send it.

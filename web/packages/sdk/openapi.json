@@ -38931,6 +38931,22 @@
             ],
             "description": "Who turned it on last: whom an entity trigger's runs are launched as, and on whose authority a service account's are. Null if nobody ever has."
           },
+          "event": {
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "schedule",
+                "file_added"
+              ],
+              "type": "string"
+            },
+            "title": "Event",
+            "type": "array"
+          },
           "field": {
             "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
             "items": {
@@ -39002,22 +39018,6 @@
             ],
             "description": "On a schedule, while it's on: when it next runs.",
             "title": "Next Run At"
-          },
-          "on": {
-            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
-            "items": {
-              "enum": [
-                "created",
-                "registered",
-                "changed",
-                "received",
-                "schedule",
-                "file_added"
-              ],
-              "type": "string"
-            },
-            "title": "On",
-            "type": "array"
           },
           "params": {
             "additionalProperties": true,
@@ -39137,7 +39137,7 @@
           }
         },
         "required": [
-          "on",
+          "event",
           "field",
           "to",
           "from",
@@ -57011,6 +57011,22 @@
             ],
             "title": "Description"
           },
+          "event": {
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "schedule",
+                "file_added"
+              ],
+              "type": "string"
+            },
+            "title": "Event",
+            "type": "array"
+          },
           "field": {
             "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
             "items": {
@@ -57057,22 +57073,6 @@
             "description": "Its qualified name, such as `iki/inventory.hold_derived_tubes`.",
             "title": "Name",
             "type": "string"
-          },
-          "on": {
-            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).",
-            "items": {
-              "enum": [
-                "created",
-                "registered",
-                "changed",
-                "received",
-                "schedule",
-                "file_added"
-              ],
-              "type": "string"
-            },
-            "title": "On",
-            "type": "array"
           },
           "params": {
             "additionalProperties": true,
@@ -57161,7 +57161,7 @@
           }
         },
         "required": [
-          "on",
+          "event",
           "field",
           "to",
           "from",
@@ -57478,6 +57478,22 @@
             "title": "Email",
             "type": "boolean"
           },
+          "event": {
+            "description": "Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "released",
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "title": "Event",
+            "type": "array"
+          },
           "extension_plugin": {
             "anyOf": [
               {
@@ -57525,22 +57541,6 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "on": {
-            "description": "Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).",
-            "items": {
-              "enum": [
-                "created",
-                "registered",
-                "changed",
-                "received",
-                "released",
-                "schedule"
-              ],
-              "type": "string"
-            },
-            "title": "On",
-            "type": "array"
           },
           "only_some": {
             "description": "Whether only records its conditions find send it.",
@@ -57595,7 +57595,7 @@
           }
         },
         "required": [
-          "on",
+          "event",
           "field",
           "to",
           "from",
