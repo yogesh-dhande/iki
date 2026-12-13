@@ -979,7 +979,7 @@ case "$2 $3" in
   "output -json") echo '{}' ;;
   "state list") printf '%s\n' $STATE ;;
   "state show")
-    [[ $5 == module.database[0].google_sql_database_instance.this && -n $ADOPTED ]] &&
+    [[ $5 == 'module.database[0].google_sql_database_instance.this' && -n $ADOPTED ]] &&
       echo "    name = \"$ADOPTED\"" ;;
   console*) echo "\"$RESTORED\"" ;;
 esac
@@ -1087,6 +1087,10 @@ def test_teardown_leaves_an_adopted_or_absent_restored_database_to_the_destroy(
         ADOPTED=adopted,
         RESTORED=restored,
         INSTANCES=instances,
+    )
+    assert (
+        "tofu -chdir=deploy/gcp/production state show -no-color"
+        " module.database[0].google_sql_database_instance.this" in calls
     )
     assert not [
         c

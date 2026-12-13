@@ -2375,10 +2375,14 @@ def test_an_extension_adopts_its_field_prefix_without_losing_values(
         )
     )
     made("lims", "--with", "lab", "--name", "prefix", cwd=plugins, answers="y\n")
-    migration = (lims / "migrations" / "0002_prefix.py").read_text()
-    assert "part='acme/lims:acme/lab.Sample'" in migration
     second = build_to(plugins, "prefixed", "lab", "lims")
     deployed(second, database)
+    assert query(
+        database,
+        'SELECT part, "to" FROM iki_history_change'
+        " WHERE plugin = %s AND kind = 'rename' AND name = 'external_id' AND NOT backwards",
+        "acme/lims",
+    ) == [("acme/lims:acme/lab.Sample", "e9_acme_lims_external_id")]
     assert query(database, "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample") == [
         ("LIMS-2",)
     ]
