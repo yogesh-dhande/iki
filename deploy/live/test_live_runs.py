@@ -246,6 +246,79 @@ def test_a_cloud_never_tested_is_due(repo: Path) -> None:
     assert "no passing run" in gcp.text()
 
 
+def stage_entries(sha: str) -> list[live_runs.StageEntry]:
+    return [
+        live_runs.StageEntry(
+            cloud=cloud,
+            stage=stage,
+            major=major,
+            commit=sha,
+            started="2026-12-13T10:00:00Z",
+            duration_seconds=1800,
+            cost_usd=1.25,
+            result_file=f"stage-{stage.lower()}-1/{cloud}-results.json",
+            result_sha256="a" * 64,
+            cost_reports={
+                scope: {
+                    "file": (
+                        f"stage-{stage.lower()}-1/"
+                        f"{'gcp-' if cloud == 'gcp' else ''}{scope}/{cloud}-cost.json"
+                    ),
+                    "usd": 0.04,
+                }
+                for scope in ("source", "recovery")
+            },
+        )
+        for cloud in live_runs.CLOUDS
+        for stage, major in live_runs.STANDBY_STAGES
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "omit", "late"),
+    [
+        (None, None, []),
+        ("deploy/gcp/scripts/prepare-standby-serving.sh", None, ["gcp B"]),
+        (None, ("aws", "A", 17), ["aws A PG17"]),
+        (None, ("gcp", "D", 18), ["gcp D"]),
+    ],
+)
+def test_independent_standby_stages_gate_the_clouds(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: str | None,
+    omit: tuple[str, str, int] | None,
+    late: list[str],
+) -> None:
+    tested = commit(repo, {live_runs.STANDBY_SUITE: "stage runner"}, "tested")
+    entries = [
+        dataclasses.asdict(receipt)
+        for receipt in stage_entries(tested)
+        if (receipt.cloud, receipt.stage, receipt.major) != omit
+    ]
+    commit(repo, {"deploy/live-standby-runs.json": json.dumps(entries)}, "record the stages")
+    if change:
+        commit(repo, {change: "new"}, "affect one stage")
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    assert [result.label for result in live_runs.due() if result.due] == late
+    assert live_runs.main(["due", "--strict"]) == bool(late)
+    output = capsys.readouterr().out
+    if change:
+        assert change in output
+    assert live_runs.main(["gate", "HEAD"]) == bool(late)
+
+
+def test_standby_suite_does_not_count_a_full_replica_receipt(repo: Path) -> None:
+    tested = commit(repo, {live_runs.STANDBY_SUITE: "stage runner"}, "tested")
+    legacy = repo / "live-runs.json"
+    for cloud in live_runs.CLOUDS:
+        live_runs.append(entry(cloud, tested), legacy)
+    verdicts = live_runs.due("HEAD", repo, legacy)
+    assert len(verdicts) == 2 * len(live_runs.STANDBY_STAGES)
+    assert all(verdict.due and verdict.entry is None for verdict in verdicts)
+
+
 def test_only_a_run_of_an_ancestor_counts(repo: Path) -> None:
     base = commit(repo, {"a": "a"}, "1")
     git(repo, "checkout", "-qb", "side")
