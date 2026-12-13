@@ -1395,12 +1395,12 @@ export interface paths {
          *     ``{"field": "downstream", "op": "of", "value": "TUB-000001"}``, or with a ``depth``
          *     and ``edges``: ``{"entity": "TUB-000001", "depth": 5, "edges": ["reference"]}``; and
          *     ``is_set``, whether anything you can read is that way.
-         *     ``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds
-         *     for review now, and records that break a rule they were saved before (one its plugin
-         *     added or changed since, or one a bundle brought). They take a rule's name with ``eq``,
-         *     ``ne`` and ``in``, as ``{"field": "held", "op": "eq", "value": "mass_within_tolerance"}``,
-         *     and ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``
-         *     say which, and why.
+         *     ``review_required`` finds records with an open rule review. ``breaks`` finds records
+         *     that break a rule added or changed since the save, including rules a bundle brought.
+         *     Both take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.
+         *     Each result's ``holds`` and ``breaches`` say which, and why. The earlier filter
+         *     spelling ``held`` remains available, including on a type with a field named
+         *     ``review_required``.
          *     A search may run for 15 seconds: conditions on indexed fields keep it fast.
          */
         post: operations["iki_server_api_entities_search_entities"];
@@ -1915,14 +1915,40 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Review a hold
-         * @description Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the
-         *     record's `ETag` as `If-Match` and the hold's `review_version` from the same read. If the
-         *     record, hold or deployed rule changed, it answers 412 and you need to read it again.
-         *     It takes a person with one of the rule's lab roles in the record's project, other than
-         *     whoever saved what held it: `holds[].can_review` says whether you may.
+         * Review a record that broke a rule
+         * @description Records the review of a record that broke a rule asking for review (ADR 0127), with
+         *     why it may stand. Send the record's `ETag` as `If-Match` and the review's
+         *     `review_version` from the same read. If the record, its review or the deployed rule
+         *     changed, it answers 412 and you need to read it again. It takes a person with one of the
+         *     rule's lab roles in the record's project, other than whoever saved the values that broke
+         *     it: `holds[].can_review` says whether you may.
          */
         post: operations["iki_server_api_entities_review_hold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/imported-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened to it before it was imported
+         * @description The audit events of the deployments it was imported from (ADR 0378), newest first:
+         *     about it, or about its registry entry. They're the source's record, kept as the bundle
+         *     signed them, never part of this deployment's audit log, whose trail starts with the
+         *     import (``bundle.imported``). An event brought by more than one import is listed once.
+         *     Anyone who can read the record may read them, as its own audit trail, and narrow them
+         *     to a person as it is narrowed.
+         */
+        get: operations["iki_server_api_trails_list_imported_history"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2415,9 +2441,16 @@ export interface paths {
          *     0127). For a record of a registry entry, its entry's revisions follow, as you're told
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
-         *     Organization events in readable projects follow the revisions with a blank revision number.
-         *     Discussion events follow them, each with the revision its thread is pinned to and, in
-         *     After, the thread, anchor and message text of that version (ADR 0362).
+         *     What happened to it before an import brought it here (ADR 0378) follows the revisions,
+         *     oldest first: the source deployment's audit events about it and its registry entry, as
+         *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+         *     the deployment that recorded it in Source deployment, its ID there in Source event, the
+         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     recorded, as recorded, in After. Then what happened here: organization events in
+         *     readable projects, with a blank revision number, and discussion events, each with the
+         *     revision its thread is pinned to and, in After, the thread, anchor and message text of
+         *     that version (ADR 0362). Source deployment and Source event are blank for what happened
+         *     here.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -3309,12 +3342,40 @@ export interface paths {
         };
         /**
          * Who the bundle's people are here
-         * @description Matched by email to someone here, or a placeholder who can't sign in.
+         * @description Each matched to someone here by what their identity provider vouched for, or by the
+         *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0382).
          */
         get: operations["iki_server_api_bundles_import_people"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{import_id}/people-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who an import's people are here
+         * @description Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and
+         *     plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
+         *     bundle's people to an account here, or names the address that takes over their
+         *     placeholder; the plan says what each line does, and what keeps it from being applied.
+         */
+        put: operations["iki_server_api_bundles_set_people_mapping"];
+        post?: never;
+        /**
+         * Take away an import's email mapping
+         * @description Plans it again without one (202).
+         */
+        delete: operations["iki_server_api_bundles_remove_people_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3714,6 +3775,273 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/move-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Moves from other deployments
+         * @description Newest first.
+         */
+        get: operations["iki_server_api_moves_list_move_imports"];
+        put?: never;
+        /**
+         * Import a move from another deployment
+         * @description Checks the manifest's signature with the key this deployment trusts for where it's
+         *     from (IKI_BUNDLE_TRUSTED_KEYS), makes a project for each of its projects in the team (or
+         *     finds the one an earlier import of it went into), and starts an import of each bundle
+         *     (201). Send each archive's parts, then complete each import: each is planned. Importing
+         *     the same manifest again resumes it (200). Needs an Org Admin, a member of the team, and a
+         *     token's admin scope.
+         */
+        post: operations["iki_server_api_moves_import_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A move here
+         * @description Where each of its projects stands, with its import and plan.
+         */
+        get: operations["iki_server_api_moves_get_move_import"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop importing a move
+         * @description Discards the imports of its projects not applied. What's applied stays, as the record
+         *     of it.
+         */
+        post: operations["iki_server_api_moves_abandon_move_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a move
+         * @description Applies its projects' plans as reviewed, in the manifest's order, each all or
+         *     nothing, and a group of projects that refer to each other together (202). One that
+         *     stops stops what needs it, not the rest. If a plan changed since the review, nothing is
+         *     applied (409, ``stale_plan``).
+         */
+        post: operations["iki_server_api_moves_apply_move_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}/people-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who a move's people are here
+         * @description Gives the move a reviewed email mapping (ADR 0382), replacing any it had: one for all
+         *     its projects. Each project's import not applied yet is planned again with it (202), so
+         *     the move's ``plan`` changes: review the plans again before applying them.
+         */
+        put: operations["iki_server_api_moves_set_move_people_mapping"];
+        post?: never;
+        /**
+         * Take away a move's email mapping
+         * @description Plans each project's import not applied yet again without one (202).
+         */
+        delete: operations["iki_server_api_moves_remove_move_people_mapping"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this deployment applied of a move
+         * @description For the deployment it's from to end the move with, once every project is applied.
+         */
+        get: operations["iki_server_api_moves_move_receipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/move-imports/{move_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan a move's projects again
+         * @description Plans again each project not applied; one whose archive didn't arrive, or was refused,
+         *     gets a new import, whose archive is to be sent again. What's applied stays.
+         */
+        post: operations["iki_server_api_moves_retry_move_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * This deployment's moves
+         * @description Newest first.
+         */
+        get: operations["iki_server_api_moves_list_moves"];
+        put?: never;
+        /**
+         * Start moving this deployment
+         * @description Puts this deployment in read-only mode, naming the move, and writes a whole-project
+         *     bundle of each project but samples in the background (202). Once they're all written,
+         *     the move's manifest is signed: read the move until it's ready. Needs an Org Admin who
+         *     is the Admin of every project, and a token's admin scope.
+         */
+        post: operations["iki_server_api_moves_start_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moves/{move_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A move from here */
+        get: operations["iki_server_api_moves_get_move"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moves/{move_id}/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon a move
+         * @description This deployment leaves read-only mode and keeps its work. Allowed while it's
+         *     read-only, which is how that ends.
+         */
+        post: operations["iki_server_api_moves_abandon_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moves/{move_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a move
+         * @description Once the deployment it moved to applied every project, as its receipt says: this one
+         *     leaves read-only mode. Allowed while it's read-only, which is how that ends.
+         */
+        post: operations["iki_server_api_moves_end_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moves/{move_id}/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A move's signed manifest
+         * @description move.json and its signature, once every bundle is written: they go with the bundles
+         *     to the deployment the work moves to.
+         */
+        get: operations["iki_server_api_moves_move_manifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/amendments": {
         parameters: {
             query?: never;
@@ -3793,6 +4121,9 @@ export interface paths {
          * @description Append the edit with its actor and changed block IDs. The entity's numbered
          *     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
          *     edit number. If the entity revision changed, this answers 412 with its current ETag.
+         *
+         *     With changes_only, take the first block_count blocks of the request and use changes
+         *     to replace or append blocks by index. This gives the saved body without echoing it.
          */
         put: operations["iki_server_api_notebooks_save_notebook_draft"];
         post?: never;
@@ -4788,10 +5119,10 @@ export interface paths {
         put?: never;
         /**
          * Export a bundle
-         * @description Asks for a bundle of a collection or of entities, with every revision, the files they
-         *     name and who made them, and what they refer to in the project (ADR 0096). It's written in
-         *     the background (202): read the export until it's ready, then download it. Needs the
-         *     project's Admin role, and a token's admin scope.
+         * @description Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with
+         *     every revision, the files they name and who made them, and what they refer to in the
+         *     project (ADR 0096). It's written in the background (202): read the export until it's
+         *     ready, then download it. Needs the project's Admin role, and a token's admin scope.
          */
         post: operations["iki_server_api_bundles_start_export"];
         delete?: never;
@@ -5536,6 +5867,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/notification-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notifications plugins add to other plugins' types, and which the project sends */
+        get: operations["iki_server_api_notifications_notification_policy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Turn a plugin's notification on or off in a project */
+        patch: operations["iki_server_api_notifications_change_notification_policy"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/outside-apis": {
@@ -10070,7 +10419,7 @@ export interface components {
             bundle_import: string | null;
             /**
              * Deployment
-             * @description The trusted deployment the bundle was from.
+             * @description The deployment the bundle was from, as people know it (ADR 0380).
              */
             deployment: string;
             /**
@@ -10630,9 +10979,14 @@ export interface components {
             source_modified_at: string;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectedFilters */
         CollectedFilters: {
@@ -10709,9 +11063,14 @@ export interface components {
             rule_version: number;
             /**
              * Worker Id
-             * Format: uuid
+             * @description The worker that observed it; null when that was another deployment's.
              */
-            worker_id: string;
+            worker_id: string | null;
+            /**
+             * Worker Name
+             * @description That worker's name, as it was then.
+             */
+            worker_name: string;
         };
         /** CollectionGrouping */
         CollectionGrouping: {
@@ -10918,6 +11277,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             /**
@@ -10933,7 +11297,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -10977,6 +11341,11 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /**
+             * Paused
+             * @description Why it can't collect here until an Admin edits it, such as a rule imported from another deployment whose collector or location isn't here; empty when it can.
+             */
+            paused: string;
             /** Preview At */
             preview_at: string | null;
             project: components["schemas"]["ProjectRef"];
@@ -10993,7 +11362,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped" | "paused";
             /** Version */
             version: number;
             /**
@@ -11284,6 +11653,11 @@ export interface components {
             at: string;
             /** Body */
             body: string | null;
+            /**
+             * Imported From
+             * @description For a version an import brought (ADR 0378), the deployment it was written at; who wrote it is the person they are here.
+             */
+            imported_from?: string | null;
             /** Number */
             number: number;
         };
@@ -11753,6 +12127,24 @@ export interface components {
              */
             summary: string;
         };
+        /** CompositionImportOut */
+        CompositionImportOut: {
+            /**
+             * Bundle Import
+             * @description The import that brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Deployment
+             * @description The deployment it was composed at.
+             */
+            deployment: string;
+            /**
+             * Project Slug
+             * @description The project it was imported into, for the import's link: null when `bundle_import` is.
+             */
+            project_slug: string | null;
+        };
         /** CompositionOut */
         CompositionOut: {
             /** Can Edit */
@@ -11916,6 +12308,8 @@ export interface components {
             composed_by: components["schemas"]["CompositionPersonOut"];
             /** Flow */
             flow: string;
+            /** @description For a version a bundle import brought (ADR 0378): where it was composed. Who composed it and when are as it was composed there. */
+            imported_from: components["schemas"]["CompositionImportOut"] | null;
             /**
              * Procedure
              * @description The procedure version it installed.
@@ -12379,7 +12773,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -12668,6 +13062,8 @@ export interface components {
             loaded_source_plugin_lockfile_sha256?: string | null;
             /** Migration Plan */
             migration_plan?: components["schemas"]["UpgradeStep"][];
+            /** Physical Plan */
+            physical_plan?: components["schemas"]["PhysicalStep"][];
             /** Plugins */
             plugins?: components["schemas"]["UpgradePluginOutcome"][];
             /** Postgres Major */
@@ -12697,6 +13093,8 @@ export interface components {
              */
             verdict: "approved" | "intermediates_required" | "refused" | "incomplete";
             version_path?: components["schemas"]["UpgradeVersionPath"];
+            /** Warnings */
+            warnings?: components["schemas"]["UpgradeReason"][];
         };
         /** DeploymentPreflightRequest */
         DeploymentPreflightRequest: {
@@ -13068,7 +13466,7 @@ export interface components {
             folder?: string | null;
             /**
              * Hold Reason
-             * @description Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.
+             * @description Why to save it though it breaks rules that ask for review, such as a result outside its specification (ADR 0127): it's saved, and needs review. Without it, such a save is refused with `hold_reason_required`.
              */
             hold_reason?: string | null;
             /**
@@ -13143,7 +13541,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -13240,7 +13638,7 @@ export interface components {
             archived?: boolean | null;
             /**
              * Hold Reason
-             * @description As for creating one: why to save values that break rules that hold.
+             * @description As for creating one: why to save values that break rules that ask for review.
              */
             hold_reason?: string | null;
             /**
@@ -13312,7 +13710,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -13927,7 +14325,7 @@ export interface components {
             files: number;
             /**
              * Outside
-             * @description Entities its values or runs refer to that aren't in it.
+             * @description Records, files and runs it refers to that aren't in it (ADR 0378).
              */
             outside: number;
             /** Revisions */
@@ -13956,6 +14354,12 @@ export interface components {
              * @description Why: the bundle, the export and the audit log keep it.
              */
             reason: string;
+            /**
+             * Whole Project
+             * @description Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies, only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported whole.
+             * @default false
+             */
+            whole_project: boolean;
         };
         /** ExportOut */
         ExportOut: {
@@ -16139,7 +16543,7 @@ export interface components {
              */
             why_not?: string | null;
         };
-        /** @description `hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it. */
+        /** @description `hold_reason_required` (422): A rule asks for review: save again with a `hold_reason` to keep the values. */
         HoldReasonRequiredProblem: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -16305,6 +16709,53 @@ export interface components {
              */
             kind: "image";
         };
+        /** ImportCompletes */
+        ImportCompletes: {
+            /**
+             * Conflicts
+             * @description Those it would let be written that would still wait, as what's here differs from them. They don't stop the import.
+             */
+            conflicts: number;
+            /**
+             * Count
+             * @description The rows earlier imports left waiting for this bundle's project or records (ADR 0378) that importing it completes.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportCompletesRow"][];
+        };
+        /** ImportCompletesRow */
+        ImportCompletesRow: {
+            /**
+             * Completes
+             * @description Whether importing this completes it; if not, it waits on, saying why.
+             */
+            completes: boolean;
+            /**
+             * Import Id
+             * Format: uuid
+             * @description The earlier import that left it waiting.
+             */
+            import_id: string;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose row it is.
+             */
+            member: string;
+            /**
+             * Why
+             * @description Why it would still wait: what here differs from it.
+             */
+            why: string;
+        };
         /** ImportCounts */
         ImportCounts: {
             /** Conflict */
@@ -16313,13 +16764,19 @@ export interface components {
             entities: number;
             /** Files */
             files: number;
+            /**
+             * Mapped
+             * @description People the reviewed email mapping says who they are.
+             * @default 0
+             */
+            mapped: number;
             /** New */
             new: number;
             /** People */
             people: number;
             /**
              * Placeholders
-             * @description People nobody here matches by email.
+             * @description People nobody here is: a placeholder is made for each (ADR 0382).
              */
             placeholders: number;
             /**
@@ -16355,6 +16812,12 @@ export interface components {
              * @description Here already: nothing changes.
              */
             skip: number;
+            /**
+             * Suggested
+             * @description People someone here has the address of, whom no rule matched: the admin confirms it's them by naming them in the mapping.
+             * @default 0
+             */
+            suggested: number;
             /**
              * Update
              * @description Here from an earlier import: their newer revisions are added.
@@ -16501,10 +16964,17 @@ export interface components {
              */
             id: string;
             /**
+             * Move
+             * @description The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+             */
+            move: string | null;
+            /**
              * Name
              * @description The archive's file name, as uploaded.
              */
             name: string;
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -16549,8 +17019,14 @@ export interface components {
         /** ImportOutside */
         ImportOutside: {
             /**
+             * Arriving
+             * @description How many of them arrive with the move it's part of.
+             * @default 0
+             */
+            arriving: number;
+            /**
              * Count
-             * @description The entities its values refer to that aren't in it.
+             * @description The records, files and runs it refers to that aren't in it (ADR 0378).
              */
             count: number;
             /**
@@ -16566,8 +17042,26 @@ export interface components {
         };
         /** ImportPersonOut */
         ImportPersonOut: {
-            /** Email */
+            /**
+             * Claimable By
+             * @description For a placeholder: the address whose verified owner takes it over when they first sign in or are provisioned. Empty: only their ID at their provider does.
+             */
+            claimable_by: string;
+            /**
+             * Email
+             * @description Their address where the bundle is from.
+             */
             email: string;
+            /**
+             * Email Typed
+             * @description Their address was typed on a personal install, and nobody verified it.
+             */
+            email_typed: boolean;
+            /**
+             * Email Verified
+             * @description Whether the identity provider where they're from verified their address.
+             */
+            email_verified: boolean;
             /**
              * Id
              * Format: uuid
@@ -16579,15 +17073,27 @@ export interface components {
              * @enum {string}
              */
             kind: "person" | "service";
+            /**
+             * Matched By
+             * @description The rule that says who they are here, strongest first: the bundle is from this deployment; an earlier import from the same deployment; an ID the same identity provider gave them; their sign-in name there; an address verified there and here; a service account's address; the reviewed mapping. None: a placeholder nobody named.
+             */
+            matched_by: ("here" | "imported" | "external_id" | "user_name" | "email" | "address" | "mapping") | null;
             /** Name */
             name: string;
             /**
              * Placeholder
-             * @description Nobody here is them: a placeholder who can't sign in stands for them, until someone with their email does.
+             * @description Nobody here is them: a placeholder who can't sign in stands for them, until the person it stands for does (ADR 0382).
              */
             placeholder: boolean;
-            /** @description Who they are here: someone matched by email, or, once it's applied, their placeholder. */
+            /** @description Someone here with their address, whom no rule matched: name them in the mapping if it's them. */
+            suggested: components["schemas"]["PersonRef"] | null;
+            /** @description Who they are here, or, once it's applied, their placeholder. */
             user: components["schemas"]["PersonRef"] | null;
+            /**
+             * Why
+             * @description Why, in words.
+             */
+            why: string;
         };
         /** ImportPlan */
         ImportPlan: {
@@ -16596,8 +17102,16 @@ export interface components {
              * @description Whether it can be applied as planned.
              */
             applicable: boolean;
+            completes?: components["schemas"]["ImportCompletes"];
             counts: components["schemas"]["ImportCounts"];
             files: components["schemas"]["ImportFiles"];
+            /**
+             * Not Carried
+             * @description For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.
+             */
+            not_carried?: {
+                [key: string]: number;
+            };
             outside: components["schemas"]["ImportOutside"];
             /**
              * Problems
@@ -16605,12 +17119,27 @@ export interface components {
              */
             problems: string[];
             /**
+             * Sections
+             * @description What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.
+             */
+            sections?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
              * Signing Keys
              * @description The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.
              */
             signing_keys: components["schemas"]["ImportSigningKey"][];
             /** Types */
             types: components["schemas"]["ImportType"][];
+            waiting?: components["schemas"]["ImportWaiting"];
+            /**
+             * Warnings
+             * @description What to know before applying it, which doesn't keep it from being applied.
+             */
+            warnings?: string[];
         };
         /** ImportRunRef */
         ImportRunRef: {
@@ -16636,6 +17165,11 @@ export interface components {
              */
             deployment: string;
             /**
+             * Deployment Id
+             * @description That deployment's ID, when the bundle gives it (ADR 0380).
+             */
+            deployment_id?: string | null;
+            /**
              * Key
              * @description The Ed25519 public key, as signatures name it.
              */
@@ -16650,9 +17184,14 @@ export interface components {
         ImportSource: {
             /**
              * Deployment
-             * @description The deployment it's from, as its signature says.
+             * @description The environment's name of the deployment it's from, as its signature says. Others may share it: deployment_id tells them apart.
              */
             deployment: string;
+            /**
+             * Deployment Id
+             * @description The ID of the deployment it's from, the same across its upgrades and restores (ADR 0380). None for a bundle from a release before it.
+             */
+            deployment_id?: string | null;
             /**
              * Exported At
              * Format: date-time
@@ -16670,6 +17209,12 @@ export interface components {
              * @description The Iki release that made it.
              */
             iki: string;
+            /**
+             * Label
+             * @description The deployment as people know it.
+             * @default
+             */
+            label: string;
             /**
              * Project
              * @description Its id, team, name and slug there.
@@ -16706,6 +17251,11 @@ export interface components {
              */
             id: string;
             /**
+             * Move
+             * @description The move it's one of the projects of (ADR 0380), if it is: its people mapping is the move's, changed on the move.
+             */
+            move: string | null;
+            /**
              * Name
              * @description The archive's file name, as uploaded.
              */
@@ -16715,6 +17265,8 @@ export interface components {
              * @description Every part of the archive, with where to send it.
              */
             parts: components["schemas"]["PartOut"][];
+            /** @description The reviewed email mapping that says who some of its people are here (ADR 0382), if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
             /** @description Once planned: counts, types, files, what it refers to outside it, and the problems that keep it from being applied (empty when it can be). */
             plan: components["schemas"]["ImportPlan"] | null;
             /**
@@ -16773,6 +17325,63 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** ImportWaiting */
+        ImportWaiting: {
+            /**
+             * Completed
+             * @description Of them, once it's applied, how many have since been completed, by the import that brought what they join.
+             * @default 0
+             */
+            completed: number;
+            /**
+             * Count
+             * @description The rows joining its records to another project's (ADR 0378) that wait for that project to be imported here. They don't stop the import.
+             */
+            count: number;
+            /**
+             * First
+             * @description The first 100.
+             */
+            first: components["schemas"]["ImportWaitingRow"][];
+        };
+        /** ImportWaitingRow */
+        ImportWaitingRow: {
+            /**
+             * Ended At
+             * @description When it was completed or replaced.
+             */
+            ended_at?: string | null;
+            /**
+             * Label
+             * @description What waits, in words.
+             */
+            label: string;
+            /**
+             * Member
+             * @description The optional member (ADR 0378) whose rows they are.
+             */
+            member: string;
+            /** @description The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here. */
+            project: components["schemas"]["WaitingProject"] | null;
+            /**
+             * Records
+             * @description Or the records it waits for, by HRID, when it's records it names.
+             */
+            records: string[];
+            /**
+             * State
+             * @description Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.
+             * @default waiting
+             * @enum {string}
+             */
+            state: "waiting" | "completed" | "abandoned";
+            /**
+             * Why
+             * @description Why it still waits though what it joins is here: what here differs from it. Iki doesn't merge, so it waits until that's put right.
+             * @default
+             */
+            why: string;
+        };
         /** ImportedApprovalOut */
         ImportedApprovalOut: {
             /** Decided At */
@@ -16791,6 +17400,89 @@ export interface components {
             requested_by: string | null;
             /** State */
             state: string;
+        };
+        /** ImportedEventOut */
+        ImportedEventOut: {
+            /**
+             * Action
+             * @description The audit action there, such as comment.replied.
+             */
+            action: string;
+            /**
+             * Action Label
+             * @description What the action did, as this deployment's audit log says it: the action itself for one this deployment doesn't record.
+             */
+            action_label: string;
+            /** @description Who the actor is here, as the import matched them: someone with their email address, or a placeholder who can't sign in. */
+            actor: components["schemas"]["PersonRef"] | null;
+            /**
+             * Actor Label
+             * @description The actor's email address there, when they acted.
+             */
+            actor_label: string;
+            /** @description The agent that acted for them, if one did. */
+            agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that first brought it, if you may see it: an Org Admin who is the project's Admin.
+             */
+            bundle_import: string | null;
+            /**
+             * Data
+             * @description The details it recorded, as recorded.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Deployment
+             * @description The deployment it happened at.
+             */
+            deployment: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The event's ID at the deployment that recorded it.
+             */
+            id: string;
+            /**
+             * Import Project Slug
+             * @description The project that import brought it into, for the import's link: null when `bundle_import` is.
+             */
+            import_project_slug: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description When it happened there.
+             */
+            occurred_at: string;
+            target: components["schemas"]["ImportedTarget"];
+            /** Via */
+            via: string;
+        };
+        /** ImportedHistoryParams */
+        ImportedHistoryParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Person
+             * @description Only what the person they map to here did.
+             */
+            person?: string | null;
+            /**
+             * Project
+             * @description Whose record, as for reading it.
+             */
+            project?: string | null;
         };
         /** ImportedInclusionOut */
         ImportedInclusionOut: {
@@ -16823,6 +17515,24 @@ export interface components {
             position: number;
             /** Revision */
             revision: number | null;
+        };
+        /** ImportedTarget */
+        ImportedTarget: {
+            /**
+             * Id
+             * @description Its ID there, which an import keeps for the records it brings.
+             */
+            id: string;
+            /**
+             * Label
+             * @description Its name then.
+             */
+            label: string;
+            /**
+             * Type
+             * @description What kind of thing it was about, such as entity.
+             */
+            type: string;
         };
         /** InboxFilters */
         InboxFilters: {
@@ -17361,6 +18071,11 @@ export interface components {
             delivery: "email" | "in_app" | "off";
             /** Description */
             description: string;
+            /**
+             * Extension Plugin
+             * @description The plugin that adds it to another plugin's type (ADR 0387). It's sent only in projects whose Admins turn it on.
+             */
+            extension_plugin?: string | null;
             /** Group */
             group: string;
             /** Kind */
@@ -17374,7 +18089,7 @@ export interface components {
             per_project: boolean;
             /**
              * Required
-             * @description Its plugin requires it: it can't be turned off in Iki.
+             * @description Whether recipients always see it in Iki when it sends.
              */
             required: boolean;
             /**
@@ -18004,6 +18719,24 @@ export interface components {
              */
             status?: ("planned" | "pending" | "needs_reassignment" | "completed")[];
         };
+        /** MappingEntry */
+        MappingEntry: {
+            /**
+             * Line
+             * @description Its line in the CSV, from 1 for the header.
+             */
+            line: number;
+            /**
+             * Source
+             * @description An email address or a person's ID, as the bundle has it.
+             */
+            source: string;
+            /**
+             * Target
+             * @description Their email address here.
+             */
+            target: string;
+        };
         /** MappingFilters */
         MappingFilters: {
             /**
@@ -18139,7 +18872,7 @@ export interface components {
             delegation: components["schemas"]["MeDelegationOut"] | null;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -18149,7 +18882,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -18212,6 +18945,180 @@ export interface components {
              */
             name: string;
         };
+        /** MoveAbandonIn */
+        MoveAbandonIn: {
+            /** Reason */
+            reason: string;
+        };
+        /** MoveApplyIn */
+        MoveApplyIn: {
+            /**
+             * Plan
+             * @description The move's plan, as you reviewed it.
+             */
+            plan: string;
+            /** Reason */
+            reason: string;
+        };
+        /** MoveEndIn */
+        MoveEndIn: {
+            /** Reason */
+            reason: string;
+            /**
+             * Receipt
+             * @description The receipt the deployment it moved to gives once every project is applied (GET /move-imports/{id}/receipt there).
+             */
+            receipt: {
+                [key: string]: unknown;
+            };
+        };
+        /** MoveImportIn */
+        MoveImportIn: {
+            /**
+             * Manifest
+             * @description move.json, as signed.
+             */
+            manifest: string;
+            /**
+             * Names
+             * @description New names for its projects here, by their slug there: for a name the team has already.
+             */
+            names?: {
+                [key: string]: string;
+            };
+            /** @description The reviewed email mapping (ADR 0382) of the source's people to people here: one for all its projects, which each project's import has. */
+            people_mapping?: components["schemas"]["PeopleMappingIn"] | null;
+            /**
+             * Signature
+             * @description move.json.sig, in base64.
+             */
+            signature: string;
+            /**
+             * Team
+             * Format: uuid
+             * @description The team its new projects are made in.
+             */
+            team: string;
+        };
+        /** MoveImportOut */
+        MoveImportOut: {
+            applied_by: components["schemas"]["PersonRef"] | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The move's ID, the same where it's from.
+             */
+            id: string;
+            /** @description The reviewed email mapping of its people, one for all its projects, if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
+            /**
+             * Plan
+             * @description Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
+             */
+            plan: string | null;
+            /** Projects */
+            projects: components["schemas"]["MoveImportProjectOut"][];
+            /** Reason */
+            reason: string;
+            requested_by: components["schemas"]["PersonRef"];
+            source: components["schemas"]["MoveSource"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "importing" | "review" | "applying" | "complete" | "stopped" | "abandoned";
+            team: components["schemas"]["MovingProject"];
+        };
+        /** MoveImportProjectOut */
+        MoveImportProjectOut: {
+            /** Applied At */
+            applied_at: string | null;
+            /** @description Its import: read its plan, people and entities there (/imports/{id}). */
+            bundle_import: components["schemas"]["ImportOut"] | null;
+            /**
+             * Depends On
+             * @description The move's projects it refers to, by their IDs there.
+             */
+            depends_on: string[];
+            /**
+             * Group
+             * @description Projects of one group are applied together.
+             */
+            group: number;
+            /**
+             * Name
+             * @description Its name where it's from.
+             */
+            name: string;
+            /** @description The project here it goes into. */
+            project: components["schemas"]["MovingProject"];
+            /** Slug */
+            slug: string;
+            /**
+             * Source Project
+             * Format: uuid
+             * @description Its ID where it's from.
+             */
+            source_project: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "failed";
+            /**
+             * Why
+             * @description Why it stopped, or what it waits for.
+             */
+            why: string;
+        };
+        /** MoveImportStartedOut */
+        MoveImportStartedOut: {
+            applied_by: components["schemas"]["PersonRef"] | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The move's ID, the same where it's from.
+             */
+            id: string;
+            /** @description The reviewed email mapping of its people, one for all its projects, if it has one. */
+            people_mapping: components["schemas"]["PeopleMappingOut"] | null;
+            /**
+             * Plan
+             * @description Once every project not applied is planned: what applying confirms they were reviewed as. Give it back to apply them.
+             */
+            plan: string | null;
+            /** Projects */
+            projects: components["schemas"]["MoveImportProjectOut"][];
+            /** Reason */
+            reason: string;
+            requested_by: components["schemas"]["PersonRef"];
+            source: components["schemas"]["MoveSource"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "importing" | "review" | "applying" | "complete" | "stopped" | "abandoned";
+            team: components["schemas"]["MovingProject"];
+            /**
+             * Uploads
+             * @description The archives to send, each in parts, as an upload's; then complete each import (POST /imports/{id}/complete).
+             */
+            uploads: components["schemas"]["MoveUploadOut"][];
+        };
         /** MoveIn */
         MoveIn: {
             /**
@@ -18248,6 +19155,45 @@ export interface components {
             to_choice?: string | null;
             to_mode?: components["schemas"]["ScanMode"];
         };
+        /** MoveSource */
+        MoveSource: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deployment
+             * @description Its environment's name, which others may share.
+             */
+            deployment: string;
+            /**
+             * Deployment Id
+             * Format: uuid
+             */
+            deployment_id: string;
+            /**
+             * Label
+             * @description The deployment as people know it.
+             */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Started By */
+            started_by: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
+        };
+        /** MoveStartIn */
+        MoveStartIn: {
+            /**
+             * Reason
+             * @description Why the work moves: the move, its bundles and the audit log keep it.
+             */
+            reason: string;
+        };
         /** MoveUnregisteredIn */
         MoveUnregisteredIn: {
             /**
@@ -18261,6 +19207,31 @@ export interface components {
              * @description The prior unregistered observation the operator saw move.
              */
             line_id: string;
+        };
+        /** MoveUploadOut */
+        MoveUploadOut: {
+            /**
+             * Bundle Import
+             * Format: uuid
+             * @description The import whose archive is to be sent.
+             */
+            bundle_import: string;
+            /**
+             * File
+             * @description The archive's file name, as the manifest gives it.
+             */
+            file: string;
+            /** Parts */
+            parts: components["schemas"]["PartOut"][];
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /**
+             * Source Project
+             * Format: uuid
+             */
+            source_project: string;
         };
         /** MovedOut */
         MovedOut: {
@@ -18305,7 +19276,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -18566,6 +19537,18 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** MovingProject */
+        MovingProject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /**
          * MySigningOut
          * @description Whether you can sign now, and what you agree to before your first signature.
@@ -18705,6 +19688,46 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** NotebookAutosaveOut */
+        NotebookAutosaveOut: {
+            /**
+             * Block Count
+             * @description Number of blocks in the saved draft.
+             */
+            block_count: number;
+            /**
+             * Changes
+             * @description Blocks whose saved content differs from the request, in document order.
+             */
+            changes: components["schemas"]["NotebookSavedBlock"][];
+            /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
+            correction: components["schemas"]["NotebookCorrectionOut"] | null;
+            /**
+             * Edit
+             * @description The draft version. Send it as edit on autosave and checkpoint.
+             */
+            edit: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Needs Signing Checkpoint
+             * @description Whether signing or locking the entry waits for a checkpoint of kind sign or submit, even with nothing pending: it pins the record blocks, working tables and files the signature covers. True while autosaves are pending.
+             */
+            needs_signing_checkpoint: boolean;
+            /**
+             * Pending
+             * @description Whether autosaves are waiting for a checkpoint.
+             */
+            pending: boolean;
+            /**
+             * Revision
+             * @description The current entity revision. Its ETag is the write precondition.
+             */
+            revision: number;
         };
         /** NotebookBlockChangeOut */
         NotebookBlockChangeOut: {
@@ -19516,6 +20539,16 @@ export interface components {
              */
             type: string;
         };
+        /** NotebookSavedBlock */
+        NotebookSavedBlock: {
+            /** Block */
+            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
+            /**
+             * Index
+             * @description The zero-based position in the saved draft.
+             */
+            index: number;
+        };
         /** NotebookSavedEditOut */
         NotebookSavedEditOut: {
             /** @description The agent that saved it, acting for user, if one did (ADR 0072). */
@@ -19730,7 +20763,7 @@ export interface components {
             hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
-             * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
+             * @description The rules it needs review for (ADR 0127), oldest first. Until each is reviewed, it can't be set to a state that locks it.
              */
             holds?: components["schemas"]["HoldOut"][];
             /** Hrid */
@@ -21023,6 +22056,76 @@ export interface components {
              */
             version: string;
         };
+        /** OutgoingMoveOut */
+        OutgoingMoveOut: {
+            /**
+             * Error
+             * @description Why a bundle couldn't be written, if one couldn't.
+             */
+            error: string;
+            /** Finish Reason */
+            finish_reason: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** @description Who ended or abandoned it. */
+            finished_by: components["schemas"]["PersonRef"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Projects */
+            projects: components["schemas"]["OutgoingProjectOut"][];
+            /**
+             * Read Only Reason
+             * @description What read-only mode says while the move is under way.
+             */
+            read_only_reason: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Receipt
+             * @description What the other deployment reported it applied, when the move ended.
+             */
+            receipt: {
+                [key: string]: unknown;
+            };
+            /**
+             * Sealed At
+             * @description When every bundle was written and the manifest signed.
+             */
+            sealed_at: string | null;
+            /**
+             * Skipped
+             * @description Projects that stay here: samples.
+             */
+            skipped: components["schemas"]["SkippedProject"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            started_by: components["schemas"]["PersonRef"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "exporting" | "ready" | "failed" | "ended" | "abandoned";
+        };
+        /** OutgoingProjectOut */
+        OutgoingProjectOut: {
+            /** @description Its whole-project bundle (ADR 0378). */
+            export: components["schemas"]["ExportOut"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /** OutputErrorOut */
         OutputErrorOut: {
             /** Detail */
@@ -21148,13 +22251,19 @@ export interface components {
         /** OutsideRef */
         OutsideRef: {
             /**
+             * Arriving
+             * @description For a move's project: whether it's one of the move's other projects' records, which arrive with the move (ADR 0380).
+             * @default false
+             */
+            arriving: boolean;
+            /**
              * Here
-             * @description Whether an entity with its ID is here.
+             * @description Whether a record, file or run with its ID is here.
              */
             here: boolean;
             /**
              * Hrid
-             * @description Given when the exporter could read it.
+             * @description A record's or run's HRID, given when the exporter could read it.
              */
             hrid: string | null;
             /**
@@ -21162,13 +22271,33 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Type */
+            /**
+             * Kind
+             * @description A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
+             * @enum {string}
+             */
+            kind: "record" | "file" | "run";
+            /**
+             * Name
+             * @description A file's name, given when the exporter could read it.
+             */
+            name: string | null;
+            /**
+             * Revision
+             * @description The revision a record was at when the bundle was made, if it says.
+             */
+            revision: number | null;
+            /**
+             * Type
+             * @description A record's type.
+             */
             type: string | null;
             /**
              * Why
+             * @description Why it isn't in the bundle. `ledger`: another project's record only a ledger's rows name, which wait for it here and are completed once it's imported.
              * @enum {string}
              */
-            why: "another-project" | "history" | "purged" | "run" | "unreadable";
+            why: "another-project" | "history" | "ledger" | "purged" | "run" | "unfinished" | "unreadable";
         };
         /** OverlapOut */
         OverlapOut: {
@@ -21639,6 +22768,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[ImportedEventOut] */
+        Page_ImportedEventOut_: {
+            /** Items */
+            items: components["schemas"]["ImportedEventOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[InspectionOut] */
         Page_InspectionOut_: {
             /** Items */
@@ -21693,6 +22832,16 @@ export interface components {
         Page_MakingOut_: {
             /** Items */
             items: components["schemas"]["MakingOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[MoveImportOut] */
+        Page_MoveImportOut_: {
+            /** Items */
+            items: components["schemas"]["MoveImportOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -21909,6 +23058,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[OutgoingMoveOut] */
+        Page_OutgoingMoveOut_: {
+            /** Items */
+            items: components["schemas"]["OutgoingMoveOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[OutsideApiOut] */
         Page_OutsideApiOut_: {
             /** Items */
@@ -21973,6 +23132,16 @@ export interface components {
         Page_ProjectMemberOut_: {
             /** Items */
             items: components["schemas"]["ProjectMemberOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[ProjectNotificationRuleOut] */
+        Page_ProjectNotificationRuleOut_: {
+            /** Items */
+            items: components["schemas"]["ProjectNotificationRuleOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -22705,6 +23874,41 @@ export interface components {
              */
             numbers?: number[] | null;
         };
+        /** PeopleMappingIn */
+        PeopleMappingIn: {
+            /**
+             * Csv
+             * @description The mapping, as CSV: a header naming a source column (an email address or a person's ID in the bundle) and a target column (their email address here), then a line per person. Other columns are ignored.
+             */
+            csv: string;
+            /**
+             * Name
+             * @description The file's name, to show with it.
+             * @default
+             */
+            name: string;
+        };
+        /** PeopleMappingOut */
+        PeopleMappingOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * By
+             * Format: uuid
+             * @description Who gave it.
+             */
+            by: string;
+            /** Entries */
+            entries: components["schemas"]["MappingEntry"][];
+            /**
+             * Name
+             * @description The file's name, as uploaded.
+             */
+            name: string;
+        };
         /** PeriodParams */
         PeriodParams: {
             /**
@@ -22754,6 +23958,35 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** PhysicalStep */
+        PhysicalStep: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create" | "adopt" | "replace" | "drop" | "conflict";
+            /** Column */
+            column: string;
+            /** Current */
+            current: string | null;
+            /**
+             * Lock
+             * @enum {string}
+             */
+            lock: "blocks_writes" | "blocks_reads_and_writes" | "no_data_lock";
+            /** Lock Timeout Ms */
+            lock_timeout_ms: number;
+            /** Name */
+            name: string;
+            /** Statement Timeout Ms */
+            statement_timeout_ms: number;
+            /** Table */
+            table: string;
+            /** Target */
+            target: string | null;
+            /** Word Limit */
+            word_limit: number | null;
         };
         /** PinnedOut */
         PinnedOut: {
@@ -23296,6 +24529,12 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Format Version
+             * @description Storage layout of the compiled manifest. Older manifests use 1.
+             * @default 1
+             */
+            format_version: number;
+            /**
              * Plugin
              * @description The plugin object in the built manifest.json.
              */
@@ -23374,6 +24613,11 @@ export interface components {
             types: components["schemas"]["PluginTypePreflightOut"][];
             /** Version */
             version: string;
+            /**
+             * Waiting
+             * @description Work started at the deployed plugin's commit that hasn't run yet: workflow steps still to start or awaiting approval, and runs awaiting approval. Each runs only the code it was asked for, so once a new commit is deployed it fails with `action_changed`, to be re-run or launched again. A warning: it never blocks. A manifest has no commit, so this lists all of it.
+             */
+            waiting: components["schemas"]["PluginFindingOut"][];
         };
         /** PluginTypePreflightOut */
         PluginTypePreflightOut: {
@@ -23499,7 +24743,7 @@ export interface components {
             date_rule?: components["schemas"]["DateRuleOut"];
             /** @description What's wrong there, for people. */
             detail: string;
-            /** @description The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it. */
+            /** @description The rule asks for review rather than refusing the save: saving with a `hold_reason` keeps it, and the record needs review. */
             hold?: boolean;
             /** @description For a sheet's `sheet_problems`: what kind of problem it is. */
             kind?: string;
@@ -23816,7 +25060,7 @@ export interface components {
             entry: boolean;
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -23995,6 +25239,51 @@ export interface components {
              */
             team_size: number | null;
             user: components["schemas"]["UserOut"] | null;
+        };
+        /** ProjectNotificationPolicyIn */
+        ProjectNotificationPolicyIn: {
+            /** Enabled */
+            enabled: boolean;
+            /** Kind */
+            kind: string;
+        };
+        /** ProjectNotificationRuleOut */
+        ProjectNotificationRuleOut: {
+            /**
+             * Declared By
+             * @description The type the plugin adds it to.
+             */
+            declared_by: string;
+            /** Description */
+            description: string | null;
+            /**
+             * Enabled
+             * @description Whether the project sends it.
+             */
+            enabled: boolean;
+            /**
+             * Extension Plugin
+             * @description The plugin that adds it.
+             */
+            extension_plugin: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Only Some */
+            only_some: boolean;
+            /**
+             * Required
+             * @description Whether recipients always see it in Iki once it's on.
+             */
+            required: boolean;
+            /**
+             * Tells
+             * @description Whom it tells, in words.
+             */
+            tells: string[];
+            /** When */
+            when: string;
         };
         /** ProjectOut */
         ProjectOut: {
@@ -24205,6 +25494,11 @@ export interface components {
             /** @description Who turned it on last: whom an entity trigger's runs are launched as, and on whose authority a service account's are. Null if nobody ever has. */
             enabled_by: components["schemas"]["PersonRef"] | null;
             /**
+             * Event
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
+            /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
@@ -24243,11 +25537,6 @@ export interface components {
              * @description On a schedule, while it's on: when it next runs.
              */
             next_run_at: string | null;
-            /**
-             * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -26107,6 +27396,8 @@ export interface components {
             types: components["schemas"]["TypeReport"][];
             /** Version */
             version: string;
+            /** Waiting */
+            waiting?: components["schemas"]["Finding"][];
         };
         /** ReproduceIn */
         ReproduceIn: {
@@ -26281,9 +27572,9 @@ export interface components {
             results: components["schemas"]["EntityOut"][];
             /**
              * Sent
-             * @description What it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.
+             * @description Links to what it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.
              */
-            sent: components["schemas"]["EntityOut"][];
+            sent: components["schemas"]["SentRecordOut"][];
             /** @description The project serving it; null before it's sent. */
             service: components["schemas"]["ProjectRef"] | null;
             /** Submitted At */
@@ -26864,7 +28155,7 @@ export interface components {
             };
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -26955,7 +28246,7 @@ export interface components {
             entry: boolean;
             /**
              * Holds
-             * @description The holds this revision opened (ADR 0127), by breaking a rule that holds, each with its review once it's reviewed. Kept after the review.
+             * @description The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
@@ -27097,7 +28388,7 @@ export interface components {
              * @description The fields its message points at.
              */
             fields: string[];
-            /** @description It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`. */
+            /** @description Earlier name for `review_required`. */
             hold?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Key Field
@@ -27129,6 +28420,8 @@ export interface components {
              * @description The fields it reads: an edit is checked against it only if it changes one of them.
              */
             reads: string[];
+            /** @description A save that breaks this rule can stand with a `hold_reason`. The listed roles can review it before the record enters a locking state. */
+            review_required?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Unique
              * @description No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.
@@ -28797,6 +30090,26 @@ export interface components {
                 [key: string]: components["schemas"]["RefOut"];
             };
         };
+        /**
+         * SentRecordOut
+         * @description A record link for a request's shipment. Open the record for its fields and actions.
+         */
+        SentRecordOut: {
+            /** Archived */
+            archived: boolean;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            owner_project: components["schemas"]["ProjectRef"] | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+        };
         /** SequenceViewerOut */
         SequenceViewerOut: {
             /**
@@ -28870,7 +30183,7 @@ export interface components {
             description: string;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -28880,7 +30193,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -29431,7 +30744,7 @@ export interface components {
             entity: string | null;
             /**
              * Held
-             * @description Rules that hold it for review once saved (ADR 0127): saving needs `hold_reason`.
+             * @description Rules it needs review for once saved (ADR 0127): saving needs `hold_reason`.
              */
             held: string[];
             /** Hrid */
@@ -29471,7 +30784,7 @@ export interface components {
         SheetEditSaveIn: {
             /**
              * Hold Reason
-             * @description Why to save rows that break rules holding records for review (ADR 0127).
+             * @description Why to save rows that break rules that ask for review (ADR 0127).
              */
             hold_reason?: string | null;
             /** @description How the cells were read, for the audit trail. */
@@ -29690,9 +31003,10 @@ export interface components {
             methods: string[];
             /**
              * Protocol
+             * @description How they signed in again: at the identity provider (OIDC or SAML), or, on a personal install, with their passkey (WebAuthn, its issuer the install's origin).
              * @enum {string}
              */
-            protocol: "oidc" | "saml";
+            protocol: "oidc" | "saml" | "webauthn";
             /**
              * Subject
              * @description Who the identity provider says signed in again.
@@ -29940,6 +31254,19 @@ export interface components {
             /** To Label */
             to_label: string;
         };
+        /** SignedManifestOut */
+        SignedManifestOut: {
+            /**
+             * Manifest
+             * @description move.json, as signed.
+             */
+            manifest: string;
+            /**
+             * Signature
+             * @description Its Ed25519 signature, in base64: move.json.sig.
+             */
+            signature: string;
+        };
         /**
          * SignedOnOut
          * @description Records a signature was given on (ADR 0333), as it names them.
@@ -30140,6 +31467,21 @@ export interface components {
             hrid: string;
             /** Why */
             why: string;
+        };
+        /** SkippedProject */
+        SkippedProject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Why
+             * @constant
+             */
+            why: "sample";
         };
         /** SlotOut */
         SlotOut: {
@@ -30531,7 +31873,7 @@ export interface components {
         SpreadsheetPreviewOut: {
             /**
              * Counts
-             * @description Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then held for review by a plugin's rule).
+             * @description Rows by what importing does: create, register (a new registry entry), add (a new record of an entry registered already), reuse (the project's record of it, unchanged), same (as an earlier row), problem; blank and left_out rows; and held (written, then needing review for a plugin's rule).
              */
             counts: {
                 [key: string]: number;
@@ -31118,6 +32460,11 @@ export interface components {
          * @description One of a state field's states (ADR 0125).
          */
         StateOut: {
+            /**
+             * Blocks Amount
+             * @description This state prevents draws, transfers and splits from the record's amount.
+             */
+            blocks_amount?: boolean | null;
             /** Description */
             description?: string | null;
             /**
@@ -31127,7 +32474,7 @@ export interface components {
             guards?: components["schemas"]["GuardOut"][];
             /**
              * Holds Amount
-             * @description A record in it is held (ADR 0139): none of its amount can be drawn, transferred or split off until its state field is set to a state that doesn't.
+             * @description Earlier name for `blocks_amount`.
              * @default false
              */
             holds_amount: boolean;
@@ -31220,7 +32567,7 @@ export interface components {
         StepErrorOut: {
             /**
              * Code
-             * @description `run_failed` (its run didn't succeed), `launch_failed` (its run couldn't start), `condition_false` (skipped: its conditions didn't all hold), `declined` (its approver declined it), `approval_expired` (nobody approved it in time), `condition_unknown` (failed: a metric its conditions read wasn't reported) or `skipped` (a step it starts after didn't succeed or was skipped, or the workflow was cancelled).
+             * @description `run_failed` (its run didn't succeed), `launch_failed` (its run couldn't start), `action_changed` (its action's plugin moved to another commit after the workflow started, so it didn't run: re-run the workflow), `condition_false` (skipped: its conditions didn't all hold), `declined` (its approver declined it), `approval_expired` (nobody approved it in time), `condition_unknown` (failed: a metric its conditions read wasn't reported) or `skipped` (a step it starts after didn't succeed or was skipped, or the workflow was cancelled).
              */
             code: string;
             /** Message */
@@ -31293,6 +32640,11 @@ export interface components {
         StepWorkBatchOut: {
             /** Action */
             action: string;
+            /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
             /**
              * Hrid
              * @description Such as BAT-000123.
@@ -31421,6 +32773,11 @@ export interface components {
         StepWorkRunOut: {
             /** Action */
             action: string;
+            /**
+             * At
+             * @description The deployment it stayed at, when the work was imported without it (ADR 0378): it has no page here, and is as it was there. Null for one here.
+             */
+            at?: string | null;
             /**
              * Hrid
              * @description Such as RUN-000123.
@@ -32070,6 +33427,11 @@ export interface components {
             /** Description */
             description: string | null;
             /**
+             * Event
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
+            /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
@@ -32101,11 +33463,6 @@ export interface components {
              * @description Its qualified name, such as `iki/inventory.hold_derived_tubes`.
              */
             name: string;
-            /**
-             * On
-             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); its schedule (`schedule`); or a file added in its format (`file_added`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "schedule" | "file_added")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -32289,7 +33646,7 @@ export interface components {
         TypeNotificationOut: {
             /**
              * Declared By
-             * @description The type that declares it: this one or a parent.
+             * @description The type it is declared on: this one or a parent.
              */
             declared_by: string;
             /** Description */
@@ -32299,6 +33656,16 @@ export interface components {
              * @description Whether it's emailed unless someone chooses otherwise.
              */
             email: boolean;
+            /**
+             * Event
+             * @description Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).
+             */
+            event: ("created" | "registered" | "changed" | "received" | "released" | "schedule")[];
+            /**
+             * Extension Plugin
+             * @description The plugin adding it through a type extension (ADR 0387).
+             */
+            extension_plugin?: string | null;
             /**
              * Field
              * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
@@ -32319,18 +33686,13 @@ export interface components {
             /** Name */
             name: string;
             /**
-             * On
-             * @description Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).
-             */
-            on: ("created" | "registered" | "changed" | "received" | "released" | "schedule")[];
-            /**
              * Only Some
              * @description Whether only records its conditions find send it.
              */
             only_some: boolean;
             /**
              * Required
-             * @description Whether nobody can turn it off in Iki.
+             * @description Whether recipients always see it in Iki when it sends.
              */
             required: boolean;
             /**
@@ -32766,7 +34128,7 @@ export interface components {
             active: boolean;
             /**
              * Email
-             * @description For service accounts, an address that receives no mail.
+             * @description For service accounts, an address that receives no mail. For a placeholder, their address where their records were imported from (ADR 0382).
              */
             email: string;
             /**
@@ -32776,7 +34138,7 @@ export interface components {
             id: string;
             /**
              * Imported From
-             * @description A placeholder's: the deployment their records were imported from. They can't sign in until someone with their email address does (ADR 0096).
+             * @description A placeholder's: the deployment their records were imported from. It becomes the account of whoever signs in with the ID their identity provider gave them there, or with the verified address it stands for (ADR 0096, ADR 0382).
              */
             imported_from: string;
             /**
@@ -32913,6 +34275,19 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+        };
+        /** WaitingProject */
+        WaitingProject: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Its ID where the bundle is from.
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** WalkFileOut */
         WalkFileOut: {
@@ -42419,6 +43794,87 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_trails_list_imported_history: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Whose record, as for reading it. */
+                project?: string | null;
+                /** @description Only what the person they map to here did. */
+                person?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ImportedEventOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_storage_get_location: {
         parameters: {
             query?: never;
@@ -48179,6 +49635,176 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_bundles_set_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_bundles_remove_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_inspection_get_inspection: {
         parameters: {
             query?: never;
@@ -49988,6 +51614,1190 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_moves_list_move_imports: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MoveImportOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_import_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveImportIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportStartedOut"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportStartedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_get_move_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_abandon_move_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveAbandonIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_apply_move_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_set_move_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_remove_move_people_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_move_receipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_retry_move_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveImportStartedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_list_moves: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OutgoingMoveOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_start_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveStartIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingMoveOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_get_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingMoveOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_abandon_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveAbandonIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingMoveOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_end_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveEndIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingMoveOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_moves_move_manifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedManifestOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_notebooks_get_notebook_amendments: {
         parameters: {
             query?: never;
@@ -50437,7 +53247,9 @@ export interface operations {
     };
     iki_server_api_notebooks_save_notebook_draft: {
         parameters: {
-            query?: never;
+            query?: {
+                changes_only?: boolean;
+            };
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
@@ -50461,7 +53273,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookDraftOut"];
+                    "application/json": components["schemas"]["NotebookDraftOut"] | components["schemas"]["NotebookAutosaveOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -58862,6 +61674,170 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notifications_notification_policy: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ProjectNotificationRuleOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notifications_change_notification_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectNotificationPolicyIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNotificationPolicyIn"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

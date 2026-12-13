@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from django.conf import settings
 from django.db import connection, transaction
@@ -52,18 +53,61 @@ def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:
     if not operator or len(operator) > 254:
         raise ValueError("Supply the operator's name or deployment identity.")
     with audit.cli(), transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+        _exclusive()
         previous = (
             DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
         )
         current = explanation if enabled else ""
         if previous == current:
             return False
-        mode, _ = DeploymentMode.objects.update_or_create(pk=1, defaults={"reason": current})
-        audit.record(
-            "deployment.read_only_enabled" if enabled else "deployment.read_only_disabled",
-            target=mode,
-            data={"operator": operator, "reason": explanation, "previous_reason": previous},
-        )
+        _switch(current, explanation, previous, data={"operator": operator})
     return True
+
+
+class AlreadyReadOnlyError(Exception):
+    """Read-only mode is on already, for another reason."""
+
+
+def enter(explanation: str, *, actor: Any, data: dict[str, Any]) -> None:  # noqa: ANN401 - a User
+    """Turns read-only mode on for ``explanation``, waiting for the writes already admitted,
+    in the caller's transaction: what someone does, such as starting a move (ADR 0380).
+    Raises :class:`AlreadyReadOnlyError` if it's on already."""
+    _exclusive()
+    previous = reason()
+    if previous:
+        raise AlreadyReadOnlyError(previous)
+    _switch(explanation, explanation, previous, actor=actor, data=data)
+
+
+def leave(explanation: str, *, actor: Any, data: dict[str, Any]) -> bool:  # noqa: ANN401 - a User
+    """Turns read-only mode off if it's still on for ``explanation``, in the caller's
+    transaction. If an operator changed it since, it stays as they left it: False."""
+    _exclusive()
+    previous = reason()
+    if previous != explanation:
+        return False
+    _switch("", explanation, previous, actor=actor, data=data)
+    return True
+
+
+def _exclusive() -> None:
+    """Wait for admitted writes and hold the fence until the transaction ends."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+
+
+def _switch(
+    current: str,
+    explanation: str,
+    previous: str,
+    *,
+    actor: Any = audit.UNSET,  # noqa: ANN401 - a User, or the command line's operator
+    data: dict[str, Any],
+) -> None:
+    mode, _ = DeploymentMode.objects.update_or_create(pk=1, defaults={"reason": current})
+    audit.record(
+        "deployment.read_only_enabled" if current else "deployment.read_only_disabled",
+        actor=actor,
+        target=mode,
+        data={**data, "reason": explanation, "previous_reason": previous},
+    )

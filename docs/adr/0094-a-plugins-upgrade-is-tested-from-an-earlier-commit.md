@@ -21,9 +21,9 @@ manifests. It doesn't run them.
 ## Decision
 
 **`iki plugin test --upgrade-from REF` upgrades sample data.** It takes
-the plugin as it was at a git commit, and as it is now, and builds each
-with the plugins given by `--with`. On a scratch database it makes on the
-server given by `--database` (or `$IKI_TEST_DATABASE_URL`), it then:
+the plugin as it was at a Git commit and as it is now. Each build resolves
+its own dependencies. On a scratch database it makes on the server given
+by `--database` (or `$IKI_TEST_DATABASE_URL`), it then:
 
 1. migrates to the earlier build, as a deploy would (`migrate_deployment`,
    then `sync_plugins`), and creates the sample entities;
@@ -34,6 +34,16 @@ server given by `--database` (or `$IKI_TEST_DATABASE_URL`), it then:
    samples have the values they started with.
 
 The database is dropped at the end, passed or not.
+
+The earlier build and rollback take dependencies from the base commit in
+the plugin's repository, or from the baseline `PluginLock` passed with
+`--from-lock`. The candidate can use its own `--lock` or local directories.
+Both lockfiles use the deployment source resolver (ADR 0034). The earlier
+fixture inputs are checked against the earlier build's plugin types and
+the candidate's expectations are read against its own types. A missing
+base dependency names the plugin to pin with `--from-lock`.
+The rehearsal compares each plugin present in both builds using the same
+contract checks as `iki deploy build --baseline`.
 
 When the earlier commit contains Iki's source and generated core app,
 the earlier build uses those core manifests, models and migrations.

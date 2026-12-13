@@ -12,8 +12,9 @@ from django.db.migrations.migration import Migration
 
 from iki_server.core import fence, read_only, recovery_mode, standby_seed, standby_subscription
 from iki_server.core.standby_verify import wait_for_marker
-from iki_server.plugins import deploy, sync
+from iki_server.plugins import deploy, physical, sync
 from iki_server.plugins.migration_effects import migration_kind
+from iki_server.plugins.physical_history import release_owns_word_indexes
 from iki_server.plugins.standby_executor import replay_schema_segment
 
 Step = tuple[Migration, bool]
@@ -61,8 +62,11 @@ def apply(
                 raise ValueError("The release subscription is missing.")
             executor = MigrationExecutor(source)
             if schema:
+                with transaction.atomic():
+                    physical.apply(physical.legacy_adoptions())
                 deploy.unguard(executor, group)
-            state = executor.migrate([], plan=group)
+            with release_owns_word_indexes():
+                state = executor.migrate([], plan=group)
             if schema:
                 update_publication(registry=state.apps)
             replay_schema_segment(
@@ -82,8 +86,7 @@ def apply(
             # Source sync can write metadata that the standby's new constraints refer to.
             # Let native apply deliver it before installing those constraints.
             _barrier(standby, apply_timeout)
-            with transaction.atomic(using=standby):
-                sync.sync(using=standby, schema_only=True)
+            sync.sync(using=standby, schema_only=True)
             marker = _barrier(standby, apply_timeout)
         return marker
 

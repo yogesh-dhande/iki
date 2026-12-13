@@ -178,6 +178,12 @@ name = "iki-previews"
 ecosystem = "crates.io"
 license.override = ["Apache-2.0"]
 
+# The private crate for release verification declares Apache-2.0 in Cargo.toml.
+[[PackageOverrides]]
+name = "iki-release"
+ecosystem = "crates.io"
+license.override = ["Apache-2.0"]
+
 # The SDK a plugin's export writer is built with (ADR 0230). It sets its own license
 # instead of inheriting the workspace's, since writer builds use it alone; Apache-2.0.
 [[PackageOverrides]]

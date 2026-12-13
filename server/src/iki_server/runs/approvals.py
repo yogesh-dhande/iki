@@ -19,7 +19,7 @@ quotas on waiting runs; the jobs then join the queue as if just launched.
 import contextlib
 from collections.abc import Iterator
 from contextvars import ContextVar
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -183,6 +183,7 @@ def _waiting(approval: RunApproval) -> list[ActionRun]:
 
 def approve(user: User, approval: RunApproval) -> list[ActionRun]:
     """Queues the runs `approval` holds, as the person who asked."""
+    from iki_server.runs import services
     from iki_server.runs.services import TIER_PERMISSIONS
 
     _may_decide(user, approval)
@@ -196,6 +197,23 @@ def approve(user: User, approval: RunApproval) -> list[ActionRun]:
             if run.project.archived_at is not None:
                 raise Refused(f"{run.project.name} is archived, so nothing new can run in it.")
         now = timezone.now()
+        # What was asked for is what's approved: runs whose plugin has moved on since end,
+        # as a workflow's step does (ADR 0079's 2026-12-11 amendment).
+        changed = (
+            services.changed_since(
+                runs[0].action,
+                runs[0].plugin_sha,
+                since="it was asked for",
+                then="Launch it again to run it as it is now.",
+            )
+            if runs
+            else None
+        )
+        if changed:
+            _approved(approval, user, runs, now)
+            for job in Job.objects.filter(run__in=runs, state=JobState.AWAITING_APPROVAL):
+                queue.fail_queued(job, "action_changed", changed)
+            return runs
         # Spending may have gone on since it was asked for (ADR 0071).
         action = catalog.action(runs[0].action) if runs else None
         if action is not None:
@@ -224,22 +242,26 @@ def approve(user: User, approval: RunApproval) -> list[ActionRun]:
         Job.objects.filter(run__in=runs, state=JobState.AWAITING_APPROVAL).update(
             state=JobState.QUEUED, queued_at=now
         )
-        approval.state = ApprovalState.APPROVED
-        approval.decided_by = user
-        approval.decided_at = now
-        approval.save(update_fields=["state", "decided_by", "decided_at"])
-        audit.record(
-            "run.approved",
-            actor=user,
-            target=approval,
-            project=approval.project,
-            data={"runs": [r.hrid for r in runs]},
-        )
+        _approved(approval, user, runs, now)
     for tier in {r.tier for r in runs}:
         queue.notify(tier)
     for run in runs:
         live.changed(run.pk, run.batch_id)
     return runs
+
+
+def _approved(approval: RunApproval, user: User, runs: list[ActionRun], now: datetime) -> None:
+    approval.state = ApprovalState.APPROVED
+    approval.decided_by = user
+    approval.decided_at = now
+    approval.save(update_fields=["state", "decided_by", "decided_at"])
+    audit.record(
+        "run.approved",
+        actor=user,
+        target=approval,
+        project=approval.project,
+        data={"runs": [r.hrid for r in runs]},
+    )
 
 
 def decline(user: User, approval: RunApproval, *, note: str) -> list[ActionRun]:

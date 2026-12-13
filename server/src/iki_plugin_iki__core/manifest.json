@@ -1,5 +1,6 @@
 {
   "apiVersion": "iki/v1",
+  "format_version": 1,
   "plugin": {
     "name": "iki/core",
     "version": "0.1.0",

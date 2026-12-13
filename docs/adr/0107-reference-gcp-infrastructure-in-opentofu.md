@@ -53,6 +53,11 @@ with the values OpenTofu generates for Google Cloud.
 | `filestore`            | Optional Filestore for shared reference data (ADR 0077): regional, CMEK, root squashed                                           |
 | `binary-authorization` | The project's Binary Authorization policy: only the deployment's repositories and the images named run                           |
 
+The production root requires distinct primary and disaster recovery regions
+within the chosen multi-region geography. Plan for the location of the
+multi-regional resources and a third approved region during recovery.
+[Deployment and recovery regions](../disaster-recovery.md#deployment-and-recovery-regions).
+
 **Secure by default, as CIS and GKE's hardening guide ask.**
 
 - Nothing has a public address but the load balancer and Cloud NAT, at

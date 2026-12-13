@@ -23,9 +23,18 @@ import {
 } from "./entity-fixtures";
 import { draftTiming } from "./notebook-draft";
 import type { ServerBlock } from "./notebook";
+import { fillMention } from "./pages/notebook-prose";
 import { answer, calls, ME, page, problem, type Sent } from "./test-server";
 
 /** The last of them, which the test needs there. */
+/** What a note whose texts take turns in one place (`.nb-turns`) says now: the one shown. */
+function saying(note: HTMLElement): string {
+  return [...note.querySelectorAll(".nb-turns > *")]
+    .filter((each) => !each.classList.contains("nb-turn-off"))
+    .map((each) => each.textContent)
+    .join("");
+}
+
 function last<T>(items: readonly T[]): T {
   return nth(items, items.length - 1);
 }
@@ -789,9 +798,11 @@ describe("a notebook entry's page", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const signatures = await screen.findByRole("region", { name: "Signatures" });
     const note = await within(signatures).findByRole("note");
-    expect(note).toHaveTextContent(
-      "Your latest writing is autosaved but isn’t in a revision yet. A signature is given on a revision, so checkpoint it first, then read the revision you sign.",
-    );
+    await waitFor(() => {
+      expect(saying(note)).toBe(
+        "Your latest writing is autosaved but isn’t in a revision yet. A signature is given on a revision, so checkpoint it first, then read the revision you sign.",
+      );
+    });
     await user.click(within(note).getByRole("button", { name: "Checkpoint now" }));
     await waitFor(() => {
       expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({ edit: 5, kind: "sign", reason: "" });
@@ -841,9 +852,11 @@ describe("a notebook entry's page", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const signatures = await screen.findByRole("region", { name: "Signatures" });
     const note = await within(signatures).findByRole("note");
-    expect(note).toHaveTextContent(
-      "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign.",
-    );
+    await waitFor(() => {
+      expect(saying(note)).toBe(
+        "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign.",
+      );
+    });
     await user.click(within(note).getByRole("button", { name: "Checkpoint now" }));
     await waitFor(() => {
       expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({ edit: 5, kind: "sign", reason: "" });
@@ -851,7 +864,13 @@ describe("a notebook entry's page", () => {
     expect(
       await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
     ).toBeInTheDocument();
-    expect(within(signatures).queryByRole("note")).toBeNull();
+    // It stays, saying so, with nothing to checkpoint: the card doesn't change size.
+    await waitFor(() => {
+      expect(saying(note)).toBe("You sign revision 4, which has everything written here.");
+    });
+    expect(
+      within(note).getByRole("button", { name: "Checkpoint now: nothing new to checkpoint" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {
@@ -1129,6 +1148,21 @@ const LYSATE_NOW = {
 };
 
 describe("records in an entry", () => {
+  it("keeps a mention's press targets when its saved reference arrives", () => {
+    const chip = document.createElement("span");
+    fillMention(chip, { name: "HEK293 lysate", hrid: "SMP-000001", open: true });
+    const name = chip.firstElementChild;
+    const id = chip.lastElementChild;
+    fillMention(chip, { name: "HEK293 lysate, batch 2", hrid: "SMP-000001", open: true });
+    expect(chip.firstElementChild).toBe(name);
+    expect(chip.lastElementChild).toBe(id);
+    expect(chip.textContent).toBe("HEK293 lysate, batch 2 SMP-000001");
+    fillMention(chip, { name: "A record you can’t open", hrid: null, open: false });
+    expect(chip.firstElementChild).toBe(name);
+    expect(chip.textContent).toBe("A record you can’t open");
+    expect(chip.dataset["open"]).toBe("false");
+  });
+
   it("mentions a record by typing @, choosing with the arrow keys and Enter", async () => {
     onEntry();
     answer("GET /api/v1/search", searching);
@@ -1213,7 +1247,13 @@ describe("records in an entry", () => {
     expect(busy).toHaveAttribute("aria-busy", "true");
     expect(empty).not.toHaveAttribute("aria-activedescendant");
     expect(within(busy).queryByRole("option", { selected: true })).toBeNull();
-    expect(within(doc).getByText(/^Searching/)).toHaveAttribute("role", "status");
+    expect(
+      within(doc).getByText(/^Searching/, { selector: '[role="status"]' }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      const queries = calls("GET", "/api/v1/search").map((call) => call.query.get("q"));
+      expect(queries.filter(Boolean)).toEqual(["SMP-000001"]);
+    });
     // Its answer arrives: Enter chose the record whose ID was typed.
     await act(async () => {
       release();
@@ -1250,6 +1290,9 @@ describe("records in an entry", () => {
     });
     await user.keyboard("{Backspace}{Backspace}{Backspace}RIPA{Enter}");
     expect(empty).toHaveTextContent("Lysed in @RIPA");
+    await waitFor(() => {
+      expect(calls("GET", "/api/v1/search").at(-1)?.query.get("q")).toBe("RIPA");
+    });
     await act(async () => {
       release();
       await Promise.resolve();

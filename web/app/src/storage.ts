@@ -647,7 +647,7 @@ export function stockText({ material, amount }: Stock): string | undefined {
       : material
         ? `holds ${material.hrid}${material.title !== material.hrid ? ` ${material.title}` : ""}`
         : null;
-  const held = amount?.held_by === "on_hold" ? ", on hold" : amount?.held_by ? ", held" : "";
+  const held = amount?.held_by === "on_hold" ? ", on hold" : amount?.held_by ? ", blocked" : "";
   const left = amount ? `${amountText(amount.value, amount)} left${held}` : null;
   return [holds, left].filter(Boolean).join(", ") || undefined;
 }

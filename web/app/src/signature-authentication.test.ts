@@ -110,6 +110,22 @@ describe("how a signature was authenticated", () => {
     expect(detail).not.toContain("second factor");
   });
 
+  it("says a personal install's signature was made with the signer's passkey", () => {
+    const passkey = auth({
+      protocol: "webauthn",
+      issuer: "https://iki.example.org",
+      methods: ["user_verification"],
+      context: "user_verified",
+    });
+    expect(authenticationSummary(passkey)).toBe(
+      "Signed with their passkey, verified on their device",
+    );
+    const detail = authenticationDetail(passkey, "Alex Rivera");
+    expect(detail).toContain("Alex Rivera's passkey");
+    expect(detail).not.toContain("identity provider");
+    expect(contextClaim(passkey)).toBe("WebAuthn");
+  });
+
   it("names the claim a context came from by protocol and check", () => {
     expect(contextClaim(auth({ assurance: "oidc_acr" }))).toBe("acr");
     expect(contextClaim(auth({ assurance: "entra_acrs" }))).toBe("acrs");

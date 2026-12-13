@@ -34,10 +34,11 @@ import {
   type Target,
 } from "../notebook-references";
 import { inputUnits, unitSymbol } from "../notebook-tables";
-import { TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "../search";
+import { DEBOUNCE_MS, TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "../search";
 import { SearchPicker } from "../search-picker";
 import { TookTooLong } from "../search-slow";
 import { RUN_STATUS } from "../status-words";
+import { useSettled } from "../steady";
 import { ConfirmDialog } from "../ui";
 import { useEntryContext } from "./notebook-context";
 
@@ -193,12 +194,14 @@ export interface MentionSearch {
  * the entry it's typed in. */
 export function useMentionSearch(typed: string | null, projectId: string): MentionSearch {
   const self = useEntryContext()?.entryId;
-  const q = typed ?? "";
+  const q = typed?.trim() ?? "";
+  const settledQuery = useSettled(q, DEBOUNCE_MS);
   const enough = searchable(q);
+  const typing = enough && q !== settledQuery;
   const recent = useQuery({ ...mentionSearchQuery(""), enabled: typed !== null });
   const found = useQuery({
-    ...mentionSearchQuery(q),
-    enabled: typed !== null && enough,
+    ...mentionSearchQuery(settledQuery),
+    enabled: typed !== null && enough && !typing,
     placeholderData: keepPreviousData,
   });
   const { refetch } = found;
@@ -211,7 +214,7 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
   // Another text's answer, kept on show while this one's is searched for.
   const placeholder = enough && found.isPlaceholderData;
   const answer = enough ? found.data : recent.data;
-  const pending = enough ? found.isPending : recent.isPending;
+  const pending = enough ? typing || found.isPending : recent.isPending;
   // While too little is typed to search, what was used lately narrowed by it.
   const narrowed = (choices: Choice[]) =>
     enough || !q.trim()
@@ -225,9 +228,9 @@ export function useMentionSearch(typed: string | null, projectId: string): Menti
       ? []
       : narrowed(rankChoices(answer, recent.data, projectId, 8, self));
   const settled = !pending && !placeholder;
-  const failed = enough ? found.isError : recent.isError;
+  const failed = enough ? !typing && found.isError : recent.isError;
   // Of this text's answer, not the last text's kept on show meanwhile.
-  const ranOut = enough && !placeholder && mentionRanOut(found.data);
+  const ranOut = enough && settled && mentionRanOut(found.data);
   const empty = failed
     ? "Couldn’t search. Try again in a moment."
     : pending

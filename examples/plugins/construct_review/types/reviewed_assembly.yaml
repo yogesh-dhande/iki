@@ -79,7 +79,7 @@ notifications:
     description: >-
       Whoever recorded the plan hears when a check finds that what it makes isn't the
       sequence the clone has.
-    on: changed
+    event: changed
     field: matches_product
     to: false
     notify: { creator: true, watchers: true }
@@ -89,7 +89,7 @@ notifications:
   verified:
     label: Verified
     description: Whoever recorded the plan hears when a reviewer verifies the construct.
-    on: changed
+    event: changed
     field: status
     to: verified
     notify: { creator: true, watchers: true }

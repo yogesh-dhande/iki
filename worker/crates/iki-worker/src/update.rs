@@ -12,9 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use iki_protocol::UpdateOut;
-use sigstore_verify::trust_root::{SIGSTORE_PRODUCTION_TRUSTED_ROOT, TrustedRoot};
-use sigstore_verify::types::Bundle;
-use sigstore_verify::{VerificationPolicy, Verifier};
+use iki_release::{identity, is_version, verify};
 
 use crate::api;
 use crate::say;
@@ -22,8 +20,6 @@ use crate::say;
 /// The GitHub repository whose release workflow signs iki-worker, set when a release is
 /// built (`IKI_RELEASE_REPOSITORY`).
 pub const REPOSITORY: Option<&str> = option_env!("IKI_RELEASE_REPOSITORY");
-/// Who issues the release workflow's identity.
-const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const MAX_RELEASE: u64 = 256 << 20;
 const MAX_BUNDLE: u64 = 1 << 20;
 
@@ -36,38 +32,6 @@ pub fn target() -> Option<&'static str> {
         ("macos", "aarch64") => Some("aarch64-apple-darwin"),
         _ => None,
     }
-}
-
-/// The identity a release's signing certificate must name: the release workflow at the
-/// version's tag.
-pub fn identity(repository: &str, version: &str) -> String {
-    format!("https://github.com/{repository}/.github/workflows/release.yml@refs/tags/v{version}")
-}
-
-fn is_version(version: &str) -> bool {
-    !version.is_empty()
-        && version.len() <= 64
-        && version.starts_with(|c: char| c.is_ascii_digit())
-        && version
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
-}
-
-/// Checks `artifact` was signed by `identity` (through GitHub Actions), with the bundle in
-/// `bundle`, against Sigstore's public-good trusted root.
-pub fn verify(artifact: &Path, bundle: &str, identity: &str) -> Result<(), String> {
-    let root = TrustedRoot::from_json(SIGSTORE_PRODUCTION_TRUSTED_ROOT)
-        .map_err(|e| format!("couldn't read Sigstore's trusted root: {e}"))?;
-    let bundle =
-        Bundle::from_json(bundle).map_err(|e| format!("it isn't a Sigstore bundle: {e}"))?;
-    let policy = VerificationPolicy::any_identity()
-        .require_identity(identity)
-        .require_issuer(ISSUER);
-    let file = File::open(artifact).map_err(|e| format!("couldn't read it: {e}"))?;
-    Verifier::new(&root)
-        .and_then(|verifier| verifier.verify_reader(file, &bundle, &policy))
-        .map(|_| ())
-        .map_err(|e| format!("its signature doesn't check out: {e}"))
 }
 
 /// Downloads `url` to `target`, no more than `limit` bytes.

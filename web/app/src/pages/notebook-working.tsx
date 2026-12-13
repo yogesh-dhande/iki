@@ -112,6 +112,8 @@ export function workingUnitsQuery() {
   });
 }
 
+const NO_KINDS: readonly UnitKind[] = [];
+
 /** The units a table can take, by code, once read: empty until then. */
 export function useUnits(enabled = true): {
   kinds: readonly UnitKind[];
@@ -119,7 +121,7 @@ export function useUnits(enabled = true): {
 } {
   const kinds = useQuery({ ...workingUnitsQuery(), enabled }).data;
   const index = useMemo(() => unitIndex(kinds), [kinds]);
-  return { kinds: kinds ?? [], index };
+  return { kinds: kinds ?? NO_KINDS, index };
 }
 
 /** Whether Iki couldn't calculate a cell only because its row, or a value it names, isn't
@@ -278,19 +280,40 @@ export function useWorkingCalculation(
     setForce((n) => n + 1);
   }, []);
   const values = useMemo(() => entryValues(blocks), [blocks]);
-  return {
-    units: index,
-    unitKinds: kinds,
-    errors,
-    refused,
-    refusedMessage: checkpointProblem?.message ?? null,
-    problems: problems ?? NO_WORKING.problems,
-    calculating: key !== null && calculating === key,
-    failed: validation.error ? problemOf(validation.error).detail : failed,
-    recalculate,
-    values,
-    projectId,
-  };
+  const refusedMessage = checkpointProblem?.message ?? null;
+  const busy = key !== null && calculating === key;
+  const failure = validation.error ? problemOf(validation.error).detail : failed;
+  // The editor draws again as its save status changes, with nothing here changed: the tables
+  // that read this are drawn again only when something in it is.
+  const working = useMemo(
+    () => ({
+      units: index,
+      unitKinds: kinds,
+      errors,
+      refused,
+      refusedMessage,
+      problems: problems ?? NO_WORKING.problems,
+      calculating: busy,
+      failed: failure,
+      recalculate,
+      values,
+      projectId,
+    }),
+    [
+      index,
+      kinds,
+      errors,
+      refused,
+      refusedMessage,
+      problems,
+      busy,
+      failure,
+      recalculate,
+      values,
+      projectId,
+    ],
+  );
+  return has ? working : NO_WORKING;
 }
 
 /** Asks Iki to calculate: every row that can be is, and the problems say where the rest
@@ -1542,7 +1565,7 @@ export function WorkingTableInput({
                             aria-expanded={picking ? choices.length > 0 : undefined}
                             aria-controls={picking && choices.length ? `${id}-pick` : undefined}
                             aria-activedescendant={
-                              picking && choices.length
+                              picking && search.settled && choices.length
                                 ? `${id}-pick-${String(pickIndex)}`
                                 : undefined
                             }
@@ -1628,16 +1651,23 @@ export function WorkingTableInput({
                               className="menu-popover nb-mention-list menu"
                             >
                               {choices.length ? (
-                                <div id={`${id}-pick`} role="listbox" aria-label="Choose a record">
+                                <div
+                                  id={`${id}-pick`}
+                                  role="listbox"
+                                  aria-label="Choose a record"
+                                  aria-busy={!search.settled}
+                                >
                                   {choices.map((choice, n) => (
                                     <div
                                       key={choice.id}
                                       id={`${id}-pick-${String(n)}`}
                                       role="option"
                                       tabIndex={-1}
-                                      aria-selected={n === pickIndex}
+                                      aria-selected={search.settled && n === pickIndex}
                                       className="menu-item"
-                                      data-focused={n === pickIndex ? "true" : undefined}
+                                      data-focused={
+                                        search.settled && n === pickIndex ? "true" : undefined
+                                      }
                                       onMouseDown={(event) => {
                                         event.preventDefault();
                                         setEditing(null);

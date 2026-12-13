@@ -1,7 +1,7 @@
 # 0261. A bank check follows the procedure its project grants
 
 - Status: Accepted
-- Superseded in part by [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md): a check's procedure is pinned, its grants say only who acts
+- Superseded in part by [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md): the project's chosen flow is pinned at creation, and grants say who acts
 - Date: 2026-11-26
 - Refines: [0186](0186-cell-banks-and-the-checks-that-applied-to-a-culture.md)
 
@@ -83,3 +83,21 @@ criterion.
 The lab's tests aren't made the only list, with the six among its options,
 because a culture's rule would then read the test's facts through the check,
 two references away, and rules read one.
+
+## Amendment of 2026-12-11 — CellCheck's declared review
+
+The Cell bank check starter offers Accept without sign-off, Research and
+Regulated QC from `iki/cell_lines.cell_check_review@1`. It binds the slots
+to the plugin's existing lab roles. A check pins the project's chosen flow
+at creation, so granting another role or changing the project choice can't
+move an existing check into a different flow.
+
+In Research, the person who did the check approves it. They hold the
+research signatory grant and created or edited the check, as in the
+equipment review procedures. In Regulated QC, an analyst who created or
+edited the check signs authorship. Review and release exclude the creator, editors and earlier
+signers. A submitted or reviewed check returns to Recorded with a reason
+and a signature reversing its last signed step, following ADR 0126.
+CellCheck's type guard requires the attached
+report for unsigned acceptance. A culture still cites the same three final
+states.

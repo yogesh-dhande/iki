@@ -29,6 +29,7 @@ from iki_spec.model import (
     Plugin,
     plugin_from_dict,
 )
+from iki_spec.stored import read_v1
 
 
 @cache
@@ -38,7 +39,8 @@ def _manifests() -> dict[str, dict[str, Any]]:
     for config in apps.get_app_configs():
         if config.name.startswith("iki_plugin_"):
             data = json.loads((Path(config.path) / "manifest.json").read_text("utf-8"))
-            out[data["plugin"]["name"]] = data
+            manifest = read_v1(data, "manifest.json")
+            out[manifest["plugin"]["name"]] = manifest
     return out
 
 

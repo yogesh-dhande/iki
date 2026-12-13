@@ -310,6 +310,31 @@ describe("all entities", () => {
     expect(screen.getAllByRole("button", { name: "Filter" })).toHaveLength(1);
   });
 
+  it("keeps the search box and what's typed in it when typing pauses mid-search", async () => {
+    everywhere();
+    const { router, user } = await renderApp("/entities/");
+    await screen.findByRole("table", { name: "3 entities" });
+    answer("POST /api/v1/entities/search", page([]));
+    const box = screen.getByRole("searchbox", { name: "Search" });
+    await user.type(box, "ZZZ");
+    // The pause lets the grid follow the search; the box is the same one, still focused.
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ q: "ZZZ" });
+    });
+    expect(screen.getByRole("searchbox", { name: "Search" })).toBe(box);
+    expect(box).toHaveFocus();
+    await user.keyboard("-9");
+    expect(box).toHaveValue("ZZZ-9");
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ q: "ZZZ-9" });
+    });
+    // A search from elsewhere, going back say, is put in the box.
+    await router.navigate({ to: "/entities/", search: { q: "PRT" } });
+    await waitFor(() => {
+      expect(box).toHaveValue("PRT");
+    });
+  });
+
   it("sorts newest changes first unless the address says otherwise", async () => {
     everywhere();
     const { router, user } = await renderApp("/entities/");

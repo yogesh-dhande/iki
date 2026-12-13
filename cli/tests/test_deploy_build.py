@@ -31,9 +31,14 @@ pytestmark = pytest.mark.server_tools
 
 
 def errors(err: str) -> str:
-    """What a build wrote besides the warning that acme/protein's samples draw by purpose, a
-    provisional key (ADR 0293): every build of the fixtures says it."""
-    return re.sub(r"[^\n]*warning: `draws.purposes` is provisional:.*?\n\n", "", err, flags=re.S)
+    """What a build wrote besides the expected notices from its fixtures."""
+    return re.sub(
+        r"[^\n]*notice: [^\n]+ "
+        r"\[(?:provisional-key|extension-field-prefix|legacy-source-spelling)\].*?\n\n",
+        "",
+        err,
+        flags=re.S,
+    )
 
 
 def git(repo: Path, *args: str) -> str:
@@ -156,6 +161,44 @@ def test_a_pinned_build_checks_the_historical_modules_digest_on_arm(
     lock.write_text(lock.read_text().replace(pin, git(repo, "rev-parse", "HEAD")))
     assert main(command) == 0, capsys.readouterr().err
     assert (workers / "plugins/acme__dna/tool.wasm").read_bytes() == native.read_bytes()
+
+
+@pytest.mark.usefixtures("allow_file")
+def test_checks_versions_against_the_deployed_baseline(
+    tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, sha = upstream
+    deployed = tmp_path / "deployed"
+    command = ["deploy", "build", str(deployment(tmp_path, sha)), "-o"]
+    assert main([*command, str(deployed)]) == 0
+    manifests = {
+        data["plugin"]["name"]: data["plugin"]
+        for path in deployed.glob("iki_plugin_*/manifest.json")
+        if (data := json.loads(path.read_text()))
+    }
+    snapshot = tmp_path / "deployed-plugins.json"
+    baseline = {"revision": "a" * 64, "manifests": manifests}
+    snapshot.write_text(json.dumps(baseline))
+    candidate = tmp_path / "candidate"
+    build = [*command, str(candidate), "--baseline", str(snapshot)]
+    assert main(build) == 0, capsys.readouterr().err
+    built = tree_hash(candidate)
+    protein = manifests["acme/protein"]["types"]["acme/protein.Protein"]
+    protein["rules"] = {
+        **(protein.get("rules") or {}),
+        "old_limit": {
+            "name": "old_limit",
+            "label": "Former limit",
+            "plugin": "acme/protein",
+            "check": "true",
+        },
+    }
+    snapshot.write_text(json.dumps(baseline))
+    assert main(build) == 1
+    error = capsys.readouterr().err
+    assert "acme/protein.Protein changed (changed its rules)" in error
+    assert f"Increase it to {protein['schema_version'] + 1}" in error
+    assert tree_hash(candidate) == built
 
 
 @pytest.mark.usefixtures("allow_file")
@@ -986,3 +1029,63 @@ def test_a_deployment_settles_two_plugins_with_one_hrid_prefix(
     assert manifest["types"]["globex/reagents.Buffer"]["hrid_prefix"] == "GBUF"
     recorded = json.loads((out / "iki_installed_plugins" / "lock.json").read_text())
     assert recorded["lock"]["hrids"] == {"globex/reagents.Buffer": "GBUF"}
+
+
+@pytest.mark.usefixtures("allow_file")
+def test_build_checks_provider_release_at_the_locked_commit(
+    tmp_path: Path, upstream: tuple[Path, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = deployment(tmp_path, upstream[1])
+    consumer = directory / "protein"
+    shutil.copytree(upstream[0] / "plugins/protein", consumer)
+    manifest = consumer / "plugin.yaml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "  acme/dna:", "  iki/core: { version: '>=0.1' }\n  acme/dna:\n    version: '>=2'"
+        )
+    )
+    lock = directory / "plugins.lock.yaml"
+    lock.write_text(
+        lock.read_text().split("  - name: acme/protein")[0]
+        + "  - {name: acme/protein, local: ./protein, state: active}\n"
+    )
+    output = tmp_path / "built"
+    cmd = ["deploy", "build", str(directory), "-o", str(output), "--allow-local"]
+    assert main(cmd) == 1
+    assert (
+        "acme/protein requires acme/dna >=2, but the selected version is 1.2.0"
+        in capsys.readouterr().err
+    )
+    assert not output.exists()
+    manifest.write_text(manifest.read_text().replace("version: '>=2'", "version: '>=1,<2'"))
+    assert main(cmd) == 0
+    record = json.loads((output / "iki_installed_plugins/lock.json").read_text())
+    assert record["plugins"][0]["sha"] == upstream[1]
+    built = json.loads((output / "iki_plugin_acme__protein/manifest.json").read_text())
+    assert built["plugin"]["dependency_versions"] == {"acme/dna": ">=1,<2", "iki/core": ">=0.1"}
+
+    # An offline build has the same evidence as preflight, including the
+    # consumer's range and a role present only in the earlier provider.
+    dna = json.loads((output / "iki_plugin_acme__dna/manifest.json").read_text())["plugin"]
+    dna["roles"] = {"acme/dna.qa": {"plugin": "acme/dna", "name": "qa", "label": "QA"}}
+    baseline = {
+        "revision": "a" * 64,
+        "manifests": {"acme/dna": dna, "acme/protein": built["plugin"]},
+    }
+    snapshot = tmp_path / "baseline.json"
+    cmd += ["--baseline", str(snapshot)]
+    original = tree_hash(output)
+    dna["version"] = "1.1.0"
+    snapshot.write_text(json.dumps(baseline))
+    assert main(cmd) == 1
+    assert "removed role acme/dna.qa" in capsys.readouterr().err
+    assert tree_hash(output) == original
+
+    dna["version"] = "0.9.0"
+    snapshot.write_text(json.dumps(baseline))
+    manifest.write_text(manifest.read_text().replace(">=1,<2", ">=0.9"))
+    assert main(cmd) == 1
+    assert "Cap the range with `<1`" in capsys.readouterr().err
+    assert tree_hash(output) == original
+    manifest.write_text(manifest.read_text().replace(">=0.9", ">=1,<2"))
+    assert main(cmd) == 0, capsys.readouterr().err

@@ -18,6 +18,7 @@ from pydantic import (
     StrictInt,
     StrictStr,
     StringConstraints,
+    TypeAdapter,
 )
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
@@ -54,7 +55,15 @@ from iki_server.entities import (
 )
 from iki_server.entities import search as entity_search
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
-from iki_server.entities.values import Invalid, RowProblems, ids_in, problems_of, shape, to_json
+from iki_server.entities.values import (
+    Invalid,
+    RowProblems,
+    ids_in,
+    problems_of,
+    shape,
+    subtypes,
+    to_json,
+)
 from iki_server.entities.working_math import WorkingProblemKind
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
@@ -435,7 +444,7 @@ class NotebookCorrectionOut(Schema):
     )
 
 
-class NotebookDraftOut(Schema):
+class _NotebookDraftState(Schema):
     id: UUID
     revision: int = Field(
         description="The current entity revision. Its ETag is the write precondition."
@@ -447,11 +456,29 @@ class NotebookDraftOut(Schema):
         "or submit, even with nothing pending: it pins the record blocks, working tables and "
         "files the signature covers. True while autosaves are pending."
     )
-    body: list[NotebookBlock]
     correction: NotebookCorrectionOut | None = Field(
         description="Set when the entry has been locked and its lock was lifted, as when "
         "review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
     )
+
+
+class NotebookDraftOut(_NotebookDraftState):
+    body: list[NotebookBlock]
+
+
+class NotebookSavedBlock(Schema):
+    index: int = Field(ge=0, description="The zero-based position in the saved draft.")
+    block: NotebookBlock
+
+
+class NotebookAutosaveOut(_NotebookDraftState):
+    block_count: int = Field(ge=0, description="Number of blocks in the saved draft.")
+    changes: list[NotebookSavedBlock] = Field(
+        description="Blocks whose saved content differs from the request, in document order."
+    )
+
+
+_NOTEBOOK_BLOCK: TypeAdapter[NotebookBlock] = TypeAdapter(NotebookBlock)
 
 
 class NotebookAutosaveIn(_Closed):
@@ -832,7 +859,7 @@ def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -
 
 @router.put(
     "/notebook-entries/{ref}/draft",
-    response=NotebookDraftOut,
+    response=NotebookDraftOut | NotebookAutosaveOut,
     summary="Autosave a notebook draft",
     openapi_extra=preconditions.changes(),
 )
@@ -843,12 +870,17 @@ def save_notebook_draft(
     payload: NotebookAutosaveIn,
     response: HttpResponse,
     if_match: IfMatch = None,
+    changes_only: bool = False,
 ) -> dict[str, Any]:
     """Append the edit with its actor and changed block IDs. The entity's numbered
     revision stays fixed until checkpoint. If the draft changed, 409 includes its current
-    edit number. If the entity revision changed, this answers 412 with its current ETag."""
+    edit number. If the entity revision changed, this answers 412 with its current ETag.
+
+    With changes_only, take the first block_count blocks of the request and use changes
+    to replace or append blocks by index. This gives the saved body without echoing it.
+    """
     body = [stored(block) for block in payload.body]
-    return _change(
+    saved = _change(
         request,
         ref,
         response,
@@ -862,6 +894,19 @@ def save_notebook_draft(
             reason=payload.reason,
         ),
     )
+    if not changes_only:
+        return saved
+    saved_body = saved.pop("body")
+    return {
+        **saved,
+        "block_count": len(saved_body),
+        "changes": [
+            {"index": index, "block": block}
+            for index, block in enumerate(saved_body)
+            if index >= len(payload.body)
+            or payload.body[index] != _NOTEBOOK_BLOCK.validate_python(block)
+        ],
+    }
 
 
 class NotebookFileAttach(_Closed):
@@ -1697,23 +1742,33 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-def _entries_in(user: User, target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
-    entries = NotebookEntry.objects.filter(
+def _entries_in(user: User, target: Project, filters: NotebookEntryFilters) -> QuerySet[Entity]:
+    # Use the owning project's index to pick notebook IDs. The notebook-specific
+    # columns are looked up by those keys, without scanning notebook rows elsewhere.
+    entries = Entity.objects.filter(
         owner_project=target,
+        type__in=sorted(subtypes(notebooks.ENTRY)),
         purged_at__isnull=True,
         archived_at__isnull=not filters.archived,
     )
+    notebook = NotebookEntry.objects.filter(pk=OuterRef("pk"))
     if filters.entry_kind is not None:
-        entries = entries.filter(entry_kind=filters.entry_kind)
+        of_kind = notebook.filter(entry_kind=filters.entry_kind).values("pk")[:1]
+        entries = entries.filter(pk=Subquery(of_kind))
     if q := filters.q.strip():
+        by_title = notebook.filter(title__icontains=q).values("pk")[:1]
         entries = entries.filter(
             Q(hrid__icontains=q)
-            | Q(title__icontains=q)
+            | Q(pk=Subquery(by_title))
             | Q(pk__in=notebook_search.matching(user, q, project=target.pk).values("pk"))
         )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
     return entries.annotate(
+        title=Subquery(notebook.values("title")[:1]),
+        entry_kind=Subquery(notebook.values("entry_kind")[:1]),
+        review=Subquery(notebook.values("review")[:1]),
+        part_of_id=Subquery(notebook.values("part_of_id")[:1]),
         saved_at=Subquery(latest.values("created_at")[:1]),
         saver=Subquery(latest.values("user")[:1]),
         last_revision=Subquery(latest.values("revision")[:1]),
@@ -1739,7 +1794,7 @@ def list_notebook_entries(
 
     user = caller(request)
     target = _notebook_project(request, project_id)
-    with _searching():
+    with _searching(indexed_joins=True), access.projects_read_now(user):
         # The entry whose whole ID was typed first, then the most recently edited.
         result = named_first(
             _entries_in(user, target, filters).select_related("created_by"),

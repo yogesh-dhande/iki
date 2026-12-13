@@ -13,8 +13,8 @@ rest against the type:
   project's record (``event-in-registry``);
 - ``field``, ``to`` and ``from`` narrow ``changed`` only, and ``to`` and ``from`` take one
   field (``event-field``), whose values they are (``event-values``, ``unknown-state``);
-- ``where`` compiles: its fields compared with values of their kind, or ``{{ now }}`` for a
-  date or a time (``event-where``, ``unknown-operator``, ``search-too-big``);
+- ``where`` compiles: its fields compared with values of their kind, or ``value_from: now``
+  for a date or a time (``event-where``, ``unknown-operator``, ``search-too-big``);
 - ``received`` and ``released`` are a request type's (``event-not-a-request``), and
   ``registered`` a type's with an identity (``event-no-identity``).
 """
@@ -30,7 +30,7 @@ from iki_spec.model import EntityType, EventSelector, Field
 from iki_spec.problems import Path, Severity
 
 if TYPE_CHECKING:
-    from iki_spec.validate import _Semantics
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["NOW", "VALUED_TYPES", "check", "now_of"]
@@ -52,7 +52,7 @@ def now_of(value: Any) -> bool:  # noqa: ANN401 - JSON
 
 
 def check(
-    s: _Semantics,
+    s: CheckerContext,
     entity_type: EntityType,
     when: EventSelector,
     source: Document,
@@ -66,10 +66,23 @@ def check(
     return _Selector(s, entity_type, when, source, at, noun).run()
 
 
+def fields_in_scope(
+    s: CheckerContext, entity_type: EntityType
+) -> dict[str, tuple[Field, EntityType]]:
+    """The type's fields and the fields this plugin adds to it or to a parent."""
+    every = dict(s.all_fields(entity_type))
+    chain = {entity_type.qualified_name, *(t.qualified_name for t in s.ancestors(entity_type))}
+    for extension in s.plugin.extensions:
+        if extension.adds_to in chain:
+            for name, f in extension.fields.items():
+                every.setdefault(name, (f, entity_type))
+    return {n: row for n, row in every.items() if not row[0].removed}
+
+
 class _Selector:
     def __init__(
         self,
-        s: _Semantics,
+        s: CheckerContext,
         entity_type: EntityType,
         when: EventSelector,
         source: Document,
@@ -82,14 +95,8 @@ class _Selector:
         self.source = source
         self.at = at
         self.noun = noun
-        every = dict(s.all_fields(entity_type))
-        # A plugin's extensions of the type, or of a parent, add fields its records have.
-        chain = {entity_type.qualified_name, *(t.qualified_name for t in s.ancestors(entity_type))}
-        for extension in s.plugin.extensions:
-            if extension.adds_to in chain:
-                for name, f in extension.fields.items():
-                    every.setdefault(name, (f, entity_type))
-        self.every = {n: f for n, (f, _) in every.items() if not f.removed}
+        every = fields_in_scope(s, entity_type)
+        self.every = {n: f for n, (f, _) in every.items()}
         self.owners = {n: owner for n, (_, owner) in every.items()}
 
     def add(
@@ -356,10 +363,10 @@ def _value_problem(f: Field, value: Any, noun: str) -> str | None:  # noqa: ANN4
         if now_of(value) and f.type in ("date", "datetime"):
             return None
         return (
-            "is compared with `{{ now }}`, when the event happens, only if it's a date or a time."
+            "can use `value_from: now` only if it's a date or a time."
             if now_of(value)
-            else f"can't be compared with `{value}`: a value, or `{{{{ now }}}}` for a date "
-            f"or a time, is all a {noun}'s condition takes."
+            else f"can't be compared with `{value}`. A {noun}'s condition takes a literal "
+            "value, or `value_from: now` for a date or time."
         )
     if f.type == "state":
         if value not in f.live_states:

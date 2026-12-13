@@ -17,4 +17,4 @@ fields:
         method: { type: ref, to: PurificationMethod, required: true }
         note: { type: string, max_length: 200 }
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

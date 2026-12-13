@@ -496,13 +496,20 @@ def test_the_record_header_counts_links_beyond_its_rail_preview(world: World) ->
     assert len(preview["edges"]) == 8
 
 
+def test_the_record_header_has_an_empty_rail_for_an_unlinked_record(world: World) -> None:
+    record = sample(world, world.project, "No links", None)
+    found = get(world, f"/entities/{record['hrid']}/page")
+    assert found["linked_count"] == 0
+    assert found["lineage_preview"] == {"root": record["id"], "entities": [], "edges": []}
+
+
 def test_a_walk_that_runs_too_long_says_so(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     (a, *_), _ = chain(world)
 
     def slow(*args: Any) -> Any:
         raise search.TooSlow
 
-    monkeypatch.setattr(queries, "reach", slow)
+    monkeypatch.setattr(queries, "walk", slow)
     for path in ("downstream", "upstream.csv", "graph"):
         answer = api_as(world).get(f"/entities/{a['hrid']}/{path}")
         assert problem(answer, 422, "search_too_slow")["detail"].startswith("This took too long")

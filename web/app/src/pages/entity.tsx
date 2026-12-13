@@ -58,7 +58,6 @@ import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
 import { MentionedInCard, UsedByCard } from "./mentioned-in";
-import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
@@ -116,6 +115,23 @@ const LibraryPanel = lazyPart(
   () => import("./notebook-library-panel").then((m) => m.default),
   "The library couldn’t load.",
 );
+const SavedViewPanel = lazyPart(
+  () => import("./view").then((m) => m.SavedViewPanel),
+  "The saved view couldn’t load.",
+);
+
+/** Loads the parts a record's Overview draws for its type, so they're drawn with the page
+ * (the record route's loader): a part that suspends as the page is drawn holds up what
+ * its fallback stands for by at least 300 ms (lazy-part.tsx). */
+export function loadParts(type: EntityType | null | undefined): Promise<unknown> {
+  const parts: Promise<void>[] = [];
+  if (isNotebookType(type ?? undefined)) {
+    parts.push(NotebookEntryPanel.preload(), AmendmentStatus.preload());
+  }
+  if (libraryType(type ?? undefined)) parts.push(LibraryPanel.preload());
+  if (type?.name === VIEW_TYPE) parts.push(SavedViewPanel.preload());
+  return Promise.all(parts);
+}
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {
@@ -783,7 +799,11 @@ function FieldRows({
                 </div>
                 {provenance ? (
                   <FieldHistory field={f} entity={entity} revision={provenance[f.name]} />
-                ) : null}
+                ) : (
+                  // Its room, till its history is read: the button comes without moving
+                  // what's below it, such as the Discussion's buttons.
+                  <span className="history-slot" aria-hidden="true" />
+                )}
               </dd>
             </div>
           );
@@ -1233,7 +1253,11 @@ export function EntityOverview() {
               <LibraryPanel entity={entity} />
             </Suspense>
           ) : null}
-          {type?.name === VIEW_TYPE ? <SavedViewPanel view={entity} types={types} /> : null}
+          {type?.name === VIEW_TYPE ? (
+            <Suspense fallback={<Loading label="Loading the saved view…" />}>
+              <SavedViewPanel view={entity} types={types} />
+            </Suspense>
+          ) : null}
           {app ? <AppPanel app={entity} types={types} /> : null}
           {entry ? (
             <section className="card record-section" aria-labelledby="entry-title">

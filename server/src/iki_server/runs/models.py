@@ -382,6 +382,8 @@ class WorkflowRun(models.Model):
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The workflow as installed when it started: its steps run as it said then.
     spec = models.JSONField()
+    #: Older servers can still read spec and leave this marker empty on their own writes.
+    format_version = models.PositiveSmallIntegerField(default=1, null=True)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -433,6 +435,10 @@ class WorkflowRun(models.Model):
             ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(format_version__isnull=True) | Q(format_version=1),
+                name="iki_workflow_run_spec_format",
+            ),
             models.CheckConstraint(
                 condition=Q(status__in=WorkflowStatus.values), name="iki_workflow_run_status"
             ),
@@ -578,6 +584,8 @@ class ActionRun(models.Model):
     plugin_sha = models.CharField(max_length=40, blank=True, default="")
     #: The action as installed at launch: inputs, effects, command, environment and more.
     spec = models.JSONField()
+    #: Older servers can still read spec and leave this marker empty on their own writes.
+    format_version = models.PositiveSmallIntegerField(default=1, null=True)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -742,6 +750,10 @@ class ActionRun(models.Model):
             ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(format_version__isnull=True) | Q(format_version=1),
+                name="iki_action_run_spec_format",
+            ),
             models.CheckConstraint(
                 condition=Q(status__in=RunStatus.values), name="iki_action_run_status"
             ),

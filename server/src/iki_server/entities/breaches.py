@@ -158,7 +158,7 @@ def _check(type_name: str) -> Checked:
     if not done.records:
         return done
     found.tell(
-        lambda n: f"A deploy held {n:,} {_plural(type_name)} for review",
+        lambda n: f"A deploy found {n:,} {_plural(type_name)} that need review",
         "They were saved before a rule that holds records, or before it changed, and break it.",
     )
     audit.record(
@@ -194,8 +194,8 @@ def check_brought(entity_ids: list[Any], *, user: Any, reason: str) -> Checked: 
         for start in range(0, len(entities), CHUNK):
             found.check(type_name, entities[start : start + CHUNK])
     found.tell(
-        lambda n: f"An import held {n:,} records for review",
-        "They came from another deployment, and break rules that hold records here.",
+        lambda n: f"An import brought {n:,} records that need review",
+        "They came from another deployment, and break rules that ask for review here.",
     )
     return done
 

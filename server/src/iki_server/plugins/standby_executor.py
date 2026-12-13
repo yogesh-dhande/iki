@@ -10,8 +10,9 @@ from django.db import models, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 
-from iki_server.plugins import deploy, sync
+from iki_server.plugins import deploy, physical, sync
 from iki_server.plugins.migration_effects import migration_kind
+from iki_server.plugins.physical_history import release_owns_word_indexes
 
 if TYPE_CHECKING:
     from django.db.backends.base.base import BaseDatabaseWrapper
@@ -109,10 +110,15 @@ def replay_schema_segment(
             migration_kind(migration.operations)
             plan.append((migration, backwards))
         if plan:
+            using = connection.alias
+            if any(migration_kind(migration.operations) == "schema" for migration, _ in plan):
+                with transaction.atomic(using=using):
+                    physical.apply(physical.legacy_adoptions(using=using), using=using)
             with connection.cursor() as cursor:
                 sync.drop_views(cursor)
             deploy.unguard(executor, plan)
-            executor.migrate([], plan=plan)
+            with release_owns_word_indexes(using=using):
+                executor.migrate([], plan=plan)
     finally:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_unlock(%s)", [LOCK])

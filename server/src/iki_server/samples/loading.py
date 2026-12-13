@@ -163,6 +163,11 @@ def _start(key: str) -> tuple[Project, bool]:
     return project, True
 
 
+def is_sample(project: Project) -> bool:
+    """Whether a load made ``project`` for a sample: its ``samples.started`` event names it."""
+    return AuditEvent.objects.filter(action=STARTED, data__project=str(project.pk)).exists()
+
+
 def _complete(project: Project) -> bool:
     return AuditEvent.objects.filter(action=LOADED, data__project=str(project.pk)).exists()
 

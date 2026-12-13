@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_spec import API_VERSION
+from iki_spec import API_VERSION, naming
+from iki_spec.builtin import core_plugin
 from iki_spec.lockfile import redact_credentials
 from iki_spec.model import Plugin
-from iki_spec.problems import Problem
-from iki_spec.validate import Result, load_plugin
+from iki_spec.problems import Problem, Severity
+from iki_spec.validate import DIRECTORIES, Result, load_plugin
 from iki_spec.yamlsource import read_documents
 
 
@@ -22,9 +23,10 @@ def load(
     out: TextIO,
     *,
     historical: bool = False,
+    hrids: Mapping[str, str] | None = None,
 ) -> Result | None:
     """The plugin, or None after printing why it can't be built."""
-    result = load_plugin(directory, dependencies=dependencies, historical=historical)
+    result = load_plugin(directory, dependencies=dependencies, historical=historical, hrids=hrids)
     if result.plugin is not None:
         return result
     problems = list(result.problems)
@@ -34,26 +36,58 @@ def load(
     return None
 
 
+def load_dependencies(
+    directory: Path,
+    dependencies: Sequence[Path],
+    err: TextIO,
+    *,
+    hrids: Mapping[str, str] | None = None,
+) -> list[Plugin] | None:
+    """Load the core plugin and each supplied plugin with the same local declarations."""
+    found = [core_plugin()]
+    for dependency in dependencies:
+        others = [d for d in (directory, *dependencies) if d != dependency]
+        result = load(dependency, others, err, hrids=hrids)
+        if result is None:
+            return None
+        assert result.plugin is not None  # noqa: S101 - load returns loaded plugins
+        found.append(result.plugin)
+    return found
+
+
 def defaults(plugin: Plugin) -> dict[str, Any]:
     return {
         name: setting.default for name, setting in plugin.settings.items() if setting.has_default
     }
 
 
+def declaration(file: Path) -> tuple[str | None, tuple[str, ...]]:
+    """A plugin's name and the names it depends on. The full loader diagnoses bad manifests."""
+    documents, _ = read_documents(file, "plugin.yaml")
+    data = documents[0].data if documents else None
+    if not isinstance(data, dict) or not isinstance(name := data.get("name"), str):
+        return None, ()
+    dependencies = data.get("dependencies")
+    required = (
+        tuple(sorted(n for n in dependencies if isinstance(n, str)))
+        if isinstance(dependencies, dict)
+        else ()
+    )
+    return name, required
+
+
 def missing_dependencies(directories: Sequence[Path]) -> list[str]:
     """Plugins the given ones depend on but that weren't given, from each plugin.yaml."""
-    declared: dict[str, list[str]] = {}
+    declared = {}
     for directory in directories:
-        documents, _ = read_documents(directory / "plugin.yaml", "plugin.yaml")
-        data = documents[0].data if documents else None
-        if isinstance(data, dict) and isinstance(data.get("name"), str):
-            dependencies = data.get("dependencies")
-            declared[data["name"]] = sorted(dependencies) if isinstance(dependencies, dict) else []
+        name, needs = declaration(directory / "plugin.yaml")
+        if name is not None:
+            declared[name] = needs
     return [
         f"{name} needs the {dependency} plugin: give its directory too."
         for name, dependencies in declared.items()
         for dependency in dependencies
-        if dependency not in declared
+        if dependency != naming.CORE and dependency not in declared
     ]
 
 
@@ -86,7 +120,7 @@ def write_text(
     errors: int,
     warnings: int,
 ) -> None:
-    style = write_problems(out, problems, directory, sources)
+    style = write_problems(out, [*problems, *result.notices], directory, sources)
     out.write(_summary(result, errors, warnings, color=style.on) + "\n")
 
 
@@ -101,6 +135,7 @@ def write_problems(
     """Each problem the way compilers print them. ``label`` names files instead of their paths."""
     style = _Style(out)
     lines_cache: dict[str, list[str]] = {}
+    colors = {Severity.ERROR: "1;31", Severity.WARNING: "1;33", Severity.NOTICE: "1;36"}
     for problem in problems:
         if label is not None:
             where = f"{label}/{problem.file}" if problem.file else label
@@ -108,7 +143,8 @@ def write_problems(
             where = _display_path(directory, problem.file, sources)
         if problem.location:
             where += f":{problem.location.line}:{problem.location.column}"
-        level = style("error", "1;31") if problem.is_error else style("warning", "1;33")
+        color = colors[problem.severity]
+        level = style(problem.severity, color)
         out.write(
             f"{style(where, '1')}: {level}: {problem.message} {style(f'[{problem.code}]', '2')}\n"
         )
@@ -121,7 +157,7 @@ def write_problems(
                 gutter = " " * len(number)
                 caret = " " * (problem.location.column - 1) + "^"
                 out.write(f" {style(number, '2')} | {source}\n")
-                out.write(f" {gutter} | {style(caret, '1;31' if problem.is_error else '1;33')}\n")
+                out.write(f" {gutter} | {style(caret, color)}\n")
         if problem.hint:
             out.write(f"  {style('hint', '1;36')}: {problem.hint}\n")
         out.write("\n")
@@ -152,20 +188,38 @@ def _summary(result: Result, errors: int, warnings: int, *, color: bool) -> str:
         )
         return f"{counts} in {result.directory}."
     assert plugin is not None  # noqa: S101 - a plugin without errors was read
-    parts = [
-        _count(len(plugin.types), "entity type"),
-        _count(len(plugin.extensions), "extension"),
-        _count(len(plugin.settings), "setting"),
-        _count(len(plugin.actions), "action"),
-        _count(len(plugin.environments), "environment"),
-        _count(len(plugin.workflows), "workflow"),
-        _count(len(plugin.triggers), "trigger"),
-        _count(len(plugin.components), "component"),
-        _count(len(plugin.writers), "writer"),
-    ]
     tail = f", with {_count(warnings, 'warning')}" if warnings else ""
     mark = "\033[1;32m✓\033[0m" if color else "✓"
-    return f"{mark} {plugin.name} {plugin.version} is valid: {', '.join(parts)}{tail}."
+    loaded = loaded_counts(plugin)
+    width = max(len(where) for where in loaded)
+    lines = [f"  {where:<{width}}  {', '.join(counts)}" for where, counts in loaded.items()]
+    return "\n".join([f"{mark} {plugin.name} {plugin.version} is valid{tail}. It loaded:", *lines])
+
+
+def loaded_counts(plugin: Plugin) -> dict[str, list[str]]:
+    """What validation read from each place in a plugin, counted by kind, none left out: a
+    count of 0 where the author expected more shows what Iki didn't read."""
+    lists = sum(t.is_lab_list for t in plugin.types.values())
+    return {
+        "plugin.yaml": [
+            _count(len(plugin.settings), "setting"),
+            _count(len(plugin.roles), "lab role"),
+            _count(len(plugin.writers), "writer"),
+        ],
+        f"{DIRECTORIES['EntityType']}/": [
+            _count(len(plugin.types) - lists, "entity type"),
+            _count(lists, "lab list"),
+            _count(len(plugin.extensions), "extension"),
+        ],
+        f"{DIRECTORIES['FieldGroup']}/": [_count(len(plugin.groups), "field group")],
+        f"{DIRECTORIES['Action']}/": [_count(len(plugin.actions), "action")],
+        f"{DIRECTORIES['Environment']}/": [_count(len(plugin.environments), "environment")],
+        f"{DIRECTORIES['Workflow']}/": [_count(len(plugin.workflows), "workflow")],
+        f"{DIRECTORIES['Trigger']}/": [_count(len(plugin.triggers), "trigger")],
+        f"{DIRECTORIES['Component']}/": [_count(len(plugin.components), "component")],
+        f"{DIRECTORIES['ReviewProcedure']}/": [_count(len(plugin.procedures), "review procedure")],
+        f"{DIRECTORIES['Starter']}/": [_count(len(plugin.starters), "starter")],
+    }
 
 
 def _count(n: int, word: str) -> str:
@@ -181,8 +235,8 @@ def write_github(
     errors: int,
     warnings: int,
 ) -> None:
-    for problem in problems:
-        level = "error" if problem.is_error else "warning"
+    for problem in (*problems, *result.notices):
+        level = problem.severity
         properties = [f"title={_escape_property(problem.code)}"]
         if problem.file:
             properties.insert(
@@ -225,6 +279,11 @@ def write_json(
                 "workflows": sorted(plugin.workflows),
                 "triggers": sorted(plugin.triggers),
                 "components": sorted(plugin.components),
+                "groups": sorted(plugin.groups),
+                "procedures": sorted(plugin.procedures),
+                "starters": sorted(plugin.starters),
+                "roles": sorted(plugin.roles),
+                "writers": sorted(plugin.writers),
             }
             if plugin
             else None
@@ -232,6 +291,7 @@ def write_json(
         "errors": sum(p.is_error for p in problems),
         "warnings": sum(not p.is_error for p in problems),
         "problems": [p.as_dict() for p in problems],
+        "notices": [notice.as_dict() for notice in result.notices],
     }
     json.dump(document, out, indent=2, ensure_ascii=False)
     out.write("\n")

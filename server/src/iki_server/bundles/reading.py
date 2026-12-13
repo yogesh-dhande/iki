@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from iki_server.bundles import keys
+from iki_server.bundles import keys, members
 from iki_spec import schemas
 
 #: The most ``bundle.json`` may be.
@@ -57,16 +57,49 @@ class Bundle:
     manifest: dict[str, Any]
     #: The deployment this one trusts it as, or None if it doesn't trust the key.
     trusted_as: str | None
+    #: ``bundle.json`` and ``bundle.json.sig`` as they are in the archive: an import keeps
+    #: them, so what it brought can be checked against the source's signature later.
+    manifest_bytes: bytes = b""
+    signature: bytes = b""
 
     @property
     def source(self) -> str:
+        """The source's environment name, as older bundles named it (``IKI_ENVIRONMENT``)."""
         return str(self.manifest["source"]["deployment"])
 
+    @property
+    def deployment_id(self) -> str:
+        """The source deployment's ID (ADR 0380), or "" for a bundle made before deployments
+        had IDs."""
+        return str(self.manifest["source"].get("deployment_id", ""))
+
+    @property
+    def origin(self) -> str:
+        """What tells the source deployment apart from every other (ADR 0380): its ID, or,
+        for a bundle made before deployments had IDs, its name, which others may share."""
+        return self.deployment_id or self.source
+
+    @property
+    def label(self) -> str:
+        """The source deployment as people know it: its label, or its name."""
+        return str(self.manifest["source"].get("label") or self.source)
+
     def lines(self, member: str) -> Iterator[dict[str, Any]]:
-        """Each line of an NDJSON member, checked against its schema."""
-        part = _LINES[member]
+        """Each line of an NDJSON member, checked against its schema: one of the members every
+        bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
+        for _, row in self.texts(member):
+            yield row
+
+    def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
+        """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
+        optional = members.line_of(member) if member not in _LINES else None
+        part = _LINES.get(member) or optional
+        if part is None:
+            raise KeyError(member)
         if not any(m["path"] == member for m in self.manifest["members"]):
             return
+        if optional and self.manifest.get("counts", {}).get(member.removesuffix(".ndjson")) == 0:
+            return  # signed as having none: no pass over the archive to find so
         with tarfile.open(self.path, "r|gz") as tar:
             stream = _open(tar, member)
             for number, line in enumerate(_split(stream, member), start=1):
@@ -77,7 +110,7 @@ class Bundle:
                 issues = schemas.check("bundle", row, part=part)
                 if issues:
                     raise BundleError(f"Line {number} of {member}: {issues[0].message}")
-                yield row
+                yield line, row
 
     def blobs(self, wanted: Collection[str]) -> Iterator[tuple[str, Iterator[bytes]]]:
         """The bytes of the files with the SHA-256s ``wanted``, each in chunks, in one pass
@@ -183,15 +216,27 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
             raise BundleError(f"{name} isn't what its bundle.json says: it was changed.")
         if name.startswith("blobs/sha256/") and name.rsplit("/", 1)[1] != expected[0]:
             raise BundleError(f"{name} holds bytes of another SHA-256.")
-    source = manifest["source"]["deployment"]
     sha, size = _file_hash(path)
     return Bundle(
         path=path,
         sha256=sha,
         size=size,
         manifest=manifest,
-        trusted_as=source if key in trusted.get(source, ()) else None,
+        trusted_as=trusted_as(manifest["source"], trusted),
+        manifest_bytes=manifest_bytes,
+        signature=signature,
     )
+
+
+def trusted_as(source: Mapping[str, Any], trusted: Mapping[str, tuple[str, ...]]) -> str | None:
+    """The name this deployment trusts ``source``'s key under (``IKI_BUNDLE_TRUSTED_KEYS``),
+    or None. A key is trusted by the source's deployment ID (ADR 0380), which no other
+    deployment has, or by its environment's name, which others may share."""
+    key = source["key"]
+    for name in (source.get("deployment_id"), source["deployment"]):
+        if name and key in trusted.get(name, ()):
+            return str(name)
+    return None
 
 
 def _hash(stream: IO[bytes]) -> tuple[str, int]:

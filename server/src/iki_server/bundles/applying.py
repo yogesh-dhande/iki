@@ -7,12 +7,14 @@ given. Then, in one transaction, holding its types' identity locks, it plans it 
 against what's here now. If anything changed so that it can't be applied, it stops
 and shows the new plan. Otherwise it writes:
 
-- a placeholder for each person nobody here is, who can't sign in;
+- a placeholder for each person nobody here is, who can't sign in (ADR 0382);
 - each agent its revisions name, matched by its key;
 - each file it names, with its bytes stored once by SHA-256 (or registered where it is);
 - each registry entry its records are of that the project's registry doesn't have
-  (ADR 0115), registered by the import's applier, with its ID and HRID when they're free
-  here; an entry the registry has gets the values it lacks, as registering it again would;
+  (ADR 0115), with its ID and HRID when they're free here: with its history, every
+  revision with its author, time, means and reason, when the bundle has it (ADR 0378),
+  or else registered by the import's applier. An entry the registry has gets the values
+  it lacks, as registering it again would, and keeps its own history;
 - each new entity, with its ID, its HRID (or a new one, when its own is taken here), every
   revision with its author, time, means and reason, and each table's history; and, for an
   entity here from an earlier import, the revisions it doesn't have yet.
@@ -32,7 +34,8 @@ import datetime as dt
 import tempfile
 import uuid
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,11 +48,11 @@ from django.db.models import F
 from django.utils import timezone
 from jsonschema import Draft202012Validator
 
-from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, Kind, User
+from iki_server.accounts.models import PLACEHOLDER_DOMAIN, SERVICE_ACCOUNT_DOMAIN, Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import reading
+from iki_server.bundles import members, reading, waiting
 from iki_server.bundles.imports import _current, _Planner, _typed, archive_hold, check_archive
 from iki_server.bundles.models import (
     BundleImport,
@@ -58,20 +61,24 @@ from iki_server.bundles.models import (
     ImportPerson,
     ImportState,
 )
-from iki_server.bundles.review import ReviewedPlan
+from iki_server.bundles.review import ReviewedPlan, Settled
 from iki_server.entities import (
     breaches,
     computing,
     hrids,
+    identity,
     lists,
+    notebook_references,
+    notebooks,
     registry,
     requests,
     standing,
     states,
+    unique,
 )
 from iki_server.entities import services as entity_services
 from iki_server.entities.dashboards import APP
-from iki_server.entities.models import Entity, ProjectLink, Revision
+from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.pipeline import quietly, set_value, use_files, write_list
 from iki_server.entities.services import identity_lock
 from iki_server.entities.values import Shape, clear_rows, shape
@@ -103,12 +110,17 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
+from iki_server.signatures import proof
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
 from iki_spec.model import LIST_CODE, Field, stored_in_list_table
 
 logger = structlog.get_logger("iki.bundles")
+
+#: A registry entry's revisions made by its registrars, or the system, through no project
+#: (ADR 0115).
+_REGISTRARS = frozenset({RevisionKind.CURATED, RevisionKind.SUPERSEDED, RevisionKind.MIGRATED})
 
 UNEXPECTED = (
     "Something went wrong on Iki's side, so nothing was imported. Try again; if it happens "
@@ -162,34 +174,169 @@ def apply_import(import_id: str, planned_at: str | None = None) -> str:
         return made.state
     if hold := archive_hold(made):
         return hold
-    with tempfile.TemporaryDirectory(prefix="iki-import-") as tmp:
-        path = Path(tmp) / "bundle.tar.gz"
+    apply_together([made])
+    return BundleImport.objects.values_list("state", flat=True).get(pk=made.pk)
+
+
+#: What a move's earlier projects brought, for an import of its next (ADR 0380): given the
+#: import, what its reviewed plan's differences from its replan may be explained by.
+Settling = Callable[[BundleImport], Settled | None]
+
+
+class _Changed(Exception):  # noqa: N818 - not an error: what a group's replan found
+    """A replan after an earlier import of its group was written found a difference: the
+    group's transaction is rolled back."""
+
+    def __init__(self, made: BundleImport, difference: str) -> None:
+        super().__init__(difference)
+        self.made = made
+        self.difference = difference
+
+
+def apply_together(group: list[BundleImport], *, settling: Settling | None = None) -> str | None:
+    """Applies each import of ``group``, which are confirmed (``applying``), in one
+    transaction: all of them, in order, or none (ADR 0096, ADR 0380). One import is a group
+    of one. Returns None once they're applied, or why not: each import's state says what
+    happened to it, failed or planned again.
+
+    Each is planned again against what's here, under its locks, before anything is written:
+    if one changed, nothing is, and it's planned again for review. Then each is written, and
+    the next planned again after it, since what it brought is here now: differences only
+    ``settling`` explains (what earlier imports of the same move brought) don't stop it."""
+    with ExitStack() as stack:
         try:
-            storage.download_file(storage.imported_key(made.upload_id), path)
-            bundle = reading.read(
-                path, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=settings.IKI_BUNDLE_MAX_BYTES
-            )
-            check_archive(made, bundle)
-            if bundle.trusted_as is None:
-                raise reading.BundleError(
-                    f"This deployment no longer trusts {bundle.source}'s key, so nothing was "
-                    "imported."
-                )
-            _verify_registered_files(made, bundle)
-            return _apply(made, bundle, Path(tmp))
+            ready = []
+            for made in group:
+                tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="iki-import-")))
+                bundle = _read_archive(made, tmp / "bundle.tar.gz")
+                writer = _Writer(made, bundle, tmp)
+                ready.append((made, bundle, writer, _prepared(made, writer)))
+            numbers: dict[str, int] = {}
+            for _, bundle, _, _ in ready:
+                for sequence, number in _numbers(bundle).items():
+                    numbers[sequence] = max(numbers.get(sequence, 0), number)
+            try:
+                for sequence, number in sorted(numbers.items()):
+                    hrids.settle(sequence, number)
+            except hrids.StillDrawingError as error:
+                raise _Failed(
+                    group[0],
+                    "Iki was still numbering records or runs being made here, so nothing was "
+                    "imported. Apply it again.",
+                ) from error
+            return _apply(ready, numbers, settling)
+        except _Changed as changed:
+            return _replan(group, changed)
         except (ScannerError, Retry):
-            return _failed(made, "A file is awaiting its scan. Try applying the import again.")
-        except Problem as error:
-            return _failed(made, error.detail)
-        except (reading.BundleError, IntegrityError, DatabaseError) as error:
-            logger.warning("bundle_import_failed", import_id=import_id, error=str(error))
-            return _failed(made, _said(error))
+            return _failed_all(
+                group, None, "A file is awaiting its scan. Try applying the import again."
+            )
+        except _Failed as failure:
+            return _failed_all(group, failure.made, failure.message)
         except Exception:
             # Not one it can explain: nothing changed, and it says so, rather than seem to
             # go on applying. The task's record and the logs keep what went wrong.
-            logger.exception("bundle_import_crashed", import_id=import_id)
-            _failed(made, UNEXPECTED)
+            logger.exception("bundle_import_crashed", imports=[str(m.pk) for m in group])
+            _failed_all(group, None, UNEXPECTED)
             raise
+
+
+class _Failed(Exception):  # noqa: N818 - carries why an import of a group failed
+    def __init__(self, made: BundleImport, message: str) -> None:
+        super().__init__(message)
+        self.made = made
+        self.message = message
+
+
+def _prepared(made: BundleImport, writer: _Writer) -> set[uuid.UUID]:
+    try:
+        return writer.prepare_files()
+    except Problem as error:
+        raise _Failed(made, error.detail) from error
+    except (reading.BundleError, IntegrityError, DatabaseError) as error:
+        logger.warning("bundle_import_failed", import_id=str(made.pk), error=str(error))
+        raise _Failed(made, _said(error)) from error
+
+
+def _read_archive(made: BundleImport, path: Path) -> reading.Bundle:
+    try:
+        storage.download_file(storage.imported_key(made.upload_id), path)
+        bundle = reading.read(
+            path, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=settings.IKI_BUNDLE_MAX_BYTES
+        )
+        check_archive(made, bundle)
+        if bundle.trusted_as is None:
+            raise reading.BundleError(
+                f"This deployment no longer trusts {bundle.label}'s key, so nothing was imported."
+            )
+        _verify_registered_files(made, bundle)
+    except Problem as error:
+        raise _Failed(made, error.detail) from error
+    except (reading.BundleError, IntegrityError, DatabaseError) as error:
+        logger.warning("bundle_import_failed", import_id=str(made.pk), error=str(error))
+        raise _Failed(made, _said(error)) from error
+    return bundle
+
+
+def _failed_all(group: list[BundleImport], culprit: BundleImport | None, message: str) -> str:
+    """Each import of the group failed: the one that did with ``message``, the others because
+    it did, since nothing of a group is applied without the rest."""
+    for made in group:
+        if culprit is None or made.pk == culprit.pk or len(group) == 1:
+            _failed(made, message)
+        else:
+            _failed(
+                made,
+                f"Nothing was imported: it's applied together with {culprit.project.name}, whose "
+                f"import failed. {message}",
+            )
+    return message
+
+
+def _replan(group: list[BundleImport], changed: _Changed) -> str:
+    """After a group's transaction was rolled back: each of its imports is planned again,
+    saying why, for the admin to review."""
+    why = f"{CHANGED} {changed.difference}".strip()
+    with transaction.atomic():
+        for made in group:
+            mine = made.pk == changed.made.pk
+            updated = BundleImport.objects.filter(
+                pk=made.pk, state=ImportState.APPLYING, planned_at=made.planned_at
+            ).update(
+                state=ImportState.PLANNING,
+                error=why
+                if mine
+                else f"Nothing was imported: it's applied together with "
+                f"{changed.made.project.name}, which changed. {why}",
+            )
+            if updated:
+                from iki_server.bundles.imports import plan_import
+
+                plan_import.enqueue(str(made.pk))
+    return why
+
+
+def _mapped(made: BundleImport) -> dict[str, Any]:
+    mapping = made.people_mapping or {}
+    if not mapping.get("entries"):
+        return {}
+    return {
+        "people_mapping": {
+            "name": mapping.get("name", ""),
+            "by": mapping.get("by"),
+            "at": mapping.get("at"),
+            "entries": [{"source": e["source"], "target": e["target"]} for e in mapping["entries"]],
+            "mapped": [
+                {
+                    "source_id": str(p.source_id),
+                    "email": p.email,
+                    "user": str(p.user_id) if p.user_id else None,
+                    "claimable_by": p.claimable_by,
+                }
+                for p in ImportPerson.objects.filter(bundle_import=made, matched_by="mapping")
+            ],
+        }
+    }
 
 
 def _verify_registered_files(made: BundleImport, bundle: reading.Bundle) -> None:
@@ -273,98 +420,147 @@ def _failed(made: BundleImport, message: str) -> str:
     return ImportState.FAILED
 
 
-def _apply(made: BundleImport, bundle: reading.Bundle, tmp: Path) -> str:
-    writer = _Writer(made, bundle, tmp)
-    prepared = writer.prepare_files()
-    numbers = _numbers(bundle)
+def _apply(
+    ready: list[tuple[BundleImport, reading.Bundle, _Writer, set[uuid.UUID]]],
+    numbers: dict[str, int],
+    settling: Settling | None,
+) -> str | None:
     try:
-        for sequence, number in sorted(numbers.items()):
-            hrids.settle(sequence, number)
-    except hrids.StillDrawingError as error:
-        raise reading.BundleError(
-            "Iki was still numbering records or runs being made here, so nothing was "
-            "imported. Apply it again."
-        ) from error
-    with transaction.atomic(), quietly():
-        # Before the replan decides which HRIDs it keeps: another import keeping numbers of
-        # the same sequences waits until this one's records are written.
-        hrids.keeping(numbers)
-        # Project registry changes take the project row lock. Use its current registry
-        # through the entire replan and write, even if it moved during the download.
-        locked = (
-            BundleImport.objects.select_related("project__team", "applied_by")
-            .select_for_update(of=("self", "project"))
-            .get(pk=made.pk)
-        )
-        if locked.state != ImportState.APPLYING or locked.planned_at != made.planned_at:
-            return locked.state
-        for type_name in sorted({t for p in bundle.manifest["plugins"] for t in p["types"]}):
-            entity_type = registry.types().get(type_name)
-            if entity_type is not None and not entity_type.abstract:
-                identity_lock(entity_type, registry_of(locked.project), shared=False)
-        confirmed = ReviewedPlan.read(locked)
-        locked.plan = _Planner(locked, bundle, prepared_blobs=prepared).plan()
-        difference = confirmed.difference(ReviewedPlan.read(locked))
-        if difference or not locked.plan["applicable"]:
-            locked.state = ImportState.PLANNED
-            now = timezone.now()
-            if locked.planned_at is not None:
-                now = max(now, locked.planned_at + dt.timedelta(microseconds=1))
-            locked.planned_at = now
-            locked.error = f"{CHANGED} {difference}".strip()
-            locked.save()
-            audit.record(
-                "bundle.import_planned",
-                actor=locked.applied_by,
-                target=locked,
-                project=locked.project,
-                data={
-                    "import": str(locked.pk),
-                    "bundle": str(locked.bundle_id),
-                    "sha256": locked.sha256,
-                    "why": locked.error,
-                    "reviewed_at": made.planned_at.isoformat() if made.planned_at else None,
-                    "planned_at": now.isoformat(),
-                    **locked.plan["counts"],
-                },
-            )
-            return locked.state
-        writer.made = locked
-        written = writer.write()
-        locked.state = ImportState.APPLIED
-        locked.applied_at = timezone.now()
-        locked.save()
-        data = {
-            "import": str(locked.pk),
-            "bundle": str(locked.bundle_id),
-            "sha256": locked.sha256,
-            "source": locked.trusted_as,
-            "reason": locked.reason,
-            **written,
-        }
-        audit.record(
-            "bundle.imported",
-            actor=locked.applied_by,
-            target=locked,
-            project=locked.project,
-            data={
-                **data,
-                "planned_at": locked.planned_at.isoformat() if locked.planned_at else None,
-            },
-        )
-        from iki_server.webhooks import events
-        from iki_server.webhooks.services import emit
+        with transaction.atomic(), quietly():
+            # Before the replan decides which HRIDs it keeps: another import keeping numbers
+            # of the same sequences waits until this one's records are written.
+            hrids.keeping(numbers)
+            # Each import's replan, under its locks, before anything is written.
+            confirmed: dict[uuid.UUID, ReviewedPlan] = {}
+            locked: dict[uuid.UUID, BundleImport] = {}
+            stale = False
+            for made, bundle, _, prepared in ready:
+                found = _lock(made, bundle)
+                if found is None:
+                    stale = True
+                    continue
+                locked[made.pk] = found
+                confirmed[made.pk] = ReviewedPlan.read(found)
+                found.plan = _Planner(found, bundle, prepared_blobs=prepared).plan()
+                difference = confirmed[made.pk].difference(
+                    ReviewedPlan.read(found), settled=settling(found) if settling else None
+                )
+                if difference or not found.plan["applicable"]:
+                    _planned_again(found, made, difference)
+                    stale = True
+            if stale:
+                # Nothing is written: each that changed is planned again, as said.
+                return CHANGED
+            for index, (made, bundle, writer, prepared) in enumerate(ready):
+                found = locked[made.pk]
+                if index:
+                    # What the imports before it wrote is here now.
+                    found.plan = _Planner(found, bundle, prepared_blobs=prepared).plan()
+                    difference = confirmed[made.pk].difference(
+                        ReviewedPlan.read(found), settled=settling(found) if settling else None
+                    )
+                    if difference or not found.plan["applicable"]:
+                        raise _Changed(found, difference or "It can't be applied as planned.")
+                writer.made = found
+                _written(found, writer.write())
+    except (reading.BundleError, IntegrityError, DatabaseError) as error:
+        culprit = _culprit(ready)
+        logger.warning("bundle_import_failed", import_id=str(culprit.pk), error=str(error))
+        raise _Failed(culprit, _said(error)) from error
+    except Problem as error:
+        raise _Failed(_culprit(ready), error.detail) from error
+    return None
 
-        emit(
-            "bundle.imported",
-            {
-                **data,
-                "project": events.project_data(locked.project),
-                "actor": events.actor_data(locked.applied_by),
-            },
-            project=locked.project,
-        )
-    return ImportState.APPLIED
+
+def _culprit(
+    ready: list[tuple[BundleImport, reading.Bundle, _Writer, set[uuid.UUID]]],
+) -> BundleImport:
+    """The import of a group that was being written when it failed: the last that started."""
+    started = [made for made, _, writer, _ in ready if writer.writing]
+    return started[-1] if started else ready[0][0]
+
+
+def _lock(made: BundleImport, bundle: reading.Bundle) -> BundleImport | None:
+    """The import, locked with its project, and its types' identity locks: None if it's no
+    longer the one confirmed."""
+    # Project registry changes take the project row lock. Use its current registry through
+    # the entire replan and write, even if it moved during the download.
+    found = (
+        BundleImport.objects.select_related("project__team", "applied_by")
+        .select_for_update(of=("self", "project"))
+        .get(pk=made.pk)
+    )
+    if found.state != ImportState.APPLYING or found.planned_at != made.planned_at:
+        return None
+    for type_name in sorted({t for p in bundle.manifest["plugins"] for t in p["types"]}):
+        entity_type = registry.types().get(type_name)
+        if entity_type is not None and not entity_type.abstract:
+            identity_lock(entity_type, registry_of(found.project), shared=False)
+    return found
+
+
+def _planned_again(found: BundleImport, made: BundleImport, difference: str) -> None:
+    found.state = ImportState.PLANNED
+    now = timezone.now()
+    if found.planned_at is not None:
+        now = max(now, found.planned_at + dt.timedelta(microseconds=1))
+    found.planned_at = now
+    found.error = f"{CHANGED} {difference}".strip()
+    found.save()
+    audit.record(
+        "bundle.import_planned",
+        actor=found.applied_by,
+        target=found,
+        project=found.project,
+        data={
+            "import": str(found.pk),
+            "bundle": str(found.bundle_id),
+            "sha256": found.sha256,
+            "why": found.error,
+            "reviewed_at": made.planned_at.isoformat() if made.planned_at else None,
+            "planned_at": now.isoformat(),
+            **found.plan["counts"],
+        },
+    )
+
+
+def _written(locked: BundleImport, written: dict[str, Any]) -> None:
+    locked.state = ImportState.APPLIED
+    locked.applied_at = timezone.now()
+    locked.save()
+    data = {
+        "import": str(locked.pk),
+        "bundle": str(locked.bundle_id),
+        "sha256": locked.sha256,
+        "source": locked.trusted_as,
+        "source_deployment": locked.source_deployment,
+        "reason": locked.reason,
+        **written,
+    }
+    audit.record(
+        "bundle.imported",
+        actor=locked.applied_by,
+        target=locked,
+        project=locked.project,
+        data={
+            **data,
+            "planned_at": locked.planned_at.isoformat() if locked.planned_at else None,
+            # Who the reviewed mapping said the bundle's people are here (ADR 0382).
+            **_mapped(locked),
+        },
+    )
+    from iki_server.webhooks import events
+    from iki_server.webhooks.services import emit
+
+    emit(
+        "bundle.imported",
+        {
+            **data,
+            "project": events.project_data(locked.project),
+            "actor": events.actor_data(locked.applied_by),
+        },
+        project=locked.project,
+    )
 
 
 @dataclass
@@ -378,10 +574,16 @@ class _Writer:
     counts: Counter[str] = field(default_factory=Counter)
     #: Each registry entry's ID here, by its ID in the bundle, where they differ.
     renamed: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    #: Whether it has started writing: what failed, of a group's imports.
+    writing: bool = False
+    #: The rows its members leave waiting for another project (ADR 0378).
+    waits: list[members.Wait] = field(default_factory=list)
 
-    def write(self) -> dict[str, int]:
+    def write(self) -> dict[str, Any]:
+        self.writing = True
         self._people()
         self._agents()
+        before = self._members(first=True)
         self._files()
         planned = {
             str(r.entity_id): r
@@ -404,17 +606,22 @@ class _Writer:
         self._signatures(planned)
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
+        brought = {**before, **self._members(first=False)}
+        # The rows its members left waiting for another project are kept, and every waiting
+        # row whose ends are here now, an earlier import's or its own, is written (ADR 0378).
+        waiting.keep(self.made, self.waits, self.people, self.agents)
+        joined = waiting.complete(self.made)
         self._rename_in_apps()
         # Their computed values by this deployment's expressions (ADR 0297), after their
         # history from there, before they're checked against its rules.
         computing.rework_brought(
             [r.entity_id for r in planned.values()],
-            f"imported from {self.made.trusted_as}, whose plugins may work it out otherwise.",
+            f"imported from {self.made.source_label}, whose plugins may work it out otherwise.",
         )
         checked = breaches.check_brought(
             [r.entity_id for r in planned.values()],
             user=self.made.applied_by,
-            reason=f"Imported from {self.made.trusted_as}, as it was there: {self.made.reason}",
+            reason=f"Imported from {self.made.source_label}, as it was there: {self.made.reason}",
         )
         # The standing guards of the records they refer to, and their own (ADR 0320).
         standing.changed([r.entity_id for r in planned.values()], was)
@@ -425,6 +632,7 @@ class _Writer:
             "registered": self.counts["registered"],
             "updated": self.counts["updated"],
             "revisions": self.counts["revisions"],
+            "entry_revisions": self.counts["entry_revisions"],
             "files": self.counts["files"],
             "placeholders": self.counts["placeholders"],
             "runs": self.counts["runs"],
@@ -432,19 +640,50 @@ class _Writer:
             "signatures": self.counts["signatures"],
             "breaking": self.counts["breaking"],
             "held": self.counts["held"],
+            **brought,
+            "waiting": joined,
         }
+
+    # Optional members (ADR 0378) ----------------------------------------------------------
+
+    def _members(self, *, first: bool) -> dict[str, dict[str, int]]:
+        """Each optional member's rows, after the entities and runs they belong to, before
+        what is worked out again from them; or, ``first``, those the entities' own rows
+        need, before them: what each wrote, by member."""
+        plan = self.made.plan
+        written = {}
+        for m in members.registered():
+            if m.first != first:
+                continue
+            context = members.Applying(
+                made=self.made,
+                bundle=self.bundle,
+                member=m,
+                section=plan.get("sections", {}).get(m.name, {}),
+                decisions=plan.get("members", {}).get(m.name, {}),
+                user=self._user,
+                agent=self._agent,
+                renamed=self.renamed,
+            )
+            written[m.name] = m.apply(context)
+            self.waits.extend(context.waits)
+        return written
 
     # Who --------------------------------------------------------------------------------
 
     def _people(self) -> None:
-        source = self.made.trusted_as
+        source = self.made.source_label
         for person in ImportPerson.objects.filter(bundle_import=self.made).select_related("user"):
             user = person.user
             if user is None:
-                user = _placeholder(person, source)
+                user = _placeholder(person, source, self.made.source_deployment)
                 person.user = user
                 person.save(update_fields=["user"])
                 self.counts["placeholders"] += 1
+            elif user.is_placeholder and person.claimable_by != str(
+                user.imported_identity.get("claimable_by") or ""
+            ):
+                _claimable(user, person, self.made)
             self.people[str(person.source_id)] = user
 
     def _agents(self) -> None:
@@ -610,11 +849,13 @@ class _Writer:
         by = self.made.applied_by
         assert by is not None  # noqa: S101 - it's being applied
         project = self.made.project
-        reason = f"Imported from {self.made.trusted_as}: {self.made.reason}"
+        reason = f"Imported from {self.made.source_label}: {self.made.reason}"
         for row, line in rows:
             form = shape(line["type"])
             values = self._remap(form, _typed(form, line["values"]))
-            if row.registers:
+            if row.registers and line.get("revisions"):
+                self._register(form, line, row, values)
+            elif row.registers:
                 entry, _ = entity_services._new_entry(
                     by, form, project, values, reason, False, pk=row.entry_id, hrid=row.hrid_here
                 )
@@ -633,6 +874,48 @@ class _Writer:
                     project=project,
                     reason=reason,
                 )
+
+    def _register(
+        self, form: Shape, line: dict[str, Any], row: ImportEntity, values: dict[str, Any]
+    ) -> None:
+        """Registers a bundle's entry with its history (ADR 0378), as :meth:`_create` makes an
+        entity: its values as they are now, with every revision by its author, at its time,
+        and each of its tables' history. As registering it would, it's refused when a
+        registry fact it holds is another entry's here, and it gets its identity hash; the
+        database's triggers keep its unique values. Like every record an import makes, it
+        fires no trigger (``quietly``), ``entity.registered`` among them."""
+        project = self.made.project
+        registry_id = registry_of(project)
+        fields = form.entry_fields()
+        clashes = unique.taken(
+            registry_id, form, {n: v for n, v in values.items() if n in fields}, holder=project
+        )
+        if clashes:
+            # Planned as a conflict, unless another entry took the fact since.
+            name, (said, *_) = next(iter(clashes.items()))
+            raise reading.BundleError(
+                f"{line['hrid']} can't be registered here ({name}: {said}) Plan the import again."
+            )
+        revisions = sorted(line["revisions"], key=lambda r: int(r["number"]))
+        instance = entity_services._entry_instance(form, values)
+        # Its root table's ID: each table below takes it from there.
+        instance.id = row.entry_id  # type: ignore[attr-defined]
+        instance.hrid = row.hrid_here  # type: ignore[attr-defined]
+        instance.registry_id = registry_id  # type: ignore[attr-defined]
+        instance.created_by = self._user(line["created_by"])  # type: ignore[attr-defined]
+        instance.created_at = line["created_at"]  # type: ignore[attr-defined]
+        instance.revision = len(revisions)  # type: ignore[attr-defined]
+        instance.updated_at = revisions[-1]["created_at"]  # type: ignore[attr-defined]
+        instance.identity_hash = identity.hash_for(  # type: ignore[attr-defined]
+            instance, form.entity_type, entity_services._lists(form, values)
+        )
+        instance.save()
+        self._extensions_and_lists(form, instance.pk, values, fresh=True, entry=True)
+        self._history(form, instance.pk, line, revisions, after=0, entry=True)
+        if not row.hrid_here:
+            row.hrid_here = instance.hrid  # type: ignore[attr-defined]
+            row.save(update_fields=["hrid_here"])
+        self.counts["registered"] += 1
 
     def _options(self, lines: Iterable[dict[str, Any]]) -> None:
         """The lab lists' options (ADR 0270) the bundle's records name, by the option of the
@@ -661,6 +944,8 @@ class _Writer:
                 continue
             if f.is_rows and f.items is not None:
                 out[name] = [self._row(f.items, r, name, ids) for r in value]
+                if name == notebooks.BODY:
+                    out[name] = self._document(name, out[name], ids)
             elif f.type == "person":
                 out[name] = _noted(ids, name, None, value, self._person(value))
             elif f.type == "list" and f.items is not None and f.items.type == "person":
@@ -687,6 +972,23 @@ class _Writer:
             elif cell.type == "ref" and self.renamed:
                 out[name] = _noted(ids, field, name, values[name], self._renamed(values[name]))
         return out
+
+    def _document(self, name: str, body: Any, ids: _Ids | None = None) -> Any:  # noqa: ANN401 - JSON
+        """A notebook document naming the registry entries it names by their IDs here
+        (ADR 0378), as :meth:`_remap` names them in references: its mentions, record blocks,
+        working tables and pins are text, not ``ref`` values."""
+        if not self.renamed or not notebook_references.is_document(body):
+            return body
+        anew = {
+            str(old): str(new)
+            for old in notebook_references.named(body)
+            if (new := self.renamed.get(old)) is not None
+        }
+        if not anew:
+            return body
+        if ids is not None:
+            ids.documents.setdefault(name, {}).update(anew)
+        return proof.renamed_in_document(body, anew)
 
     def _person(self, value: Any) -> Any:  # noqa: ANN401 - a UUID, or its text
         """Someone a value names, as they are here: by their ID, as the value had it."""
@@ -782,11 +1084,18 @@ class _Writer:
 
     @staticmethod
     def _extensions_and_lists(
-        form: Shape, entity_id: uuid.UUID, values: dict[str, Any], *, fresh: bool
+        form: Shape,
+        entity_id: uuid.UUID,
+        values: dict[str, Any],
+        *,
+        fresh: bool,
+        entry: bool = False,
     ) -> None:
+        """The extensions' rows and the lists of a record's tables, or with ``entry``, of a
+        registry entry's."""
         for part in form.parts:
-            if part.entry:
-                continue  # The entry's: registered, or filled, with it.
+            if part.entry != entry:
+                continue  # The other's: a record's entry is registered, or filled, with it.
             if part.extension and any(values.get(n) is not None for n in part.fields):
                 ext = part.model._default_manager.filter(entity_id=entity_id).first()
                 ext = ext or part.model(entity_id=entity_id)
@@ -810,10 +1119,17 @@ class _Writer:
         revisions: list[dict[str, Any]],
         *,
         after: int,
+        entry: bool = False,
     ) -> None:
+        """Its revisions after ``after``, and each table's history then. A registry entry's
+        (``entry``) made through the bundle's project were made through this one; a
+        registrar's through none (ADR 0115). An entry registered with another ID than its
+        own, which is something else's here, takes new revision IDs too, as its own are
+        likely that thing's revisions'."""
+        renamed = entry and str(entity_id) != line["id"]
         Revision.objects.bulk_create(
             Revision(
-                id=r["id"],
+                id=uuid.uuid5(self.made.pk, f"revision:{r['id']}") if renamed else r["id"],
                 entity_id=entity_id,
                 number=r["number"],
                 kind=r["kind"],
@@ -826,6 +1142,7 @@ class _Writer:
                 date_rules=r.get("date_rules", []),
                 created_at=r["created_at"],
                 signatures=r.get("signatures") or [],
+                project=self.made.project if entry and r["kind"] not in _REGISTRARS else None,
                 **(
                     {
                         "state_field": r["state"]["field"],
@@ -839,7 +1156,9 @@ class _Writer:
             for r in revisions
             if int(r["number"]) > after
         )
-        self.counts["revisions"] += sum(1 for r in revisions if int(r["number"]) > after)
+        self.counts["entry_revisions" if entry else "revisions"] += sum(
+            1 for r in revisions if int(r["number"]) > after
+        )
         parts = {p.name: p for p in form.parts}
         fields = form.fields()
         for h in line["history"]:
@@ -862,8 +1181,8 @@ class _Writer:
         """The bundle's electronic signatures on the records it brings (ADR 0126), as they
         were signed, by the keys its source trusts: each checked before it's kept, so an
         import never brings one that doesn't verify."""
-        from iki_server.signatures import proof, signing_keys
         from iki_server.signatures import services as signature_services
+        from iki_server.signatures import signing_keys
         from iki_server.signatures.models import ForeignSigningKey, Signature, Withdrawal
 
         # What migrations here do to its record's history from now on, it's read through,
@@ -872,7 +1191,9 @@ class _Writer:
         if any(line["record"] in planned for line in self.bundle.lines("signatures.ndjson")):
             signing_keys.current()
         listed = signing_keys.listed(
-            self.bundle.manifest.get("signing_keys", []), source=self.bundle.source
+            self.bundle.manifest.get("signing_keys", []),
+            source=self.bundle.source,
+            source_id=self.bundle.deployment_id,
         )
         if listed.problems:
             raise reading.BundleError(listed.problems[0])
@@ -915,7 +1236,10 @@ class _Writer:
                     authority = proof_document(since["document"])
                     since_label = trusted[since["key"]]
                     if since_label != authority.get("deployment") or not signing_keys.trust(
-                        since["key"], since_label, self.made
+                        since["key"],
+                        since_label,
+                        self.made,
+                        deployment_id=listed.ids.get(since["key"], ""),
                     ):
                         raise reading.BundleError(
                             "The history attestation's deployment conflicts with its signing key."
@@ -928,7 +1252,9 @@ class _Writer:
             signer = self._user(line["signer"])
             if signer is None:
                 raise reading.BundleError(f"Signature {line['id']} names nobody in it.")
-            if not signing_keys.trust(key, deployment, self.made):
+            if not signing_keys.trust(
+                key, deployment, self.made, deployment_id=listed.ids.get(key, "")
+            ):
                 raise reading.BundleError(
                     "The signing key already belongs to a different deployment."
                 )
@@ -978,8 +1304,13 @@ class _Writer:
                     "import": str(self.made.pk),
                     "key": bound.public,
                     "deployment": bound.deployment,
+                    "deployment_id": bound.deployment_id,
                     "source": self.made.trusted_as,
-                    "for_source": bound.deployment == self.bundle.source,
+                    "for_source": (
+                        bound.deployment_id == self.bundle.deployment_id
+                        if bound.deployment_id and self.bundle.deployment_id
+                        else bound.deployment == self.bundle.source
+                    ),
                 },
             )
         self._released_reviews(planned, reviews, trusted)
@@ -1082,7 +1413,7 @@ class _Writer:
                 app,
                 {"spec": {**spec, "panels": panels}},
                 expected_revision=app.revision,
-                reason=f"Imported from {self.made.trusted_as}: its viewers name "
+                reason=f"Imported from {self.made.source_label}: its viewers name "
                 f"{', '.join(changed)}, its HRID{'s' if len(changed) > 1 else ''} here.",
             )
             self.counts["apps_renamed"] += 1
@@ -1143,7 +1474,7 @@ class _Writer:
             retry_on=line["retry_on"],
             reproduction=line["reproduction"],
             imported={
-                "from": self.made.trusted_as,
+                "from": self.made.source_label,
                 "hrid": line["hrid"],
                 "import": str(self.made.pk),
                 "linked": line["linked"],
@@ -1343,10 +1674,12 @@ class _Ids:
     here: str
     fields: dict[str, dict[str, str]] = field(default_factory=dict)
     cells: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
+    #: The records a notebook document names anew, by its field (ADR 0378).
+    documents: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def changes(self) -> list[dict[str, Any]]:
         """As ``proof.migrated`` reads them: one change, if any ID is named anew."""
-        if not self.fields and not self.cells:
+        if not self.fields and not self.cells and not self.documents:
             return []
         return [
             {
@@ -1355,6 +1688,7 @@ class _Ids:
                 "at": project_date(deployment_zone()).today.isoformat(),
                 "fields": self.fields,
                 "cells": self.cells,
+                **({"documents": self.documents} if self.documents else {}),
             }
         ]
 
@@ -1382,9 +1716,14 @@ def proof_document(text: str) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
-def _placeholder(person: ImportPerson, source: str) -> User:
-    """Someone the bundle names whom nobody here is: their name and email, signing in as
-    nobody until someone with their email does (ADR 0096)."""
+def _placeholder(person: ImportPerson, source: str, deployment: str) -> User:
+    """Someone the bundle names whom nobody here is: their name, and who they were there,
+    signing in as nobody until the person they stand for does (ADR 0096, ADR 0382).
+
+    Its address is the one whose verified owner takes it over: their own, if their provider
+    verified it there, or the one the reviewed mapping names. Otherwise, or when someone here
+    has it, it's a made-up one that can't be anyone's: an address nobody vouched for must
+    neither claim their records nor keep its owner from signing in here."""
     service = person.kind == "service"
     name = person.name
     if service:
@@ -1392,18 +1731,63 @@ def _placeholder(person: ImportPerson, source: str) -> User:
         name = f"{person.name} ({source})"[:200]
         while User.objects.filter(kind=Kind.SERVICE, name__iexact=name).exists():
             name = f"{name}*"[:200]
+        email = (
+            person.email
+            if person.email.endswith(SERVICE_ACCOUNT_DOMAIN)
+            and not User.objects.filter(email=person.email).exists()
+            else f"{uuid.uuid4().hex}@{SERVICE_ACCOUNT_DOMAIN}"
+        )
+    else:
+        email = _placeholder_address(person.claimable_by)
     user = User(
-        email=person.email
-        if not service or person.email.endswith(SERVICE_ACCOUNT_DOMAIN)
-        else f"{uuid.uuid4().hex}@{SERVICE_ACCOUNT_DOMAIN}",
+        email=email,
         name=name,
         kind=Kind.SERVICE if service else Kind.PERSON,
         is_active=False,
         imported_from=source,
+        imported_identity=_imported_identity(person, source, deployment),
     )
     user.set_unusable_password()
     user.save()
     return user
+
+
+def _placeholder_address(claimable_by: str) -> str:
+    if claimable_by and not User.objects.filter(email=claimable_by).exists():
+        return claimable_by
+    return f"{uuid.uuid4().hex}@{PLACEHOLDER_DOMAIN}"
+
+
+def _imported_identity(person: ImportPerson, source: str, deployment: str) -> dict[str, Any]:
+    """Who the bundle's source knew them as, kept with their placeholder (ADR 0382): where
+    they're from by its label, and by its ID (ADR 0380), which no other deployment has."""
+    return {
+        "deployment": source,
+        "deployment_id": deployment,
+        "source_id": str(person.source_id),
+        "email": person.email,
+        **person.identity,
+        **({"claimable_by": person.claimable_by} if person.claimable_by else {}),
+    }
+
+
+def _claimable(user: User, person: ImportPerson, made: BundleImport) -> None:
+    """The reviewed mapping names the address that takes over a placeholder an earlier import
+    made (ADR 0382). Its records stay as they are: only who may take it over changes."""
+    before = str(user.imported_identity.get("claimable_by") or "")
+    user.imported_identity = {**user.imported_identity, "claimable_by": person.claimable_by}
+    fields = ["imported_identity"]
+    if user.email.lower() == before.lower() or user.email.endswith("@" + PLACEHOLDER_DOMAIN):
+        user.email = _placeholder_address(person.claimable_by)
+        fields.append("email")
+    user.save(update_fields=fields)
+    audit.record(
+        "user.placeholder_claimable",
+        actor=made.applied_by,
+        target=user,
+        project=made.project,
+        data={"import": str(made.pk), "from": before, "to": person.claimable_by},
+    )
 
 
 #: The highest number a sequence holds.

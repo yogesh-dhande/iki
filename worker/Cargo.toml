@@ -5,6 +5,7 @@ members = [
   "crates/iki-personal",
   "crates/iki-previews",
   "crates/iki-protocol",
+  "crates/iki-release",
   "crates/iki-wasm",
   "crates/iki-wasm/standalone/dna-annotation",
   "crates/iki-wasm/standalone/oligo-checks",
@@ -24,6 +25,7 @@ repository = "https://github.com/yogesh-dhande/iki"
 homepage = "https://ikisci.org"
 
 [workspace.dependencies]
+iki-release = { path = "crates/iki-release", version = "=0.1.0-dev.0" }
 iki-worker-client = { path = "crates/iki-worker-client", version = "=0.1.0-dev.0" }
 iki-protocol = { path = "crates/iki-protocol", version = "=0.1.0-dev.0" }
 # SHA-256 of files staged and uploaded, as the server checks them.

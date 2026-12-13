@@ -73,7 +73,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
 
-from django.contrib.postgres.search import SearchQuery, SearchVector, SearchVectorExact
+from django.contrib.postgres.search import SearchQuery, SearchVectorExact
 from django.core import signing
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
@@ -94,7 +94,7 @@ from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.accounts.models import User
-from iki_server.entities import access, registry
+from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
 from iki_server.org.calendar import Evaluation
@@ -473,8 +473,8 @@ class _Compiler:
                 # words are its first characters', as its index has them (ADR 0233).
                 return Q(**{f"{col.path}__isnull": False}) & Q(
                     SearchVectorExact(
-                        SearchVector(Left(col.path, conditions.WORDS_SEARCHED), config="simple"),
-                        SearchQuery(value, config="simple", search_type="websearch"),
+                        words.vector(col.path),
+                        SearchQuery(value, config=words.CONFIG, search_type="websearch"),
                     )
                 )
             lookup = "containing" if op == "contains" else "starting_with"
@@ -660,10 +660,10 @@ class _Compiler:
             self.fail(
                 at,
                 f"{what} have no rules that "
-                + ("hold them for review." if holding else "they can break once saved."),
+                + ("ask for review." if holding else "they can break once saved."),
             )
         else:
-            kind = "that holds them for review" if holding else "they can break once saved"
+            kind = "that asks for review" if holding else "they can break once saved"
             self.fail(at, f"isn't a rule {kind}: {what} have {_either(tuple(known))}.")
         return None
 
@@ -981,11 +981,9 @@ def column(form: Shape | None, name: str) -> Column | None:
     """The column a search names, on a type (with its parents and extensions), or None."""
     if name in _BUILT_IN:
         return _BUILT_IN[name]
-    if form is None:
-        return None
-    f = form.fields().get(name)
-    if f is None:
-        return None
+    if form is None or (f := form.fields().get(name)) is None:
+        # A type may already have a field with this name. Its existing meaning takes precedence.
+        return _BUILT_IN["held"] if name == conditions.REVIEW_REQUIRED else None
     part = form.part_of(name)
     entry = None
     if part.entry:
@@ -1020,11 +1018,14 @@ def queryset(
     user: Any,  # noqa: ANN401 - User
     search: Search,
     templated: Callable[[Any], bool] | None = None,
+    *,
+    with_text: bool = True,
 ) -> QuerySet[Entity]:
     """The entities the user can read that match. Raises :class:`SearchError`.
 
     ``templated`` says which conditions' values are filled in later, as an app's
-    expressions are: their fields and operators are checked, not their values."""
+    expressions are: their fields and operators are checked, not their values.
+    The first page can read exact HRIDs before applying the text predicate."""
     if search.type is not None and search.type not in registry.types():
         raise SearchError([("#/type", f"There’s no entity type {search.type}.")])
     unknown = [t for t in search.types if t not in registry.types()]
@@ -1035,9 +1036,14 @@ def queryset(
     form = form_of(search.type)
     # A type's table holds its subtypes' rows too. What's found is what the counts count
     # (ADR 0176): a template's working editions are its staff's alone, as everywhere.
-    found = access.visible_of(user, form.model if form else Entity)
+    # A page with only common filters has everything it needs on Entity. Its
+    # concrete field values are read for the returned IDs when the page is rendered.
+    typed = form is not None and (search.where is not None or search.sort is not None)
+    found = access.visible_of(user, form.model if form is not None and typed else Entity)
     if search.type is not None and search.exact_type:
         found = found.filter(type=search.type)
+    elif form is not None and not typed:
+        found = found.filter(type__in=sorted(subtypes(form.entity_type.qualified_name)))
     any_of: set[str] = set()
     for name in search.types:
         any_of |= {name} if search.exact_type else subtypes(name)
@@ -1054,13 +1060,8 @@ def queryset(
         found = found.filter(_in_collection(user, search.collection))
     if search.run is not None:
         found = found.filter(_by_run(user, search.run))
-    if search.q and search.q.strip():
-        names = (
-            ({search.type} if search.exact_type else subtypes(search.type))
-            if search.type
-            else any_of or set(registry.types())
-        )
-        found = found.filter(matching(user, search.q.strip(), names, project=search.project))
+    if with_text:
+        found = found.filter(_text_predicate(user, search))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
         within = (
@@ -1198,6 +1199,19 @@ def named_by(q: str | None) -> Q | None:
     return Q(hrid=text.upper()) if looks_like_hrid(text) else None
 
 
+def _text_predicate(user: User, search: Search) -> Q:
+    text = (search.q or "").strip()
+    if not text:
+        return Q()
+    types = (search.type,) if search.type else search.types
+    names = {
+        name
+        for type_name in types
+        for name in ((type_name,) if search.exact_type else subtypes(type_name))
+    }
+    return matching(user, text, names or set(registry.types()), project=search.project)
+
+
 def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
@@ -1209,7 +1223,11 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     from iki_server.entities import notebook_search, notebooks
 
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
+    scoped_type = project is not None and len(type_names) == 1
+    # A one-type project search already visits each candidate record. Check its
+    # HRID there instead of building a second set from the whole entity table.
+    parts: list[QuerySet[Any]] = [] if scoped_type else [Entity.objects.filter(hrid).values("pk")]
+    direct = hrid if scoped_type else Q()
     if any(notebooks.is_entry(name) for name in type_names):
         parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
@@ -1219,12 +1237,19 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
         # Titles name the type's own fields; an extension's are in other tables.
         form = shape(name)
         fields = [f for f in title_text_fields(name) if not form.part_of(f).extension]
-        own = [f for f in fields if not form.part_of(f).entry]
-        if own:
-            text = Q()
-            for f in own:
-                text |= Q(**{f"{f}__containing": q})
-            parts.append(form.model._default_manager.filter(text).values("pk"))
+        own: dict[type[Model], Q] = {}
+        for field in fields:
+            part = form.part_of(field)
+            if not part.entry:
+                own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
+        for model, text in own.items():
+            titles = model._default_manager.filter(text, type=name).values("pk")
+            if scoped_type:
+                # The outer query already limits candidates to the requested project.
+                # Look up an inherited title by record ID instead of scanning its table.
+                direct |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+            else:
+                parts.append(titles)
         held = [f for f in fields if form.part_of(f).entry]
         if held:
             # A registry entry's (ADR 0115): its records, by their entry.
@@ -1233,14 +1258,35 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
                 text |= Q(**{f"{f}__containing": q})
             entries = form.part_of(held[0]).model._default_manager.filter(text).values("pk")
             parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
-    return Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    if project is not None:
+        # Scope each arm before the union. Otherwise a one-project search can read
+        # titles or entries from across the installation before discarding them.
+        parts = [part.filter(links__project_id=project).values("pk") for part in parts]
+    if parts:
+        direct |= Q(pk__in=parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0])
+    return direct
 
 
 _SALT = "iki.entities.search"
 
 
+def result_page(
+    user: User, search: Search, cursor: str | None, limit: int
+) -> tuple[list[Entity], str | None]:
+    """Read a search page. The exact HRID lookup uses the same filters, and the HRID
+    itself already satisfies the text search."""
+    candidates = queryset(user, search, with_text=False)
+    found = candidates.filter(_text_predicate(user, search))
+    return page(found, search, cursor, limit, candidates=candidates)
+
+
 def page(
-    found: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+    found: QuerySet[Entity],
+    search: Search,
+    cursor: str | None,
+    limit: int,
+    *,
+    candidates: QuerySet[Entity] | None = None,
 ) -> tuple[list[Entity], str | None]:
     """One page of the search's results, and the cursor for the next (or None).
 
@@ -1253,7 +1299,9 @@ def page(
     rest = found.exclude(named)
     if cursor:
         return _page(rest, search, cursor, limit)
-    first = list(found.filter(named).order_by("pk")[: limit - 1])
+    first = list(
+        (found if candidates is None else candidates).filter(named).order_by("pk")[: limit - 1]
+    )
     if not first:
         return _page(found, search, cursor, limit)
     rows, after = _page(rest, search, None, limit - len(first))
@@ -1293,12 +1341,13 @@ def _page(
     ordered = found.annotate(sort_value=expression)
     value, pk = (_restore(col, after[0]), after[1]) if after is not None else (None, None)
     in_blanks = after is not None and value is None
+    nullable = col.name not in {"hrid", "updated_at"}
     rows: list[Entity] = []
     if not in_blanks:
         # Those with a value first, in an order its index reads: descending, that's with
         # blanks first, which there are none of here (blanks last, no index would serve),
         # and ties newest first, as an index on the value and the ID reads backwards.
-        valued = ordered.filter(sort_value__isnull=False)
+        valued = ordered.filter(sort_value__isnull=False) if nullable else ordered
         if after is not None:
             near, past, tie = ("lte", "lt", "lt") if search.descending else ("gte", "gt", "gt")
             valued = valued.filter(
@@ -1314,7 +1363,7 @@ def _page(
         if not _indexed(col):
             _refuse_a_long_sort(valued[: limit + 1], col, form)
         rows = list(valued[: limit + 1])
-    if len(rows) <= limit:
+    if nullable and len(rows) <= limit:
         # Then those without one, oldest first.
         blanks = ordered.filter(sort_value__isnull=True).order_by("pk")
         if in_blanks:
@@ -1458,12 +1507,14 @@ _LIMITED = (
     "join_collapse_limit",
     "from_collapse_limit",
     "enable_mergejoin",
-    "jit",
+    "enable_hashjoin",
 )
 
 
 @contextmanager
-def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]:
+def time_limit(
+    ms: int = TIME_LIMIT_MS, *, pages: bool = True, indexed_joins: bool = False
+) -> Iterator[None]:
     """Runs the block's queries in a transaction that cancels any taking longer than ``ms``.
     Raises :class:`TooSlow` if one does. Inside a transaction already (a trigger's firing,
     say), what it set is put back after the block, so what the transaction does next isn't
@@ -1471,7 +1522,8 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
 
     ``pages`` plans the block's joins for pages deep into large tables, as below. Planning
     so takes longer: searching everything (ADR 0176) reads only the first few of each kind,
-    and turns it off."""
+    and turns it off. When a bounded graph preview needs `indexed_joins`, it also avoids
+    hash joins across the large relations it is reading a few keys from."""
     try:
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -1479,12 +1531,8 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
                     "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
                 )
                 before = cursor.fetchone()
-                # Compiling a one-page query can take longer than the search timeout.
-                # The estimate for notebook passage and permission joins can trigger JIT
-                # even when the indexed query reads just a few rows.
                 cursor.execute(
-                    "SELECT set_config('statement_timeout', %s, true), "
-                    "set_config('jit', 'off', true)",
+                    "SELECT set_config('statement_timeout', %s, true)",
                     [f"{ms}ms"],
                 )
             if pages:
@@ -1501,6 +1549,9 @@ def time_limit(ms: int = TIME_LIMIT_MS, *, pages: bool = True) -> Iterator[None]
                         "set_config('from_collapse_limit', '12', true), "
                         "set_config('enable_mergejoin', 'off', true)"
                     )
+            if indexed_joins:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT set_config('enable_hashjoin', 'off', true)")
             yield
             if before is not None:
                 with connection.cursor() as cursor:

@@ -80,6 +80,11 @@ def grant(app_role: str) -> list[str]:
         sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role),
         # Moves an HRID sequence forward past one an import kept, and nothing else.
         sql.SQL("GRANT EXECUTE ON FUNCTION iki_hrid_advance(text, bigint) TO {}").format(role),
+        # Fills in a movement's link to a record an import found here later (ADR 0378), and
+        # nothing else.
+        sql.SQL(
+            "GRANT EXECUTE ON FUNCTION iki_amount_movement_link_arrived(uuid, text, uuid) TO {}"
+        ).format(role),
     ]
     with connection.cursor() as cursor:
         statements += [

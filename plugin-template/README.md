@@ -6,6 +6,26 @@ updates it. The `Sample` type stores a name and a storage location. The
 choose. The default is `-80 °C freezer`. The action uses Python's standard
 library and has no plugin dependencies.
 
+## Start with records only
+
+Your first plugin can be just the typed record your lab keeps. That takes two
+YAML files, `plugin.yaml` and `types/sample.yaml`, plus the generated
+migration. After copying the template (next section), remove what runs the
+action. Keep `.github/`, since its checks still apply.
+
+```sh
+rm -r actions environments scripts tests
+iki plugin validate .
+```
+
+Validation lists what it loaded from each directory, so check those counts
+against what you wrote. Iki reads each kind of manifest only from its own
+directory. A manifest anywhere else, such as under a misspelt `tpyes/`, is a
+`misplaced-manifest` error, not a file left out without a word. Then generate
+the migration and deploy it as below. To add an action, a workflow or a
+component later, add its directory, then validate and test with the same
+commands.
+
 ## Copy and test the plugin
 
 From the Iki source checkout, copy the whole directory into a new repository.
@@ -32,6 +52,20 @@ shows. Keep the helper unchanged. `iki plugin vendor .` writes the version your
 Iki CLI has, and `iki plugin validate .` refuses a copy that was edited. Compare
 types with `iki.is_a(entity, "iki/protein.Protein")`, which a lab's own subtypes
 pass, never with `entity["type"] ==`.
+
+The sample action declares `reads: [storage]` because its command needs
+the current location. Iki supplies the record ID separately, so the command
+can still identify the sample it updates. When you change the command,
+review the fields in `reads` with its test.
+
+Use a field list when an input carries files or references. Include a file
+field in `reads` if the command needs that file. Use `include` if the
+command needs the record a reference points to. Iki supplies the fields used
+by runtime roles and the references named in `include` alongside the
+explicitly listed fields. An input without `reads` receives its whole
+record, including file values. The
+[storage labels actions](https://github.com/yogesh-dhande/iki/tree/main/examples/plugins/storage_labels/actions)
+read only `storage` from samples that can also reference other records.
 
 To read a compressed file, FASTQ, AIRR rearrangements or HELM, use Iki's plugin
 runtime (`from iki_runtime import fastq, text`) rather than a reader of your own. An
@@ -133,7 +167,33 @@ Omit `params` to use the default location. For a lab that prints storage labels,
 the worked lesson includes the extension, setting, workflow and trigger to copy
 and adapt. [Storage labels](https://github.com/yogesh-dhande/iki/tree/main/examples/plugins/storage_labels)
 
+## Use another plugin
+
+If a workflow uses an action from another plugin, list the releases you
+support in `plugin.yaml`. The same range covers the provider's lab roles,
+review procedures and components.
+
+```yaml
+dependencies:
+  acme/tools: { version: ">=1.2,<2" }
+```
+
+Check out the commit pinned by your deployment and run
+`iki plugin validate . --with ../tools`. Pass that directory to your tests
+and CI too. This example accepts stable 1.x releases from 1.2.0 onward.
+A range must not span a breaking change. If 2.0 breaks the contract, keep
+the upper bound `<2` until you have tested the new contract, then require
+`>=2`. Omit `version` to accept any release. Keep separate `types` constraints and
+exact `groups` pins for the types and field groups you use.
+[Dependency versions](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#plugin-dependency-versions)
+
 ## Change an installed plugin
+
+Run `iki plugin test . --upgrade-from REF` with the deployed commit as
+`REF`. If you break a public contract, such as adding a required action
+input, keep the old action alongside a new one or raise the plugin's
+major version (minor for 0.x). Publish a changed review procedure under
+a new procedure version.
 
 Keep the committed migrations. Increase a type's `schema_version` when its
 fields change, generate the next migration with `iki plugin makemigrations .`,

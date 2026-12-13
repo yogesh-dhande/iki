@@ -24,15 +24,6 @@ ignore = [
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, not a vulnerability: cel's only time backend, for rules' dates and times (ADR 0127), run in iki-wasm, a WebAssembly module with no imports. Remove when cel moves to jiff or time." },
   { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, not a vulnerability: cel's only time backend, for rules' dates and times (ADR 0127), run in iki-wasm, a WebAssembly module with no imports. Remove when cel moves to jiff or time." },
   { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build, chrono-tz's build-time zone filter: unmaintained, not a vulnerability: cel's only time backend, for rules' dates and times (ADR 0127), run in iki-wasm, a WebAssembly module with no imports. Remove when cel moves to jiff or time." },
-  # Every pin-project-lite release before 0.2.19 was yanked on 2026-12-02: its pin_project! macro
-  # accepted some unsound declarations. Iki writes no pin_project! itself; it comes through tokio and
-  # futures. 0.2.19 is too new for the three-day rule, so take it on or after 2026-12-05 and remove this.
-  # serde 1.0.229 (with serde_core and serde_derive) was yanked on 2026-12-08 when 1.0.230 came out, which
-  # synchronizes serde's rust-version with serde_derive's; no advisory. 1.0.230 is too new for the three-day rule.
-  { crate = "serde@1.0.229", reason = "Yanked when 1.0.230 synced serde's rust-version with serde_derive's; no advisory. Update to 1.0.230 on or after 2026-12-11 15:00 PST (three-day rule) and remove these three." },
-  { crate = "serde_core@1.0.229", reason = "Yanked with serde 1.0.229; see serde@1.0.229." },
-  { crate = "serde_derive@1.0.229", reason = "Yanked with serde 1.0.229; see serde@1.0.229." },
-  { crate = "pin-project-lite@0.2.17", reason = "Yanked with every release before 0.2.19 for macro checks Iki's dependencies' declarations don't rely on. Update to 0.2.19 on or after 2026-12-05 (three-day rule) and remove this." },
 ]
 
 [licenses]

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by [0298](0298-a-plugin-can-run-its-dependencies-actions.md): a step may run a declared dependency's action, by its qualified name
+- Amended: 2026-12-11 — an approval covers the code it was asked for, for a step and a run alike (see Amendment)
 - Date: 2026-11-13
 
 ## Context
@@ -156,3 +157,51 @@ workflow on; the task runners also look every minute for any left behind.
 - A step runs its own plugin's actions: a plugin's build sees only its own,
   and other plugins' types. Steps from other plugins, and workflows defined
   by a project rather than a plugin (`core.WorkflowDefinition`), come later.
+
+## Amendment of 2026-12-11 — an approval covers the code it was asked for
+
+A workflow run kept its graph as it started, but each step looked its action up
+by name when its turn came. A step approved after an upgrade ran code nobody
+approved, and one that waited only for earlier steps ran code the workflow
+didn't start with. A run an agent asked for, held for its person's approval
+(ADR 0050), already ran only the commit it was launched at (ADR 0047). The two
+approval paths followed different rules. In a GxP lab, what an approval covers
+must be exact.
+
+**One rule for both.** A run that waits keeps the commit of its action's
+plugin from when it was asked for. When it would start, Iki compares that
+commit with the installed one through one check (`services.changed_since`).
+If they differ, it doesn't run. It fails with `action_changed`, naming the
+action and both commits.
+
+- **A workflow step.** Starting a workflow records each step's action, tier
+  and plugin commit in its spec. A step whose plugin has moved on fails when
+  its turn comes, whether it waited for approval or for earlier steps. The
+  workflow then fails as for any failed step. The approval stays on the
+  record.
+- **A run awaiting its person's approval.** Approving checks first. Runs whose
+  plugin has moved on end failed with `action_changed` instead of queuing for a
+  worker that no longer has their commit. The approval stays on the record.
+
+**The fresh decision is the existing one.** Re-running a workflow re-checks
+who may run each step, and asks unfinished steps' approvals again. Its
+unfinished steps are pinned to the code installed then. Carried-over steps
+keep what they ran. A run is launched again. No new held state is added. A
+re-run runs the workflow as it was, so it keeps the original's plugin version
+and commit, rather than taking the ones installed when it was re-run.
+
+**Deployers see it coming.** Plugin preflight (ADR 0181), and the deployment
+preflight built on it (ADR 0350), list the work pinned to a commit the
+candidate changes. That's workflow steps still to start or awaiting approval,
+and runs awaiting approval, by action, with examples. It's a warning, never a
+block, since re-running is the decision. A manifest checked before its build
+has no commit, so its check lists all such work for the plugin.
+
+A plugin from a local directory has no commit. Its work is compared as local
+code, as ADR 0047 leases it.
+
+The pin is an optional `sha` in each step's entry of the workflow's stored
+spec, so the stored layout stays format 1 (ADR 0383). A workflow saved before
+its steps carried one has nothing to hold them to. Its steps run the code
+installed when their turn comes, as they did then, and preflight doesn't list
+them.

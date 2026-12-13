@@ -156,7 +156,8 @@ export function Exports({ project }: { project: Project }) {
     unwrap(
       await iki.POST("/api/v1/projects/{project_id}/bundles", {
         params: { path: { project_id: project.id } },
-        body,
+        // A collection, never the whole project: that's a move's (ADR 0378).
+        body: { ...body, whole_project: false },
       }),
     ),
   );

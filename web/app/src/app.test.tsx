@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "@ikisci/sdk";
 
 import { queryClient } from "./api";
-import { entity } from "./entity-fixtures";
+import { entity, PROTEIN } from "./entity-fixtures";
 import { useEventStream } from "./event-stream";
 import { createAppRouter } from "./router";
 import {
@@ -95,6 +95,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     upload: "00000000-0000-7000-8000-0000000000u1",
     source: {
       deployment: "staging",
+      deployment_id: "6f1c2b9e-4d0a-4e8b-9a77-2c5d1e3f4a10",
+      label: "Acme Biologics (iki.staging.example.com)",
       url: "https://iki.staging.example.com",
       iki: "0.2.0",
       exported_at: "2026-11-15T09:00:00Z",
@@ -115,6 +117,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
         revisions: 2,
         people: 2,
         placeholders: 1,
+        mapped: 0,
+        suggested: 0,
         files: 0,
         runs: 1,
         runs_here: 0,
@@ -122,7 +126,7 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
       },
       types: [{ type: "iki/protein.Protein", plugin: "iki/protein", schema_version: 2, here: 2 }],
       files: { files: 0, here: 0, carried: 0, registered: 0 },
-      outside: { count: 0, here: 0, first: [] },
+      outside: { count: 0, here: 0, arriving: 0, first: [] },
       signing_keys: [],
       problems: ["1 entity is in conflict: see each one’s reason."],
       applicable: false,
@@ -132,6 +136,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
     applied_by: null,
     reason: "",
     applied_at: null,
+    people_mapping: null,
+    move: null,
     ...overrides,
   };
 }
@@ -908,6 +914,96 @@ describe("members", () => {
 });
 
 describe("settings", () => {
+  const POLICY = `/api/v1/projects/${PROJECT.id}/notification-policy`;
+  const RULE = {
+    kind: "iki/protein.Protein.acme/qa.needs_review",
+    label: "Needs review",
+    description: null,
+    declared_by: "iki/protein.Protein",
+    extension_plugin: "acme/qa",
+    when: "When its Status changes to In review",
+    only_some: false,
+    tells: ["Everyone with the Reviewer role in its project", "Its creator"],
+    required: true,
+    enabled: false,
+  } satisfies Schemas["ProjectNotificationRuleOut"];
+
+  it("turns on a notification a plugin adds to another plugin's type", async () => {
+    signedIn();
+    onProjectPage();
+    answer("GET /api/v1/entity-types", page([PROTEIN]));
+    answer(`GET ${POLICY}`, ({ query }: Sent) =>
+      query.get("cursor") === "next"
+        ? page([RULE])
+        : {
+            items: [{ ...RULE, kind: "iki/protein.Protein.acme/qa.closed", label: "Closed" }],
+            next_cursor: "next",
+          },
+    );
+    answer(`PATCH ${POLICY}`, { kind: RULE.kind, enabled: true });
+
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const setting = await screen.findByRole("region", { name: "Notifications from plugins" });
+    const needsReview = await within(setting).findByRole("checkbox", { name: "Needs review" });
+    expect(within(setting).getByRole("checkbox", { name: "Closed" })).toBeVisible();
+    expect(needsReview).not.toBeChecked();
+    expect(needsReview).toHaveAccessibleDescription(
+      "When its Status changes to In review. Tells everyone with the Reviewer role in its " +
+        "project and its creator. The acme/qa plugin adds it to proteins. Its plugin requires " +
+        "it, so once it’s on, it’s always shown in Iki.",
+    );
+    await user.click(needsReview);
+    expect(await screen.findByText("Turned on “Needs review” in Kinase Atlas.")).toBeVisible();
+    expect(needsReview).toBeChecked();
+    expect(needsReview).toHaveFocus();
+    expect(calls("PATCH")).toEqual([
+      expect.objectContaining({ body: { kind: RULE.kind, enabled: true } }),
+    ]);
+  });
+
+  it("shows why a notification didn't turn on, and leaves it off", async () => {
+    signedIn();
+    onProjectPage();
+    answer(`GET ${POLICY}`, page([RULE]));
+    answer(
+      `PATCH ${POLICY}`,
+      problem(409, "refused", "Restore the project to change which notifications it sends."),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const needsReview = await screen.findByRole("checkbox", { name: "Needs review" });
+    await user.click(needsReview);
+    const refusal = "Restore the project to change which notifications it sends.";
+    expect(
+      (await screen.findAllByRole("alert")).find((alert) => alert.textContent === refusal),
+    ).toBeVisible();
+    expect(needsReview).toHaveAccessibleDescription(new RegExp(`^${refusal}`));
+    expect(needsReview).not.toBeChecked();
+  });
+
+  it("shows an archived project's plugin notifications without changing them", async () => {
+    signedIn();
+    onProjectPage({ archived: true });
+    answer(
+      `GET ${POLICY}`,
+      page([RULE, { ...RULE, kind: `${RULE.kind}_2`, label: "Closed", enabled: true }]),
+    );
+    await renderApp("/projects/kinase-atlas/settings/");
+    const setting = await screen.findByRole("region", { name: "Notifications from plugins" });
+    expect(within(setting).queryByRole("checkbox")).toBeNull();
+    const rows = within(setting).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent(/Needs review.*Off/);
+    expect(rows[1]).toHaveTextContent(/Closed.*On/);
+    expect(setting).toHaveTextContent("Restore the project to change them.");
+  });
+
+  it("shows no plugin notifications card when no plugin adds one", async () => {
+    signedIn();
+    onProjectPage();
+    await renderApp("/projects/kinase-atlas/settings/");
+    expect(await screen.findByRole("heading", { name: "Sharing" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Notifications from plugins" })).toBeNull();
+  });
+
   it("asks before archiving, then shows the project archived", async () => {
     signedIn();
     onProjectPage();
@@ -1004,6 +1100,7 @@ describe("settings", () => {
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
       collection: collection.id,
       reason: "For production",
+      whole_project: false,
     });
     const download = await within(exporting).findByRole("link", { name: /^Download/ });
     expect(download).toHaveAccessibleName(
@@ -1070,6 +1167,7 @@ describe("settings", () => {
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
       collection: "00000000-0000-7000-8000-000000000001",
       reason: "For production",
+      whole_project: false,
     });
   });
 
@@ -1228,16 +1326,28 @@ describe("an import", () => {
           kind: "person" as const,
           name: "Ada Lovelace",
           email: "ada@example.com",
+          email_verified: true,
+          email_typed: false,
           user: { id: ME.id, name: ME.name },
           placeholder: false,
+          matched_by: "external_id" as const,
+          why: "login.example.com gave them the same ID there as Ada Lovelace here.",
+          suggested: null,
+          claimable_by: "",
         },
         {
           id: "00000000-0000-7000-8000-0000000000b2",
           kind: "person" as const,
-          name: "Grace Hopper",
-          email: "grace@example.com",
+          name: "Priya Sharma",
+          email: "priya.sharma@gmail.example.com",
+          email_verified: false,
+          email_typed: true,
           user: null,
           placeholder: true,
+          matched_by: null,
+          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to give their records to their account here.",
+          suggested: null,
+          claimable_by: "",
         },
       ]),
     );
@@ -1407,6 +1517,63 @@ describe("an import", () => {
     );
   });
 
+  it("says how each person was matched, and plans again with an uploaded email mapping", async () => {
+    const made = onImport();
+    answer(
+      `PUT /api/v1/imports/${made.id}/people-mapping`,
+      respond(202, { ...made, state: "planning" }),
+    );
+    const { user } = await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    expect(await within(section).findByText("Priya Sharma")).toBeVisible();
+    expect(within(section).getByText("Typed on a personal install, not verified")).toBeVisible();
+    expect(within(section).getByText("Their ID at their identity provider")).toBeVisible();
+    expect(
+      within(section).getByText(/was typed on a personal install and never verified/),
+    ).toBeVisible();
+    const csv = "source,target\npriya.sharma@gmail.example.com,p.sharma@institute.example.org\n";
+    await user.upload(
+      within(section).getByLabelText("Upload a mapping"),
+      new File([csv], "people.csv", { type: "text/csv" }),
+    );
+    expect(await screen.findByText("Planning the import again with people.csv.")).toBeVisible();
+    expect(calls("PUT", `/api/v1/imports/${made.id}/people-mapping`).at(-1)?.body).toEqual({
+      csv,
+      name: "people.csv",
+    });
+  });
+
+  it("shows a move's mapping, changed on the move, not on one of its projects", async () => {
+    const move = "0193a1c2-7e00-7000-8000-00000000e0e0";
+    onImport(
+      planned({
+        move,
+        people_mapping: {
+          name: "people.csv",
+          by: ME.id,
+          at: "2026-11-15T10:00:00Z",
+          entries: [
+            {
+              line: 2,
+              source: "priya.sharma@gmail.example.com",
+              target: "p.sharma@institute.example.org",
+            },
+          ],
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    expect(await within(section).findByText(/people\.csv: 1 line, given/)).toBeVisible();
+    expect(within(section).queryByLabelText("Replace the mapping")).toBeNull();
+    expect(within(section).getByRole("link", { name: "move" })).toHaveAttribute(
+      "href",
+      `/admin/moves/${move}/`,
+    );
+  });
+
   it("asks before discarding it", async () => {
     const made = onImport();
     answer(`DELETE /api/v1/imports/${made.id}`, respond(204));
@@ -1503,6 +1670,139 @@ describe("an import", () => {
     await renderApp(PATH);
     await screen.findByText("1 entity is in conflict: see each one’s reason.");
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  });
+
+  it("lists what waits for another project, which doesn't stop the import", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          waiting: {
+            count: 2,
+            completed: 0,
+            first: [
+              {
+                member: "requests",
+                label: "ARQ-000004, sent to Bioanalytical Core",
+                project: { id: "c", slug: "bioanalytical-core", name: "Bioanalytical Core" },
+                records: [],
+                state: "waiting",
+                why: "",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    const waiting = await screen.findByRole("heading", { name: "Waiting for other projects" });
+    const section = card("Waiting for other projects");
+    expect(waiting).toBeVisible();
+    expect(
+      within(section).getByText(/ARQ-000004, sent to Bioanalytical Core: waits for/),
+    ).toBeVisible();
+    expect(within(section).getByText("bioanalytical-core")).toBeVisible();
+    expect(within(section).getByText("And 1 more.")).toBeVisible();
+    expect(screen.getByText(/it can be imported as planned/)).toBeVisible();
+  });
+
+  it("says which rows it left waiting were added since, and why one still waits", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        state: "applied",
+        applied_by: { id: ME.id, name: ME.name },
+        reason: "Moving the PK study",
+        applied_at: "2026-12-11T09:30:00Z",
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          waiting: {
+            count: 2,
+            completed: 1,
+            first: [
+              {
+                member: "storage",
+                label: "Where PK7-D7-M01-PL is kept, and how it moved",
+                project: null,
+                records: ["BOX-000012"],
+                state: "waiting",
+                why: "PK7-D7-M01-PL has moved here since, and Iki won’t merge two storage ledgers.",
+              },
+              {
+                member: "storage",
+                label: "Where PK7-D7-M02-PL is kept, and how it moved",
+                project: null,
+                records: ["BOX-000012"],
+                state: "completed",
+                why: "",
+                ended_at: "2026-12-11T10:15:00Z",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "Waiting for other projects" });
+    const section = card("Waiting for other projects");
+    expect(within(section).getByText(/1 was added since/)).toBeVisible();
+    expect(
+      within(section).getByText(
+        /Where PK7-D7-M01-PL is kept, and how it moved: waits for BOX-000012/,
+      ),
+    ).toBeVisible();
+    expect(within(section).getByText(/has moved here since/)).toBeVisible();
+    expect(
+      within(section).getByText(/Where PK7-D7-M02-PL is kept, and how it moved: added/),
+    ).toBeVisible();
+  });
+
+  it("lists what earlier imports left waiting that it completes, and what would wait on", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("no plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          problems: [],
+          applicable: true,
+          completes: {
+            count: 1,
+            conflicts: 1,
+            first: [
+              {
+                member: "triggers",
+                label: "acme/protein.rank_received_requests's firing of 2026-11-03",
+                import_id: "01a264c6-060b-7556-820d-62b417056330",
+                completes: true,
+                why: "",
+              },
+              {
+                member: "storage",
+                label: "Where PK7-D7-M01-PL is kept, and how it moved",
+                import_id: "01a264c6-060b-7556-820d-62b417056330",
+                completes: false,
+                why: "PK7-D7-M01-PL has moved here since, and Iki won’t merge two storage ledgers.",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "What earlier imports left waiting" });
+    const section = card("What earlier imports left waiting");
+    expect(within(section).getByText(/Importing it adds 1 row/)).toBeVisible();
+    expect(within(section).getByText(/1 row would still wait/)).toBeVisible();
+    expect(within(section).getByText(/has moved here since/)).toBeVisible();
+    expect(screen.getByText(/it can be imported as planned/)).toBeVisible();
   });
 
   it("says who applied it and why", async () => {

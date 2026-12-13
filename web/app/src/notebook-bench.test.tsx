@@ -249,6 +249,36 @@ describe("bench work from an entry's step", () => {
     );
   });
 
+  it("shows a run and batch imported work launched where it was done, without a page here", async () => {
+    onEntry([
+      work("run", {
+        step: ASSAY,
+        run: {
+          id: "00000000-0000-7000-8000-00000000d002",
+          hrid: "RUN-000412",
+          action: "acme/protein.compute_properties",
+          status: "running",
+          at: "Lab A",
+        },
+      }),
+      work("batch", {
+        step: ASSAY,
+        batch: {
+          id: "00000000-0000-7000-8000-00000000d003",
+          hrid: "BAT-000031",
+          action: "acme/protein.compute_properties",
+          size: 8,
+          at: "Lab A",
+        },
+      }),
+    ]);
+    await renderApp("/entities/NBK-000001/");
+    const assay = await screen.findByRole("list", { name: "Done for this step" });
+    expect(assay).toHaveTextContent("Started RUN-000412 at Lab A: Running");
+    expect(assay).toHaveTextContent("Started BAT-000031 at Lab A, 8 runs");
+    expect(within(assay).queryByRole("link")).toBeNull();
+  });
+
   it("draws stock for a step, sending the same key again after a timeout", async () => {
     onEntry();
     answer("GET /api/v1/entities", page([LYSATE]));

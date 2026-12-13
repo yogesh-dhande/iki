@@ -93,6 +93,7 @@ __all__ = [
     "procedure_from_dict",
     "procedure_to_dict",
     "reads_through",
+    "satisfies_schema_version",
     "stored_in_list_table",
     "unique_rules",
     "with_entered_units",
@@ -106,6 +107,7 @@ FIELD_TYPES = (
     "float",
     "bool",
     "enum",
+    "state",
     "date",
     "datetime",
     "quantity",
@@ -2163,6 +2165,8 @@ class Extension:
     #: Guards it adds to the extended type's states (ADR 0320): by state field, then state,
     #: then name. Each is checked as the type's own guards are, after them.
     guards: dict[str, dict[str, dict[str, Guard]]] = field(default_factory=dict)
+    #: Notifications this plugin adds, keyed by their local names (ADR 0387).
+    notifications: dict[str, TypeNotification] = field(default_factory=dict)
 
     @property
     def table(self) -> str:
@@ -2923,6 +2927,8 @@ class Plugin:
     groups: dict[str, FieldGroup] = field(default_factory=dict)
     #: plugin name → {group name → the schema version this plugin's tables have} (ADR 0313).
     group_pins: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: Provider release constraints, independent of type and field group versions.
+    dependency_versions: dict[str, str] = field(default_factory=dict)
 
 
 class _CoreTypes(Mapping[str, EntityType]):
@@ -2948,6 +2954,25 @@ CORE_ENTITY = "iki/core.Entity"
 
 #: Types every plugin can use without declaring a dependency: the core plugin's.
 BUILTIN_TYPES: Mapping[str, EntityType] = _CoreTypes()
+
+
+def satisfies_schema_version(version: int, constraint: str) -> bool:
+    """Whether a type schema version meets a constraint the manifest schema checked."""
+    for part in constraint.split(","):
+        match = re.fullmatch(r"\s*(==|!=|>=|<=|>|<)\s*([0-9]+)\s*", part)
+        assert match is not None  # the schema checked the form  # noqa: S101 - an invariant, not a check
+        op, number = match.group(1), int(match.group(2))
+        ok = {
+            "==": version == number,
+            "!=": version != number,
+            ">=": version >= number,
+            "<=": version <= number,
+            ">": version > number,
+            "<": version < number,
+        }[op]
+        if not ok:
+            return False
+    return True
 
 
 def qualify(ref: str, plugin: str) -> str:
@@ -3115,6 +3140,11 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, Service) and getattr(value, f.name) is None)
             and not (f.name == "annotations" and not getattr(value, f.name))
             and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
+            and not (
+                isinstance(value, Extension)
+                and f.name == "notifications"
+                and not value.notifications
+            )
             and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
             and not (isinstance(value, Action) and f.name == "holds" and not value.holds)
             and not (isinstance(value, Action) and f.name == "checks" and not value.checks)
@@ -3164,7 +3194,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             )
             and not (
                 isinstance(value, Plugin)
-                and f.name in {"groups", "group_pins"}
+                and f.name in {"groups", "group_pins", "dependency_versions"}
                 and not getattr(value, f.name)
             )
             and not (isinstance(value, Field) and f.name == "added" and not value.added)
@@ -3287,6 +3317,9 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         "guards": {
                             f: {st: _guards(g) for st, g in states.items()}
                             for f, states in (e.get("guards") or {}).items()
+                        },
+                        "notifications": {
+                            n: _notification(x) for n, x in (e.get("notifications") or {}).items()
                         },
                     }
                 )

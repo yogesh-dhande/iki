@@ -1,5 +1,7 @@
 import { afterEach, assert, expect, it, vi } from "vitest";
 import "./sequence-viewer.js";
+import * as sequence from "./sequence.js";
+import * as translation from "./translation.js";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -199,4 +201,65 @@ it("asks its host to add, edit and remove recorded features, and keeps its place
     expect(view.querySelector('[aria-label^="Shown feature"]')).toBeNull();
   });
   expect(view.textContent).toContain("It has no features yet.");
+});
+
+it("reuses selected DNA properties and CDS translations across renders of a revision", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const tm = vi.spyOn(sequence, "meltingTemperature");
+  const cds = vi.spyOn(translation, "translateFeature");
+  const view = document.createElement("iki-sequence-viewer");
+  const data = {
+    title: "Assay control",
+    alphabet: "dna" as const,
+    sequence: "ATG" + "GCC".repeat(300) + "TAA",
+    features: [{ type: "CDS", start: 1, end: 906, strand: "forward" as const }],
+  };
+  view.data = data;
+  document.body.append(view);
+
+  const right = new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true });
+  async function selectBases() {
+    await vi.waitFor(() => {
+      expect(view.querySelector('[role="application"]')).not.toBeNull();
+    });
+    const bases = view.querySelector('[role="application"]');
+    assert(bases);
+    bases.dispatchEvent(right);
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Bases 1–1");
+    });
+    bases.dispatchEvent(right);
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Bases 1–2");
+    });
+  }
+
+  function count(spy: typeof tm | typeof cds, name: string, budget: number) {
+    expect(
+      spy.mock.calls.length,
+      `${name} budget ${String(budget)} compute calls; measured ${String(spy.mock.calls.length)}`,
+    ).toBe(budget);
+  }
+
+  await selectBases();
+  count(tm, "DNA melting temperature", 1);
+  count(cds, "CDS translation", 1);
+
+  // Switch editor controls while leaving the same live record and selection mounted.
+  for (const editable of [true, false, true]) {
+    view.data = { ...data, editable };
+    await vi.waitFor(() => {
+      expect(Boolean(view.querySelector("[data-add-feature]"))).toBe(editable);
+    });
+  }
+  count(tm, "DNA melting temperature", 1);
+  count(cds, "CDS translation", 1);
+
+  view.data = { ...data, sequence: "CT" + data.sequence.slice(2) };
+  await vi.waitFor(() => {
+    expect(view.textContent).not.toContain("Bases 1–2");
+  });
+  await selectBases();
+  count(tm, "DNA melting temperature", 2);
+  count(cds, "CDS translation", 2);
 });

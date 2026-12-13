@@ -60,6 +60,8 @@ def in_dependency_order(plugins: Sequence[Plugin]) -> list[Plugin]:
         if plugin.name in path:
             raise ValueError(f"plugins depend on each other: {' → '.join([*path, plugin.name])}")
         for name in sorted(plugin.dependencies):
+            if name == naming.CORE:
+                continue  # The server supplies core outside the deployment lock.
             if name not in by_name:
                 raise ValueError(f"{plugin.name} needs the {name} plugin")
             visit(by_name[name], (*path, plugin.name))
@@ -314,6 +316,7 @@ def build(
         resolved = plugin if given is None else with_hosts(plugin, given)
         manifest = {
             "apiVersion": API_VERSION,
+            "format_version": 1,
             "plugin": plugin_to_dict(resolved),
             # Include each subtype's inherited field text here; its columns still belong to the
             # declaring type. The server and preflight read these effective declarations.

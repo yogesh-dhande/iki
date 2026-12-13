@@ -39,7 +39,7 @@ from iki_spec.model import (
 from iki_spec.problems import Severity
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.problems import Path
     from iki_spec.yamlsource import Document
 
@@ -580,7 +580,7 @@ def evaluate(
 
 
 def check(
-    semantics: _validate._Semantics,
+    semantics: CheckerContext,
 ) -> tuple[dict[str, EntityType], tuple[Extension, ...]]:
     """Checks the plugin's rules and guards against its types' fields. Returns its types
     and extensions with what each rule and guard reads filled in."""
@@ -588,7 +588,7 @@ def check(
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin

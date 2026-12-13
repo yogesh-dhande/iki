@@ -121,6 +121,7 @@ def test_new_extension_counts_all_backfills_and_only_cel_is_sampled(
     assert clear.candidate_revision != report.candidate_revision
 
 
+@pytest.mark.django_db  # it lists the work waiting on the plugin's commit, of which there's none
 def test_same_schema_does_not_read_any_records(monkeypatch: pytest.MonkeyPatch) -> None:
     from iki_server.plugins import preflight
 

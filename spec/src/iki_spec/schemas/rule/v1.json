@@ -80,7 +80,28 @@
                 "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
               }
             }
-          }
+          },
+          "x-iki-preferred-key": "review_required"
+        },
+        "review_required": {
+          "description": "A save that breaks this check can stand with a reason. A different person with one of the listed lab roles reviews it before it can enter a locking state.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reviewed_by"],
+          "properties": {
+            "reviewed_by": {
+              "description": "The lab roles that can review a held record, such as `qa`.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
+              }
+            }
+          },
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "hold"
         },
         "unique": {
           "description": "One field or a combination of fields whose values two records in a project cannot share (or two entries in a registry, `within: registry`). A record with any of them empty doesn't count. The database refuses a second, whatever writes it. A single field that's a key, such as another system's ID, is marked `unique: true` on the field instead.",
@@ -155,7 +176,14 @@
           }
         }
       },
-      "description": "One rule: exactly one of `check`, `unique` and `no_overlap`."
+      "description": "One rule: exactly one of `check`, `unique` and `no_overlap`.",
+      "allOf": [
+        {
+          "not": {
+            "required": ["hold", "review_required"]
+          }
+        }
+      ]
     },
     "guards": {
       "description": "Named conditions on an operation. Each must pass or the operation is refused with its message.",
@@ -236,7 +264,7 @@
         "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
       },
       "additionalProperties": {
-        "description": "One set: the records of `type`, its subtypes' included, whose reference `field` names the record, and that `where` finds.",
+        "description": "One set: the records of `type`, its subtypes' included, whose reference `field` names the record, and that `where_cel` finds.",
         "type": "object",
         "additionalProperties": false,
         "required": ["type", "field"],
@@ -251,7 +279,14 @@
           },
           "where": {
             "description": "CEL over the referring record, as `record` (its own values, its references as IDs), `now` and `today`: only those it's true of are in the set.",
-            "$ref": "#/$defs/expression"
+            "$ref": "#/$defs/expression",
+            "x-iki-preferred-key": "where_cel"
+          },
+          "where_cel": {
+            "description": "CEL over the referring record, as `record` (its own values, its references as IDs), `now` and `today`: only those it's true of are in the set.",
+            "$ref": "#/$defs/expression",
+            "x-iki-since": "0.1",
+            "x-iki-source-alias": "where"
           },
           "revision": {
             "description": "Its int field holding the revision of the record it refers to, where it keeps one: each member's `referred_revision` is it, and `current` says whether the record's values are still as they were at that revision.",
@@ -260,7 +295,14 @@
           "description": {
             "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
           }
-        }
+        },
+        "allOf": [
+          {
+            "not": {
+              "required": ["where", "where_cel"]
+            }
+          }
+        ]
       }
     },
     "expression": {
@@ -270,7 +312,7 @@
       "maxLength": 1000
     },
     "message": {
-      "description": "What a person is told when it isn't kept, shown as text (never HTML). It can include CEL between `{{` and `}}`, such as `Purity is {{ record.purity }}%`.",
+      "description": "What a person is told when it isn't kept, shown as text (never HTML). This is a CEL template. For example, `Purity is {{ record.purity }}%`.",
       "type": "string",
       "minLength": 1,
       "maxLength": 500

@@ -130,6 +130,8 @@ def test_a_parallel_review_is_saved_as_a_version_new_records_follow(world: World
     assert version["based_on"] == CORE and version["reason"] == REASON
     assert version["composed_by"]["id"] == str(world.users["admin"].pk)
     assert version["changes"] == found["changes"]
+    # Saved here: nothing imported it.
+    assert version["imported_from"] is None
     # The plugin's file is unchanged; the copy is the project's.
     assert Procedure.objects.filter(qualified=CORE).exists()
     assert pins.installed(qualified).plugin == f"app/project_{world.project.pk.hex}"

@@ -9,10 +9,9 @@ import datetime
 
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
-from django.contrib.postgres.search import SearchVector
 from django.db import models
 from django.db.models import Q
-from django.db.models.functions import Left, Length
+from django.db.models.functions import Length
 from django.db.models.lookups import GreaterThanOrEqual, LessThanOrEqual
 
 from iki_server.entities import checks
@@ -294,12 +293,6 @@ class Vector(Entity):
             models.CheckConstraint(
                 condition=LessThanOrEqual(Length('description'), 10000),
                 name='acme__dna_vector__description__max_length',
-            ),
-        ]
-        indexes = [
-            GinIndex(
-                SearchVector(Left('description', 100000), config='simple'),
-                name='descriptio_fts_6b594413ad707c3',
             ),
         ]
 

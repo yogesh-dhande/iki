@@ -12,6 +12,7 @@ homepage.workspace = true
 [dependencies]
 flate2.workspace = true
 iki-protocol.workspace = true
+iki-release.workspace = true
 iki-worker-client.workspace = true
 rustix.workspace = true
 rustls.workspace = true
@@ -20,7 +21,6 @@ serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
 signal-hook.workspace = true
-sigstore-verify.workspace = true
 ureq.workspace = true
 
 [lints]

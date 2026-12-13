@@ -159,7 +159,10 @@ it and run it.
 ### Qualification
 
 `laptop-drill.yml` runs `scripts/ci/laptop_drill.py` nightly, on demand and
-on `drill/**` branches, on a Windows runner with WSL 2's NAT networking.
+on `drill/**` branches, on a Windows runner with WSL 2's NAT networking and
+`memory=10GB`. The report records the guest's peak sampled memory use and
+least available memory during installation, backup and restore testing, and
+upgrade. A lower limit needs to pass the same stages with its own measurements.
 GitHub's Apple-silicon runners can't nest a VM, so
 `scripts/ci/laptop-drill-mac.sh` runs the same drill on a real Apple-silicon
 Mac in one command, from the arm64 archives the workflow builds. Linux

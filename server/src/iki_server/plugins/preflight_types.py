@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
@@ -49,6 +49,10 @@ class Report:
     configuration_revision: str
     candidate_revision: str
     types: list[TypeReport]
+    #: Work started at the plugin's deployed commit that hasn't run yet, which a new commit
+    #: fails with `action_changed` (ADR 0079's 2026-12-11 amendment). A warning: it never
+    #: blocks, since re-running or launching again is the fresh decision.
+    waiting: list[Finding] = field(default_factory=list)
 
     @property
     def blocking(self) -> bool:

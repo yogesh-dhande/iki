@@ -142,7 +142,7 @@ def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
         together.append(
             StageSignature(
                 meaning=meaning,
-                by=str(item.get("by") or ""),
+                by=str(item.get("role") or item.get("by") or ""),
                 label=str(item.get("label") or (known.label if known else meaning)),
                 statement=str(item.get("statement") or (known.statement if known else "")),
             )

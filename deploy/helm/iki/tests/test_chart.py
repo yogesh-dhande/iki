@@ -193,6 +193,16 @@ def test_migrations_run_as_a_pre_upgrade_hook_that_never_retries() -> None:
     assert "IKI_DB_ANALYST_ROLE" not in env
 
 
+def test_migrating_has_room_for_every_first_party_plugin() -> None:
+    """migrate_deployment peaked at 560 MiB on a new database with all 30 first-party
+    plugins, past the 512 MiB it once had, and was OOM-killed in dev-ci (values.yaml)."""
+    (job,) = by_kind(manifests(), "Job")
+    pod = job["spec"]["template"]["spec"]
+    for container in (*pod["initContainers"], *pod["containers"]):
+        assert container["resources"]["requests"]["memory"] == "640Mi"
+        assert container["resources"]["limits"]["memory"] == "1Gi"
+
+
 def test_migrator_receives_only_the_reviewed_preflight_revisions() -> None:
     revisions = ["a" * 64, "b" * 64]
     (job,) = by_kind(manifests({"migrate": {"acknowledgePreflight": revisions}}), "Job")
@@ -578,6 +588,25 @@ def test_bundle_keys_reach_the_server_and_not_workers() -> None:
     }
     assert not {"IKI_BUNDLE_SIGNING_KEY", "IKI_BUNDLE_TRUSTED_KEYS"} & names  # neither by default
     assert "not match" in render({"bundles": {"trusted": {"staging": ["rsa:x"]}}}, ok=False)
+
+
+def test_trusted_bundle_keys_may_come_from_a_config_map_the_operator_keeps() -> None:
+    """The single-machine installer's `trust-bundle-key` changes them without a release
+    (ADR 0380): every pod reads the ConfigMap, and starts while there's none yet."""
+    docs = manifests({"bundles": {"trustedConfigMap": {"name": "iki-bundle-trust"}}})
+    for name, pod in pod_specs(docs):
+        for container in pod.get("initContainers", []) + pod["containers"]:
+            env = {e["name"]: e for e in container["env"]}
+            assert env["IKI_BUNDLE_TRUSTED_KEYS"]["valueFrom"]["configMapKeyRef"] == {
+                "name": "iki-bundle-trust",
+                "key": "trusted",
+                "optional": True,
+            }, name
+    both = {
+        "trusted": {"staging": ["ed25519:" + "A" * 43]},
+        "trustedConfigMap": {"name": "iki-bundle-trust"},
+    }
+    assert "not both" in render({"bundles": both}, ok=False)
 
 
 def test_only_web_pods_reach_the_identity_provider_and_only_public_https() -> None:

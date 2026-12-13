@@ -324,15 +324,40 @@ export function anchorKey(at: {
 /** The body of a revision's values: a notebook entry's document, or nothing. A record's
  * values give each block every part a block can have, those it hasn't as null (a record
  * block's caption): left out here, as a draft's blocks leave them. */
-export function bodyOf(values: Record<string, unknown> | undefined): ServerBlock[] {
-  const body = values?.["body"];
-  if (!Array.isArray(body)) return [];
-  return body.map(
-    (block: Record<string, unknown>) =>
-      Object.fromEntries(
-        Object.entries(block).filter(([, value]) => value !== null),
-      ) as unknown as ServerBlock,
-  );
+export function bodyOf(values: Record<string, unknown> | undefined): readonly ServerBlock[] {
+  if (!values) return [];
+  let found = bodies.get(values);
+  if (!found) {
+    const body = values["body"];
+    found = Array.isArray(body)
+      ? body.map(
+          (block: Record<string, unknown>) =>
+            Object.fromEntries(
+              Object.entries(block).filter(([, value]) => value !== null),
+            ) as unknown as ServerBlock,
+        )
+      : [];
+    bodies.set(values, found);
+  }
+  return found;
+}
+
+/** Each revision's body, read once: each of an entry's blocks asks for its own (ADR 0381). */
+const bodies = new WeakMap<object, readonly ServerBlock[]>();
+const blocks = new WeakMap<readonly ServerBlock[], ReadonlyMap<string, ServerBlock>>();
+
+/** The block with `blockId` in a revision's body, as `bodyOf` reads it. */
+export function blockOf(
+  values: Record<string, unknown> | undefined,
+  blockId: string,
+): ServerBlock | undefined {
+  const body = bodyOf(values);
+  let byId = blocks.get(body);
+  if (!byId) {
+    byId = new Map(body.flatMap((b) => (b.block_id ? [[b.block_id, b] as const] : [])));
+    blocks.set(body, byId);
+  }
+  return byId.get(blockId);
 }
 
 /** What a thread is on, in a sentence, as its pinned revision's document has it. */

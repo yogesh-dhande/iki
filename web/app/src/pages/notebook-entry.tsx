@@ -8,7 +8,7 @@
 import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useId, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
@@ -256,6 +256,10 @@ function WritableEntry({
     });
   });
   const pinned = useRun(entity, draft.blocks);
+  const fileContext = useMemo(
+    () => ({ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }),
+    [entity.id, entity.owner_project],
+  );
   const shown = draft.loaded || Boolean(draft.loadProblem);
   useLayoutEffect(() => {
     if (shown) onShown();
@@ -290,11 +294,7 @@ function WritableEntry({
           draft={draft}
           controller={controller}
           projectId={entity.owner_project?.id ?? ""}
-          fileContext={{
-            entry: entity.id,
-            draft: true,
-            project: entity.owner_project ?? undefined,
-          }}
+          fileContext={fileContext}
           title={entity.title}
           actions={actions}
           types={types}
@@ -343,6 +343,8 @@ function ReadOnlyEntry({
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
   const pinned = useRun(entity, body ?? []);
+  // One value while the page's reads refetch: what reads it draws again only when it changes.
+  const context = useMemo(() => ({ entryId: entity.id, types }), [entity.id, types]);
   const shown =
     amendable !== undefined && (!readsDraft || draft.data !== undefined || Boolean(draft.error));
   useLayoutEffect(() => {
@@ -362,7 +364,7 @@ function ReadOnlyEntry({
           ? ""
           : "You can read it. Editors of its project write in it.";
   return (
-    <EntryContext.Provider value={{ entryId: entity.id, types }}>
+    <EntryContext.Provider value={context}>
       {pinned?.run.protocol ? (
         <ProtocolRunPanel entity={entity} run={pinned.run} names={pinned.names} />
       ) : showsMethod(entity) ? (

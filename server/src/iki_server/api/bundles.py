@@ -15,13 +15,14 @@ from iki_server.api.files import PartOut, PartsIn, _invalid, _storage
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
-from iki_server.bundles import applying, exports, imports
+from iki_server.bundles import applying, exports, imports, people, waiting
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
     ImportEntity,
     ImportPerson,
     ImportState,
+    MoveProject,
 )
 from iki_server.entities import access
 from iki_server.files import scan_state
@@ -48,13 +49,22 @@ class ExportIn(Schema):
         max_length=exports.MAX_PICKED,
         description="Or entities owned by the project, by ID or HRID.",
     )
+    whole_project: bool = Field(
+        False,
+        description="Or the whole project (ADR 0378): every record it owns that isn't purged, "
+        "as it is when the bundle is written, with what they refer to. No pick limit applies, "
+        "only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported "
+        "whole.",
+    )
 
 
 class ExportCounts(Schema):
     entities: int
     revisions: int
     files: int
-    outside: int = Field(description="Entities its values or runs refer to that aren't in it.")
+    outside: int = Field(
+        description="Records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     runs: int = Field(0, description="The runs that made or changed its entities.")
 
 
@@ -114,10 +124,10 @@ def _export(request: HttpRequest, export_id: UUID) -> BundleExport:
 
 @router.post("/projects/{project_id}/bundles", response={202: ExportOut}, summary="Export a bundle")
 def start_export(request: HttpRequest, project_id: UUID, payload: ExportIn) -> Status[Any]:
-    """Asks for a bundle of a collection or of entities, with every revision, the files they
-    name and who made them, and what they refer to in the project (ADR 0096). It's written in
-    the background (202): read the export until it's ready, then download it. Needs the
-    project's Admin role, and a token's admin scope."""
+    """Asks for a bundle of a collection, of entities or of the whole project (ADR 0378), with
+    every revision, the files they name and who made them, and what they refer to in the
+    project (ADR 0096). It's written in the background (202): read the export until it's
+    ready, then download it. Needs the project's Admin role, and a token's admin scope."""
     me = caller(request)
     target = project(me, project_id, Action.PROJECT_EXPORT)
     _storage()
@@ -128,6 +138,7 @@ def start_export(request: HttpRequest, project_id: UUID, payload: ExportIn) -> S
             reason=payload.reason,
             collection=payload.collection,
             entities=payload.entities,
+            whole_project=payload.whole_project,
         )
     except Refused as error:
         raise _invalid(error) from None
@@ -180,7 +191,16 @@ class ImportIn(Schema):
 
 
 class ImportSource(Schema):
-    deployment: str = Field(description="The deployment it's from, as its signature says.")
+    deployment: str = Field(
+        description="The environment's name of the deployment it's from, as its signature "
+        "says. Others may share it: deployment_id tells them apart."
+    )
+    deployment_id: UUID | None = Field(
+        None,
+        description="The ID of the deployment it's from, the same across its upgrades and "
+        "restores (ADR 0380). None for a bundle from a release before it.",
+    )
+    label: str = Field("", description="The deployment as people know it.")
     url: str
     iki: str = Field(description="The Iki release that made it.")
     exported_at: datetime
@@ -199,7 +219,15 @@ class ImportCounts(Schema):
     renumbered: int = Field(description="New ones whose HRID is another entity's here.")
     revisions: int = Field(description="The revisions importing adds.")
     people: int
-    placeholders: int = Field(description="People nobody here matches by email.")
+    placeholders: int = Field(
+        description="People nobody here is: a placeholder is made for each (ADR 0382)."
+    )
+    mapped: int = Field(0, description="People the reviewed email mapping says who they are.")
+    suggested: int = Field(
+        0,
+        description="People someone here has the address of, whom no rule matched: the admin "
+        "confirms it's them by naming them in the mapping.",
+    )
     files: int
     runs: int = Field(0, description="The runs that made or changed them, new here.")
     runs_here: int = Field(0, description="Runs here already, from an earlier import.")
@@ -222,21 +250,112 @@ class ImportFiles(Schema):
 
 class OutsideRef(Schema):
     id: UUID
-    hrid: str | None = Field(description="Given when the exporter could read it.")
-    type: str | None
-    why: Literal["another-project", "history", "purged", "run", "unreadable"]
-    here: bool = Field(description="Whether an entity with its ID is here.")
+    kind: Literal["record", "file", "run"] = Field(
+        description="A record its values, runs or ledgers name, or a record, file or run its "
+        "notebooks name (ADR 0378)."
+    )
+    hrid: str | None = Field(
+        description="A record's or run's HRID, given when the exporter could read it."
+    )
+    name: str | None = Field(description="A file's name, given when the exporter could read it.")
+    type: str | None = Field(description="A record's type.")
+    revision: int | None = Field(
+        description="The revision a record was at when the bundle was made, if it says."
+    )
+    why: Literal[
+        "another-project", "history", "ledger", "purged", "run", "unfinished", "unreadable"
+    ] = Field(
+        description="Why it isn't in the bundle. `ledger`: another project's record only a "
+        "ledger's rows name, which wait for it here and are completed once it's imported."
+    )
+    here: bool = Field(description="Whether a record, file or run with its ID is here.")
+    arriving: bool = Field(
+        False,
+        description="For a move's project: whether it's one of the move's other projects' "
+        "records, which arrive with the move (ADR 0380).",
+    )
 
 
 class ImportOutside(Schema):
-    count: int = Field(description="The entities its values refer to that aren't in it.")
+    count: int = Field(
+        description="The records, files and runs it refers to that aren't in it (ADR 0378)."
+    )
     here: int = Field(description="How many of them are here.")
+    arriving: int = Field(0, description="How many of them arrive with the move it's part of.")
     first: list[OutsideRef] = Field(description=f"The first {imports.OUTSIDE_SHOWN}.")
+
+
+class WaitingProject(Schema):
+    id: UUID = Field(description="Its ID where the bundle is from.")
+    slug: str
+    name: str
+
+
+class ImportWaitingRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose rows they are.")
+    label: str = Field(description="What waits, in words.")
+    project: WaitingProject | None = Field(
+        description="The project it waits for, as it is where the bundle is from: its rows "
+        "are added when that project's bundle is imported here."
+    )
+    records: list[str] = Field(
+        description="Or the records it waits for, by HRID, when it's records it names."
+    )
+    state: Literal["waiting", "completed", "abandoned"] = Field(
+        "waiting",
+        description="Once the import is applied: whether it still waits, was completed (written, "
+        "or found here, once what it joins was imported), or a later import's copy of it "
+        "replaced it.",
+    )
+    why: str = Field(
+        "",
+        description="Why it still waits though what it joins is here: what here differs from "
+        "it. Iki doesn't merge, so it waits until that's put right.",
+    )
+    ended_at: datetime | None = Field(None, description="When it was completed or replaced.")
+
+
+class ImportWaiting(Schema):
+    count: int = Field(
+        description="The rows joining its records to another project's (ADR 0378) that wait "
+        "for that project to be imported here. They don't stop the import.",
+    )
+    completed: int = Field(
+        0,
+        description="Of them, once it's applied, how many have since been completed, by the "
+        "import that brought what they join.",
+    )
+    first: list[ImportWaitingRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
+
+
+class ImportCompletesRow(Schema):
+    member: str = Field(description="The optional member (ADR 0378) whose row it is.")
+    label: str = Field(description="What waits, in words.")
+    import_id: UUID = Field(alias="import", description="The earlier import that left it waiting.")
+    completes: bool = Field(
+        description="Whether importing this completes it; if not, it waits on, saying why."
+    )
+    why: str = Field(description="Why it would still wait: what here differs from it.")
+
+
+class ImportCompletes(Schema):
+    count: int = Field(
+        description="The rows earlier imports left waiting for this bundle's project or "
+        "records (ADR 0378) that importing it completes."
+    )
+    conflicts: int = Field(
+        description="Those it would let be written that would still wait, as what's here "
+        "differs from them. They don't stop the import."
+    )
+    first: list[ImportCompletesRow] = Field(description=f"The first {imports.WAITING_SHOWN}.")
 
 
 class ImportSigningKey(Schema):
     key: str = Field(description="The Ed25519 public key, as signatures name it.")
     deployment: str = Field(description="The deployment it signs for, as the bundle says.")
+    deployment_id: UUID | None = Field(
+        None, description="That deployment's ID, when the bundle gives it (ADR 0380)."
+    )
     source: bool = Field(
         description="Whether that's the deployment the bundle is from; otherwise one it vouches "
         "for."
@@ -248,13 +367,46 @@ class ImportPlan(Schema):
     types: list[ImportType]
     files: ImportFiles
     outside: ImportOutside
+    sections: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="What each of the bundle's optional members (ADR 0378) adds, and what "
+        "conflicts, by the member's name.",
+    )
+    waiting: ImportWaiting = Field(
+        default_factory=lambda: ImportWaiting(count=0, completed=0, first=[])
+    )
+    completes: ImportCompletes = Field(
+        default_factory=lambda: ImportCompletes(count=0, conflicts=0, first=[])
+    )
+    not_carried: dict[str, int] = Field(
+        default_factory=dict,
+        description="For a whole project's bundle (ADR 0378): how many rows the source project "
+        "had of each table no bundle carries yet, by the table's model label. They stay there.",
+    )
     signing_keys: list[ImportSigningKey] = Field(
         description="The signing keys it brings that this deployment doesn't trust yet: "
         "importing trusts each for the signatures it brings, and records it in the audit log. "
         "None can sign for this deployment.",
     )
     problems: list[str] = Field(description="What keeps it from being applied.")
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="What to know before applying it, which doesn't keep it from being applied.",
+    )
     applicable: bool = Field(description="Whether it can be applied as planned.")
+
+
+class MappingEntry(Schema):
+    line: int = Field(description="Its line in the CSV, from 1 for the header.")
+    source: str = Field(description="An email address or a person's ID, as the bundle has it.")
+    target: str = Field(description="Their email address here.")
+
+
+class PeopleMappingOut(Schema):
+    name: str = Field(description="The file's name, as uploaded.")
+    by: UUID = Field(description="Who gave it.")
+    at: datetime
+    entries: list[MappingEntry]
 
 
 class ImportOut(Schema):
@@ -292,6 +444,26 @@ class ImportOut(Schema):
     applied_by: PersonRef | None = Field(description="Who confirmed applying it.")
     reason: str = Field(description="Why they applied it.")
     applied_at: datetime | None
+    people_mapping: PeopleMappingOut | None = Field(
+        description="The reviewed email mapping that says who some of its people are here "
+        "(ADR 0382), if it has one."
+    )
+
+    move: UUID | None = Field(
+        description="The move it's one of the projects of (ADR 0380), if it is: its people "
+        "mapping is the move's, changed on the move."
+    )
+
+    @staticmethod
+    def resolve_people_mapping(made: BundleImport) -> dict[str, Any] | None:
+        return made.people_mapping or None
+
+    @staticmethod
+    def resolve_move(made: BundleImport) -> UUID | None:
+        try:
+            return made.move_project.move_id
+        except MoveProject.DoesNotExist:
+            return None
 
     @field_serializer(
         "planned_at",
@@ -319,7 +491,13 @@ class ImportOut(Schema):
 
     @staticmethod
     def resolve_plan(made: BundleImport) -> dict[str, Any] | None:
-        return made.plan or None
+        plan: dict[str, Any] = made.plan
+        if not plan:
+            return None
+        if made.state == ImportState.APPLIED and (now := waiting.of_import(made)) is not None:
+            # What it left waiting, as it is now: some may have been completed since.
+            return {**plan, "waiting": now}
+        return plan
 
 
 class ImportStartedOut(ImportOut):
@@ -346,19 +524,64 @@ class ImportPersonOut(Schema):
     id: UUID = Field(alias="source_id", description="Their ID where the bundle is from.")
     kind: Literal["person", "service"]
     name: str
-    email: str
+    email: str = Field(description="Their address where the bundle is from.")
+    email_verified: bool = Field(
+        description="Whether the identity provider where they're from verified their address."
+    )
+    email_typed: bool = Field(
+        description="Their address was typed on a personal install, and nobody verified it."
+    )
     user: PersonRef | None = Field(
-        description="Who they are here: someone matched by email, or, once it's applied, "
-        "their placeholder."
+        description="Who they are here, or, once it's applied, their placeholder."
     )
     placeholder: bool = Field(
         description="Nobody here is them: a placeholder who can't sign in stands for them, "
-        "until someone with their email does."
+        "until the person it stands for does (ADR 0382)."
+    )
+    matched_by: (
+        Literal["here", "imported", "external_id", "user_name", "email", "address", "mapping"]
+        | None
+    ) = Field(
+        description="The rule that says who they are here, strongest first: the bundle is from "
+        "this deployment; an earlier import from the same deployment; an ID the same identity "
+        "provider gave them; their sign-in name there; an address verified there and here; a "
+        "service account's address; the reviewed mapping. None: a placeholder nobody named."
+    )
+    why: str = Field(description="Why, in words.")
+    suggested: PersonRef | None = Field(
+        description="Someone here with their address, whom no rule matched: name them in the "
+        "mapping if it's them."
+    )
+    claimable_by: str = Field(
+        description="For a placeholder: the address whose verified owner takes it over when "
+        "they first sign in or are provisioned. Empty: only their ID at their provider does."
     )
 
     @staticmethod
     def resolve_placeholder(person: ImportPerson) -> bool:
         return person.user is None or person.user.is_placeholder
+
+    @staticmethod
+    def resolve_matched_by(person: ImportPerson) -> str | None:
+        return person.matched_by or None
+
+    @staticmethod
+    def resolve_email_verified(person: ImportPerson) -> bool:
+        return bool(person.identity.get("email_verified_by"))
+
+    @staticmethod
+    def resolve_email_typed(person: ImportPerson) -> bool:
+        return bool(person.identity.get("email_typed"))
+
+
+class PeopleMappingIn(Schema):
+    csv: str = Field(
+        max_length=people.MAPPING_BYTES,
+        description="The mapping, as CSV: a header naming a source column (an email address or "
+        "a person's ID in the bundle) and a target column (their email address here), then a "
+        "line per person. Other columns are ignored.",
+    )
+    name: str = Field("", max_length=255, description="The file's name, to show with it.")
 
 
 class ApplyIn(Schema):
@@ -381,7 +604,9 @@ class ImportEntityParams(ImportMemberParams):
 def _import(request: HttpRequest, import_id: UUID) -> BundleImport:
     me = caller(request)
     made = (
-        BundleImport.objects.select_related("project__team", "requested_by", "applied_by", "upload")
+        BundleImport.objects.select_related(
+            "project__team", "requested_by", "applied_by", "upload", "move_project"
+        )
         .filter(pk=import_id)
         .first()
     )
@@ -410,9 +635,9 @@ def _member_page[M: Model](
 
 
 def _imported(made: BundleImport) -> BundleImport:
-    return BundleImport.objects.select_related("requested_by", "applied_by", "upload").get(
-        pk=made.pk
-    )
+    return BundleImport.objects.select_related(
+        "requested_by", "applied_by", "upload", "move_project"
+    ).get(pk=made.pk)
 
 
 @router.post(
@@ -474,7 +699,7 @@ def list_imports(
     target = project(me, project_id, Action.PROJECT_IMPORT)
     found = (
         BundleImport.objects.filter(project=target)
-        .select_related("requested_by", "applied_by", "upload")
+        .select_related("requested_by", "applied_by", "upload", "move_project")
         .prefetch_related(
             Prefetch(
                 "upload__scan_decisions",
@@ -515,11 +740,51 @@ def import_entities(
 def import_people(
     request: HttpRequest, import_id: UUID, params: Query[ImportMemberParams]
 ) -> dict[str, Any]:
-    """Matched by email to someone here, or a placeholder who can't sign in."""
+    """Each matched to someone here by what their identity provider vouched for, or by the
+    reviewed email mapping, or else a placeholder who can't sign in (ADR 0382)."""
     made = _import(request, import_id)
     return _member_page(
-        made, ImportPerson.objects.filter(bundle_import=made).select_related("user"), params
+        made,
+        ImportPerson.objects.filter(bundle_import=made).select_related("user", "suggested"),
+        params,
     )
+
+
+@router.put(
+    "/imports/{import_id}/people-mapping",
+    response={202: ImportOut},
+    summary="Say who an import's people are here",
+)
+def set_people_mapping(
+    request: HttpRequest, import_id: UUID, payload: PeopleMappingIn
+) -> Status[BundleImport]:
+    """Gives a planned import a reviewed email mapping (ADR 0382), replacing any it had, and
+    plans it again (202): the new plan has a new ``planned_at``. Each line maps one of the
+    bundle's people to an account here, or names the address that takes over their
+    placeholder; the plan says what each line does, and what keeps it from being applied."""
+    made = _import(request, import_id)
+    try:
+        people.set_mapping(caller(request), made, payload.csv, name=payload.name)
+    except Refused as error:
+        if error.field:
+            raise _invalid(error) from None
+        raise Problem(409, str(error), code="refused") from None
+    return Status(202, _imported(made))
+
+
+@router.delete(
+    "/imports/{import_id}/people-mapping",
+    response={202: ImportOut},
+    summary="Take away an import's email mapping",
+)
+def remove_people_mapping(request: HttpRequest, import_id: UUID) -> Status[BundleImport]:
+    """Plans it again without one (202)."""
+    made = _import(request, import_id)
+    try:
+        people.set_mapping(caller(request), made, None)
+    except Refused as error:
+        raise Problem(409, str(error), code="refused") from None
+    return Status(202, _imported(made))
 
 
 @router.post("/imports/{import_id}/apply", response={202: ImportOut}, summary="Apply an import")

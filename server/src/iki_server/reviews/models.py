@@ -12,6 +12,7 @@ from typing import ClassVar
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from iki_server.core.ids import uuid7
 
@@ -101,7 +102,8 @@ class Choice(models.Model):
     starter = models.CharField(max_length=200, blank=True)
     reason = models.TextField(blank=True)
     chosen_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    chosen_at = models.DateTimeField(auto_now_add=True)
+    #: When it was chosen: now, or where a bundle brought it from (ADR 0378).
+    chosen_at = models.DateTimeField(default=timezone.now)
     superseded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -190,7 +192,17 @@ class Composition(models.Model):
     composed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
-    composed_at = models.DateTimeField(auto_now_add=True)
+    #: When it was composed: now, or where a bundle brought it from (ADR 0378).
+    composed_at = models.DateTimeField(default=timezone.now)
+    #: The import that brought it, composed in another deployment (ADR 0378): its
+    #: ``composed_by`` and ``composed_at`` are as it was composed there.
+    bundle_import = models.ForeignKey(
+        "iki_bundles.BundleImport",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
 
     class Meta:
         db_table = "iki_review_composition"

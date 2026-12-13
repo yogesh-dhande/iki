@@ -109,14 +109,27 @@ class StatusWording(Schema):
 
 class UserOut(Schema):
     id: UUID
-    email: str = Field(description="For service accounts, an address that receives no mail.")
+    email: str = Field(
+        description="For service accounts, an address that receives no mail. For a "
+        "placeholder, their address where their records were imported from (ADR 0382)."
+    )
     name: str
     kind: KindName
     active: bool = Field(alias="is_active")
     imported_from: str = Field(
-        description="A placeholder's: the deployment their records were imported from. They "
-        "can't sign in until someone with their email address does (ADR 0096)."
+        description="A placeholder's: the deployment their records were imported from. It "
+        "becomes the account of whoever signs in with the ID their identity provider gave "
+        "them there, or with the verified address it stands for (ADR 0096, ADR 0382)."
     )
+
+    @staticmethod
+    def resolve_email(user: User | dict[str, Any]) -> str:
+        # A placeholder's own address may be a made-up one nobody reads (ADR 0382).
+        if isinstance(user, dict):
+            return str(user["email"])
+        if user.is_placeholder:
+            return str(user.imported_identity.get("email") or user.email)
+        return user.email
 
 
 class AgentReportedOut(Schema):
@@ -211,7 +224,7 @@ class EventSelectorOut(Schema):
     """Which events a trigger or a type's notification fires on, as its manifest says them
     (ADR 0312)."""
 
-    on: list[Event] = Field(
+    event: list[Event] = Field(
         description="Its events: a record made (`created`), registered as a new registry "
         "entry (`registered`), edited or set to another state (`changed`); a request "
         "arriving at a service (`received`) or a result of it released back (`released`); "

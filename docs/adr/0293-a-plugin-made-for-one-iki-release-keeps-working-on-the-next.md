@@ -1,6 +1,6 @@
 # 0293. A plugin made for one Iki release keeps working on the next
 
-- Status: Accepted
+- Status: Accepted (amended by [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) for v1 support windows and provisional evolution)
 - Date: 2026-11-27
 - Amends: [0016](0016-versioned-specs-compatibility-and-lts.md) (adds a
   provisional tier, and says what of its upgrade path is built),
@@ -24,11 +24,10 @@ break a lab's plugin, or mislead its author, on an ordinary Iki release:
   `iki:` optional, by the precedent of npm's `engines`; that precedent is
   for packages whose host rarely changes their contract, and Iki's does at
   every minor release.
-- **A deprecation.** ADR 0016 promises one minor release of warning before
-  a key goes, and codemods in `iki plugin upgrade`. Neither exists: no
-  schema property is marked deprecated, the validator has no warning for
-  one, and there is no `upgrade` command. The REST API sends no
-  `Deprecation` or `Sunset` header either.
+- **A deprecation.** At the time of this decision, ADR 0016 promised
+  a warning before a key went and codemods in `iki plugin upgrade`.
+  The schema markings, CLI warnings and REST headers needed implementation.
+  [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) now defines when a successor can replace a deprecated form.
 - **Everything freezes at once.** Some blocks have one consumer, and
   their shape hasn't met a second one: `stock_catalogue` (reagents),
   `work_item` (requests), `draw_purposes` (lots). At M1 they'd be as
@@ -71,31 +70,31 @@ on.
 **Deprecation is marked, warned of and dated.** A deprecated property has
 JSON Schema's `deprecated: true`, the release it was deprecated in
 (`x-iki-deprecated-since`) and what to write instead (`x-iki-use`).
-Using it is a warning (`deprecated-key`) that names both; the key keeps
-working for one minor release (ADR 0016), then goes. Editors that read the
-published schemas strike it through. A test refuses a deprecated property
+Using it is a warning (`deprecated-key`) that names both. The form stays
+readable in its version and across the overlap in [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md). Editors that read
+the published schemas strike it through. A test refuses a deprecated property
 without its release and replacement. A REST operation that's deprecated
 says so in the OpenAPI document and sends `Deprecation` (the release it
 was deprecated in, as RFC 9745's date) and `Sunset` (when it goes).
 
-**Provisional keys may change in a minor release.** A property marked
-`x-iki-provisional: true` isn't frozen at M1: a minor release may change
-its shape, with a codemod and a release note, and without a deprecation
-window. The first ones are those with one consumer: an entity type's
-`stock_catalogue`, `work_item` and `draw_purposes`. A lab plugin that
-uses one is warned (`provisional-key`); Iki's own plugins, which are
-released with Iki, aren't. A key leaves the tier when a second consumer
-has used it; a GA key never goes back. `draw_target`, which three plugins
-use, isn't provisional.
+**Provisional forms can evolve in a minor release.** A property marked
+`x-iki-provisional: true` is still gathering evidence for a stable contract.
+A lab plugin that uses one gets a `provisional-key` notice. Validation
+reports it outside the problems and warning count, so strict validation
+can pass. Iki's own plugins are released with Iki and are exempt from
+the notice. The first
+forms were `stock_catalogue`, `service.work_item` and `draws.purposes`.
+[0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) adds other forms and gives the compatibility and promotion rules.
 
 **What of ADR 0016's upgrade path is built.** The metadata it needs is:
 `x-iki-since`, `deprecated` with its release and replacement, and
 `x-iki-provisional`, in every published schema, and the validator's checks
 of them. The codemod runner, `iki plugin upgrade` (roadmap 46c), isn't
 built yet. No key may be deprecated, and no provisional key changed,
-until it is: the first such change ships the runner and its codemod
-together. The validator's hint for an older `apiVersion` no longer names a
-command that doesn't exist.
+until it is. The first such change ships the runner, its codemod, an
+upgrade test and release notes together. The first deprecation also aligns
+the warning text with the support window. The validator's hint for an
+older `apiVersion` no longer names a command that doesn't exist.
 
 **Every kind takes `annotations:` and `x-` keys.** `annotations` is a map
 of names (`acme.com/owner`, `gxp_classification`) to text, on the top
@@ -140,8 +139,8 @@ or the SDK and builder it was built with.
   when it's validated, not on a lab's deployment.
 - A deprecation has a warning, a date and a replacement, in the
   validator, the editor and the HTTP headers.
-- Single-consumer shapes can still be fixed after M1; labs that use them
-  are told so.
+- Provisional shapes can collect more evidence after M1. Labs that use
+  them get an explicit warning.
 - Labs record their own metadata where Iki keeps it, rather than in
   descriptions.
 - A first-party release can't strand a lab on a prefix: the build says

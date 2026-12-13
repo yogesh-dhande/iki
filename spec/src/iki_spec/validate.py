@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import keyword
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ from iki_spec import (
     naming,
     notifications,
     procedures,
+    providers,
     releases,
     rules,
     schemas,
@@ -115,14 +117,16 @@ from iki_spec.model import (
     names_people,
     qualify,
     row_identity,
+    satisfies_schema_version,
     split_entry,
     unique_rules,
     with_entered_units,
 )
 from iki_spec.problems import Location, Path, Problem, Severity, describe_path
+from iki_spec.selectors import now_of
 from iki_spec.values import field_kind_with_article, pattern_problems, takes_default, value_problems
 from iki_spec.writers import manifest as writer_manifest
-from iki_spec.yamlsource import Document, parse_documents, read_documents
+from iki_spec.yamlsource import MAX_BYTES, Document, parse_documents, read_documents
 
 __all__ = [
     "Result",
@@ -140,6 +144,7 @@ KINDS = {
     "EntityType": "entity-type",
     "EntityTypeExtension": "entity-type-extension",
     "List": "list",
+    "Vocabulary": "list",
     "FieldGroup": "field-group",
     "Action": "action",
     "Environment": "environment",
@@ -155,6 +160,7 @@ DIRECTORIES = {
     "EntityType": TYPES_DIR,
     "EntityTypeExtension": TYPES_DIR,
     "List": TYPES_DIR,
+    "Vocabulary": TYPES_DIR,
     "FieldGroup": groups.DIRECTORY,
     "Action": "actions",
     "Environment": "environments",
@@ -164,6 +170,15 @@ DIRECTORIES = {
     "ReviewProcedure": "procedures",
     "Starter": "starters",
 }
+
+#: Where a plugin's action tests are (ADR 0093): `iki plugin test` reads and checks them.
+TESTS_DIR = "tests"
+#: Where a plugin keeps Iki documents on purpose that nothing loads, so they aren't looked in
+#: for manifests out of place: what its own tests read, and its worked examples (README "A
+#: plugin").
+UNREAD = frozenset({(TESTS_DIR, "data"), ("examples",)})
+#: A plugin's dependencies installed beside it, such as a component's packages.
+DEPENDENCY_TREES = frozenset({"node_modules"})
 
 MAX_IDENTIFIER = naming.MAX_IDENTIFIER
 
@@ -242,11 +257,6 @@ RESERVED_FIELD_NAMES = frozenset(
     | set(conditions.BUILT_IN)
 )
 
-SECRET_WORDS = frozenset(
-    {"password", "passwd", "secret", "secrets", "token", "apikey", "credential", "credentials"}
-)
-SECRET_PAIRS = (("api", "key"), ("private", "key"), ("access", "key"), ("client", "secret"))
-
 INDEXABLE = frozenset(
     {
         "string",
@@ -269,11 +279,12 @@ TITLE_TYPES = frozenset(
 
 @dataclass
 class Result:
-    """What `load_plugin` found: the plugin (if its manifests could be read) and the problems."""
+    """What `load_plugin` found: the plugin, any problems, and advisory notices."""
 
     directory: FilePath
     plugin: Plugin | None
     problems: list[Problem] = field(default_factory=list)
+    notices: list[Problem] = field(default_factory=list)
 
     @property
     def errors(self) -> list[Problem]:
@@ -292,6 +303,7 @@ class _Checker:
     def __init__(self, directory: FilePath) -> None:
         self.directory = directory
         self.problems: list[Problem] = []
+        self.notices: list[Problem] = []
         # From plugin.yaml, for checking every manifest's keys against (ADR 0293): its
         # `iki:` range, whether this Iki is outside it, and whether the plugin is Iki's.
         self.iki_range: str | None = None
@@ -310,7 +322,10 @@ class _Checker:
         severity: Severity = Severity.ERROR,
         file: str | None = None,
     ) -> None:
-        self.problems.append(
+        diagnostics = self.notices if severity is Severity.NOTICE else self.problems
+        if source is not None:
+            path = source.authored_path(path)
+        diagnostics.append(
             Problem(
                 code=code,
                 message=message,
@@ -472,7 +487,8 @@ class _Loaded:
         problems = sorted(self.checker.problems, key=Problem.sort_key)
         # A plugin with errors isn't handed on: nothing should build from it.
         plugin = None if any(p.is_error for p in problems) else self.plugin
-        return Result(self.directory, plugin, problems)
+        notices = sorted(self.checker.notices, key=Problem.sort_key)
+        return Result(self.directory, plugin, problems, notices)
 
 
 def _rel(root: FilePath, path: FilePath) -> str:
@@ -578,6 +594,10 @@ def _read(root: FilePath) -> _Loaded:
                     rules=_rules(body, added, name, extension=True),
                     referred_by=_referred_by(body.get("referred_by"), name),
                     guards=_added_guards(body.get("guards"), name),
+                    notifications={
+                        n: TypeNotification.from_manifest(qualify(n, name), x, plugin=name)
+                        for n, x in (body.get("notifications") or {}).items()
+                    },
                 )
             )
             loaded.extension_sources.append(document)
@@ -689,6 +709,11 @@ def _read(root: FilePath) -> _Loaded:
             plugin: dict(spec.get("types", {}))
             for plugin, spec in data.get("dependencies", {}).items()
         },
+        dependency_versions={
+            plugin: spec["version"]
+            for plugin, spec in data.get("dependencies", {}).items()
+            if "version" in spec
+        },
         group_pins={
             plugin: dict(spec["groups"])
             for plugin, spec in data.get("dependencies", {}).items()
@@ -717,7 +742,94 @@ def _read(root: FilePath) -> _Loaded:
     )
     # Each action's uses of an outside API, with the API as the plugin declares it.
     loaded.plugin = apis.resolve(loaded.plugin)
+    _misplaced(root, checker)
     return loaded
+
+
+def _misplaced(root: FilePath, checker: _Checker) -> None:
+    """Reports each Iki document (``apiVersion: iki/…``) where nothing reads it: outside the
+    directories its kind is read from, such as a workflow under a misspelt `worklfows/` or a
+    type beside plugin.yaml. Else the plugin would be valid without it, and nobody told.
+
+    Documents in those directories are checked as they're read, `wrong-file` among them, and
+    author tests under `tests/` by `iki plugin test`. Hidden directories, dependency trees,
+    `tests/data`, which a plugin's tests read, and the worked examples in a top-level
+    `examples/` aren't looked in."""
+    read_from = set(DIRECTORIES.values())
+    for here, directories, names in os.walk(root):
+        at = FilePath(here).relative_to(root).parts
+        directories[:] = sorted(
+            d
+            for d in directories
+            if not d.startswith(".")
+            and d not in DEPENDENCY_TREES
+            and not (not at and d in read_from)
+            and (*at, d) not in UNREAD
+        )
+        for name in sorted(names):
+            path = FilePath(here) / name
+            if path.suffix not in (".yaml", ".yml") or (not at and name in PLUGIN_FILES):
+                continue
+            for document in _iki_documents(root, path):
+                kind = _kind(document)
+                if at[:1] == (TESTS_DIR,) and kind in ("ActionTest", "RecordTest"):
+                    continue
+                message, hint = _misplaced_message(kind)
+                checker.add(
+                    "misplaced-manifest",
+                    message,
+                    document,
+                    ("kind",) if kind else (),
+                    hint=hint,
+                )
+
+
+def _iki_documents(root: FilePath, path: FilePath) -> list[Document]:
+    """The Iki documents in a YAML file that isn't read as a manifest, if any. Its other
+    problems are someone else's: it may be any tool's YAML."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
+            return []
+        if b"iki/" not in path.read_bytes():
+            return []
+    except OSError:
+        return []
+    documents, _ = read_documents(path, _rel(root, path))
+    return [
+        d
+        for d in documents
+        if isinstance(d.data, dict)
+        and isinstance(version := d.data.get("apiVersion"), str)
+        and version.startswith("iki/")
+    ]
+
+
+def _misplaced_message(kind: str | None) -> tuple[str, str]:
+    if kind in DIRECTORIES:
+        place = DIRECTORIES[kind]
+        return (
+            f"Iki reads {_kind_phrase_plural(kind)} only from files under {place}/, so it "
+            "doesn't read this one.",
+            f"Move it to a file under {place}/.",
+        )
+    if kind == "Plugin":
+        return (
+            "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
+            "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
+        )
+    if kind in ("ActionTest", "RecordTest"):
+        tests = "action tests" if kind == "ActionTest" else "record tests"
+        return (
+            f"`iki plugin test` reads {tests} only from files under {TESTS_DIR}/, so it "
+            "doesn't read this one.",
+            f"Move it to a file under {TESTS_DIR}/.",
+        )
+    what = f"`{kind}` documents" if kind else "Iki documents without a `kind`"
+    return (
+        f"Nothing in a plugin reads {what}, so Iki doesn't read this one.",
+        "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+        "worked example under examples/.",
+    )
 
 
 def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
@@ -939,7 +1051,7 @@ def _manifests(
                 usable.append(document)
             elif (
                 invalid_types is not None
-                and kind in ("EntityType", "List")
+                and kind in ("EntityType", "List", "Vocabulary")
                 and isinstance(name := document.data.get("name"), str)
             ):
                 invalid_types.add(name)
@@ -1019,6 +1131,7 @@ def _kind_phrase(document: Document) -> str:
         "EntityType": "an entity type",
         "EntityTypeExtension": "an extension",
         "List": "a lab list",
+        "Vocabulary": "a lab list",
         "FieldGroup": "a field group",
         "Action": "an action",
         "Environment": "an environment",
@@ -1035,6 +1148,7 @@ def _kind_phrase_plural(kind: str) -> str:
         "EntityType": "entity types",
         "EntityTypeExtension": "extensions",
         "List": "lab lists",
+        "Vocabulary": "lab lists",
         "FieldGroup": "field groups",
         "Action": "actions",
         "Environment": "environments",
@@ -1128,6 +1242,16 @@ def _schema_ok(document: Document, checker: _Checker) -> bool:
         )
     if not issues:
         _versioned_keys(schema, document, checker)
+        if document.data["kind"] == "List":
+            checker.add(
+                "legacy-source-spelling",
+                "`List` uses an earlier spelling. Use `Vocabulary` in new declarations.",
+                document,
+                ("kind",),
+                severity=Severity.NOTICE,
+            )
+        elif document.data["kind"] == "Vocabulary":
+            document.data["kind"] = "List"
     return not issues
 
 
@@ -1149,9 +1273,9 @@ def _rules(
 
 
 def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
-    """Check the keys a manifest uses against when they came, whether they're deprecated,
-    and whether they're provisional (ADR 0293)."""
-    for mark in schemas.marks(schema, document.data):
+    """Check source spellings before normalizing aliases to existing compiled keys."""
+    marks = schemas.marks(schema, document.data)
+    for mark in marks:
         key = describe_path(mark.path)
         if mark.keyword == "x-iki-since":
             since = str(mark.schema["x-iki-since"])
@@ -1186,9 +1310,50 @@ def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
                 document,
                 mark.path,
                 key=True,
-                severity=Severity.WARNING,
+                severity=Severity.NOTICE,
                 hint="Use it if you need it, and read each release's notes before upgrading.",
             )
+
+        elif mark.keyword == "x-iki-preferred-key":
+            preferred = mark.schema[mark.keyword]
+            value = schemas._at(document.data, mark.path)
+            if preferred == "value_from":
+                values = value if isinstance(value, list) else [value]
+                if not any(
+                    now_of(v) or components.context_of(v) in {"me", "entity"} for v in values
+                ):
+                    continue
+            checker.add(
+                "legacy-source-spelling",
+                f"`{key}` uses an earlier spelling. Use `{preferred}` in new declarations.",
+                document,
+                mark.path,
+                key=True,
+                severity=Severity.NOTICE,
+            )
+    for mark in marks:
+        if mark.keyword == "x-iki-source-alias":
+            _compile_source_alias(document, mark)
+
+
+def _compile_source_alias(document: Document, mark: schemas.Mark) -> None:
+    """Normalize an explicit source spelling without changing the stored declaration."""
+    parent = schemas._at(document.data, mark.path[:-1])
+    key = mark.path[-1]
+    target = mark.schema[mark.keyword]
+    value = parent.pop(key)
+    if key == "value_from":
+        value = "{{ " + value + " }}"
+    elif key == "literal_params":
+        # Existing trigger readers remove one leading dollar from an escaped value.
+        value = {
+            name: "$" + each if isinstance(each, str) and each.startswith("$") else each
+            for name, each in value.items()
+        }
+    elif key in {"title_template", "body_template", "label_template"}:
+        value = value.replace("[[", "{{").replace("]]", "}}")
+    parent[target] = value
+    document.source_aliases[(*mark.path[:-1], target)] = mark.path
 
 
 def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> EntityType:
@@ -1827,10 +1992,10 @@ class _Semantics:
                 )
                 continue
             other = self.others.get(dependency)
-            if other is None or other.plugin is None:
-                core_names = {t.name for t in BUILTIN_TYPES.values()}
-                if dependency == naming.CORE and set(constraints) <= core_names:
-                    continue
+            provider = other.plugin if other else None
+            if dependency == naming.CORE:
+                provider = core_plugin()
+            if provider is None:
                 self.unavailable.add(dependency)
                 self.add(
                     "dependency-not-available",
@@ -1842,7 +2007,15 @@ class _Semantics:
                     f"`--with path/to/{naming.short_name(dependency)}`.",
                 )
                 continue
-            if plugin.name in other.plugin.dependencies:
+            requirement = plugin.dependency_versions.get(dependency)
+            if requirement and (
+                issue := providers.range_issue(plugin.name, dependency, requirement, provider)
+            ):
+                message, hint = issue
+                self.add(
+                    "dependency-plugin-version", message, source, (*path, "version"), hint=hint
+                )
+            if plugin.name in provider.dependencies:
                 self.add(
                     "dependency-cycle",
                     f"`{dependency}` depends on this plugin, and this plugin on `{dependency}`.",
@@ -1853,7 +2026,7 @@ class _Semantics:
                 )
             for type_name, constraint in constraints.items():
                 qualified = f"{dependency}.{type_name}"
-                target = other.plugin.types.get(qualified)
+                target = provider.types.get(qualified)
                 if target is None:
                     self.add(
                         "unknown-type",
@@ -1861,10 +2034,10 @@ class _Semantics:
                         source,
                         (*path, "types", type_name),
                         key=True,
-                        hint=self._suggest(type_name, other.plugin.types),
+                        hint=self._suggest(type_name, provider.types),
                     )
                     continue
-                if not satisfies(target.schema_version, constraint):
+                if not satisfies_schema_version(target.schema_version, constraint):
                     self.add(
                         "dependency-version",
                         f"`{qualified}` is at schema version {target.schema_version}, which "
@@ -3677,8 +3850,11 @@ class _Semantics:
                     hint="Such as `barcode: { type: string, unique: true, max_length: 64 }`.",
                 )
         if spec.label is not None:
-            for problem, hint in _title_problems(spec.label, present):
-                self.add("storage-label", problem, source, ("storage", "label"), hint=hint)
+            path: Path = ("storage", "label")
+            for problem, hint in _title_problems(
+                spec.label, present, explicit=path in source.source_aliases
+            ):
+                self.add("storage-label", problem, source, path, hint=hint)
         if "draw" in spec.confirm and not any(t.amount for t in lineage):
             self.add(
                 "storage-confirm-without-amount",
@@ -5208,7 +5384,9 @@ class _Semantics:
 
     def title(self, template: str, source: Document, fields: dict[str, Field]) -> None:
         path: Path = ("display", "title")
-        for problem, hint in _title_problems(template, fields):
+        for problem, hint in _title_problems(
+            template, fields, explicit=path in source.source_aliases
+        ):
             self.add("display-title", problem, source, path, hint=hint)
 
     def viewers(self, entity_type: EntityType, source: Document, fields: dict[str, Field]) -> None:
@@ -5692,6 +5870,7 @@ class _Semantics:
             self.referred_by(target, extension.referred_by, source, sets)
         if extension.guards:
             self.added_guards(extension, target, source)
+        notifications.check_extension(self, target, extension, source)
         taken = {
             name: f"`{owner.qualified_name}`"
             for name, (_, owner) in self.all_fields(target).items()
@@ -5703,11 +5882,30 @@ class _Semantics:
                     for name in other_extension.fields:
                         taken.setdefault(name, f"the {other.plugin.name} plugin's extension")
         names = {n: f for n, (f, _) in self.all_fields(target).items()} | dict(extension.fields)
+        prefix = naming.extension_field_prefix(extension.plugin)
+        prefixed = source.data.get("field_namespace") == "plugin"
+        first_party = self.checker.first_party
         self.entered_units_declared(extension.fields, source, ("fields",))
         for name, f in extension.fields.items():
             field_path: Path = ("fields", name)
             if f.made_by == ENTERED_UNIT:
                 continue  # Its quantity's: named as the quantity is, checked with it.
+            if (
+                not f.removed
+                and not name.startswith(prefix)
+                and (prefixed or not first_party or naming.is_extension_field_name(name))
+            ):
+                self.add(
+                    "extension-field-prefix",
+                    f"`{name}` should start with `{prefix}`, the extension field prefix for "
+                    f"`{extension.plugin}`.",
+                    source,
+                    field_path,
+                    key=True,
+                    severity=Severity.ERROR if prefixed or first_party else Severity.NOTICE,
+                    hint=f"Use a name beginning with `{prefix}`. If the field is already in use, "
+                    "update its consumers and migrate it with `iki plugin makemigrations`.",
+                )
             if f.type == "state":
                 self.add(
                     "state-field-in-extension",
@@ -5723,8 +5921,7 @@ class _Semantics:
                     source,
                     field_path,
                     key=True,
-                    hint="Choose another name, for example "
-                    f"`{naming.short_name(self.plugin.name)}_{name}`.",
+                    hint=f"Choose a different name beginning with `{prefix}`.",
                 )
             if f.required:
                 self.add(
@@ -5790,6 +5987,20 @@ class _Semantics:
         if f.topology is not None or f.strands is not None:
             self.sequence_options(f, source, path, siblings)
         if not item:
+            if (
+                (not f.removed or self.checker.first_party)
+                and source.data.get("kind") != "EntityTypeExtension"
+                and naming.is_extension_field_name(f.name)
+            ):
+                self.add(
+                    "reserved-extension-field-name",
+                    f"`{f.name}` uses a namespace reserved for fields added by extensions.",
+                    source,
+                    path,
+                    key=True,
+                    severity=Severity.ERROR if self.checker.first_party else Severity.NOTICE,
+                    hint="Choose a name without the extension prefix.",
+                )
             if (
                 f.name in RESERVED_FIELD_NAMES
                 or f.name.endswith("_ptr")
@@ -6882,7 +7093,7 @@ class _Semantics:
                     (*path, "required"),
                     key=True,
                 )
-            if looks_secret(name):
+            if naming.looks_secret(name):
                 self.add(
                     "setting-looks-secret",
                     f"`{name}` looks like a secret. Settings are kept in plain text in each "
@@ -6903,31 +7114,6 @@ class _Semantics:
 
 
 # --- Shared rules ------------------------------------------------------------------------------
-
-
-def satisfies(version: int, constraint: str) -> bool:
-    for part in constraint.split(","):
-        match = re.fullmatch(r"\s*(==|!=|>=|<=|>|<)\s*([0-9]+)\s*", part)
-        assert match is not None  # the schema checked the form  # noqa: S101 - an invariant, not a check
-        op, number = match.group(1), int(match.group(2))
-        ok = {
-            "==": version == number,
-            "!=": version != number,
-            ">=": version >= number,
-            "<=": version <= number,
-            ">": version > number,
-            "<": version < number,
-        }[op]
-        if not ok:
-            return False
-    return True
-
-
-def looks_secret(name: str) -> bool:
-    words = name.split("_")
-    if any(w in SECRET_WORDS for w in words):
-        return True
-    return any(pair == tuple(words[i : i + 2]) for pair in SECRET_PAIRS for i in range(len(words)))
 
 
 def _list_tables(fields: dict[str, Field]) -> list[Field]:
@@ -6955,48 +7141,52 @@ def _title_problems(
     noun: str = "The title",
     kinds: frozenset[str] = TITLE_TYPES,
     constant: bool = False,
+    explicit: bool = False,
 ) -> Iterable[tuple[str, str | None]]:
-    """Check a title template: text with `{{ a or b or "text" }}` parts. A notification's
-    message (ADR 0129) is checked the same way, as ``noun``, showing ``kinds`` of field, and
-    may be the same text every time (``constant``)."""
+    """Check the compiled template and describe problems with the source delimiter."""
+    opening, closing = ("[[", "]]") if explicit else ("{{", "}}")
+    example = f"`{opening} name or hrid {closing}`"
     position = 0
     found = False
     while True:
         start = template.find("{{", position)
         stray = template.find("}}", position)
         if stray != -1 and (start == -1 or stray < start):
-            yield (f"{noun} has a `}}}}` without a `{{{{`.", None)
+            yield (f"{noun} has a `{closing}` without a `{opening}`.", None)
             return
         if start == -1:
             break
         end = template.find("}}", start + 2)
         if end == -1:
-            yield (f"{noun} has a `{{{{` without a `}}}}`.", None)
+            yield (f"{noun} has a `{opening}` without a `{closing}`.", None)
             return
         found = True
-        yield from _title_expression(template[start + 2 : end], fields, noun=noun, kinds=kinds)
+        yield from _title_expression(
+            template[start + 2 : end], fields, noun, kinds, example, f"`{opening} {closing}`"
+        )
         position = end + 2
     if not found and not constant:
         yield (
             f"{noun} is the same text for every entity.",
-            "Name fields in it, such as `{{ name or hrid }}`.",
+            f"Name fields in it, such as {example}.",
         )
 
 
 def _title_expression(
     expression: str,
     fields: dict[str, Field],
-    *,
-    noun: str = "The title",
-    kinds: frozenset[str] = TITLE_TYPES,
+    noun: str,
+    kinds: frozenset[str],
+    example: str,
+    empty: str,
 ) -> Iterable[tuple[str, str | None]]:
     tokens = [m for m in _TOKEN.finditer(expression) if m.group().strip()]
     if not tokens:
-        yield (f"{noun} has an empty `{{{{ }}}}`.", None)
+        yield (f"{noun} has an empty {empty}.", None)
         return
     combine = (
         "Titles combine" if noun == "The title" else "Messages combine"
-    ) + " fields and quoted text with `or`, as in `{{ name or hrid }}`."
+    ) + f" fields and quoted text with `or`, as in {example}."
     expect_operand = True
     for token in tokens:
         word, string = token.group("word"), token.group("string")

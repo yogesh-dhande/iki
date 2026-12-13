@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from iki_spec import API_VERSION, schemas
+from iki_spec.stored import read_v1
 
 if TYPE_CHECKING:
     from iki.schema import PluginPreflightOut
@@ -40,12 +41,14 @@ def run(args: argparse.Namespace) -> int:
         document = json.loads(args.manifest.read_text(encoding="utf-8"))
         if not isinstance(document, dict) or document.get("apiVersion") != API_VERSION:
             raise ValueError(f"Expected a built {API_VERSION} plugin manifest.")
-        plugin = document.get("plugin")
+        # The format marker is for the file. Format 1 has the same payload on older servers.
+        candidate = read_v1(document, "manifest.json")
+        plugin = candidate.get("plugin")
         name = plugin.get("name") if isinstance(plugin, dict) else None
         if not isinstance(name, str) or schemas.check("field", name, part="pluginName"):
             raise ValueError("The manifest needs a qualified plugin name.")
         with Client(args.url) as client:
-            report = client.request("POST", f"/plugins/{name}/preflight", json=document)
+            report = client.request("POST", f"/plugins/{name}/preflight", json=candidate)
     except (IkiError, HTTPError, OSError, ValueError) as error:
         sys.stderr.write(f"iki plugin preflight: {args.manifest}: {error}\n")
         return 2
@@ -77,6 +80,13 @@ def _print_report(report: PluginPreflightOut, out: TextIO) -> None:
             if finding["examples"]:
                 out.write(" Examples: " + ", ".join(finding["examples"]))
             out.write("\n")
+    waiting = report.get("waiting", [])
+    if waiting:
+        out.write("\nWork waiting on this plugin's current commit\n")
+    for finding in waiting:
+        out.write(f"  Warning  {finding['subject']}  {finding['message']}\n")
+        if finding["examples"]:
+            out.write("    Examples: " + ", ".join(finding["examples"]) + "\n")
     if any(row["sampled"] for row in report["types"]):
         out.write("\nSample coverage is incomplete. Deployment requires review.\n")
     elif report["blocking"]:

@@ -1,6 +1,6 @@
 """Project organization. Only folders, placements and audit events change here."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 from uuid import UUID
@@ -103,6 +103,17 @@ def paths(ids: Iterable[UUID]) -> dict[UUID, list[Crumb]]:
             current = tree.get(parent_id) if parent_id else None
         result[leaf] = crumbs[::-1]
     return result
+
+
+def holding(project: Project, entity_ids: Collection[UUID]) -> set[UUID]:
+    """The project's folders that hold any of the records, with their ancestors: the folders
+    a bundle of them carries (ADR 0378)."""
+    held = set(
+        FolderPlacement.objects.filter(
+            folder__project=project, membership__entity_id__in=list(entity_ids)
+        ).values_list("folder_id", flat=True)
+    )
+    return {UUID(crumb["id"]) for path in paths(held).values() for crumb in path}
 
 
 def records(user: User, project: Project, folder: Folder | None) -> QuerySet[Entity]:

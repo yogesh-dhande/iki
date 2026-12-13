@@ -26,7 +26,7 @@ from iki_spec.writers.check import check_module
 from iki_spec.writers.runtime import MAX_MEMORY
 
 if TYPE_CHECKING:
-    from iki_spec import validate as _validate
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.model import EntityType
     from iki_spec.yamlsource import Document
 
@@ -111,7 +111,7 @@ def _canonical_host() -> bool:
     return platform.system() == "Linux" and platform.machine().lower() in {"x86_64", "amd64"}
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     """The plugin's writers: their formats, crates, digests and roles."""
     plugin = semantics.plugin
     root = semantics.loaded.directory
@@ -138,7 +138,7 @@ def check(semantics: _validate._Semantics) -> None:
                 semantics.reference(target, source, (*where, "types", index))
 
 
-def _format(semantics: _validate._Semantics, writer: Writer, source: Document, path: Path) -> None:
+def _format(semantics: CheckerContext, writer: Writer, source: Document, path: Path) -> None:
     owner = naming.plugin_of(writer.format)
     if (
         owner != writer.plugin
@@ -187,7 +187,7 @@ def _format(semantics: _validate._Semantics, writer: Writer, source: Document, p
 
 
 def _crate(
-    semantics: _validate._Semantics,
+    semantics: CheckerContext,
     root: FilePath,
     writer: Writer,
     source: Document,
@@ -312,7 +312,7 @@ _KINDS: dict[str, frozenset[str]] = {
 }
 
 
-def find_writer(semantics: _validate._Semantics, qualified: str) -> Writer | None:
+def find_writer(semantics: CheckerContext, qualified: str) -> Writer | None:
     found = semantics.plugin.writers.get(qualified)
     if found is not None:
         return found
@@ -321,7 +321,7 @@ def find_writer(semantics: _validate._Semantics, qualified: str) -> Writer | Non
 
 
 def check_export(
-    semantics: _validate._Semantics,
+    semantics: CheckerContext,
     entity_type: EntityType,
     export: PluginExport,
     source: Document,
@@ -386,7 +386,7 @@ def check_export(
             )
 
 
-def _mismatch(semantics: _validate._Semantics, role: WriterRole, found: Field) -> str:
+def _mismatch(semantics: CheckerContext, role: WriterRole, found: Field) -> str:
     """Why ``found`` can't fill ``role``; empty when it can."""
     if found.type not in _KINDS[role.type]:
         return f"is a {found.type} field, not a {role.type} one"

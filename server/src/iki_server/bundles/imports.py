@@ -12,7 +12,8 @@ trusting nothing until it checks out (:mod:`.reading`), and works out the plan (
   import (its newer revisions are added), or a conflict: in another project here, changed
   here and there since, or sharing a unique value or an identity with an entity here;
 - each HRID another entity has here is renumbered from this deployment's own sequence;
-- each person is matched by email, or becomes a placeholder who can't sign in.
+- each person is matched by what their identity provider vouched for, or by the reviewed
+  email mapping, or becomes a placeholder who can't sign in (:mod:`.people`, ADR 0382).
 
 Nothing changes until the plan is applied, whole.
 """
@@ -34,9 +35,10 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from iki_server.accounts.models import Kind, User
+from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, reading
+from iki_server.bundles import amendments, entry_history, keys, members, reading, waiting
+from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     BundleImport,
     EntityPlan,
@@ -44,6 +46,7 @@ from iki_server.bundles.models import (
     ImportPerson,
     ImportState,
 )
+from iki_server.core.identity import deployment_id
 from iki_server.entities import access, identity, registry, requests, unique
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -66,8 +69,12 @@ logger = structlog.get_logger("iki.bundles")
 MEDIA_TYPE = "application/gzip"
 #: Entities planned at a time.
 BATCH = 500
+#: What ``outside.ndjson`` lists (ADR 0378).
+OUTSIDE_KINDS = ("record", "file", "run")
 #: How many references outside the bundle the plan lists; it counts them all.
 OUTSIDE_SHOWN = 200
+#: The rows waiting for another project the plan lists; it counts the rest.
+WAITING_SHOWN = members.WAITING_SHOWN
 
 
 def start(by: User, project: Project, *, name: str, size: int, sha256: str) -> BundleImport:
@@ -229,15 +236,14 @@ def _plan(made: BundleImport) -> str:
                 check_archive(made, bundle)
                 made.bundle_id = uuid.UUID(bundle.manifest["id"])
                 made.source = _source(bundle.manifest)
+                made.source_deployment = bundle.origin
                 if bundle.trusted_as is None:
-                    key = bundle.manifest["source"]["key"]
-                    raise reading.BundleError(
-                        f"It's signed with {bundle.source}'s key {key}, "
-                        f"which this deployment doesn't trust. To import from {bundle.source}, an "
-                        "administrator adds that key to the deployment's trusted bundle keys "
-                        "(bundles.trusted)."
-                    )
+                    raise reading.BundleError(untrusted(bundle.manifest["source"]))
                 made.trusted_as = bundle.trusted_as
+                # Kept with the import, so what it brings can be checked against the source's
+                # signature once the archive is gone (ADR 0378).
+                made.manifest = bundle.manifest_bytes
+                made.signature = bundle.signature
                 made.plan = _Planner(made, bundle).plan()
                 made.state = ImportState.PLANNED
                 made.planned_at = timezone.now()
@@ -270,6 +276,32 @@ def check_archive(made: BundleImport, bundle: reading.Bundle) -> None:
         raise reading.BundleError("The bundle's SHA-256 or size differs from the verified upload.")
 
 
+def untrusted(source: dict[str, Any]) -> str:
+    """Why a bundle or move signed with a key this deployment doesn't trust is refused, and
+    how an administrator trusts it: by the source's deployment ID where it has one, which
+    names no other deployment (ADR 0380)."""
+    name = source.get("deployment_id") or source["deployment"]
+    who = source.get("label") or source["deployment"]
+    return (
+        f"It's signed with {who}'s key {source['key']}, which this deployment doesn't trust. "
+        f"To import from {who}, an administrator adds {name}={source['key']} to the "
+        "deployment's trusted bundle keys (bundles.trusted, IKI_BUNDLE_TRUSTED_KEYS)."
+    )
+
+
+def from_here(bundle: reading.Bundle) -> bool:
+    """Whether ``bundle`` is from this deployment: signed with its own key, and its ID is this
+    one's (ADR 0380). Its ID alone isn't enough, since any deployment's bundles may claim it.
+    A bundle made before deployments had IDs is told by its name."""
+    if not settings.IKI_BUNDLE_SIGNING_KEY or bundle.manifest["source"]["key"] != keys.public_text(
+        keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    ):
+        return False
+    if bundle.deployment_id:
+        return bundle.deployment_id == deployment_id()
+    return bundle.source == settings.IKI_ENVIRONMENT
+
+
 @transaction.atomic
 def _refuse(made: BundleImport, message: str) -> str:
     changed = BundleImport.objects.filter(pk=made.pk, state=ImportState.PLANNING).update(
@@ -277,6 +309,7 @@ def _refuse(made: BundleImport, message: str) -> str:
         error=message,
         bundle_id=made.bundle_id,
         source=made.source,
+        source_deployment=made.source_deployment,
         trusted_as=made.trusted_as,
     )
     if not changed:
@@ -296,6 +329,8 @@ def _source(manifest: dict[str, Any]) -> dict[str, Any]:
     source = manifest["source"]
     return {
         "deployment": source["deployment"],
+        "deployment_id": source.get("deployment_id", ""),
+        "label": source.get("label") or source["deployment"],
         "url": source.get("url", ""),
         "iki": source["iki"],
         "exported_at": manifest["created_at"],
@@ -363,6 +398,7 @@ class _Planner:
 
     def plan(self) -> dict[str, Any]:
         amendments.validate(self.bundle.lines("entities.ndjson"))
+        entry_history.validate(self.bundle.lines("entries.ndjson"))
         self._replace_rows()
         types = self._types()
         people = self._people()
@@ -373,12 +409,15 @@ class _Planner:
             self._entities(batch)
         outside = self._outside()
         self._runs()
+        sections = self._sections()
         # The keys its signatures are checked with: those trusted here, and those it
         # brings, each shown before it's trusted (ADR 0126, ADR 0148).
         from iki_server.signatures import signing_keys
 
         listed = signing_keys.listed(
-            self.bundle.manifest.get("signing_keys", []), source=self.bundle.source
+            self.bundle.manifest.get("signing_keys", []),
+            source=self.bundle.source,
+            source_id=self.bundle.deployment_id,
         )
         self.problems.extend(listed.problems)
         c = self.counts
@@ -402,6 +441,8 @@ class _Planner:
                 "revisions": c.revisions,
                 "people": people["people"],
                 "placeholders": people["placeholders"],
+                "mapped": people["mapped"],
+                "suggested": people["suggested"],
                 "files": stored["files"],
                 "runs": c.runs,
                 "runs_here": c.runs_here,
@@ -410,10 +451,28 @@ class _Planner:
             "types": types,
             "files": stored,
             "outside": outside,
+            "sections": sections,
+            "waiting": _waiting(sections),
+            # What earlier imports left waiting that this one completes (ADR 0378).
+            "completes": waiting.preview(self.made, self.bundle, members.fates(self.made)),
+            # What the source project had that no bundle carries yet: it stays there.
+            "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
+            "warnings": self._warnings(),
             "problems": self.problems,
             "applicable": not self.problems,
         }
+
+    def _warnings(self) -> list[str]:
+        """What the admin should know, which doesn't keep it from being applied."""
+        if self.bundle.deployment_id:
+            return []
+        return [
+            f"It was made before deployments had IDs, so Iki tells where it's from by its "
+            f"name alone, {self.bundle.source}, which other deployments may have too (every "
+            "personal install is personal). Earlier imports from any deployment of that name "
+            "count as from the same one. Export it again with this release to tell them apart."
+        ]
 
     # Runs ---------------------------------------------------------------------------------
 
@@ -439,6 +498,24 @@ class _Planner:
                         self.counts.runs_renumbered += 1
                         action = "renumber"
                 self.members["runs"][run["id"]] = {"label": run["hrid"], "action": action}
+
+    # Optional members ---------------------------------------------------------------------
+
+    def _sections(self) -> dict[str, dict[str, Any]]:
+        """What each optional member (ADR 0378) adds, and what conflicts, by member: planned
+        once the entities' fates are, since their rows go with their entity."""
+        return {
+            m.name: m.plan(
+                members.Planning(
+                    made=self.made,
+                    bundle=self.bundle,
+                    member=m,
+                    problems=self.problems,
+                    decisions=self.members.setdefault(m.name, {}),
+                )
+            )
+            for m in members.registered()
+        }
 
     # Types --------------------------------------------------------------------------------
 
@@ -517,27 +594,22 @@ class _Planner:
     # People -------------------------------------------------------------------------------
 
     def _people(self) -> dict[str, int]:
-        lines = list(self.bundle.lines("people.ndjson"))
-        found = {
-            (u.email.lower(), u.kind): u
-            for u in User.objects.filter(email__in=[p["email"] for p in lines])
-        }
-        rows = []
-        for p in lines:
-            kind = Kind.SERVICE if p["kind"] == "service" else Kind.PERSON
-            rows.append(
-                ImportPerson(
-                    id=self.kept_people.get(uuid.UUID(p["id"])),
-                    bundle_import=self.made,
-                    source_id=p["id"],
-                    kind=p["kind"],
-                    name=p["name"][:200],
-                    email=p["email"],
-                    user=found.get((p["email"].lower(), kind)),
-                )
-            )
+        """Who each person is here (ADR 0382), by :mod:`.people`'s ladder and the mapping."""
+        planned = bundle_people.People(
+            self.made,
+            list(self.bundle.lines("people.ndjson")),
+            self.kept_people,
+            here=from_here(self.bundle),
+        )
+        rows = planned.plan()
+        self.problems.extend(planned.problems)
         ImportPerson.objects.bulk_create(rows, batch_size=BATCH)
-        return {"people": len(rows), "placeholders": sum(1 for r in rows if r.user is None)}
+        return {
+            "people": len(rows),
+            "placeholders": sum(1 for r in rows if r.user is None),
+            "mapped": sum(1 for r in rows if r.matched_by == "mapping"),
+            "suggested": sum(1 for r in rows if r.suggested is not None),
+        }
 
     # Files --------------------------------------------------------------------------------
 
@@ -795,6 +867,9 @@ class _Planner:
         revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
         values = _current(line)
         entry = self.resolved.get(line.get("entry") or "")
+        # How many revisions of its entry's history the bundle has (ADR 0378): none from
+        # a bundle made before, or for an entry whose history didn't go.
+        entry_history = len(self.entries.get(line.get("entry") or "", {}).get("revisions") or ())
         if line.get("entry") and line["entry"] in self.entries:
             values = {**self.entries[line["entry"]]["values"], **values}
         row = ImportEntity(
@@ -837,11 +912,19 @@ class _Planner:
                     "same registry entry: a project has one record of each.",
                 )
             elif entry.here is not None:
-                row.why = f"Its registry entry here is {entry.hrid}."
+                row.why = f"Its registry entry here is {entry.hrid}." + (
+                    " It keeps its own history: the bundle's isn't merged into it."
+                    if entry_history
+                    else ""
+                )
             elif not entry.hrid:
                 row.why = (
-                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one."
+                    f"{line['hrid']} is another entity's HRID here: it's registered with a new one"
+                    + (_with_history(entry_history) if entry_history else "")
+                    + "."
                 )
+            elif entry_history:
+                row.why = f"Its registry entry is registered here{_with_history(entry_history)}."
         else:
             row.action, row.adds = EntityPlan.NEW, len(revisions)
             if line["hrid"] in taken:
@@ -869,6 +952,8 @@ class _Planner:
             self.members["entries"][source["id"]] = {
                 "label": source["hrid"],
                 "registry": str(registry_of(self.made.project)),
+                # Registered with its history (ADR 0378): its revisions, as they were made.
+                **({"history": entry_history} if entry_history else {}),
             }
         setattr(self.counts, str(row.action), getattr(self.counts, str(row.action)) + 1)
         self.counts.revisions += row.adds
@@ -928,22 +1013,68 @@ class _Planner:
     # Outside ------------------------------------------------------------------------------
 
     def _outside(self) -> dict[str, Any]:
-        lines = list(self.bundle.lines("outside.ndjson"))
-        ids = [o["id"] for o in lines]
+        # A line without a kind is a record's, as a bundle made before files and runs were
+        # listed has (ADR 0378).
+        lines = [
+            {"kind": "record", "name": None, "revision": None, **o}
+            for o in self.bundle.lines("outside.ndjson")
+        ]
+        ids = {kind: [o["id"] for o in lines if o["kind"] == kind] for kind in OUTSIDE_KINDS}
         # A reference to a registry entry holds it only for a project with a record of it.
-        here = set(
-            Entity.objects.filter(pk__in=ids, registry__isnull=True)
-            .filter(Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types()))
-            .values_list("pk", flat=True)
-        ) | set(
-            access.held_entries(self.made.project).filter(pk__in=ids).values_list("pk", flat=True)
+        here = (
+            set(
+                Entity.objects.filter(pk__in=ids["record"], registry__isnull=True)
+                .filter(
+                    Q(owner_project=self.made.project) | ~Q(type__in=requests.work_item_types())
+                )
+                .values_list("pk", flat=True)
+            )
+            | set(
+                access.held_entries(self.made.project)
+                .filter(pk__in=ids["record"])
+                .values_list("pk", flat=True)
+            )
+            # A file or run a notebook names is here if it is anywhere here: its readers
+            # show it to whoever may read it.
+            | set(File.objects.filter(pk__in=ids["file"]).values_list("pk", flat=True))
+            | set(ActionRun.objects.filter(pk__in=ids["run"]).values_list("pk", flat=True))
         )
-        items = [{**o, "here": uuid.UUID(o["id"]) in here} for o in lines]
+        # A move's project's references to its other projects' records (ADR 0380): they
+        # arrive with the move, before this project is applied or with it.
+        from iki_server.bundles import moves
+
+        coming = moves.arriving(self.made)
+        items = []
+        for o in lines:
+            found = uuid.UUID(o["id"]) in here
+            items.append(
+                {
+                    **o,
+                    "here": found,
+                    **({"arriving": True} if not found and o["id"] in coming else {}),
+                }
+            )
         self.members["outside"] = {
-            i["id"]: {"label": i["hrid"] or i["id"], "here": i["here"]} for i in items
+            i["id"]: {
+                "label": i["hrid"] or i["name"] or i["id"],
+                "here": i["here"],
+                **({"arriving": True} if i.get("arriving") else {}),
+            }
+            for i in items
         }
         # Values refer to them now (history's references needn't resolve): they must be here.
-        missing = [i for i in items if not i["here"] and i["why"] not in ("history", "run")]
+        # A file or run only a notebook names needn't: the gap is listed, and its readers
+        # show it once it's here. Nor need a record only a ledger names: its rows wait for it
+        # (ADR 0378). Nor one of a move's other projects' records: it arrives with the move
+        # (ADR 0380).
+        missing = [
+            i
+            for i in items
+            if not i["here"]
+            and not i.get("arriving")
+            and i["kind"] == "record"
+            and i["why"] not in ("history", "run", "ledger")
+        ]
         if missing:
             named = ", ".join(i["hrid"] or i["id"] for i in missing[:5])
             more = f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""
@@ -954,8 +1085,23 @@ class _Planner:
         return {
             "count": len(items),
             "here": sum(1 for i in items if i["here"]),
+            "arriving": sum(1 for i in items if i.get("arriving")),
             "first": items[:OUTSIDE_SHOWN],
         }
+
+
+def _waiting(sections: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The rows joining the bundle's records to another project's that wait for that project
+    to be imported here (ADR 0378), from each member's section that has them: they don't
+    stop the import, and the bundle that brings the other end adds them."""
+    count, first = 0, []
+    for name, section in sections.items():
+        waiting = section.pop("waiting", None)
+        if not waiting:
+            continue
+        count += waiting["count"]
+        first += [{**row, "member": name} for row in waiting["first"]]
+    return {"count": count, "first": first[:WAITING_SHOWN]}
 
 
 def sent_request(here: Entity) -> str:
@@ -974,6 +1120,10 @@ def sent_request(here: Entity) -> str:
         "import doesn't change a request once it's sent, as each side changes only its own "
         "fields. Change it here instead."
     )
+
+
+def _with_history(revisions: int) -> str:
+    return f", with its history ({revisions:,} revision{'' if revisions == 1 else 's'})"
 
 
 def _number(revision: dict[str, Any]) -> int:

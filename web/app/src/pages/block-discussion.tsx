@@ -10,9 +10,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-
-import { askDiscussion, bodyOf, threadsQuery } from "../comments";
+import { askDiscussion, blockOf, threadsQuery } from "../comments";
 import { apiRef } from "../entities";
 import { blockLabel } from "../notebook";
 import { useEntryContext } from "./notebook-context";
@@ -27,9 +25,8 @@ export function BlockDiscussion({ blockId }: { blockId: string | null | undefine
 function BlockDiscussionButton({ entryId, blockId }: { entryId: string; blockId: string }) {
   const entity = useRecordPage().record;
   const threads = useQuery(threadsQuery(apiRef(entity))).data ?? [];
-  const body = useMemo(() => bodyOf(entity.values), [entity.values]);
   if (entity.id !== entryId) return null;
-  const block = body.find((b) => b.block_id === blockId);
+  const block = blockOf(entity.values, blockId);
   const open = threads.filter((t) => t.block_id === blockId && !t.resolved_at);
   if (!block && !open.length) return null;
   const what = block ? blockLabel(block) : "this block";

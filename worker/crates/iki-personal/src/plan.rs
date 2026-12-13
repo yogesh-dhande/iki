@@ -305,10 +305,18 @@ fn windows_wsl(facts: &Facts, asked: &Asked<'_>, found: &mut Vec<Check>) {
     ));
     let memory = wsl.memory.unwrap_or(facts.memory / 2);
     let needed = MIN_MEMORY_GIB * GIB;
+    let host_needed = (MIN_MEMORY_GIB + HOST_MEMORY_GIB) * GIB;
     found.push(check(
         "memory",
-        memory >= needed && facts.memory >= needed + 4 * GIB,
-        if memory >= needed {
+        memory >= needed && facts.memory >= host_needed,
+        if facts.memory < host_needed {
+            format!(
+                "This computer has {}. Iki needs {} in total to give WSL {MIN_MEMORY_GIB} GiB \
+                 and leave {HOST_MEMORY_GIB} GiB for Windows.",
+                gib(facts.memory),
+                gib(host_needed),
+            )
+        } else if memory >= needed {
             format!(
                 "WSL can use {} of this computer's {}.",
                 gib(memory),
@@ -318,11 +326,9 @@ fn windows_wsl(facts: &Facts, asked: &Asked<'_>, found: &mut Vec<Check>) {
             format!(
                 "WSL can use {} of this computer's {}, and Iki needs {MIN_MEMORY_GIB} GiB. Add \
                  memory={MIN_MEMORY_GIB}GB under [wsl2] in %UserProfile%\\.wslconfig (it applies \
-                 to all your WSL distributions), then run wsl --shutdown. A computer with less \
-                 than {} GiB can't spare it.",
+                 to all your WSL distributions), then run wsl --shutdown.",
                 gib(memory),
                 gib(facts.memory),
-                MIN_MEMORY_GIB + 4
             )
         },
     ));
@@ -560,8 +566,14 @@ mod tests {
         // Its .wslconfig can give WSL enough, on a computer that can spare it.
         facts = windows();
         facts.memory = 16 * GIB;
-        facts.wsl.as_mut().expect("wsl").memory = Some(12 * GIB);
+        facts.wsl.as_mut().expect("wsl").memory = Some(10 * GIB);
         assert!(failed(&run(&facts, Kind::Wsl)).is_empty());
+        facts.memory = 13 * GIB;
+        let found = run(&facts, Kind::Wsl);
+        assert_eq!(failed(&found), ["memory"]);
+        let memory = found.iter().find(|c| c.id == "memory").expect("memory");
+        assert!(memory.detail.contains("leave 4 GiB for Windows"));
+        facts.memory = 16 * GIB;
         facts.wsl = Some(WslFacts::default());
         assert!(failed(&run(&facts, Kind::Wsl)).contains(&"wsl"));
     }

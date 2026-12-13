@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import server_tools
+from iki_cli import server_tools, transfer
 
 #: The most a bundle may come to, uncompressed, when it's checked here.
 LIMIT = 1024**4
@@ -68,7 +68,189 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     verify.add_argument("--json", action="store_true", help="Print the result as JSON.")
     verify.set_defaults(handler=run_verify)
+
+    export = commands.add_parser(
+        "export",
+        help="Export records of a project as a bundle, and download it.",
+        description=(
+            "Export picked records of a project, a collection's, or the whole project "
+            "(ADR 0378), with their history, files and authors, as a signed bundle: Iki "
+            "writes it, then this downloads it and checks its SHA-256. Needs the project's "
+            "Admin role."
+        ),
+    )
+    export.add_argument("project", help="The project's ID.")
+    picked = export.add_mutually_exclusive_group(required=True)
+    picked.add_argument(
+        "--entity", action="append", default=[], metavar="HRID", help="A record. Repeat."
+    )
+    picked.add_argument("--collection", metavar="REF", help="A collection, by ID or HRID.")
+    picked.add_argument(
+        "--whole-project", action="store_true", help="Every record the project has now."
+    )
+    export.add_argument("--reason", required=True, help="Why: the bundle keeps it.")
+    export.add_argument("--to", type=Path, default=Path(), help="Where to save it.")
+    _common(export)
+    export.set_defaults(handler=run_export)
+
+    imported = commands.add_parser(
+        "import",
+        help="Upload a bundle into a project and show what importing it would do.",
+        description=(
+            "Upload a bundle into a project: Iki checks it and plans the import, changing "
+            "nothing. Review the plan, then apply it with `iki bundle apply`, giving the "
+            "plan's revision it printed. Needs an Org Admin who is the project's Admin."
+        ),
+    )
+    imported.add_argument("bundle", type=Path, help="The bundle: a .tar.gz exported from Iki.")
+    imported.add_argument("--project", required=True, help="The project's ID.")
+    _common(imported)
+    imported.set_defaults(handler=run_import)
+
+    apply = commands.add_parser(
+        "apply",
+        help="Apply an import's plan, as you reviewed it.",
+        description=(
+            "Apply an import's plan, whole or nothing of it. If what it would do changed "
+            "since the plan you reviewed, nothing is applied: review the new plan."
+        ),
+    )
+    apply.add_argument("import_id", metavar="IMPORT", help="The import's ID.")
+    apply.add_argument(
+        "--planned-at",
+        required=True,
+        help="The plan's revision `iki bundle import` printed: what you reviewed.",
+    )
+    apply.add_argument("--reason", required=True, help="Why: the audit log keeps it.")
+    _common(apply)
+    apply.set_defaults(handler=run_apply)
     bundle.set_defaults(handler=lambda args: _help(bundle))
+
+
+def _common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--url", help="The Iki to call; IKI_URL or your sign-in otherwise.")
+    parser.add_argument("--json", action="store_true", help="Print the result as JSON.")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=3600,
+        help="How long to wait for Iki, in seconds (default: an hour).",
+    )
+
+
+def run_export(args: argparse.Namespace, out: TextIO | None = None) -> int:
+    from iki import IkiError
+
+    out = out if out is not None else sys.stdout
+    try:
+        with transfer.client(args.url) as api:
+            made = api.request(
+                "POST",
+                f"/projects/{args.project}/bundles",
+                json={
+                    "reason": args.reason,
+                    **({"entities": args.entity} if args.entity else {}),
+                    **({"collection": args.collection} if args.collection else {}),
+                    **({"whole_project": True} if args.whole_project else {}),
+                },
+            )
+            made = transfer.wait(
+                lambda: api.request("GET", f"/bundles/{made['id']}"),
+                lambda e: e["state"] not in ("queued", "writing"),
+                timeout=args.timeout,
+                what="Writing the bundle",
+            )
+            if made["state"] != "ready":
+                raise transfer.Stop(f"The export {made['state']}: {made['error']}")
+            saved = transfer.download(
+                api,
+                f"/bundles/{made['id']}/content",
+                name=made["file_name"],
+                sha256=made["sha256"],
+                to=args.to,
+                what=made["file_name"],
+            )
+    except (IkiError, transfer.Stop, OSError) as error:
+        return transfer.failed("bundle export", error)
+    if args.json:
+        transfer.dump({**made, "saved_to": str(saved)}, out)
+    else:
+        print(f"Saved {saved} ({made['size']:,} bytes, SHA-256 {made['sha256']}).", file=out)
+    return 0
+
+
+def run_import(args: argparse.Namespace, out: TextIO | None = None) -> int:
+    from iki import IkiError
+
+    out = out if out is not None else sys.stdout
+    try:
+        with transfer.client(args.url) as api:
+            made = api.request(
+                "POST",
+                f"/projects/{args.project}/imports",
+                json={
+                    "name": args.bundle.name,
+                    "size": args.bundle.stat().st_size,
+                    "sha256": transfer.sha256_of(args.bundle),
+                },
+            )
+            transfer.send_archive(api, made, args.bundle)
+            made = transfer.wait(
+                lambda: api.request("GET", f"/imports/{made['id']}"),
+                lambda m: m["state"] not in ("uploading", "scanning", "planning"),
+                timeout=args.timeout,
+                what="Planning the import",
+            )
+    except (IkiError, transfer.Stop, OSError) as error:
+        return transfer.failed("bundle import", error)
+    if args.json:
+        transfer.dump(made, out)
+        return 0 if made["state"] == "planned" else 1
+    transfer.print_plan(made, out)
+    if made["state"] == "planned" and made["plan"]["applicable"]:
+        print(
+            "\nReview it, then apply it:\n"
+            f"  iki bundle apply {made['id']} --planned-at {made['planned_at']} "
+            '--reason "..."',
+            file=out,
+        )
+        return 0
+    return 1
+
+
+def run_apply(args: argparse.Namespace, out: TextIO | None = None) -> int:
+    from iki import ApiError, IkiError
+
+    out = out if out is not None else sys.stdout
+    try:
+        with transfer.client(args.url) as api:
+            api.request(
+                "POST",
+                f"/imports/{args.import_id}/apply",
+                json={"planned_at": args.planned_at, "reason": args.reason},
+            )
+            made = transfer.wait(
+                lambda: api.request("GET", f"/imports/{args.import_id}"),
+                lambda m: m["state"] != "applying",
+                timeout=args.timeout,
+                what="Applying the import",
+            )
+    except ApiError as error:
+        if error.code == "stale_plan":
+            sys.stderr.write(
+                "iki bundle apply: the plan changed since you reviewed it, so nothing was "
+                "applied. Review it again: iki bundle import shows it, or GET "
+                f"/api/v1/imports/{args.import_id}.\n"
+            )
+            return 1
+        return transfer.failed("bundle apply", error)
+    except (IkiError, transfer.Stop) as error:
+        return transfer.failed("bundle apply", error)
+    if args.json:
+        transfer.dump(made, out)
+    else:
+        transfer.print_plan(made, out)
+    return 0 if made["state"] == "applied" else 1
 
 
 def _help(parser: argparse.ArgumentParser) -> int:

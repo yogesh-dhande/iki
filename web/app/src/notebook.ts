@@ -512,7 +512,8 @@ export function sameSent(mine: readonly ServerBlock[], iki: readonly ServerBlock
 /** Two blocks with the same content, whatever their IDs, and whatever Iki worked out on a
  * working table's save. */
 export function sameContent(a: ServerBlock | undefined, b: ServerBlock | undefined): boolean {
-  if (!a || !b) return a === b;
+  if (a === b) return true;
+  if (!a || !b) return false;
   return JSON.stringify(canonical(withoutId(a))) === JSON.stringify(canonical(withoutId(b)));
 }
 
@@ -586,16 +587,21 @@ export function blockLabel(block: ServerBlock): string {
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }
 
+/** How a section's date is written, made once: an entry draws one for each of its
+ * sections, and making a formatter costs more than using one (ADR 0381). */
+let sectionDates: Intl.DateTimeFormat | undefined;
+
 /** A date as a section shows it: 30 Nov 2026. */
 export function sectionDate(value: string): string {
   const [y, m, d] = value.split("-").map(Number);
   if (!y || !m || !d) return value;
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, {
+  sectionDates ??= new Intl.DateTimeFormat(undefined, {
     day: "numeric",
     month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
+  return sectionDates.format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 // --- Comparing documents --------------------------------------------------------------

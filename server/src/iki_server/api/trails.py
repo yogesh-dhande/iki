@@ -29,7 +29,7 @@ from iki_server.api.common import caller
 from iki_server.api.entities import _holds_opened, _people_out, _runs_of, _type_out, refs_in
 from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
-from iki_server.api.schemas import Page, ProjectRef, UserOut
+from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
 from iki_server.entities import access, comments, folders, registry, resolve, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
@@ -90,8 +90,14 @@ COLUMNS = [
     "Before",
     "After",
     "Signatures",
-    "Holds",
+    "Rule reviews",
+    # Added after the rest, so a reader of the earlier file finds each column where it was.
+    "Source deployment",
+    "Source event",
 ]
+
+#: What the trail calls an event an import brought (ADR 0378).
+BEFORE = "Before it came here"
 
 _NOT_IN_A_NAME = re.compile(r"[^\w .()-]+")
 
@@ -199,6 +205,103 @@ def list_organization_events(
     }
 
 
+class ImportedTarget(Schema):
+    type: str = Field(description="What kind of thing it was about, such as entity.")
+    id: str = Field(description="Its ID there, which an import keeps for the records it brings.")
+    label: str = Field(description="Its name then.")
+
+
+class ImportedEventOut(Schema):
+    id: UUID = Field(description="The event's ID at the deployment that recorded it.")
+    deployment: str = Field(description="The deployment it happened at.")
+    bundle_import: UUID | None = Field(
+        description="The import that first brought it, if you may see it: an Org Admin who is "
+        "the project's Admin."
+    )
+    import_project_slug: str | None = Field(
+        description="The project that import brought it into, for the import's link: null "
+        "when `bundle_import` is."
+    )
+    occurred_at: dt.datetime = Field(description="When it happened there.")
+    action: str = Field(description="The audit action there, such as comment.replied.")
+    action_label: str = Field(
+        description="What the action did, as this deployment's audit log says it: the action "
+        "itself for one this deployment doesn't record."
+    )
+    actor_label: str = Field(description="The actor's email address there, when they acted.")
+    actor: PersonRef | None = Field(
+        description="Who the actor is here, as the import matched them: someone with their "
+        "email address, or a placeholder who can't sign in."
+    )
+    agent: AgentOut | None = Field(description="The agent that acted for them, if one did.")
+    via: str
+    target: ImportedTarget
+    data: dict[str, Any] = Field(description="The details it recorded, as recorded.")
+
+
+class ImportedHistoryParams(ContributorParams):
+    person: UUID | None = Field(None, description="Only what the person they map to here did.")
+
+
+@router.get(
+    "/entities/{ref}/imported-history",
+    response=Page[ImportedEventOut],
+    summary="What happened to it before it was imported",
+)
+def list_imported_history(
+    request: HttpRequest, ref: str, params: Query[ImportedHistoryParams]
+) -> dict[str, Any]:
+    """The audit events of the deployments it was imported from (ADR 0378), newest first:
+    about it, or about its registry entry. They're the source's record, kept as the bundle
+    signed them, never part of this deployment's audit log, whose trail starts with the
+    import (``bundle.imported``). An event brought by more than one import is listed once.
+    Anyone who can read the record may read them, as its own audit trail, and narrow them
+    to a person as it is narrowed."""
+    from iki_server.bundles.members.audit import deployment, first
+    from iki_server.bundles.models import ImportedEvent
+
+    me = caller(request)
+    record = resolve.find(me, ref, params.project)
+    about = [str(record.pk), *([str(record.entry_id)] if record.entry_id else [])]
+    events = ImportedEvent.objects.filter(target_id__in=about)
+    if params.person is not None:
+        events = events.filter(actor_id=params.person)
+    found = page_by(
+        first(events).select_related("actor", "agent", "bundle_import__project"),
+        params,
+        by=("-occurred_at", "-pk"),
+    )
+    imports: dict[UUID, bool] = {}
+
+    def may_see(event: ImportedEvent) -> UUID | None:
+        made = event.bundle_import
+        if made.pk not in imports:
+            imports[made.pk] = permissions.can(me, Action.PROJECT_IMPORT, made.project)
+        return made.pk if imports[made.pk] else None
+
+    return {
+        **found,
+        "items": [
+            {
+                "id": e.event_id,
+                "deployment": deployment(e),
+                "bundle_import": may_see(e),
+                "import_project_slug": e.bundle_import.project.slug if may_see(e) else None,
+                "occurred_at": e.occurred_at,
+                "action": e.action,
+                "action_label": audit.ACTIONS.get(e.action, e.action),
+                "actor_label": e.actor_label,
+                "actor": e.actor,
+                "agent": agent_out(e.agent),
+                "via": e.via,
+                "target": {"type": e.target_type, "id": e.target_id, "label": e.target_label},
+                "data": e.data,
+            }
+            for e in found["items"]
+        ],
+    }
+
+
 _CSV = {"responses": {200: {"description": "As CSV", "content": {"text/csv": {}}}}}
 
 
@@ -214,9 +317,16 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     0127). For a record of a registry entry, its entry's revisions follow, as you're told
     them: one made through a project you can't read says what it set, not who, how or when.
 
-    Organization events in readable projects follow the revisions with a blank revision number.
-    Discussion events follow them, each with the revision its thread is pinned to and, in
-    After, the thread, anchor and message text of that version (ADR 0362).
+    What happened to it before an import brought it here (ADR 0378) follows the revisions,
+    oldest first: the source deployment's audit events about it and its registry entry, as
+    ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
+    the deployment that recorded it in Source deployment, its ID there in Source event, the
+    actor's email address there in Email and who that is here in Who, and the details it
+    recorded, as recorded, in After. Then what happened here: organization events in
+    readable projects, with a blank revision number, and discussion events, each with the
+    revision its thread is pinned to and, in After, the thread, anchor and message text of
+    that version (ADR 0362). Source deployment and Source event are blank for what happened
+    here.
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -247,6 +357,16 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
 
     def table() -> Iterator[list[Any]]:
         yield COLUMNS
+        yield from here(revisions())
+        yield from _imported(record, exported.occurred_at)
+        yield from here(events())
+
+    def here(found: Iterable[list[Any]]) -> Iterator[list[Any]]:
+        """This deployment's rows: nothing in the source's columns."""
+        for row in found:
+            yield [*row, "", ""]
+
+    def revisions() -> Iterator[list[Any]]:
         mine = Revision.objects.filter(entity=record, number__lte=upto)
         yield from rows.of(record, mine, told=None)
         if entry is not None and record.entry is not None and entry_upto is not None:
@@ -257,6 +377,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                 of="Registry entry",
             )
 
+    def events() -> Iterator[list[Any]]:
         organization = folders.events(me, record).filter(occurred_at__lte=exported.occurred_at)
         for event in organization.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
             yield [
@@ -305,6 +426,54 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             ]
 
     return csvs.streamed(request, csvs.chunks(table()), name)
+
+
+def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
+    """The source deployments' events about the record and its registry entry that the
+    imports applied by ``upto`` brought (ADR 0378), oldest first, each once: as
+    ``/entities/{ref}/imported-history`` lists them, newest first, on its page."""
+    from iki_server.bundles.members.audit import deployment, first
+    from iki_server.bundles.models import ImportedEvent
+
+    about = [str(record.pk), *([str(record.entry_id)] if record.entry_id else [])]
+    events = first(ImportedEvent.objects.filter(target_id__in=about)).filter(
+        bundle_import__applied_at__lte=upto
+    )
+    for e in (
+        events.select_related("actor", "agent", "bundle_import")
+        .order_by("occurred_at", "event_id")
+        .iterator(chunk_size=_Trail.BATCH)
+    ):
+        what = audit.ACTIONS.get(e.action, e.action)
+        if record.entry_id is not None and e.target_id == str(record.entry_id):
+            what += ", on its registry entry"
+        # The project it happened in there, as its import names it: unknown for an event
+        # the source had itself imported from a third deployment.
+        there = (
+            "" if e.origin else str((e.bundle_import.source.get("project") or {}).get("name", ""))
+        )
+        reason = e.data.get("reason") if isinstance(e.data, dict) else None
+        yield [
+            record.hrid,
+            there,
+            BEFORE,
+            "",
+            _utc(e.occurred_at),
+            what,
+            e.actor.name if e.actor else "",
+            e.actor_label,
+            VIA.get(e.via, e.via),
+            "",
+            e.agent.client_name if e.agent else "",
+            reason if isinstance(reason, str) else "",
+            "",
+            "",
+            json.dumps(e.data, ensure_ascii=False),
+            "",
+            "",
+            deployment(e),
+            str(e.event_id),
+        ]
 
 
 def _file_name(record: Entity) -> str:
@@ -486,12 +655,10 @@ def _signatures(revisions: Iterable[Revision]) -> dict[Any, list[str]]:
 
 
 def _hold_text(hold: Mapping[str, Any]) -> str:
-    """What a revision added to a hold (ADR 0127) and how the hold was reviewed."""
-    how = "Saved anyway" if hold["held_by"] is not None else "Held by Iki’s check of its rules"
+    """What a revision added to a rule review (ADR 0127) and how it was reviewed."""
+    how = "Saved anyway" if hold["held_by"] is not None else "Found by Iki’s check of its rules"
     through = f", through {hold['agent']}" if hold["agent"] else ""
-    said = (
-        f"Held for review: {hold['label']}. {hold['message']} {how}{through}: “{hold['reason']}”."
-    )
+    said = f"Rule review: {hold['label']}. {hold['message']} {how}{through}: “{hold['reason']}”."
     if hold["entry_revision"] is not None:
         said += f" Registry entry revision {hold['entry_revision']}."
     if hold["reviewer"] is not None and hold["reviewed_at"] is not None:
@@ -499,5 +666,5 @@ def _hold_text(hold: Mapping[str, Any]) -> str:
         when = _utc(hold["reviewed_at"])
         said += f" Reviewed by {who} on {when} UTC: “{hold['review_reason']}”."
     else:
-        said += " Still held, for review."
+        said += " Not reviewed yet."
     return said

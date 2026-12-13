@@ -16,14 +16,25 @@ from typing import Any
 
 import yaml
 
-from iki_spec import API_VERSION, compute, lockfile
+from iki_spec import API_VERSION, compute, lockfile, schemas
 
 DEV = Path(__file__).resolve().parent
 OVERLAYS = ("fixtures", "slurm")
 
 
 def _documents(path: Path) -> list[dict[str, Any]]:
-    return [d for d in yaml.safe_load_all(path.read_text()) if d]
+    documents: list[dict[str, Any]] = []
+    for document in yaml.safe_load_all(path.read_text()):
+        if not document:
+            continue
+        if document.get("kind") == "EnvironmentBinding" and "environments" in document:
+            issues = schemas.check("environment-binding", document)
+            if issues:
+                raise ValueError(f"{path}: " + "; ".join(issue.message for issue in issues))
+            documents.extend(member for member, _ in compute.binding_members(document))
+        else:
+            documents.append(document)
+    return documents
 
 
 def compose(output: Path, overlays: list[str]) -> None:

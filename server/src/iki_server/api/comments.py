@@ -21,6 +21,7 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
 from iki_server.api.work import NameableOut, ranked_people
+from iki_server.bundles.members.audit import deployment
 from iki_server.entities import access, comments, resolve
 from iki_server.entities.models import (
     CommentAnchor,
@@ -152,6 +153,11 @@ class CommentMessageVersionOut(Schema):
     actor: PersonRef
     agent: AgentOut | None
     at: datetime
+    imported_from: str | None = Field(
+        None,
+        description="For a version an import brought (ADR 0378), the deployment it was "
+        "written at; who wrote it is the person they are here.",
+    )
 
 
 def _write(user: User) -> None:
@@ -463,7 +469,15 @@ def list_comment_message_history(
     thread = _thread(caller(request), thread_id)
     message = _messages(thread).get(pk=message_id)
     result = page(
-        message.versions.select_related("event__actor", "event__agent"), params, key="number"
+        message.versions.select_related(
+            "event__actor",
+            "event__agent",
+            "imported_event__actor",
+            "imported_event__agent",
+            "imported_event__bundle_import",
+        ),
+        params,
+        key="number",
     )
     return {
         **result,
@@ -471,9 +485,12 @@ def list_comment_message_history(
             {
                 "number": version.number,
                 "body": None if version.deleted else version.body,
-                "actor": version.event.actor,
-                "agent": agent_out(version.event.agent),
-                "at": version.event.occurred_at,
+                "actor": version.recorded.actor,
+                "agent": agent_out(version.recorded.agent),
+                "at": version.recorded.occurred_at,
+                "imported_from": deployment(version.imported_event)
+                if version.imported_event is not None
+                else None,
             }
             for version in result["items"]
         ],

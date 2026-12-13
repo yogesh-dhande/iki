@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ikisci.org/schemas/bundle/v1",
   "title": "Iki bundle (iki/v1)",
-  "description": "A bundle's `bundle.json`: entities from one project of one deployment, with their history, for another deployment to import (ADR 0096). It lists the SHA-256 of every other member of the archive, and `bundle.json.sig` is the source deployment's Ed25519 signature of its bytes. The `$defs` are the lines of its NDJSON members.",
+  "description": "A bundle's `bundle.json`: entities from one project of one deployment, or the whole project, with their history, for another deployment to import (ADR 0096, ADR 0378). It lists the SHA-256 of every other member of the archive, and `bundle.json.sig` is the source deployment's Ed25519 signature of its bytes. The `$defs` are the lines of its NDJSON members, those every bundle has and the optional ones a bundle may have.",
   "type": "object",
   "required": [
     "apiVersion",
@@ -38,7 +38,17 @@
       "required": ["deployment", "url", "iki", "key"],
       "properties": {
         "deployment": {
-          "description": "Its name, such as `staging` (`IKI_ENVIRONMENT`). The importing deployment trusts keys by this name.",
+          "description": "Its environment's name, such as `staging` (`IKI_ENVIRONMENT`). Not unique: every personal install is `personal`. The importing deployment trusts keys by this name or by `deployment_id`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "deployment_id": {
+          "description": "Which deployment it is (ADR 0380): an ID made once, kept in its database, and the same after an upgrade or a restore. The importing deployment matches the bundle to earlier ones from the same deployment by it. A bundle made before deployments had IDs hasn't it: then it's told by `deployment` alone.",
+          "$ref": "#/$defs/uuid"
+        },
+        "label": {
+          "description": "The deployment as people know it: the organization's or a personal install's owner's name, with its host.",
           "type": "string",
           "minLength": 1,
           "maxLength": 100
@@ -94,9 +104,15 @@
       "additionalProperties": false
     },
     "selection": {
-      "description": "What was picked, in words, such as `COL-000004 (Validated primers) and what its members refer to`.",
+      "description": "What was picked, in words, such as `COL-000004 (Validated primers) and what its members refer to`. A bundle of the whole project (ADR 0378) says `The whole project: every record it owns that isn't purged, and what they refer to`.",
       "type": "string",
       "maxLength": 2000
+    },
+    "not_carried": {
+      "description": "A whole project's bundle (ADR 0378) lists the project's rows of each table no bundle carries yet, by the table's model label, such as `iki_searches.SavedSearch`, with how many: they stay where the bundle is from. Tables with none aren't listed.",
+      "type": "object",
+      "propertyNames": { "maxLength": 200 },
+      "additionalProperties": { "type": "integer", "minimum": 1 }
     },
     "plugins": {
       "description": "The plugins of the bundle's types, as installed when it was made.",
@@ -106,6 +122,7 @@
       }
     },
     "counts": {
+      "description": "How many of each it holds. An optional member (ADR 0378) is counted by its name, as its lines.",
       "type": "object",
       "required": ["entities", "revisions", "files", "outside"],
       "properties": {
@@ -114,6 +131,14 @@
         },
         "entries": {
           "description": "The registry entries its records are of (ADR 0115).",
+          "$ref": "#/$defs/count"
+        },
+        "audit": {
+          "description": "The source's audit events in `audit.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "comments": {
+          "description": "The comment threads in `comments.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
         },
         "revisions": {
@@ -130,6 +155,82 @@
         },
         "signatures": {
           "description": "Its electronic signatures (ADR 0126).",
+          "$ref": "#/$defs/count"
+        },
+        "amounts": {
+          "description": "Its entities' amounts, each with its ledger (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "storage": {
+          "description": "Its entities' places in storage, each with its ledger (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "reconciliations": {
+          "description": "The counts of its containers in `reconciliations.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "assignments": {
+          "description": "Its records with review assignments, in `assignments.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "procedures": {
+          "description": "The review procedure versions its records are pinned to, or its project's choices name, each with those choices (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "folders": {
+          "description": "The project's folders in `folders.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "edits": {
+          "description": "Its notebook entries' saved edits and checkpoints in `edits.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "snapshots": {
+          "description": "The run snapshots its notebook entries pinned, in `snapshots.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "requests": {
+          "description": "The requests between projects in `requests.ndjson` (ADR 0132, ADR 0378): those its project sent, and those sent to it.",
+          "$ref": "#/$defs/count"
+        },
+        "intakes": {
+          "description": "What services take as requests, in `intakes.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "captures": {
+          "description": "The result tables its notebook entries submitted, in `captures.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "steps": {
+          "description": "The work done from its notebook entries' steps, or by drawing from its records for another project's, in `steps.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "searches": {
+          "description": "A whole project's saved searches, in `searches.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "dashboard": {
+          "description": "A whole project's dashboard, in `dashboard.ndjson`: one or none (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "calculations": {
+          "description": "The calculations a whole project's Admin turned off, or on again, in `calculations.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "triggers": {
+          "description": "A whole project's triggers, each with its settled firings, in `triggers.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "mappings": {
+          "description": "A whole project's saved spreadsheet mappings, in `mappings.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "spreadsheets": {
+          "description": "A whole project's committed spreadsheet imports, in `spreadsheets.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "collections": {
+          "description": "The lines of `collections.ndjson` (ADR 0378): a whole project's instrument collection rules, each with its acquisitions, sources, collections and flags.",
           "$ref": "#/$defs/count"
         }
       },
@@ -170,6 +271,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "deployment_id": {
+            "description": "The ID of the deployment the key signs for (ADR 0380), when it's known.",
+            "$ref": "#/$defs/uuid"
           }
         }
       }
@@ -318,7 +423,7 @@
       "additionalProperties": false
     },
     "person": {
-      "description": "A line of `people.ndjson`: someone a record names. The importing deployment matches them by email.",
+      "description": "A line of `people.ndjson`: someone a record names, and how the deployment the bundle is from knew them (ADR 0382). The importing deployment matches them by what their identity provider vouched for, strongest first: an ID the same provider gave them, then an address verified there and here; otherwise by the email mapping its admin reviews, or as a placeholder. A line without `email_verified_by` is someone whose address nobody verified.",
       "type": "object",
       "required": ["id", "kind", "email", "name"],
       "properties": {
@@ -335,6 +440,64 @@
         "name": {
           "type": "string",
           "maxLength": 200
+        },
+        "email_verified_by": {
+          "description": "The identity provider that vouched for their address: it verified it when they signed in, or provisioned it over SCIM. Absent: nobody did.",
+          "type": "object",
+          "required": ["issuer", "protocol"],
+          "properties": {
+            "issuer": {
+              "description": "Its OpenID Connect issuer, or its SAML entity ID.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "protocol": {
+              "enum": ["oidc", "saml"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "email_typed": {
+          "description": "Their address was typed by a personal install's owner, who signs in with a passkey (ADR 0358): nobody verified it.",
+          "const": true
+        },
+        "identities": {
+          "description": "The IDs identity providers gave them, by provider: the subject they signed in with (OpenID Connect's `sub`, or the SAML subject), Microsoft Entra ID's object ID (lowercase, in the tenant the issuer names), and SCIM's `externalId` and `userName`.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": ["issuer", "protocol", "ids"],
+            "properties": {
+              "issuer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "protocol": {
+                "description": "How they came: signing in, or SCIM provisioning from the provider.",
+                "enum": ["oidc", "saml", "scim"]
+              },
+              "ids": {
+                "description": "IDs that never pass to someone else.",
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              "user_name": {
+                "description": "SCIM's `userName`: their sign-in name, which an organization may give to someone else later.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 254
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -392,6 +555,169 @@
         },
         "first_seen_at": {
           "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "auditEvent": {
+      "description": "A line of `audit.ndjson` (ADR 0378): one of the source's audit events, as it was recorded, without the client's IP address or OAuth client. The lines are in the order the events happened, then by ID. An importing deployment keeps them as provenance, never in its own audit log.",
+      "type": "object",
+      "required": [
+        "id",
+        "occurred_at",
+        "action",
+        "actor",
+        "actor_label",
+        "agent",
+        "via",
+        "target",
+        "data",
+        "request_id"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "occurred_at": { "$ref": "#/$defs/time" },
+        "action": {
+          "description": "Its dotted name, such as `comment.replied`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "actor": {
+          "description": "Who did it, from `people.ndjson`; null for the system.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "actor_label": {
+          "description": "The actor's email address when they acted.",
+          "type": "string",
+          "maxLength": 254
+        },
+        "agent": {
+          "description": "The agent that acted for them, from `agents.ndjson` (ADR 0072).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "via": { "type": "string", "maxLength": 16 },
+        "target": {
+          "description": "What it was about, as recorded: its kind, ID and name then.",
+          "type": "object",
+          "required": ["type", "id", "label"],
+          "properties": {
+            "type": { "type": "string", "maxLength": 32 },
+            "id": { "type": "string", "maxLength": 64 },
+            "label": { "type": "string", "maxLength": 254 }
+          },
+          "additionalProperties": false
+        },
+        "data": { "description": "The details it recorded.", "type": "object" },
+        "request_id": { "type": "string", "maxLength": 128 },
+        "deployment": {
+          "description": "The deployment that recorded it, when that isn't the bundle's source: an event the source imported before.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "deployment_id": {
+          "description": "That deployment's ID (ADR 0380), when it's known.",
+          "$ref": "#/$defs/uuid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "commentThread": {
+      "description": "A line of `comments.ndjson` (ADR 0378): a comment thread on one of the bundle's records, with its messages, each with every version and the people it mentions.",
+      "type": "object",
+      "required": [
+        "id",
+        "record",
+        "pin",
+        "revision",
+        "anchor",
+        "block_id",
+        "row_id",
+        "author",
+        "created_at",
+        "resolved_at",
+        "version",
+        "messages"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "record": {
+          "description": "The entity it's on, from `entities.ndjson`.",
+          "$ref": "#/$defs/uuid"
+        },
+        "pin": {
+          "description": "The ID of the revision it's pinned to, where it's from.",
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "description": "That revision's number, which an import pins it to.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "anchor": { "enum": ["record", "section", "observation"] },
+        "block_id": {
+          "description": "The notebook block, for a section or an observation.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "row_id": {
+          "description": "The observation's row.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "author": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "resolved_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "version": { "type": "integer", "minimum": 1 },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "author",
+              "agent",
+              "body",
+              "created_at",
+              "deleted_at",
+              "version",
+              "versions",
+              "mentions"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "author": { "$ref": "#/$defs/uuid" },
+              "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "body": { "description": "Its text now; empty once it's deleted.", "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "deleted_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "version": { "type": "integer", "minimum": 1 },
+              "versions": {
+                "description": "Every version, from 1 to its `version`.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": ["number", "body", "deleted", "event"],
+                  "properties": {
+                    "number": { "type": "integer", "minimum": 1 },
+                    "body": { "type": "string" },
+                    "deleted": { "type": "boolean" },
+                    "event": {
+                      "description": "The audit event that recorded it, in `audit.ndjson`.",
+                      "$ref": "#/$defs/uuid"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "mentions": {
+                "description": "The people it mentions, from `people.ndjson`.",
+                "type": "array",
+                "items": { "$ref": "#/$defs/uuid" }
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -659,8 +985,14 @@
             "archived",
             "restored",
             "moved",
-            "state_changed"
-          ]
+            "state_changed",
+            "curated",
+            "superseded",
+            "held",
+            "hold_lifted",
+            "sent"
+          ],
+          "description": "Each kind a revision has where the bundle is from. `curated` and `superseded` are a registrar's, on a registry entry (ADR 0115), in `entries.ndjson` only; `held` and `hold_lifted` put a record on hold and lift it (ADR 0321); `sent` sends a request to a service (ADR 0305)."
         },
         "changed_fields": {
           "type": "array",
@@ -753,9 +1085,9 @@
       "required": ["table", "revision", "values"],
       "properties": {
         "table": {
-          "description": "The type in the entity's chain whose table it is, such as `iki/dna.Sequence`, or for an extension, its plugin and the type it extends, such as `acme/lims:iki/dna.DNASequence`.",
+          "description": "The type in the entity's chain whose table it is, such as `iki/dna.Sequence`, or for an extension, its plugin and the type it extends, such as `acme/lims:iki/dna.DNASequence`. A registry entry's tables add `#entry`, such as `iki/small_molecule.Compound#entry`.",
           "type": "string",
-          "pattern": "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*/[a-z][a-z0-9_]*\\.[A-Z][A-Za-z0-9]*$"
+          "pattern": "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*/[a-z][a-z0-9_]*\\.[A-Z][A-Za-z0-9]*(#entry)?$"
         },
         "revision": {
           "type": "integer",
@@ -769,9 +1101,15 @@
       "additionalProperties": false
     },
     "entry": {
-      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now. Its history is its registry's, so it doesn't go: an import registers the identity in its project's registry, or finds it registered there.",
+      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now, and its history as an entity's goes (ADR 0378): an import registers the identity in its project's registry with that history, or finds it registered there, keeping the history it has. An entry goes without its history when it's a lab list's option (ADR 0270), superseded, or has a revision made through a project other than the bundle's, which only that project is told of; a bundle made before ADR 0378 has none either.",
       "type": "object",
       "required": ["id", "type", "hrid", "values"],
+      "dependentRequired": {
+        "revisions": ["created_at", "created_by", "history"],
+        "history": ["revisions"],
+        "created_at": ["revisions"],
+        "created_by": ["revisions"]
+      },
       "properties": {
         "id": {
           "$ref": "#/$defs/uuid"
@@ -789,29 +1127,82 @@
         "values": {
           "description": "Its fields, by name, as `history` gives them.",
           "type": "object"
+        },
+        "created_at": {
+          "$ref": "#/$defs/time"
+        },
+        "created_by": {
+          "description": "Who registered it: a line of `people.ndjson`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revisions": {
+          "description": "Every revision, 1 first: a registrar's is `curated`; the others were made through the bundle's project.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/revision"
+          }
+        },
+        "history": {
+          "description": "Each of its tables' values at each revision that changed it, as the source's history keeps them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/history"
+          }
         }
       },
       "additionalProperties": false
     },
     "outside": {
-      "description": "A line of `outside.ndjson`: an entity the bundle's values or runs refer to that isn't in it. Its HRID and type are given only if the exporter could read it.",
+      "description": "A line of `outside.ndjson`: a record, file or run the bundle refers to that isn't in it: a record its values, runs or ledgers name, or a record, file or run its notebook documents or step work name (ADR 0378). What identifies it is given only if the exporter could read it.",
       "type": "object",
       "required": ["id", "hrid", "type", "why"],
       "properties": {
         "id": {
           "$ref": "#/$defs/uuid"
         },
+        "kind": {
+          "description": "What it is; a line without one is a record, as a bundle made before files and runs were listed has.",
+          "enum": ["record", "file", "run"]
+        },
         "hrid": {
+          "description": "A record's or a run's HRID.",
           "type": ["string", "null"],
           "maxLength": 32
         },
+        "name": {
+          "description": "A file's name.",
+          "type": ["string", "null"],
+          "maxLength": 255
+        },
         "type": {
+          "description": "A record's type.",
           "type": ["string", "null"],
           "maxLength": 81
         },
+        "revision": {
+          "description": "The revision a record was at as the bundle was made. A file has one version and a run none: null.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
         "why": {
-          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unreadable`: the exporter can't read it.",
-          "enum": ["another-project", "history", "purged", "run", "unreadable"]
+          "description": "`another-project`: owned by another project. `history`: only an earlier revision refers to it. `ledger`: another project's record that only a ledger's rows name, such as what a draw was used in or the box a tube was kept in: they wait for it where the bundle is imported (ADR 0378). `purged`: its plugin's data was purged. `run`: only a run's inputs or lineage refer to it. `unfinished`: a run of the project that hadn't finished, which doesn't go. `unreadable`: the exporter can't read it.",
+          "enum": [
+            "another-project",
+            "history",
+            "ledger",
+            "purged",
+            "run",
+            "unfinished",
+            "unreadable"
+          ]
         }
       },
       "additionalProperties": false
@@ -1751,6 +2142,1747 @@
         }
       },
       "additionalProperties": false
+    },
+    "decimal": {
+      "description": "A decimal number, exactly, in its digits.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+      "maxLength": 100
+    },
+    "amountLedger": {
+      "description": "A line of `amounts.ndjson` (ADR 0378): how much there is of one of the bundle's entities (ADR 0139), and every movement of its ledger, oldest first. The records a movement names are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": ["entity", "unit", "value", "revision", "updated_at", "movements"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "unit": {
+          "description": "The unit its ledger is kept in, in UCUM.",
+          "type": "string",
+          "maxLength": 50
+        },
+        "value": {
+          "description": "How much it has now: its last movement's balance.",
+          "$ref": "#/$defs/decimal"
+        },
+        "revision": {
+          "description": "One more with each movement.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "updated_at": { "$ref": "#/$defs/time" },
+        "movements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "purpose",
+              "change",
+              "balance",
+              "unit",
+              "given_value",
+              "given_unit",
+              "counterpart",
+              "used_in",
+              "source",
+              "confirmed",
+              "operation",
+              "user",
+              "via",
+              "client",
+              "agent",
+              "reason",
+              "created_at",
+              "draw_calendar",
+              "date_rules"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "kind": {
+                "enum": [
+                  "recorded",
+                  "drawn",
+                  "transferred_out",
+                  "transferred_in",
+                  "aliquoted",
+                  "aliquot",
+                  "adjusted"
+                ]
+              },
+              "purpose": {
+                "description": "A draw's: routine use or QA sampling.",
+                "enum": ["routine", "qa_sampling", null]
+              },
+              "change": {
+                "description": "Signed: what it took or gave, in `unit`.",
+                "$ref": "#/$defs/decimal"
+              },
+              "balance": { "description": "How much it had after.", "$ref": "#/$defs/decimal" },
+              "unit": { "type": "string", "maxLength": 50 },
+              "given_value": {
+                "description": "What was asked for, in `given_unit`, exactly as it was given.",
+                "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }]
+              },
+              "given_unit": { "type": "string", "maxLength": 50 },
+              "counterpart": {
+                "description": "The other record: where a transfer went or came from, an aliquot's source.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "used_in": {
+                "description": "What a draw went into, such as an experiment.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "source": {
+                "description": "Where a container's material came from: its lot.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "confirmed": {
+                "description": "The code scanned to confirm it.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "operation": {
+                "description": "The request it was part of, which the other movements it made share.",
+                "$ref": "#/$defs/uuid"
+              },
+              "user": {
+                "description": "Who moved it, by the bundle's person ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "via": { "type": "string", "maxLength": 16 },
+              "client": { "type": "string", "maxLength": 255 },
+              "agent": {
+                "description": "The agent that acted for them, by the bundle's agent ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "reason": { "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "draw_calendar": {
+                "description": "The calendar a draw's dates were checked against.",
+                "type": ["object", "null"]
+              },
+              "date_rules": {
+                "description": "The date rules a draw was checked against.",
+                "type": "array"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "storageLedger": {
+      "description": "A line of `storage.ndjson` (ADR 0378): one of the bundle's entities in storage (ADR 0180): its grid if it's a container, where it is now and who has it, and every event of its ledger, oldest first. The containers it is or was in are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": ["entity", "container", "place", "events"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "container": {
+          "description": "Its positions, as it was first used: none for a freezer or a shelf.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["rows", "columns", "labels", "order"],
+              "properties": {
+                "rows": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 32 }, { "type": "null" }]
+                },
+                "columns": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "labels": { "enum": ["letter_number", "number"] },
+                "order": { "enum": ["by_row", "by_column"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "place": {
+          "description": "Where it is now, and who has it.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "container",
+                "row",
+                "column",
+                "custodian",
+                "custody_since",
+                "updated_at"
+              ],
+              "properties": {
+                "container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "row": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "column": {
+                  "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+                },
+                "custodian": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "custody_since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+                "updated_at": { "$ref": "#/$defs/time" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "from_container",
+              "from_row",
+              "from_column",
+              "to_container",
+              "to_row",
+              "to_column",
+              "from_custodian",
+              "custodian",
+              "handed_over_by",
+              "confirmed",
+              "operation",
+              "user",
+              "via",
+              "client",
+              "agent",
+              "reason",
+              "created_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "kind": {
+                "enum": [
+                  "placed",
+                  "moved",
+                  "removed",
+                  "checked_out",
+                  "checked_in",
+                  "handed_over",
+                  "received"
+                ]
+              },
+              "from_container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "from_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "from_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "to_container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "to_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "to_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "from_custodian": {
+                "description": "Who had it before, by the bundle's person ID.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "custodian": {
+                "description": "Who has it after.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "handed_over_by": {
+                "description": "Who handed it over, as a receipt names them: a courier and a waybill, or a person.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "confirmed": {
+                "description": "The code scanned to confirm it.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "operation": {
+                "description": "The request it was part of, which the other events it made share.",
+                "$ref": "#/$defs/uuid"
+              },
+              "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "via": { "type": "string", "maxLength": 16 },
+              "client": { "type": "string", "maxLength": 255 },
+              "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "reason": { "type": "string" },
+              "created_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "reconciliation": {
+      "description": "A line of `reconciliations.ndjson` (ADR 0378): a count of one of the bundle's containers (ADR 0180), what was recorded in each position when it started, what was scanned there, and what was decided, with every observation, oldest first. The moves its completion made are in `storage.ndjson`. The records its lines name are in the bundle, or listed in `outside.ndjson`.",
+      "type": "object",
+      "required": [
+        "id",
+        "container",
+        "status",
+        "plan_revision",
+        "note",
+        "started_by",
+        "started_at",
+        "completed_by",
+        "completed_at",
+        "cancelled_by",
+        "cancel_reason",
+        "operation",
+        "lines",
+        "observations"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "container": { "$ref": "#/$defs/uuid" },
+        "status": { "enum": ["open", "completed", "cancelled"] },
+        "plan_revision": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" },
+        "started_by": {
+          "description": "Who started it, by the bundle's person ID.",
+          "$ref": "#/$defs/uuid"
+        },
+        "started_at": { "$ref": "#/$defs/time" },
+        "completed_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "completed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "cancelled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "cancel_reason": { "type": "string", "maxLength": 2000 },
+        "operation": {
+          "description": "The change its completion made, which its storage events share.",
+          "$ref": "#/$defs/uuid"
+        },
+        "lines": {
+          "description": "Each record, or code, it counted.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "entity",
+              "code",
+              "checked_out",
+              "expected_row",
+              "expected_column",
+              "found_row",
+              "found_column",
+              "scanned_by",
+              "scanned_at",
+              "line_revision",
+              "current_observation",
+              "resolved_finding",
+              "reviewed_observation",
+              "resolution",
+              "note",
+              "resolved_position",
+              "resolved_by",
+              "resolved_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "code": { "type": "string", "maxLength": 200 },
+              "checked_out": { "type": "boolean" },
+              "expected_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "expected_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "found_row": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "found_column": {
+                "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 48 }, { "type": "null" }]
+              },
+              "scanned_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "scanned_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "line_revision": { "type": "integer", "minimum": 1 },
+              "current_observation": {
+                "description": "The observation of its scan, one of `observations`.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "resolved_finding": {
+                "anyOf": [{ "type": "string", "maxLength": 32 }, { "type": "null" }]
+              },
+              "reviewed_observation": {
+                "description": "The observation its decision reviewed, one of `observations`.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "resolution": {
+                "anyOf": [{ "enum": ["moved", "removed", "placed", "kept"] }, { "type": "null" }]
+              },
+              "note": { "type": "string" },
+              "resolved_position": {
+                "anyOf": [{ "type": "string", "maxLength": 16 }, { "type": "null" }]
+              },
+              "resolved_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "resolved_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        },
+        "observations": {
+          "description": "Every scan, decision and change of status, oldest first, as recorded: kept even when the line it was about is gone. The people its snapshots name are the bundle's person IDs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "line_id",
+              "kind",
+              "before",
+              "after",
+              "actor",
+              "created_at",
+              "operation",
+              "revision",
+              "previous",
+              "reason"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "line_id": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "kind": { "enum": ["scan", "resolution", "status"] },
+              "before": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "after": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "actor": { "$ref": "#/$defs/uuid" },
+              "created_at": { "$ref": "#/$defs/time" },
+              "operation": { "$ref": "#/$defs/uuid" },
+              "revision": { "type": "integer", "minimum": 1 },
+              "previous": {
+                "description": "The observation of the same line and kind before it.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "reason": { "type": "string", "maxLength": 2000 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "reviewAssignments": {
+      "description": "A line of `assignments.ndjson` (ADR 0378): the review assignments of one of the bundle's records: who was asked to sign each stage of its pinned procedure (ADR 0370), by whom and by when, and where it stands.",
+      "type": "object",
+      "required": ["entity", "assignments"],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "assignments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "stage",
+              "assignee",
+              "assigned_by",
+              "due_at",
+              "version",
+              "active",
+              "invalid_reason",
+              "completed_revision"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "stage": {
+                "description": "The stage of its pinned procedure: a state, or a seat of a state signed in parallel.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "assignee": {
+                "description": "Who is to sign it, by the bundle's person ID.",
+                "$ref": "#/$defs/uuid"
+              },
+              "assigned_by": { "$ref": "#/$defs/uuid" },
+              "due_at": { "$ref": "#/$defs/time" },
+              "version": {
+                "description": "One more with each reassignment or loss of eligibility.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "active": {
+                "description": "The record is at the stage before it: it's the reviewer's to do now.",
+                "type": "boolean"
+              },
+              "invalid_reason": {
+                "description": "Why its reviewer can no longer sign it, so a substitute is needed; empty if they can.",
+                "type": "string"
+              },
+              "completed_revision": {
+                "description": "The record's revision that signed it, this cycle.",
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "procedureVersion": {
+      "description": "A line of `procedures.ndjson` (ADR 0378): a review procedure version the bundle's records are pinned to, at any revision, or that its project's choices name. One composed in the app (ADR 0370) has its definition and composition; a plugin's is named only, for its plugin installs it.",
+      "type": "object",
+      "required": [
+        "qualified",
+        "plugin",
+        "name",
+        "version",
+        "label",
+        "digest",
+        "release",
+        "definition",
+        "flows",
+        "composition",
+        "choices"
+      ],
+      "properties": {
+        "qualified": {
+          "description": "`plugin.name@version`: `app/project_<hex>.stability_sample_1a2b3c4d@2` for one composed in the app.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "plugin": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "version": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 200 },
+        "digest": {
+          "description": "The SHA-256 of its canonical definition: an import works it out again from `definition`, and a version here by the same name must have it.",
+          "$ref": "#/$defs/sha256"
+        },
+        "release": {
+          "description": "For a plugin's: the release of its plugin that declared it where the bundle is from.",
+          "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }]
+        },
+        "definition": {
+          "description": "For one composed in the app: the version as it was installed. Null for a plugin's.",
+          "anyOf": [{ "type": "object" }, { "type": "null" }]
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "label"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "label": { "type": "string", "maxLength": 200 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "composition": {
+          "description": "For one composed in the app: who composed it, for what, from what, when and why. Null for a plugin's.",
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": [
+                "scope",
+                "entity_type",
+                "version",
+                "flow",
+                "based_on",
+                "based_on_app",
+                "based_on_flow",
+                "binding",
+                "changes",
+                "reason",
+                "composed_by",
+                "composed_at"
+              ],
+              "properties": {
+                "scope": {
+                  "description": "Composed for the project, or as its deployment's default.",
+                  "enum": ["project", "deployment"]
+                },
+                "entity_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "version": {
+                  "description": "Its number among its type's compositions where it was composed.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+                "based_on": {
+                  "description": "The version it was edited from: a plugin's, or one composed in the app, which the bundle carries too.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "based_on_app": { "type": "boolean" },
+                "based_on_flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+                "binding": {
+                  "description": "Each of its slots, to the lab role that plays it (ADR 0304).",
+                  "type": "object",
+                  "additionalProperties": { "type": "string" }
+                },
+                "changes": { "type": "array", "items": { "type": "string" } },
+                "reason": { "type": "string" },
+                "composed_by": { "$ref": "#/$defs/uuid" },
+                "composed_at": { "$ref": "#/$defs/time" }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "choices": {
+          "description": "The project's choices of it, current and superseded (ADR 0302).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_type",
+              "flow",
+              "binding",
+              "starter",
+              "reason",
+              "chosen_by",
+              "chosen_at",
+              "superseded_at"
+            ],
+            "properties": {
+              "entity_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "flow": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "binding": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "starter": { "type": "string", "maxLength": 200 },
+              "reason": { "type": "string" },
+              "chosen_by": { "$ref": "#/$defs/uuid" },
+              "chosen_at": { "$ref": "#/$defs/time" },
+              "superseded_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "folder": {
+      "description": "A line of `folders.ndjson` (ADR 0378): one of the project's folders, after its parent's line, with the bundle's entities placed in it.",
+      "type": "object",
+      "required": ["id", "parent", "name", "position", "records"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "parent": {
+          "description": "The folder it's in, an earlier line's; null at the project's top.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "position": {
+          "description": "Its place among its siblings: lower first.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "records": {
+          "description": "The entities placed in it, from `entities.ndjson`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/uuid" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "notebookEdit": {
+      "description": "A line of `edits.ndjson` (ADR 0378): a saved edit or checkpoint of a notebook entry in `entities.ndjson`. An entry's lines are together, by sequence from 1.",
+      "type": "object",
+      "required": [
+        "entity",
+        "sequence",
+        "kind",
+        "base_revision",
+        "revision",
+        "user",
+        "via",
+        "client",
+        "agent",
+        "reason",
+        "created_at",
+        "body",
+        "changes"
+      ],
+      "properties": {
+        "entity": { "$ref": "#/$defs/uuid" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "description": "`autosave`: a draft saved. The others are checkpoints, each numbering a revision: `checkpoint`, `idle`, and the signing checkpoints `submit` and `sign`.",
+          "enum": ["autosave", "checkpoint", "idle", "submit", "sign"]
+        },
+        "base_revision": {
+          "description": "The number of the revision it was edited from.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision": {
+          "description": "The number of the revision a checkpoint made; null for an autosave.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "reason": { "type": "string" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "body": {
+          "description": "The document as it was saved: its blocks, as the entry's `body` has them.",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "changes": {
+          "description": "What it changed, block by block.",
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "runSnapshot": {
+      "description": "A line of `snapshots.ndjson` (ADR 0378): a worker run's evidence, as a notebook entry's signing checkpoint pinned it, named by the SHA-256 of its canonical JSON (RFC 8785).",
+      "type": "object",
+      "required": ["sha256", "content"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "content": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "requestProject": {
+      "description": "A project a request names, as it is where the bundle is from.",
+      "type": "object",
+      "required": ["id", "slug", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "slug": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
+    "serviceRequest": {
+      "description": "A line of `requests.ndjson` (ADR 0378): a request one project sent another's service (ADR 0132), whole: the links it made, each sample's line with every change to its state and the results released on it (ADR 0335), and the service's receipts of its material (ADR 0180). Both projects' bundles carry it; an import creates it once its record, its service and every record it names are there. A bundle whose exporter can't read every record its rows name carries it `withheld`, without them: the other project's names them.",
+      "type": "object",
+      "required": [
+        "request",
+        "hrid",
+        "asking",
+        "service",
+        "submitted_by",
+        "agent",
+        "submitted_at",
+        "revision",
+        "withheld",
+        "links",
+        "lines",
+        "receipts"
+      ],
+      "properties": {
+        "request": {
+          "description": "The request's record, the asking project's.",
+          "$ref": "#/$defs/uuid"
+        },
+        "hrid": { "type": "string", "maxLength": 32 },
+        "asking": { "$ref": "#/$defs/requestProject" },
+        "service": { "$ref": "#/$defs/requestProject" },
+        "submitted_by": { "$ref": "#/$defs/uuid" },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "submitted_at": { "$ref": "#/$defs/time" },
+        "revision": {
+          "description": "The request's revision its service was sent.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "withheld": { "type": "boolean" },
+        "links": {
+          "description": "The records the request linked into another project: itself and what it sent, into its service; its released results, into the asking project.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["entity", "project", "linked_by", "linked_at"],
+            "properties": {
+              "entity": { "$ref": "#/$defs/uuid" },
+              "project": { "enum": ["asking", "service"] },
+              "linked_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "linked_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "lines": {
+          "description": "Each sample it sent, by number, with every change to its state, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "number",
+              "sample",
+              "item",
+              "container",
+              "container_revision",
+              "row",
+              "column",
+              "position",
+              "by_receipt",
+              "state",
+              "reason",
+              "line_revision",
+              "updated_at",
+              "events",
+              "results"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "number": { "type": "integer", "minimum": 1 },
+              "sample": { "$ref": "#/$defs/uuid" },
+              "item": { "$ref": "#/$defs/uuid" },
+              "container": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "container_revision": { "type": ["integer", "null"], "minimum": 1 },
+              "row": { "type": ["integer", "null"], "minimum": 1 },
+              "column": { "type": ["integer", "null"], "minimum": 1 },
+              "position": { "type": "string", "maxLength": 16 },
+              "by_receipt": { "type": "boolean" },
+              "state": {
+                "enum": [
+                  "expected",
+                  "received",
+                  "rejected",
+                  "in_progress",
+                  "failed",
+                  "released",
+                  "withdrawn"
+                ]
+              },
+              "reason": { "type": "string" },
+              "line_revision": { "type": "integer", "minimum": 1 },
+              "updated_at": { "$ref": "#/$defs/time" },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "line_revision",
+                    "before",
+                    "state",
+                    "reason",
+                    "receipt",
+                    "result",
+                    "user",
+                    "agent",
+                    "via",
+                    "created_at"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "line_revision": { "type": "integer", "minimum": 1 },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "expected",
+                            "received",
+                            "rejected",
+                            "in_progress",
+                            "failed",
+                            "released",
+                            "withdrawn"
+                          ]
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "expected",
+                        "received",
+                        "rejected",
+                        "in_progress",
+                        "failed",
+                        "released",
+                        "withdrawn"
+                      ]
+                    },
+                    "reason": { "type": "string" },
+                    "receipt": {
+                      "description": "The receipt that received or rejected it.",
+                      "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+                    },
+                    "result": {
+                      "description": "The result whose release released it.",
+                      "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+                    },
+                    "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "via": { "type": "string", "maxLength": 16 },
+                    "created_at": { "$ref": "#/$defs/time" }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "result", "revision", "created_at"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "result": { "$ref": "#/$defs/uuid" },
+                    "revision": {
+                      "description": "The result's revision that released it.",
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "created_at": { "$ref": "#/$defs/time" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "receipts": {
+          "description": "The service's receipts of its material, each with what it expected or found and every observation, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "status",
+              "plan_revision",
+              "cancelled_by",
+              "cancel_reason",
+              "handed_over_by",
+              "note",
+              "started_by",
+              "started_at",
+              "received_by",
+              "completed_at",
+              "operation",
+              "lines",
+              "observations"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "status": { "enum": ["open", "completed", "cancelled"] },
+              "plan_revision": { "type": "integer", "minimum": 1 },
+              "cancelled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "cancel_reason": { "type": "string" },
+              "handed_over_by": { "type": "string", "maxLength": 200 },
+              "note": { "type": "string" },
+              "started_by": { "$ref": "#/$defs/uuid" },
+              "started_at": { "$ref": "#/$defs/time" },
+              "received_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "completed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "operation": { "$ref": "#/$defs/uuid" },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "entity",
+                    "code",
+                    "expected",
+                    "line_revision",
+                    "removed",
+                    "outcome",
+                    "note",
+                    "checked_by",
+                    "checked_at",
+                    "put_in",
+                    "put_row",
+                    "put_column"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "code": { "type": "string", "maxLength": 200 },
+                    "expected": { "type": "boolean" },
+                    "line_revision": { "type": "integer", "minimum": 1 },
+                    "removed": { "type": "boolean" },
+                    "outcome": {
+                      "enum": ["matched", "missing", "extra", "damaged", "rejected", null]
+                    },
+                    "note": { "type": "string" },
+                    "checked_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "checked_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+                    "put_in": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "put_row": { "type": ["integer", "null"], "minimum": 1 },
+                    "put_column": { "type": ["integer", "null"], "minimum": 1 }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "observations": {
+                "description": "As recorded: their snapshots keep the IDs they were written with.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "line_id",
+                    "kind",
+                    "before",
+                    "after",
+                    "actor",
+                    "created_at",
+                    "operation",
+                    "revision",
+                    "previous",
+                    "reason"
+                  ],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "line_id": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "kind": { "enum": ["outcome", "handoff", "scan", "resolution", "status"] },
+                    "before": { "type": ["object", "null"] },
+                    "after": { "type": ["object", "null"] },
+                    "actor": { "$ref": "#/$defs/uuid" },
+                    "created_at": { "$ref": "#/$defs/time" },
+                    "operation": { "$ref": "#/$defs/uuid" },
+                    "revision": { "type": "integer", "minimum": 1 },
+                    "previous": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "reason": { "type": "string", "maxLength": 2000 }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "serviceIntake": {
+      "description": "A line of `intakes.ndjson` (ADR 0378): what a project takes as a service (ADR 0132), and from which projects. A whole project's bundle carries its own, and each other project's that names it, with it as the only source.",
+      "type": "object",
+      "required": ["service", "types", "from_registry", "updated_by", "updated_at", "sources"],
+      "properties": {
+        "service": { "$ref": "#/$defs/requestProject" },
+        "types": {
+          "description": "The request types it takes, by qualified name.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 112 }
+        },
+        "from_registry": { "type": "boolean" },
+        "updated_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "updated_at": { "$ref": "#/$defs/time" },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/requestProject" } }
+      },
+      "additionalProperties": false
+    },
+    "notebookCapture": {
+      "description": "A line of `captures.ndjson` (ADR 0378): a result table a notebook entry in `entities.ndjson` submitted (ADR 0335), with each row it submitted. Who captured a row is its record's first revision's.",
+      "type": "object",
+      "required": ["id", "entity", "block_id", "key", "completed_at", "rows"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "entity": { "$ref": "#/$defs/uuid" },
+        "block_id": {
+          "description": "The table's block in the entry's document.",
+          "$ref": "#/$defs/uuid"
+        },
+        "key": {
+          "description": "The idempotency key it was submitted with.",
+          "$ref": "#/$defs/uuid"
+        },
+        "completed_at": {
+          "description": "When every row of it went in; null while some haven't.",
+          "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["row_id", "edit", "record", "revision", "entry_revision"],
+            "properties": {
+              "row_id": { "$ref": "#/$defs/uuid" },
+              "edit": {
+                "description": "The sequence of the entry's edit it was captured from.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "record": {
+                "description": "The record it made, in `entities.ndjson`.",
+                "$ref": "#/$defs/uuid"
+              },
+              "revision": {
+                "description": "The record's revision it made.",
+                "type": "integer",
+                "minimum": 1
+              },
+              "entry_revision": {
+                "description": "Its registry entry's revision then, if it has an entry.",
+                "type": ["integer", "null"],
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "stepWorkProject": {
+      "description": "The project an end of a step's work is in, where the bundle is from: what an import waiting for it names.",
+      "type": ["object", "null"],
+      "required": ["id", "slug", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "slug": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
+    "stepWork": {
+      "description": "A line of `steps.ndjson` (ADR 0378): work done from a notebook entry's step (ADR 0335). The bundle of each project holding one of its ends carries it: the entry's, and the drawn stock's.",
+      "type": "object",
+      "required": [
+        "id",
+        "entity",
+        "project",
+        "block_id",
+        "key",
+        "kind",
+        "user",
+        "agent",
+        "via",
+        "client",
+        "created_at",
+        "movement",
+        "run",
+        "batch",
+        "request"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "entity": {
+          "description": "The notebook entry.",
+          "$ref": "#/$defs/uuid"
+        },
+        "project": { "$ref": "#/$defs/stepWorkProject" },
+        "block_id": {
+          "description": "The step's block in the entry's document.",
+          "$ref": "#/$defs/uuid"
+        },
+        "key": {
+          "description": "The idempotency key the work was done with.",
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": { "enum": ["draw", "run", "batch", "request"] },
+        "user": {
+          "description": "Who it was done as.",
+          "$ref": "#/$defs/uuid"
+        },
+        "agent": {
+          "description": "The agent that did it for them, if one did (ADR 0072).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "created_at": { "$ref": "#/$defs/time" },
+        "movement": {
+          "description": "A draw's movement, in its stock's ledger in `amounts.ndjson` when the stock goes.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "entity", "project"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "entity": { "$ref": "#/$defs/uuid" },
+                "project": { "$ref": "#/$defs/stepWorkProject" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "run": {
+          "description": "The analysis run launched: in `runs.ndjson` when `carried`; otherwise kept as it was, at `at` (null: where the bundle is from).",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "hrid", "action", "status", "carried", "at"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "hrid": { "type": "string", "maxLength": 32 },
+                "action": { "type": "string", "maxLength": 200 },
+                "status": { "type": "string", "maxLength": 32 },
+                "carried": { "type": "boolean" },
+                "at": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "batch": {
+          "description": "The batch of analyses launched, which stays at `at` (null: where the bundle is from); its finished runs go in `runs.ndjson`.",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["id", "hrid", "action", "size", "at"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "hrid": { "type": "string", "maxLength": 32 },
+                "action": { "type": "string", "maxLength": 200 },
+                "size": { "type": "integer", "minimum": 1 },
+                "at": { "type": ["string", "null"] }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "request": {
+          "description": "The request sent, a record of the entry's project.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        }
+      },
+      "additionalProperties": false
+    },
+    "savedSearch": {
+      "description": "A line of `searches.ndjson` (ADR 0378): one of a whole project's saved searches (ADR 0037), its owner's.",
+      "type": "object",
+      "required": ["id", "name", "query", "shared", "created_by", "created_at", "updated_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "query": {
+          "description": "The search, as `POST /entities/search` takes it, without its project or paging.",
+          "type": "object"
+        },
+        "shared": {
+          "description": "Shown to everyone who can read the project, not only its owner.",
+          "type": "boolean"
+        },
+        "created_by": { "description": "Its owner, in `people.ndjson`.", "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "projectDashboard": {
+      "description": "The line of `dashboard.ndjson` (ADR 0378): the app a whole project's page opens with (ADR 0090), one of its records.",
+      "type": "object",
+      "required": ["app", "set_by", "set_at"],
+      "properties": {
+        "app": { "$ref": "#/$defs/uuid" },
+        "set_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "set_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "calculationSetting": {
+      "description": "A line of `calculations.ndjson` (ADR 0378): a calculation (ADR 0310) a whole project's Admin turned off, or on again, as its setting's latest revision.",
+      "type": "object",
+      "required": ["id", "action", "enabled", "revision", "changed_by", "changed_at", "reason"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "action": {
+          "description": "The calculation: its action's qualified name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "enabled": { "type": "boolean" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "changed_by": { "$ref": "#/$defs/uuid" },
+        "changed_at": { "$ref": "#/$defs/time" },
+        "reason": {
+          "description": "Why it was turned off; empty once it's on again.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "projectTrigger": {
+      "description": "A line of `triggers.ndjson` (ADR 0378): one of a whole project's triggers (ADR 0080), on or off, with its settled firings, oldest first.",
+      "type": "object",
+      "required": [
+        "id",
+        "trigger",
+        "plugin",
+        "release",
+        "action",
+        "enabled",
+        "enabled_by",
+        "enabled_at",
+        "run_as",
+        "next_run_at",
+        "disabled_by",
+        "disabled_at",
+        "disabled_reason",
+        "elsewhere",
+        "firings"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "trigger": {
+          "description": "Its qualified name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plugin": {
+          "description": "The plugin that declares it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "release": {
+          "description": "That plugin's release where the bundle is from; null if it wasn't installed there.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "action": {
+          "description": "The action it runs, qualified; null if it wasn't installed there.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "enabled": { "type": "boolean" },
+        "enabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "enabled_at": { "$ref": "#/$defs/time" },
+        "run_as": {
+          "description": "For a scheduled trigger, or one on a request's arrival: the service account its runs are launched as.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "next_run_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "disabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "disabled_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "disabled_reason": { "type": "string" },
+        "elsewhere": {
+          "description": "The records its firings name that aren't the project's, by ID: each one's HRID, and the project it's in there (its ID, slug and name), which a firing waiting for it names.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["hrid", "project", "slug", "name"],
+            "properties": {
+              "hrid": { "type": "string" },
+              "project": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "slug": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+              "name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        },
+        "firings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "event",
+              "entity",
+              "revision",
+              "source",
+              "source_revision",
+              "file",
+              "scheduled_for",
+              "since",
+              "state",
+              "run",
+              "error",
+              "failures",
+              "related",
+              "created_at",
+              "fired_at"
+            ],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "event": {
+                "description": "What fired it (ADR 0311).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "revision": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+              "source": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "source_revision": {
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              },
+              "file": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "scheduled_for": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+              "state": {
+                "description": "Settled: a pending firing stays where it was made.",
+                "enum": ["launched", "failed", "skipped"]
+              },
+              "run": {
+                "description": "The run it launched, in `runs.ndjson`: set exactly when it was launched.",
+                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+              },
+              "error": {
+                "description": "Why it failed or was skipped: `code` and `message`.",
+                "anyOf": [{ "type": "object" }, { "type": "null" }]
+              },
+              "failures": { "type": "integer", "minimum": 0 },
+              "related": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+              "created_at": { "$ref": "#/$defs/time" },
+              "fired_at": { "$ref": "#/$defs/time" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "savedMapping": {
+      "description": "A line of `mappings.ndjson` (ADR 0378): one of a whole project's saved spreadsheet mappings (ADR 0178).",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "name",
+        "revision",
+        "columns",
+        "headers",
+        "header_row",
+        "locale",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": {
+          "description": "The entity type it maps to.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 112
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "columns": { "description": "Each column it maps, by its header.", "type": "array" },
+        "headers": { "description": "The headers it was saved from.", "type": "array" },
+        "header_row": { "type": "integer", "minimum": 0 },
+        "locale": {
+          "description": "How the sheets' text writes numbers and dates.",
+          "type": "object"
+        },
+        "created_by": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_by": { "$ref": "#/$defs/uuid" },
+        "updated_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "spreadsheetImport": {
+      "description": "A line of `spreadsheets.ndjson` (ADR 0378): a whole project's committed spreadsheet import (ADR 0178), whose run, in `runs.ndjson`, wrote its records. Its workbook and the rows the run wrote are in `files.ndjson`.",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "state",
+        "error",
+        "kind",
+        "encoding",
+        "separator",
+        "sheets",
+        "revision",
+        "sheet",
+        "header_row",
+        "headers",
+        "first_row",
+        "last_row",
+        "skip",
+        "locale",
+        "columns",
+        "mapping_source",
+        "round",
+        "phase",
+        "progress",
+        "progress_message",
+        "lines",
+        "size",
+        "counts",
+        "schema",
+        "applied_mapping",
+        "skip_problems",
+        "reason",
+        "via",
+        "client",
+        "file",
+        "creates",
+        "run",
+        "requested_by",
+        "agent",
+        "committed_at",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "type": {
+          "description": "The entity type its rows became.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 112
+        },
+        "state": { "enum": ["committed"] },
+        "error": { "type": "string" },
+        "kind": { "type": "string", "maxLength": 8 },
+        "encoding": { "type": "string", "maxLength": 16 },
+        "separator": { "type": "string", "maxLength": 1 },
+        "sheets": { "type": "array" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "sheet": { "type": "string", "maxLength": 100 },
+        "header_row": { "type": "integer", "minimum": 0 },
+        "headers": { "type": "array" },
+        "first_row": { "type": "integer", "minimum": 0 },
+        "last_row": { "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "skip": { "type": "array" },
+        "locale": { "type": "object" },
+        "columns": { "type": "array" },
+        "mapping_source": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+        "round": { "type": "integer", "minimum": 0 },
+        "phase": { "type": "string", "maxLength": 16 },
+        "progress": { "type": "number" },
+        "progress_message": { "type": "string", "maxLength": 200 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "counts": { "type": "object" },
+        "schema": { "type": "string", "maxLength": 64 },
+        "applied_mapping": {
+          "description": "The exact mapping confirmed at commit.",
+          "anyOf": [{ "type": "object" }, { "type": "null" }]
+        },
+        "skip_problems": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "file": { "description": "The workbook.", "$ref": "#/$defs/uuid" },
+        "creates": {
+          "description": "The rows its run wrote, one create a line (ADR 0056).",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "run": { "$ref": "#/$defs/uuid" },
+        "requested_by": { "$ref": "#/$defs/uuid" },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "committed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/time" },
+        "updated_at": { "$ref": "#/$defs/time" }
+      },
+      "additionalProperties": false
+    },
+    "collectionRow": {
+      "description": "A line of `collections.ndjson` (ADR 0378): one of a whole project's instrument collection rules (`rule`), or one of its rows after it: an acquisition its files were grouped into, a path it watched (`source`), a file it collected, or a flag on a file that changed or disappeared.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["row", "id", "version", "last_collection_at", "editions", "workers"],
+          "properties": {
+            "row": { "const": "rule" },
+            "id": { "$ref": "#/$defs/uuid" },
+            "version": {
+              "description": "The number of its current edition.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "last_collection_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+            "editions": {
+              "description": "Every edition of its configuration, by version from 1.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["id", "version", "configured_by", "config", "created_at"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "version": { "type": "integer", "minimum": 1 },
+                  "configured_by": {
+                    "description": "Who saved it, in `people.ndjson`.",
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "config": {
+                    "description": "The rule as it was saved: its instrument, folder, worker or label, paths, mode, grouping and linking.",
+                    "type": "object"
+                  },
+                  "created_at": { "$ref": "#/$defs/time" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "workers": {
+              "description": "The workers its editions name: the deployment's own, so matched where it's imported by name or host.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "hostname"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "name": { "type": "string", "maxLength": 200 },
+                  "hostname": { "type": "string", "maxLength": 200 }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["row", "rule", "id", "folder", "key", "key_digest", "created_at"],
+          "properties": {
+            "row": { "const": "acquisition" },
+            "rule": { "$ref": "#/$defs/uuid" },
+            "id": { "$ref": "#/$defs/uuid" },
+            "folder": { "type": "string" },
+            "key": {
+              "description": "Its folder or shared prefix.",
+              "type": "string",
+              "maxLength": 255
+            },
+            "key_digest": { "$ref": "#/$defs/sha256" },
+            "created_at": { "$ref": "#/$defs/time" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "row",
+            "rule",
+            "id",
+            "path_key",
+            "folder",
+            "relative_path",
+            "observed_at",
+            "current_sha256",
+            "missing"
+          ],
+          "properties": {
+            "row": { "const": "source" },
+            "rule": { "$ref": "#/$defs/uuid" },
+            "id": { "$ref": "#/$defs/uuid" },
+            "path_key": {
+              "description": "The SHA-256 of its folder and path, which a collector reports it by.",
+              "$ref": "#/$defs/sha256"
+            },
+            "folder": { "type": "string" },
+            "relative_path": { "type": "string" },
+            "observed_at": { "$ref": "#/$defs/time" },
+            "current_sha256": {
+              "description": "The checksum last seen there; empty if none yet.",
+              "anyOf": [{ "$ref": "#/$defs/sha256" }, { "const": "" }]
+            },
+            "missing": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "row",
+            "rule",
+            "id",
+            "source",
+            "edition",
+            "worker",
+            "worker_name",
+            "sha256",
+            "size",
+            "source_created_at",
+            "source_changed_at",
+            "first_seen_at",
+            "source_modified_at",
+            "observed_at",
+            "file",
+            "original",
+            "collected_at",
+            "acquisition",
+            "link"
+          ],
+          "properties": {
+            "row": { "const": "collection" },
+            "rule": { "$ref": "#/$defs/uuid" },
+            "id": { "$ref": "#/$defs/uuid" },
+            "source": { "$ref": "#/$defs/uuid" },
+            "edition": {
+              "description": "The edition it was collected under, by its ID.",
+              "$ref": "#/$defs/uuid"
+            },
+            "worker": {
+              "description": "The worker that observed it, where it was collected; null if that was another deployment's.",
+              "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+            },
+            "worker_name": { "type": "string", "maxLength": 200 },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "size": { "type": "integer", "minimum": 0 },
+            "source_created_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+            "source_changed_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+            "first_seen_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+            "source_modified_at": { "$ref": "#/$defs/time" },
+            "observed_at": { "$ref": "#/$defs/time" },
+            "file": {
+              "description": "The file it became, in `files.ndjson`.",
+              "$ref": "#/$defs/uuid"
+            },
+            "original": {
+              "description": "The collection first made from the same path, an earlier line's, when this is a later version of it.",
+              "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+            },
+            "collected_at": { "$ref": "#/$defs/time" },
+            "acquisition": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+            "link": {
+              "description": "The record or run it's linked to.",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": ["id", "entity", "run", "created_at"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "run": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                    "created_at": { "$ref": "#/$defs/time" }
+                  },
+                  "additionalProperties": false
+                },
+                { "type": "null" }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "row",
+            "rule",
+            "id",
+            "source",
+            "edition",
+            "worker",
+            "worker_name",
+            "kind",
+            "previous_sha256",
+            "observed_sha256",
+            "observed_at",
+            "created_at"
+          ],
+          "properties": {
+            "row": { "const": "flag" },
+            "rule": { "$ref": "#/$defs/uuid" },
+            "id": { "$ref": "#/$defs/uuid" },
+            "source": { "$ref": "#/$defs/uuid" },
+            "edition": { "$ref": "#/$defs/uuid" },
+            "worker": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+            "worker_name": { "type": "string", "maxLength": 200 },
+            "kind": { "enum": ["changed", "missing"] },
+            "previous_sha256": { "$ref": "#/$defs/sha256" },
+            "observed_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+            "observed_at": { "$ref": "#/$defs/time" },
+            "created_at": { "$ref": "#/$defs/time" }
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

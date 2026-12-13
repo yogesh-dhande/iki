@@ -93,7 +93,14 @@
         },
         "computed": {
           "description": "Its fields this type's actions set, which no person fills in, so they aren't required: `true` for all of them.",
-          "$ref": "#/$defs/someFields"
+          "$ref": "#/$defs/someFields",
+          "x-iki-preferred-key": "set_by_runs"
+        },
+        "set_by_runs": {
+          "description": "Fields in this inclusion that the type's action runs set. Use true for every field.",
+          "$ref": "#/$defs/someFields",
+          "x-iki-since": "0.1",
+          "x-iki-source-alias": "computed"
         },
         "refines": {
           "description": "What this type takes in each of the group's fields, by its name.",
@@ -107,7 +114,14 @@
             "$ref": "#/$defs/refinement"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["computed", "set_by_runs"]
+          }
+        }
+      ]
     },
     "someFields": {
       "oneOf": [

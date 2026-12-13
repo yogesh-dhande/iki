@@ -70,7 +70,7 @@ or, if the review accepts them or the sample's incomplete coverage, put
 the report's `candidate_revision` in the target's `values.yaml` in the
 promotion pull request. Remove the acknowledgement after the rollout.
 
-```yaml
+```yaml partial
 migrate:
   acknowledgePreflight:
     - "<candidate_revision>"
@@ -109,7 +109,7 @@ plugin and one of Iki's choose the same prefix, the build refuses and names
 both types. It also gives the override that settles the clash, which goes in
 `plugins.lock.yaml`:
 
-```yaml
+```yaml partial
 hrids:
   acme/assays.Buffer: ABUF
 ```
@@ -144,6 +144,19 @@ environment: iki/protein.protein-tools
 templates: [{ template: backend-small }]
 ```
 
+For several environments that share the same templates and priorities,
+replace the binding's `environment` with an explicit `environments` list:
+
+```yaml
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environments: [iki/dna.sequence-tools, iki/protein.protein-tools]
+templates: [{ template: backend-small }]
+```
+
+Give each environment one binding across the file. New environments get
+their own binding or an explicit entry in a group.
+
 `iki deploy build` checks every binding against the plugins the lockfile
 pins: each template is big enough for the environment, each action fits one
 of them, and each data volume has a way to reach the machines. It warns
@@ -158,7 +171,7 @@ environment and its binding name (ADR 0112):
 ```yaml
 apiVersion: iki/v1
 kind: EnvironmentBinding
-environment: chromatography.chromeleon
+environment: acme/chromatography.chromeleon
 labels: [lab-3]
 ```
 

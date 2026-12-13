@@ -1243,6 +1243,27 @@ def plugin_sha(plugin: str) -> str:
     return ""
 
 
+def changed_since(action: str, sha: str, *, since: str, then: str) -> str | None:
+    """Why an approved run of `action`, asked for when its plugin was at commit `sha`, can't
+    start: its plugin is at another commit now. None if it's at that one.
+
+    An approval covers the code it was asked for (ADR 0079's 2026-12-11 amendment). A run
+    waiting for its person's approval and a workflow's step both check this when they'd
+    start, and fail with ``action_changed`` rather than run other code. `since` says when it
+    was asked for ("this workflow started"), and `then` what to do instead ("Re-run it.")."""
+    now = plugin_sha(action.split(".")[0])
+    if now == sha:
+        return None
+    return (
+        f"`{action}` changed since {since} (commit {_commit(sha)} → {_commit(now)}), so it "
+        f"didn't run. {then}"
+    )
+
+
+def _commit(sha: str) -> str:
+    return sha[:12] or "local code"
+
+
 def cancel_batch(user: User, batch: RunBatch, *, reason: str = "") -> int:
     """Cancel every run of the batch that hasn't finished, as :func:`cancel` would each.
     Returns how many it cancelled or asked to stop."""

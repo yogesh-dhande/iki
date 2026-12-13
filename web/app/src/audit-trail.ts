@@ -4,7 +4,7 @@
  * for a record of a registry entry, its entry's, as the API tells them (ADR 0115).
  */
 
-import { unwrap } from "@ikisci/sdk";
+import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
@@ -106,5 +106,33 @@ export function contributorsQuery(ref: string) {
           }),
         ),
       ),
+  });
+}
+
+/** One event of the deployment a record came from, kept as its bundle signed it (ADR 0378). */
+export type ImportedEvent = Schemas["ImportedEventOut"];
+
+/** What happened to the record before an import brought it here, newest first, a page at a
+ * time: the source's events, never this deployment's. Narrowed to a person as the trail is. */
+export function importedHistoryQuery(ref: string, person: string | undefined) {
+  return infiniteQueryOptions({
+    queryKey: [...ENTITIES, "imported-history", ref.toUpperCase(), person ?? null],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/entities/{ref}/imported-history", {
+          params: {
+            path: { ref },
+            query: {
+              limit: 25,
+              ...(person ? { person } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    placeholderData: keepPreviousData,
   });
 }

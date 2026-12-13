@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from iki_spec.model import Field, with_entered_units
-from iki_spec.titles import render, value_label, value_labels
+from iki_spec.titles import fields_in, render, value_label, value_labels
 
 FIELDS = {
     "name": Field(name="name", type="string"),
@@ -40,6 +40,12 @@ FIELDS = {
 )
 def test_titles(template: str | None, values: dict[str, object], title: str) -> None:
     assert render(template, values, "DNA-000042", FIELDS) == title
+
+
+def test_title_fields_include_fallbacks_and_exclude_literal_text() -> None:
+    template = "GC {{ name or code or 'length' }} ({{ hrid }})"
+    assert fields_in(template) == {"name", "code"}
+    assert fields_in(None) == set()
 
 
 def test_a_quantity_is_called_by_the_unit_it_was_entered_in() -> None:

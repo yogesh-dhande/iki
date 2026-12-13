@@ -37,6 +37,7 @@ from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import recovery, restore
 from iki_server.files import storage
+from iki_server.plugins.physical import PhysicalStep
 
 SCHEMA: Literal["iki.rollback-point/v1"] = "iki.rollback-point/v1"
 #: Recorded in the restored database once it passes :func:`verify`.
@@ -73,6 +74,7 @@ class Point(BaseModel):
         point = self.recovery
         lockfile = self.source.get("plugin_lockfile_sha256") or "none"
         deployment = self.source_key_versions.get("deployment") or {}
+        plan = self.candidate.get("word_index_plan") or []
         return [
             f"Deployment attempt {self.attempt}"
             + (f" at {self.attempted_at.isoformat()}" if self.attempted_at else "")
@@ -88,6 +90,10 @@ class Point(BaseModel):
             + ", ".join(self.source_key_versions.get("encryption") or ["(none)"])
             + ".",
             *(f"Use {name} at {version}." for name, version in sorted(deployment.items())),
+            *(
+                f"Candidate planned to {PhysicalStep.model_validate(step).describe()}."
+                for step in plan
+            ),
             f"Recover file versions from the manifest {point.manifest} "
             f"(SHA-256 {point.manifest_sha256}, {point.files_checked} versions).",
         ]
@@ -95,6 +101,9 @@ class Point(BaseModel):
 
 def _point(started: dict[str, Any], attempt: str, at: datetime | None, finished: bool) -> Point:
     try:
+        candidate = dict(started["candidate"])
+        if "word_index_plan" in started:
+            candidate["word_index_plan"] = started["word_index_plan"]
         return Point(
             attempt=UUID(attempt),
             attempted_at=at,
@@ -102,7 +111,7 @@ def _point(started: dict[str, Any], attempt: str, at: datetime | None, finished:
             recovery=started["recovery"],
             source=started["source"],
             source_key_versions=started["source_key_versions"],
-            candidate=started["candidate"],
+            candidate=candidate,
         )
     except (KeyError, TypeError, ValueError, ValidationError) as error:
         raise RollbackError(
@@ -454,12 +463,15 @@ def verify(
     build. With an operator, a pass is recorded in it (``deployment.rollback_verified``)."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        marker = AuditEvent.objects.filter(pk=point.recovery.marker, action=recovery.MARKER).first()
+        indexes = recovery.check_word_indexes(marker.data if marker else {})
         report = restore.Report(
             checks=[
                 _record(point),
                 _restore_point(point),
                 _build(point, image),
                 _keys(point),
+                indexes,
                 _files(manifest),
             ],
             data_until=restore.data_until(point.recovery.restorable_at),
@@ -477,6 +489,8 @@ def verify(
                     "restorable_at": point.recovery.restorable_at.isoformat(),
                     "backup": point.recovery.backup,
                     "manifest_sha256": point.recovery.manifest_sha256,
+                    "word_indexes_checked": indexes.checked,
+                    "word_index_plan": point.candidate.get("word_index_plan"),
                     "source": {
                         k: point.source.get(k)
                         for k in ("image_digest", "plugin_lockfile_sha256", "version")

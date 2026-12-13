@@ -13,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   anchorChoices,
   anchorLabel,
+  blockOf,
   bodyOf,
   bodyPieces,
   mentionAt,
@@ -184,6 +185,24 @@ describe("what a comment says", () => {
     });
     expect(body).toEqual([{ block_id: "b1", kind: "record", record_id: PROTEIN_ID }]);
     expect(anchorChoices(body).map((c) => c.label)).toEqual(["The whole record", "Record"]);
+  });
+
+  it("reads a revision's body once, however many of its blocks ask for themselves", () => {
+    const values = {
+      body: [
+        { block_id: "b1", kind: "record", record_id: PROTEIN_ID, caption: null },
+        { block_id: "b2", kind: "heading", text: "Purity", level: 2 },
+      ],
+    };
+    expect(bodyOf(values)).toBe(bodyOf(values));
+    expect(blockOf(values, "b2")).toBe(bodyOf(values)[1]);
+    expect(blockOf(values, "b1")).toEqual({
+      block_id: "b1",
+      kind: "record",
+      record_id: PROTEIN_ID,
+    });
+    expect(blockOf(values, "b3")).toBeUndefined();
+    expect(blockOf(undefined, "b1")).toBeUndefined();
   });
 
   it("cuts a long comment around what was searched for", () => {
@@ -385,6 +404,87 @@ describe("a record's discussion", () => {
     expect(versions[0]).toHaveTextContent("Written by Ada Lovelace");
     expect(versions[0]).toHaveTextContent("Is it the precursor?");
     expect(versions[1]).toHaveTextContent("Edited by Ada Lovelace, through Claude Code");
+  });
+
+  it("says where and when each version an import brought was written", async () => {
+    onProtein();
+    answer(
+      `GET /api/v1/comment-threads/${T1}/messages`,
+      page([
+        message({ version: 3, body: "Lot 24-0117 of the precursor, per the CoA." }),
+        { ...REPLY, body: null, deleted_at: "2026-10-15T08:00:00Z", version: 2 },
+      ]),
+    );
+    answer(`GET /api/v1/comment-threads/${T1}/messages/${M1}/history`, {
+      items: [
+        {
+          number: 1,
+          body: "Which lot was this measured on? The lot number is missing.",
+          actor: ADA,
+          agent: null,
+          at: "2026-10-14T13:20:00Z",
+          imported_from: "Boston Biofoundry",
+        },
+        {
+          number: 2,
+          body: "Which lot of the precursor was this measured on?",
+          actor: ADA,
+          agent: null,
+          at: "2026-10-14T13:25:00Z",
+          imported_from: "Boston Biofoundry",
+        },
+        {
+          number: 3,
+          body: "Lot 24-0117 of the precursor, per the CoA.",
+          actor: ADA,
+          agent: null,
+          at: "2026-12-01T09:30:00Z",
+          imported_from: null,
+        },
+      ],
+      next_cursor: null,
+    });
+    answer(`GET /api/v1/comment-threads/${T1}/messages/${M2}/history`, {
+      items: [
+        {
+          number: 1,
+          body: REPLY.body,
+          actor: ROSALIND,
+          agent: null,
+          at: "2026-10-14T14:00:00Z",
+          imported_from: "Boston Biofoundry",
+        },
+        {
+          number: 2,
+          body: null,
+          actor: ROSALIND,
+          agent: null,
+          at: "2026-10-15T08:00:00Z",
+          imported_from: "Boston Biofoundry",
+        },
+      ],
+      next_cursor: null,
+    });
+    const { user } = await renderApp("/entities/PRT-000001/");
+    const card = await within(await opened(user)).findByRole("article", { name: "On the record" });
+    await user.click(within(card).getByRole("button", { name: "edited: show its history" }));
+    let dialog = await screen.findByRole("dialog", { name: "History of Ada Lovelace’s comment" });
+    const [written, there, here] = await within(dialog).findAllByRole("listitem");
+    expect(written).toHaveTextContent(
+      "Written by Ada Lovelace · 14 Oct 2026, 13:20 UTC · version 1" +
+        "At Boston Biofoundry, before a bundle import brought it here.",
+    );
+    expect(there).toHaveTextContent("Edited by Ada Lovelace · 14 Oct 2026, 13:25 UTC · version 2");
+    expect(there).toHaveTextContent("At Boston Biofoundry");
+    expect(here).toHaveTextContent("Edited by Ada Lovelace · 1 Dec 2026, 09:30 UTC · version 3");
+    expect(here).not.toHaveTextContent(/Boston Biofoundry|bundle import/);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await user.click(within(card).getByRole("button", { name: "Show its history" }));
+    dialog = await screen.findByRole("dialog", { name: "History of Rosalind Franklin’s comment" });
+    const versions = await within(dialog).findAllByRole("listitem");
+    expect(versions[1]).toHaveTextContent("Deleted by Rosalind Franklin");
+    expect(versions[1]).toHaveTextContent("Its text was deleted at Boston Biofoundry.");
   });
 
   it("resolves from the version read, and moves focus on to the resolved threads", async () => {

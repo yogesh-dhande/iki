@@ -19,7 +19,9 @@ code doesn't know. So before migrating, this:
 2. Runs Iki's own migrations, and Django's, each in a transaction of its own as
    ``migrate`` does: some build indexes ``CONCURRENTLY``, which no transaction can
    hold. None of them touches a plugin's table.
-3. Then, in one transaction (ADR 0134):
+3. Builds any replacement word indexes on committed text columns concurrently, keeping
+   the current search indexes in place (ADR 0384).
+4. Then, in one transaction (ADR 0134):
 
    1. Drops the tables of each plugin the lockfile purges (ADR 0092), once its
       purge has waited and left a tombstone for every entity. See :func:`_purge`.
@@ -81,7 +83,7 @@ from iki_server.entities import holds as rule_holds
 from iki_server.entities.models import Entity, ProjectLink, Tombstone, UniqueValue
 from iki_server.graph import edges
 from iki_server.org import holds
-from iki_server.plugins import baseline, integrity, preflight, preflight_records, sync
+from iki_server.plugins import baseline, integrity, physical, preflight, preflight_records, sync
 from iki_server.plugins.migration_effects import generated_change_name
 from iki_server.plugins.models import PluginMigration, PluginPurge, PluginState
 from iki_server.plugins.operations import (
@@ -93,8 +95,9 @@ from iki_server.plugins.operations import (
     RenameEntityType,
     RewriteHistoryUnit,
 )
+from iki_server.plugins.physical_history import release_owns_word_indexes
 from iki_server.plugins.preflight_types import Report as PreflightReport
-from iki_spec import migration_api, naming, releases
+from iki_spec import migration_api, naming, providers, releases
 from iki_spec.effective import identity_signature
 from iki_spec.model import Plugin
 
@@ -131,6 +134,10 @@ KEPT_NOTHING = (
 
 class DeployError(Exception):
     """The database can't be migrated to this build; the message says why and what to do."""
+
+
+class DependencyCompatibilityError(DeployError):
+    """A provider cannot satisfy the proposed consumers' contracts."""
 
 
 @dataclass
@@ -170,32 +177,39 @@ def migrate_deployment(
     privileges (none if it's None). ``analyst_role`` is ``sync_plugins``'s."""
     report = Report()
     check_iki()
-    _, applied, installed, archive, purging, to_reverse = deployment_plan()
+    initial, applied, installed, archive, purging, to_reverse = deployment_plan()
     try:
         _check_preflight(applied, set(acknowledge_preflight))
     except preflight.PreflightError as error:
         raise DeployError(f"Plugin preflight could not finish. {error}") from error
     _migrate_iki(stdout, installed)
+    word_indexes = physical.prepare(sync.word_index_plan())
     try:
         with audit.cli(), transaction.atomic():
             rule_holds.lock_rule_deploy(shared=False)
-            if purging:
-                report.purged = _purge(purging, archive, applied)
-            migrated: list[Operation] = []
-            if to_reverse:
-                # A view stops a column it reads from being dropped. migrate drops them
-                # before it runs (its pre_migrate signal), but a rollback runs first; the
-                # sync makes them again, in this transaction.
-                with connection.cursor() as cursor:
-                    sync.drop_views(cursor)
-                report.reversed = _roll_back(to_reverse, archive, applied, migrated)
-            forwards = MigrationExecutor(connection)
-            plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
-            for migration, _ in plan:
-                if problems := rename_problems(migration, forwards.loader):
-                    raise DeployError("\n".join(problems))
-            unguard(forwards, plan)
-            call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
+            initial_plan = initial.migration_plan(initial.loader.graph.leaf_nodes())
+            adopt = to_reverse or any(
+                migration.app_label in installed for migration, _ in initial_plan
+            )
+            adoptions = physical.apply(physical.legacy_adoptions()) if adopt else []
+            with release_owns_word_indexes():
+                if purging:
+                    report.purged = _purge(purging, archive, applied)
+                migrated: list[Operation] = []
+                if to_reverse:
+                    # A view stops a column it reads from being dropped. migrate drops them
+                    # before it runs (its pre_migrate signal), but a rollback runs first; the
+                    # sync makes them again, in this transaction.
+                    with connection.cursor() as cursor:
+                        sync.drop_views(cursor)
+                    report.reversed = _roll_back(to_reverse, archive, applied, migrated)
+                forwards = MigrationExecutor(connection)
+                plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
+                for migration, _ in plan:
+                    if problems := rename_problems(migration, forwards.loader):
+                        raise DeployError("\n".join(problems))
+                unguard(forwards, plan)
+                call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
             migrated.extend(op for migration, _ in plan for op in migration.operations)
             if problems := list(integrity.differences(migrated)):
                 raise DeployError(
@@ -209,7 +223,8 @@ def migrate_deployment(
                 rehashed := changed_identities(saved[1], recomputed(migrated))
             ):
                 raise DeployError("\n".join(rehashed))
-            report.synced = sync.sync(analyst_role)
+            report.synced = sync.sync(analyst_role, word_indexes=word_indexes)
+            report.synced.word_indexes[:0] = adoptions
             if app_role:
                 report.granted = db_roles.grant(app_role)
     except Exception as error:
@@ -284,6 +299,7 @@ def deployment_plan() -> tuple[
 def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
     """Check the candidate against the database before the deploy makes its first change."""
     if not any(_could_be_plugin(app) for app, _ in applied):
+        _check_providers({}, registry.plugins())
         return  # Fresh installation. Its sync will record the first baseline.
     with preflight.read_snapshot():
         reports = plugin_reports(applied)
@@ -318,11 +334,21 @@ def plugin_reports(
     ):
         raise DeployError("\n".join(rehashed))
     proposed = registry.plugins()
+    _check_providers(current, proposed)
     if shadowed := list(integrity.shadowed_history(current, proposed)):
         raise DeployError("\n".join(shadowed))
+    from iki_server.runs.services import plugin_sha
+
+    # This build's commits: work pinned to another waits on a plugin that's changing.
     return [
-        preflight.compare(current, proposed, revision, proposed[name]) for name in sorted(proposed)
+        preflight.compare(current, proposed, revision, proposed[name], commit=plugin_sha(name))
+        for name in sorted(proposed)
     ]
+
+
+def _check_providers(current: Mapping[str, Plugin], proposed: Mapping[str, Plugin]) -> None:
+    if problems := list(providers.problems(current, proposed)):
+        raise DependencyCompatibilityError("\n".join(problems))
 
 
 def moved_prefixes(deployed: Mapping[str, Plugin]) -> list[str]:
@@ -437,7 +463,8 @@ def _migrate_iki(stdout: Any, installed: Iterable[str]) -> None:  # noqa: ANN401
     out.write("Running Iki's own migrations:")
     # Its receivers drop the analysts' views, which sync_plugins makes again.
     emit_pre_migrate_signal(1, False, connection.alias, stdout=out, apps=state.apps, plan=plan)
-    executor.migrate(targets, plan=plan, state=state)
+    with release_owns_word_indexes():
+        executor.migrate(targets, plan=plan, state=state)
 
 
 def core_plan(

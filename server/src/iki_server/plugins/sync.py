@@ -6,6 +6,7 @@ writes to a table whose triggers haven't caught up with it (ADR 0134). It is
 idempotent, and works from the manifests the build installed
 (:mod:`iki_server.entities.registry`):
 
+- **Release-owned word indexes** for searchable text fields (ADR 0384).
 - **HRID sequences**, one per prefix (``iki_hrid_prt``). They are created if
   missing and never dropped, so a number is never handed out twice.
 - **Comments** on every plugin table and column: labels, descriptions,
@@ -53,12 +54,12 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from django.apps import apps
-from django.db import DEFAULT_DB_ALIAS, connection, connections, models
+from django.db import DEFAULT_DB_ALIAS, connection, connections, models, transaction
 from django.db.models.functions import Now
 from psycopg import sql
 
@@ -79,7 +80,7 @@ from iki_server.entities import (
 )
 from iki_server.entities.values import row_tables, shape
 from iki_server.graph import edges
-from iki_server.plugins import baseline
+from iki_server.plugins import baseline, physical
 from iki_server.plugins.models import PluginState
 from iki_server.reviews import sync as reviews
 from iki_spec import naming
@@ -109,6 +110,7 @@ ENTITY_COLUMNS = (
 
 @dataclass
 class Report:
+    word_indexes: list[physical.AppliedStep] = field(default_factory=list)
     sequences: list[str] = field(default_factory=list)
     views: list[str] = field(default_factory=list)
     comments: int = 0
@@ -151,13 +153,18 @@ def sync(
     *,
     using: str = DEFAULT_DB_ALIAS,
     schema_only: bool = False,
+    word_indexes: Mapping[str, physical.Prepared] | None = None,
 ) -> Report:
     """Build current schema and, on the writer, update the rows it supports."""
     if using != DEFAULT_DB_ALIAS and not schema_only:
         raise ValueError("Write plugin state through the primary database connection.")
-    holds.lock_rule_deploy(shared=False, using=using)
-    report = Report()
-    with connections[using].cursor() as cursor:
+    with transaction.atomic(using=using), connections[using].cursor() as cursor:
+        holds.lock_rule_deploy(shared=False, using=using)
+        report = Report(
+            word_indexes=physical.apply(
+                word_index_plan(online=False, using=using), word_indexes, using=using
+            )
+        )
         prefixes = sorted(_prefixes())
         here = hrids.existing((hrids.sequence_name(p) for p in prefixes), using=using)
         for prefix in prefixes:
@@ -229,7 +236,11 @@ def _barcode_types() -> dict[tuple[str, str], list[str]]:
 
 def describe(report: Report) -> list[str]:
     """What a sync made, a line each, as the commands print it."""
-    lines = [f"  HRID sequence {name}" for name in report.sequences]
+    lines = [
+        f"  Physical plan: {item.step.describe()} in {item.elapsed_ms:.1f} ms"
+        for item in report.word_indexes
+    ]
+    lines += [f"  HRID sequence {name}" for name in report.sequences]
     lines += [f"  vendor barcode {column}" for column in report.barcodes]
     lines += [f"  labels of {name}, once in any case" for name in report.labels]
     lines += [f"  references of {table}" for table in report.graph]
@@ -391,6 +402,18 @@ def _tables() -> Iterable[tuple[str, type[models.Model], dict[str, Field], str]]
                     e.description,
                 ),
             )
+
+
+def word_index_plan(
+    *, online: bool = True, using: str = DEFAULT_DB_ALIAS
+) -> list[physical.PhysicalStep]:
+    wanted = (
+        physical.WordIndex(model._meta.db_table, _column(model, f.name))
+        for _, model, fields, _ in _tables()
+        for f in fields.values()
+        if f.type == "text" and f.searchable and not f.removed
+    )
+    return physical.plan(wanted, online=online, using=using)
 
 
 def _added_cell_tables() -> Iterable[tuple[type[models.Model], str, dict[str, Field]]]:

@@ -3,8 +3,9 @@
  * how, when (in UTC), why, the signatures that set a state and the holds it opened, and
  * what it changed, field by field; or By field, each value's last change. Narrowed to a
  * person or a field, in the address. A record of a registry entry has its entry's
- * revisions too, told as the entry's list tells them (ADR 0115). Nothing in it can be
- * changed or removed, by anyone, and it downloads whole, for inspection.
+ * revisions too, told as the entry's list tells them (ADR 0115). A record a bundle import
+ * brought has the source's events last, apart (ADR 0378). Nothing in it can be changed or
+ * removed, by anyone, and it downloads whole, for inspection.
  */
 
 import {
@@ -46,6 +47,7 @@ import { UtcTime, Via } from "./revision-text";
 import { Button, buttonClass, Loading, ProblemAlert } from "../ui";
 import { ChangesTable } from "./revision-changes";
 import { DiscussionEvents } from "./record-discussion-trail";
+import { ImportedHistory } from "./record-imported-trail";
 import { RevisionFacts, revisionTitle } from "./revision-facts";
 
 export function EntityAudit() {
@@ -220,6 +222,8 @@ function Timeline({
       {/* Comments change no field either (ADR 0362). */}
       {filter.field ? null : <DiscussionEvents entity={entity} person={filter.person} />}
       {entry ? <EntryTimeline entity={entity} type={type} filter={filter} /> : null}
+      {/* The source's events, never this deployment's (ADR 0378): they set no field here. */}
+      {filter.field ? null : <ImportedHistory entity={entity} person={filter.person} />}
     </>
   );
 }

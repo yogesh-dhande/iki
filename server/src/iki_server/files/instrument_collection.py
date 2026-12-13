@@ -110,6 +110,9 @@ def configure(
         key: val for key, val in previous.items() if key != "effective_from"
     } == {key: val for key, val in value.items() if key != "effective_from"}
     rule.version += 1
+    # A paused rule (ADR 0378) runs again once an admin saves an edition here: its worker or
+    # location is checked above, and a label is theirs to choose.
+    rule.paused = ""
     if not date_only:
         rule.worker = None
         rule.heartbeat_at = None
@@ -156,6 +159,8 @@ def set_state(
     row = edition(rule)
     config = CollectionRuleConfig.model_validate(row.config)
     now = timezone.now()
+    if rule.paused and change in {"approve", "preview", "start"}:
+        raise Refused(rule.paused)
     if change == "approve":
         if rule.approved_at is not None:
             return rule
@@ -220,6 +225,8 @@ def effective_date(rule: CollectionRule, config: CollectionRuleConfig) -> dt.dat
 
 
 def rule_status(rule: CollectionRule) -> str:
+    if rule.paused:
+        return "paused"
     if rule.started_at is None:
         return "stopped"
     now = timezone.now()
@@ -399,6 +406,7 @@ def _flag(
         source=source,
         edition=row,
         worker=worker,
+        worker_name=worker.name,
         kind="missing" if report.sha256 is None else "changed",
         previous_sha256=source.current_sha256,
         observed_sha256=report.sha256,
@@ -480,6 +488,7 @@ def observe(worker: Worker, rule_id: UUID, report: CollectionObservation) -> dic
         defaults={
             "edition": row,
             "worker": worker,
+            "worker_name": worker.name,
             "size": report.size,
             "observed_at": report.observed_at,
             "source_created_at": report.created_at,

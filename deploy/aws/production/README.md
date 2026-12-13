@@ -9,6 +9,11 @@ points for the deployment.
 You need OpenTofu 1.11 or later, Python 3, the AWS CLI, kubectl, Helm, jq and curl,
 credentials for the account, and an ACM certificate for Iki's host name.
 
+This production template requires two distinct AWS regions, one for
+the deployment and one for its recovery copies. Confirm that your data
+placement policy permits both before applying.
+[Deployment and recovery regions](../../../docs/disaster-recovery.md#deployment-and-recovery-regions).
+
 [Deployment cost floors](../../../docs/deployment-costs.md) gives a monthly
 base estimate for this deployment.
 

@@ -335,6 +335,7 @@ describe("a type's review stages", () => {
             composed_at: "2026-11-30T17:00:00Z",
             reason: "SOP-QC-031 rev C",
             changes: ["Added the step “Statistically reviewed”."],
+            imported_from: null,
           },
         ],
       }),
@@ -349,5 +350,83 @@ describe("a type's review stages", () => {
     expect(within(versions).getByText("Added the step “Statistically reviewed”.")).toBeVisible();
     expect(within(versions).getByText(/Dorothy Hodgkin/)).toBeVisible();
     expect(calls("POST", `${PATH}/check`)).toHaveLength(0);
+  });
+
+  it("says which versions an import brought, and from where, apart from those saved here", async () => {
+    const IMPORT = "00000000-0000-7000-8000-00000000b0a1";
+    const version = {
+      procedure: "app/project_x.assay_result_1a2b3c4d@1",
+      flow: "regulated_qc",
+      based_on: CORE,
+      based_on_label: "Result review",
+      composed_at: "2026-10-02T15:20:00Z",
+      changes: [],
+    };
+    onStages(
+      composition({
+        versions: [
+          {
+            ...version,
+            version: 2,
+            composed_by: { id: ME.id, name: "Dorothy Hodgkin" },
+            reason: "Add QA release for the GMP lots",
+            imported_from: null,
+          },
+          {
+            ...version,
+            version: 1,
+            composed_by: { id: "00000000-0000-7000-8000-0000000000c1", name: "Rosalind Franklin" },
+            reason: "SOP-QC-031 rev B",
+            imported_from: {
+              deployment: "Boston Biofoundry",
+              bundle_import: IMPORT,
+              project_slug: ATLAS.slug,
+            },
+          },
+        ],
+      }),
+    );
+    await renderApp(STAGES);
+    const versions = await screen.findByRole("region", { name: "Versions" });
+    const [saved, imported] = within(versions).getAllByRole("listitem");
+    expect(saved).not.toHaveTextContent(/Imported/);
+    expect(imported).toHaveTextContent(
+      "Imported from Boston Biofoundry (the import). Who saved it and when are as recorded there.",
+    );
+    expect(within(imported ?? versions).getByRole("link", { name: "the import" })).toHaveAttribute(
+      "href",
+      `/projects/${ATLAS.slug}/imports/${IMPORT}/`,
+    );
+  });
+
+  it("names where an imported version came from to someone who can't open its import", async () => {
+    onStages(
+      composition({
+        can_edit: false,
+        why_not: "Only Kinase Atlas’s Admins change how its records are reviewed.",
+        versions: [
+          {
+            version: 1,
+            procedure: "app/project_x.assay_result_1a2b3c4d@1",
+            flow: "regulated_qc",
+            based_on: CORE,
+            based_on_label: "Result review",
+            composed_by: { id: ME.id, name: "Rosalind Franklin" },
+            composed_at: "2026-10-02T15:20:00Z",
+            reason: "SOP-QC-031 rev B",
+            changes: [],
+            imported_from: {
+              deployment: "Boston Biofoundry",
+              bundle_import: null,
+              project_slug: null,
+            },
+          },
+        ],
+      }),
+    );
+    await renderApp(STAGES);
+    const versions = await screen.findByRole("region", { name: "Versions" });
+    expect(within(versions).getByText(/^Imported from Boston Biofoundry\./)).toBeVisible();
+    expect(within(versions).queryByRole("link", { name: "the import" })).toBeNull();
   });
 });

@@ -106,10 +106,10 @@ function firedBy(
   type: EntityType | undefined,
   types?: EntityType[],
 ): string {
-  if (trigger.on.includes("file_added")) return `Each new ${trigger.format || "matching"} file`;
-  if (trigger.on.includes("schedule")) return `Each time its schedule comes round`;
-  if (trigger.on.includes("received")) return `Each ${typeLabel} another project sends`;
-  const phrases = trigger.on.map((event) => {
+  if (trigger.event.includes("file_added")) return `Each new ${trigger.format || "matching"} file`;
+  if (trigger.event.includes("schedule")) return `Each time its schedule comes round`;
+  if (trigger.event.includes("received")) return `Each ${typeLabel} another project sends`;
+  const phrases = trigger.event.map((event) => {
     if (event === "created") return `Each new ${typeLabel}`;
     if (event === "registered") return `Each ${typeLabel} new to the registry`;
     if (trigger.field.length === 0) return `Each change to a ${typeLabel}`;
@@ -462,7 +462,7 @@ function TriggerRow({
   fires: string;
 }) {
   const [asking, setAsking] = useState<"enable" | "disable" | null>(null);
-  const scheduled = trigger.on.includes("schedule");
+  const scheduled = trigger.event.includes("schedule");
   // On a schedule or a request's arrival, nobody here made it happen: its runs are a
   // service account's, on the Admin's authority (ADR 0081, ADR 0232).
   const byAccount = trigger.runs_as_account;
@@ -504,8 +504,8 @@ function TriggerRow({
             </>
           ) : (
             <>
-              {fires} {trigger.on.includes("received") ? "to" : "in"} {project.name} starts a run of{" "}
-              {trigger.action_label}
+              {fires} {trigger.event.includes("received") ? "to" : "in"} {project.name} starts a run
+              of {trigger.action_label}
               {other}
             </>
           )}
@@ -688,7 +688,7 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
       <h2 className="section-title" id="firings-title">
         What they fired
       </h2>
-      <div className="toolbar">
+      <div className="toolbar toolbar-compact">
         <SelectField
           label="Trigger"
           compact

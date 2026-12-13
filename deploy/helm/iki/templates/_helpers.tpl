@@ -167,6 +167,17 @@ schema, and knows the app's role so it can grant it privileges.
       name: {{ . }}
       key: {{ $ctx.Values.bundles.signingKey.key }}
 {{- end }}
+{{- if and $ctx.Values.bundles.trustedConfigMap.name $ctx.Values.bundles.trusted }}
+{{- fail "Give bundles.trusted or bundles.trustedConfigMap, not both." }}
+{{- end }}
+{{- with $ctx.Values.bundles.trustedConfigMap.name }}
+- name: IKI_BUNDLE_TRUSTED_KEYS
+  valueFrom:
+    configMapKeyRef:
+      name: {{ . }}
+      key: {{ $ctx.Values.bundles.trustedConfigMap.key }}
+      optional: true
+{{- end }}
 {{- with $ctx.Values.bundles.trusted }}
 {{- $pairs := list }}
 {{- range $name, $keys := . }}

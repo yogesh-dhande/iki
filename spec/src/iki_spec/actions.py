@@ -16,8 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from iki_spec import apis, launch_checks, schemas
-from iki_spec import validate as _validate
+from iki_spec import apis, launch_checks, naming, schemas
 from iki_spec.model import (
     LIST_FIELDS,
     Action,
@@ -40,11 +39,13 @@ from iki_spec.model import (
     parse_duration,
     parse_quantity,
     qualify,
+    satisfies_schema_version,
 )
 from iki_spec.problems import Path, Severity
 from iki_spec.values import value_problems
 
 if TYPE_CHECKING:
+    from iki_spec.checker_context import CheckerContext
     from iki_spec.yamlsource import Document
 
 __all__ = ["MAX_TIMEOUT", "check", "read_action", "read_environment"]
@@ -254,13 +255,13 @@ def read_environment(plugin: str, body: dict[str, Any], document: Document) -> E
 # --- Rules -------------------------------------------------------------------------------------
 
 
-def check(semantics: _validate._Semantics) -> None:
+def check(semantics: CheckerContext) -> None:
     """Check the plugin's environments, then its actions."""
     _Rules(semantics).run()
 
 
 class _Rules:
-    def __init__(self, semantics: _validate._Semantics) -> None:
+    def __init__(self, semantics: CheckerContext) -> None:
         self.s = semantics
         self.add = semantics.add
         self.plugin = semantics.plugin
@@ -687,7 +688,7 @@ class _Rules:
         if (
             target is not None
             and put.schema_version is not None
-            and not _validate.satisfies(target.schema_version, put.schema_version)
+            and not satisfies_schema_version(target.schema_version, put.schema_version)
         ):
             self.add(
                 "input-schema-unsatisfied",
@@ -798,7 +799,7 @@ class _Rules:
                 (*path, "required"),
                 key=True,
             )
-        if _validate.looks_secret(param.name):
+        if naming.looks_secret(param.name):
             self.add(
                 "param-looks-secret",
                 f"`{param.name}` looks like a secret. Params are kept with each run, for anyone "

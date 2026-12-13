@@ -1,0 +1,129 @@
+{
+  "tiers": {
+    "align": {
+      "tier": "backend",
+      "action": "acme/protein.align_pair"
+    },
+    "weigh": {
+      "tier": "backend",
+      "action": "acme/protein.compute_properties"
+    }
+  },
+  "workflow": {
+    "file": "workflows/weigh_and_align.yaml",
+    "name": "weigh_and_align",
+    "label": "Weigh and align",
+    "steps": {
+      "align": {
+        "id": "align",
+        "each": null,
+        "when": [],
+        "label": "Align",
+        "needs": [],
+        "action": "acme/protein.align_pair",
+        "inputs": {
+          "query": "$steps.weigh.inputs.protein",
+          "target": "$inputs.target"
+        },
+        "params": {
+          "mode": "$params.mode"
+        },
+        "approval": null
+      },
+      "weigh": {
+        "id": "weigh",
+        "each": null,
+        "when": [],
+        "label": "Weigh",
+        "needs": [],
+        "action": "acme/protein.compute_properties",
+        "inputs": {
+          "protein": "$inputs.query"
+        },
+        "params": {},
+        "approval": null
+      }
+    },
+    "inputs": {
+      "query": {
+        "max": null,
+        "name": "query",
+        "type": "acme/protein.Protein",
+        "label": "Query",
+        "reads": [],
+        "include": [],
+        "optional": false,
+        "cardinality": "one",
+        "description": null,
+        "from_project": false,
+        "schema_version": ">=1"
+      },
+      "target": {
+        "max": null,
+        "name": "target",
+        "type": "acme/protein.Protein",
+        "label": "Target",
+        "reads": [],
+        "include": [],
+        "optional": false,
+        "cardinality": "one",
+        "description": null,
+        "from_project": false,
+        "schema_version": ">=1"
+      }
+    },
+    "params": {
+      "mode": {
+        "by": null,
+        "to": [],
+        "max": null,
+        "min": null,
+        "link": null,
+        "name": "mode",
+        "role": null,
+        "type": "enum",
+        "unit": null,
+        "items": null,
+        "label": "Mode",
+        "roles": {},
+        "closed": false,
+        "fields": {},
+        "format": null,
+        "row_id": null,
+        "schema": null,
+        "states": {},
+        "unique": false,
+        "values": ["global", "local"],
+        "default": "local",
+        "indexed": false,
+        "initial": null,
+        "pattern": null,
+        "removed": false,
+        "strands": null,
+        "computed": false,
+        "identity": [],
+        "max_size": null,
+        "moved_to": null,
+        "registry": null,
+        "required": false,
+        "topology": null,
+        "immutable": false,
+        "max_items": null,
+        "min_items": null,
+        "assignment": false,
+        "max_length": null,
+        "min_length": null,
+        "searchable": true,
+        "description": null,
+        "has_default": true,
+        "media_types": [],
+        "display_unit": null,
+        "pattern_help": null,
+        "assignment_field": null,
+        "assignment_states": []
+      }
+    },
+    "plugin": "acme/protein",
+    "description": "Weighs the query, then aligns it with the target."
+  }
+}

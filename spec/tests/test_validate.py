@@ -20,15 +20,13 @@ from iki_spec.model import (
     plugin_from_dict,
     plugin_to_dict,
 )
-from iki_spec.problems import Location, Problem, Severity
+from iki_spec.problems import Location, Severity
 from iki_spec.validate import (
     Result,
     check_settings_text,
     check_settings_values,
     load_plugin,
-    looks_secret,
     needs_own_plural,
-    satisfies,
 )
 from iki_spec.values import pattern_problems
 from iki_spec.yamlsource import read_documents
@@ -85,20 +83,66 @@ def fields(text: str) -> str:
     return TYPE + "fields:\n" + textwrap.indent(textwrap.dedent(text), "  ")
 
 
-def codes(result: Result, *, provisional: bool = False) -> list[str]:
-    """The problems' codes; without the warnings that a key a test uses is provisional, which
-    `test_a_lab_plugin_is_told_a_key_is_provisional` checks, unless `provisional`."""
-    return [p.code for p in problems(result, provisional=provisional)]
-
-
-def problems(result: Result, *, provisional: bool = False) -> list[Problem]:
-    return [p for p in result.problems if provisional or p.code != "provisional-key"]
+def codes(result: Result) -> list[str]:
+    return [p.code for p in result.problems]
 
 
 def only(result: Result, code: str) -> str:
-    found = problems(result, provisional=code == "provisional-key")
+    found = result.problems
     assert [p.code for p in found] == [code], [(p.code, p.message) for p in result.problems]
     return found[0].message
+
+
+def test_preferred_plugin_vocabulary_and_field_spellings_keep_their_meaning(tmp_path: Path) -> None:
+    vocabulary = """\
+apiVersion: iki/v1
+kind: List
+name: Method
+schema_version: 1
+options: [{ code: pcr, label: PCR }]
+"""
+    assay = fields("score: { type: float, computed: true }")
+    files = {"types/method.yaml": vocabulary, "types/assay.yaml": assay}
+    previous = make(tmp_path, files, PLUGIN + "title: Lab\n")
+    preferred = make(
+        tmp_path,
+        {
+            "types/method.yaml": vocabulary.replace("kind: List", "kind: Vocabulary"),
+            "types/assay.yaml": assay.replace("computed: true", "set_by_runs: true"),
+        },
+        PLUGIN + "label: Lab\n",
+    )
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert {(n.code, n.path) for n in previous.notices} == {
+        ("legacy-source-spelling", ("title",)),
+        ("legacy-source-spelling", ("kind",)),
+        ("legacy-source-spelling", ("fields", "score", "computed")),
+    }
+    assert preferred.notices == []
+    assert (
+        schemas.check(
+            "manifest",
+            {"apiVersion": "iki/v1", "kind": "Vocabulary", "name": "Method", "schema_version": 1},
+        )
+        == []
+    )
+
+
+def test_a_nested_preferred_spelling_carries_its_release_requirement(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("score: { type: float, set_by_runs: true }"),
+        PLUGIN.replace(">=0.1", ">=0.0"),
+    )
+    (problem,) = result.problems
+    assert (problem.code, problem.path) == ("iki-range", ("fields", "score", "set_by_runs"))
+
+
+def test_preferred_name_cannot_be_combined_with_its_earlier_spelling(tmp_path: Path) -> None:
+    result = make(tmp_path, TYPE, PLUGIN + "label: Lab\ntitle: Lab\n")
+    assert not result.ok
 
 
 # --- The first-party style examples ------------------------------------------------------------
@@ -117,7 +161,7 @@ def test_example_plugins_are_valid() -> None:
     }
 
     protein = load_plugin(PROTEIN, dependencies=[DNA])
-    assert problems(protein) == []  # its sample type draws by purpose, a provisional key
+    assert protein.problems == []  # its sample type draws by purpose, a provisional key
     prediction = load_plugin(PREDICTION, dependencies=[PROTEIN, DNA])
     assert prediction.problems == []
 
@@ -188,6 +232,103 @@ def test_plugin_yaml_holds_only_the_plugin(tmp_path: Path) -> None:
 def test_types_hold_only_types(tmp_path: Path) -> None:
     result = make(tmp_path, PLUGIN)
     assert only(result, "wrong-file").startswith("Files under types/ hold entity types")
+
+
+def test_a_manifest_out_of_place_is_reported_not_skipped(tmp_path: Path) -> None:
+    """A type under a misspelt directory, or beside plugin.yaml, would leave the plugin valid
+    without it. It's an error, saying where Iki reads it from."""
+    result = make(tmp_path, {"tpyes/assay.yaml": TYPE, "batch.yaml": BATCH})
+    assert codes(result) == ["misplaced-manifest", "misplaced-manifest"]
+    batch, assay = result.problems
+    assert (batch.file, assay.file) == ("batch.yaml", "tpyes/assay.yaml")
+    assert assay.message == (
+        "Iki reads entity types only from files under types/, so it doesn't read this one."
+    )
+    assert assay.hint == "Move it to a file under types/."
+    assert assay.location is not None and assay.location.line == 2  # its `kind`
+
+
+def test_only_the_top_level_examples_directory_holds_examples(tmp_path: Path) -> None:
+    """A directory named examples/ deeper in the plugin is scanned like any other."""
+    result = make(tmp_path, {"docs/examples/assay.yaml": TYPE})
+    (problem,) = result.problems
+    assert (problem.code, problem.file) == ("misplaced-manifest", "docs/examples/assay.yaml")
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "message", "hint"),
+    [
+        (
+            "docs/plugin.yaml",
+            PLUGIN,
+            "Iki reads the Plugin manifest only from plugin.yaml, so it doesn't read this one.",
+            "Keep one Plugin manifest, in plugin.yaml at the plugin's top level.",
+        ),
+        (
+            "fixtures/weigh.yaml",
+            "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "`iki plugin test` reads action tests only from files under tests/, so it doesn't "
+            "read this one.",
+            "Move it to a file under tests/.",
+        ),
+        (
+            "fixtures/records.yaml",
+            "apiVersion: iki/v1\nkind: RecordTest\nname: weigh\n",
+            "`iki plugin test` reads record tests only from files under tests/, so it doesn't "
+            "read this one.",
+            "Move it to a file under tests/.",
+        ),
+        (
+            "compute.yaml",
+            "apiVersion: iki/v1\nkind: EnvironmentBinding\nenvironment: acme/lab.tools\n",
+            "Nothing in a plugin reads `EnvironmentBinding` documents, so Iki doesn't read "
+            "this one.",
+            "Move it out of the plugin. A fixture a test reads belongs under tests/data/, and a "
+            "worked example under examples/.",
+        ),
+        (
+            "tests/workflow.yaml",
+            "apiVersion: iki/v1\nkind: Workflow\nname: weigh\n",
+            "Iki reads workflows only from files under workflows/, so it doesn't read this one.",
+            "Move it to a file under workflows/.",
+        ),
+    ],
+)
+def test_each_kind_out_of_place_says_where_it_belongs(
+    tmp_path: Path, path: str, text: str, message: str, hint: str
+) -> None:
+    result = make(tmp_path, {path: text})
+    (problem,) = result.problems
+    assert (problem.code, problem.file, problem.message, problem.hint) == (
+        "misplaced-manifest",
+        path,
+        message,
+        hint,
+    )
+
+
+def test_only_iki_documents_out_of_place_are_reported(tmp_path: Path) -> None:
+    """Other tools' YAML, action tests where they're read, fixtures under tests/data, worked
+    examples under a top-level examples/, and hidden and dependency directories are left
+    alone, whatever they hold."""
+    result = make(
+        tmp_path,
+        {
+            "types/assay.yaml": TYPE,
+            "environment.yml": "name: tools\ndependencies: [python=3.13]\n",
+            "ci.yaml": "base: &base { image: iki/worker }\njob: { <<: *base }\n",
+            "tests/weigh.yaml": "apiVersion: iki/v1\nkind: ActionTest\naction: weigh\n",
+            "tests/data/plugin/plugin.yaml": PLUGIN,
+            "tests/data/plugin/types/assay.yaml": TYPE,
+            "examples/intake/workflows/intake.yaml": "apiVersion: iki/v1\nkind: Workflow\n",
+            "examples/assay.yaml": TYPE,
+            ".github/iki.yaml": TYPE,
+            "web/node_modules/pkg/type.yaml": TYPE,
+            "README.yaml": "apiVersion: v1\nkind: ConfigMap\n",
+        },
+    )
+    assert codes(result) == []
+    assert result.plugin is not None and set(result.plugin.types) == {"acme/lab.Assay"}
 
 
 @pytest.mark.parametrize(
@@ -448,7 +589,7 @@ def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path
     can't make plural is refused until its manifest says the plural."""
     library = TYPE.replace("name: Assay\n", "name: Assay\nlabel: Sequencing library\n")
     result = make(tmp_path, library)
-    [problem] = problems(result)
+    [problem] = result.problems
     assert (problem.code, problem.message, problem.hint, problem.path) == (
         "label-plural-needed",
         "“Sequencing library” would be counted as “Sequencing librarys”, which isn't its plural.",
@@ -462,7 +603,7 @@ def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path
     assert declared.plugin.types["acme/lab.Assay"].label_plural == "Sequencing libraries"
     # A type with no label is named by its name, and so is the problem.
     box = TYPE.replace("Assay", "Box").replace("ASY", "BOX")
-    assert [(p.code, p.path) for p in problems(make(tmp_path, box))] == [
+    assert [(p.code, p.path) for p in make(tmp_path, box).problems] == [
         ("label-plural-needed", ("name",))
     ]
     # A lab list's options are counted by its plural too.
@@ -1703,6 +1844,74 @@ def test_display_titles_combine_fields_and_text(tmp_path: Path) -> None:
     assert make(tmp_path, text).problems == []
 
 
+def test_explicit_engines_preserve_compiled_type_declarations(tmp_path: Path) -> None:
+    legacy = (
+        fields("name: { type: string }\ndue_on: { type: date }\nassay: { type: ref, to: Assay }\n")
+        + """
+display: { title: '{{ name or hrid }}' }
+referred_by:
+  assays: { type: Assay, field: assay, where: 'record.name != null' }
+notifications:
+  due:
+    label: Due
+    event: created
+    where: { field: due_on, op: gte, value: '{{ now }}' }
+    notify: { creator: true }
+    message: { title: 'Sample {{ hrid }}', body: '{{ name or "Untitled" }}' }
+"""
+    )
+    explicit = (
+        legacy.replace(" title:", " title_template:")
+        .replace(" body:", " body_template:")
+        .replace("{{ name or hrid }}", "[[ name or hrid ]]")
+        .replace("{{ hrid }}", "[[ hrid ]]")
+        .replace('{{ name or "Untitled" }}', '[[ name or "Untitled" ]]')
+        .replace("where: 'record.name", "where_cel: 'record.name")
+        .replace("value: '{{ now }}'", "value_from: now")
+    )
+    old = make(tmp_path, legacy)
+    new = make(tmp_path, explicit)
+    assert old.problems == new.problems == []
+    assert old.plugin is not None and new.plugin is not None
+    assert plugin_to_dict(old.plugin) == plugin_to_dict(new.plugin)
+    notices = {p.path for p in old.notices if p.code == "legacy-source-spelling"}
+    assert notices == {
+        ("display", "title"),
+        ("referred_by", "assays", "where"),
+        ("notifications", "due", "where", "value"),
+        ("notifications", "due", "message", "title"),
+        ("notifications", "due", "message", "body"),
+    }
+    assert not any(p.code == "legacy-source-spelling" for p in new.notices)
+
+
+def test_display_alias_has_the_authored_location(tmp_path: Path) -> None:
+    result = make(
+        tmp_path, fields("name: { type: string }\n") + "display: { title_template: '[[ nme ]]' }\n"
+    )
+    assert "names `nme`" in only(result, "display-title")
+    assert result.problems[0].path == ("display", "title_template")
+    assert result.problems[0].location is not None
+
+
+def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n")
+        + "display: { title: '{{ name }}', title_template: '[[ name ]]' }\n",
+    )
+    assert not result.ok
+
+
+def test_legacy_title_brackets_are_literal(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n") + "display: { title: '[[sample]] {{ name }}' }\n",
+    )
+    assert result.plugin is not None and result.problems == []
+    assert result.plugin.types["acme/lab.Assay"].display_title == "[[sample]] {{ name }}"
+
+
 # --- Subtypes and references ---------------------------------------------------------------------
 
 
@@ -1916,14 +2125,16 @@ def test_a_deprecated_key_is_warned_of_with_what_to_use(
 def test_a_lab_plugin_is_told_a_key_is_provisional(tmp_path: Path) -> None:
     typed = TYPE
     result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n")
-    assert "provisional-key" in codes(result, provisional=True)
-    warning = next(p for p in result.problems if p.code == "provisional-key")
-    assert warning.severity is Severity.WARNING
-    assert warning.message.startswith("`service.work_item` is provisional: a minor release of Iki")
+    # This example also has a real error: Assay never declares service.request.
+    assert codes(result) == ["work-item-request-not-a-request"]
+    (notice,) = result.notices
+    assert notice.code == "provisional-key"
+    assert notice.severity is Severity.NOTICE
+    assert notice.message.startswith("`service.work_item` is provisional: a minor release of Iki")
     # Iki's own plugins are released with Iki, and move with the key.
     own = PLUGIN.replace("acme/lab", "iki/requests")
     result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n", own)
-    assert "provisional-key" not in codes(result, provisional=True)
+    assert result.notices == []
 
 
 def test_annotations_and_x_keys_are_kept_and_ignored(tmp_path: Path) -> None:
@@ -2059,11 +2270,114 @@ def extension(text: str) -> str:
     return EXTENSION + textwrap.indent(textwrap.dedent(text), "  ")
 
 
-def test_extensions(tmp_path: Path) -> None:
+def test_a_legacy_extension_keeps_its_field_name(tmp_path: Path) -> None:
     result = make(tmp_path, extension("codon_usage: { type: json }\n"), DNA_PIN, with_=(DNA,))
     assert result.problems == []
+    (notice,) = result.notices
+    assert (notice.code, notice.path, notice.severity) == (
+        "extension-field-prefix",
+        ("fields", "codon_usage"),
+        Severity.NOTICE,
+    )
+    assert "`e8_acme_lab_`" in notice.message
+    assert "iki plugin makemigrations" in (notice.hint or "")
     assert result.plugin is not None
-    assert result.plugin.extensions[0].table == "acme__lab__acme__dna_dnasequence"
+    added = result.plugin.extensions[0]
+    assert added.table == "acme__lab__acme__dna_dnasequence"
+    assert set(added.fields) == {"codon_usage"}
+    assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
+
+
+def test_a_prefixed_extension_accepts_its_fields_and_keeps_retired_names(tmp_path: Path) -> None:
+    text = extension(
+        "e8_acme_lab_score: { type: float }\ncodon_usage: { type: json, removed: true }\n"
+    ).replace("fields:", "field_namespace: plugin\nfields:", 1)
+    result = make(tmp_path, text, DNA_PIN, with_=(DNA,))
+    assert result.problems == result.notices == []
+    assert result.plugin is not None
+    added = result.plugin.extensions[0]
+    assert set(added.current_fields) == {"e8_acme_lab_score"}
+    assert added.fields["codon_usage"].removed
+
+
+@pytest.mark.parametrize("field", ["codon_usage", "e13_acme_labtools_codon_usage"])
+def test_a_prefixed_extension_requires_its_plugin_prefix(tmp_path: Path, field: str) -> None:
+    text = extension(f"{field}: {{ type: json }}\n").replace(
+        "fields:", "field_namespace: plugin\nfields:", 1
+    )
+    result = make(tmp_path, text, DNA_PIN, with_=(DNA,))
+    assert only(result, "extension-field-prefix") == (
+        f"`{field}` should start with `e8_acme_lab_`, the extension field prefix for `acme/lab`."
+    )
+    assert result.errors[0].path == ("fields", field)
+
+
+def test_extension_prefixes_do_not_overlap_when_plugin_names_do() -> None:
+    short = naming.extension_field_prefix("acme/lab")
+    long = naming.extension_field_prefix("acme/lab_tools")
+    same_short_name = naming.extension_field_prefix("other/lab")
+    assert (short, long, same_short_name) == (
+        "e8_acme_lab_",
+        "e14_acme_lab_tools_",
+        "e9_other_lab_",
+    )
+    assert all(
+        naming.is_extension_field_name(prefix + "score")
+        for prefix in (short, long, same_short_name)
+    )
+    assert not long.startswith(short)
+
+
+def test_a_base_type_leaves_the_extension_namespace_free(tmp_path: Path) -> None:
+    text = fields("e8_acme_lab_score: { type: float }\n")
+    first_party = make(tmp_path, text, PLUGIN.replace("acme/lab", "iki/dna"))
+    assert only(first_party, "reserved-extension-field-name") == (
+        "`e8_acme_lab_score` uses a namespace reserved for fields added by extensions."
+    )
+    legacy = make(tmp_path, text)
+    assert legacy.ok
+    assert [p.code for p in legacy.notices] == ["reserved-extension-field-name"]
+
+
+def test_first_party_extensions_can_keep_short_field_names(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        extension("codon_usage: { type: json }\n"),
+        DNA_PIN.replace("acme/lab", "iki/protein"),
+        with_=(DNA,),
+    )
+    assert result.problems == result.notices == []
+
+
+def test_extension_notifications_are_qualified_and_use_extension_fields(tmp_path: Path) -> None:
+    from iki_spec.model import plugin_from_dict, plugin_to_dict
+
+    source = extension("""
+        checked: { type: bool }
+        checker: { type: person }
+        """) + textwrap.dedent("""\
+        notifications:
+          checked:
+            label: Record checked
+            event: changed
+            field: checked
+            to: true
+            notify: { fields: [checker] }
+            message: { title: "{{ hrid }} was checked", body: "Checked by {{ checker }}." }
+        """)
+    result = make(tmp_path, source, DNA_PIN, with_=(DNA,))
+    assert result.problems == []
+    assert result.plugin is not None
+    saved = plugin_to_dict(result.plugin)
+    restored = plugin_from_dict(saved)
+    notification = restored.extensions[0].notifications["checked"]
+    assert notification.name == "acme/lab.checked"
+    assert notification.when.fields == ("checked",)
+    assert notification.notify_fields == ("checker",)
+    assert restored == result.plugin
+
+    del saved["extensions"][0]["notifications"]
+    assert plugin_from_dict(saved).extensions[0].notifications == {}
 
 
 def test_extension_fields_cant_clash_with_the_types(tmp_path: Path) -> None:
@@ -2072,7 +2386,7 @@ def test_extension_fields_cant_clash_with_the_types(tmp_path: Path) -> None:
     assert (
         message == "`name` is already a field of `acme/dna.DNASequence` (from `iki/core.Sequence`)."
     )
-    assert result.problems[0].hint == "Choose another name, for example `lab_name`."
+    assert result.problems[0].hint == "Choose a different name beginning with `e8_acme_lab_`."
 
 
 def test_extension_fields_cant_clash_with_other_extensions(tmp_path: Path) -> None:
@@ -2243,12 +2557,12 @@ def test_settings_cant_use_entity_field_types_or_flags(tmp_path: Path) -> None:
     ["password", "api_key", "github_token", "client_secret", "aws_access_key", "db_credentials"],
 )
 def test_secret_looking_names(name: str) -> None:
-    assert looks_secret(name)
+    assert naming.looks_secret(name)
 
 
 @pytest.mark.parametrize("name", ["key_columns", "region", "tokenizer", "max_tokens_used"])
 def test_ordinary_names(name: str) -> None:
-    assert not looks_secret(name)
+    assert not naming.looks_secret(name)
 
 
 def test_settings_values() -> None:
@@ -2318,12 +2632,12 @@ def test_settings_files(tmp_path: Path) -> None:
 
 
 def test_constraints() -> None:
-    assert satisfies(3, ">=2,<4")
-    assert not satisfies(4, ">=2, <4")
-    assert satisfies(2, "==2")
-    assert not satisfies(2, "!=2")
-    assert satisfies(1, "<=1")
-    assert satisfies(5, ">4")
+    assert model.satisfies_schema_version(3, ">=2,<4")
+    assert not model.satisfies_schema_version(4, ">=2, <4")
+    assert model.satisfies_schema_version(2, "==2")
+    assert not model.satisfies_schema_version(2, "!=2")
+    assert model.satisfies_schema_version(1, "<=1")
+    assert model.satisfies_schema_version(5, ">4")
 
 
 def test_formats() -> None:
@@ -2376,6 +2690,7 @@ AUTHORED_KINDS = (
     "trigger",
     "component",
     "action-test",
+    "record-test",
     "review-procedure",
     "compute-template",
     "environment-binding",
@@ -2454,8 +2769,8 @@ def test_the_manifest_schema_dispatches_on_kind() -> None:
     issues = schemas.check("manifest", {"apiVersion": "iki/v1", "kind": "Nope"})
     assert [i.message for i in issues] == [
         "`kind` can't be `Nope`. Choose one of: `Plugin`, `EntityType`, `EntityTypeExtension`, "
-        "`List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, `Component`, "
-        "`ActionTest`, "
+        "`Vocabulary`, `List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
+        "`Component`, `ActionTest`, `RecordTest`, "
         "`ReviewProcedure`, `Starter`."
     ]
 
@@ -3095,6 +3410,16 @@ def declared(body: str = NOTIFICATIONS) -> str:
     return people(BASE.replace("due: due_on", "due: due_on\n" + body.rstrip("\n")))
 
 
+def test_notification_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
+    previous = make(tmp_path, declared(), ROLES)
+    preferred = make(tmp_path, declared(NOTIFICATIONS.replace("    on:", "    event:")), ROLES)
+    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
+    assert previous.plugin is not None and preferred.plugin is not None
+    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
+    assert sum(notice.path[-1] == "on" for notice in previous.notices) == 5
+    assert all(notice.path[-1] != "on" for notice in preferred.notices)
+
+
 def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
     result = make(tmp_path, declared(), ROLES)
     assert result.problems == []
@@ -3213,7 +3538,7 @@ fields:
 
 def test_a_result_has_the_request_reference_iki_makes(tmp_path: Path) -> None:
     result = make(tmp_path, requests(result=REVIEWED_RESULT), ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     t = result.plugin.types["acme/lab.AssayResult"]
     request = t.fields["request"]
@@ -3269,7 +3594,7 @@ refines:
 """
     files = requests(result=REVIEWED_RESULT + own) | {"types/purity.yaml": own_request}
     result = make(tmp_path, files, ROLES)
-    assert problems(result) == [], problems(result)
+    assert result.problems == [], result.problems
     assert result.plugin is not None
     purity = result.plugin.types["acme/lab.PurityResult"]
     assert "request" not in purity.fields  # its parent's, narrowed
@@ -3350,7 +3675,7 @@ service:
 
 def test_work_items_round_trip_without_a_release_policy(tmp_path: Path) -> None:
     result = make(tmp_path, requests() | {"types/work_item.yaml": WORK_ITEM}, ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.types["acme/lab.WorkItem"]
     assert found.service.work_item is not None and found.service.work_item.of == "request"
@@ -3407,7 +3732,7 @@ def test_work_items_require_one_request_and_cannot_be_results(
             'value: "{{ now }}" }',
             'value: "{{ me }}" }',
             "event-where",
-            "`{{ now }}`",
+            "`value_from: now`",
         ),
         (
             "{ field: result, op: in, value: [fail] }",
@@ -4136,7 +4461,7 @@ draws:
   purposes: { qa_sampling: { drawn_by: [qa] } }
 """
     result = make(tmp_path, parent + child, ROLES)
-    assert problems(result) == []
+    assert result.problems == []
     assert result.plugin is not None
     built = plugin_from_dict(plugin_to_dict(result.plugin))
     assert built.types["acme/lab.Assay"].draws.purposes == {
@@ -4539,3 +4864,44 @@ holds: {holds}
     found = only(make(tmp_path, parent + widened, ROLES_PLUGIN), "holds-widened")
     assert "`acme/lab.stock_keeper` lifts a hold set as `acme/lab.qa`" in found
     assert "a hold doesn't stop `transfer`" in found
+
+
+def test_provider_range_round_trips_independently_of_schema_versions(tmp_path: Path) -> None:
+    plugin = (
+        PLUGIN
+        + """dependencies:
+  acme/dna:
+    version: '>=1.2,<2'
+    types: { DNASequence: '>=2' }
+"""
+    )
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert result.ok and result.plugin is not None, result.problems
+    assert result.plugin.dependency_versions == {"acme/dna": ">=1.2,<2"}
+    assert result.plugin.dependencies == {"acme/dna": {"DNASequence": ">=2"}}
+    compiled = plugin_to_dict(result.plugin)
+    assert plugin_from_dict(compiled) == result.plugin
+    compiled.pop("dependency_versions")
+    assert plugin_to_dict(plugin_from_dict(compiled)) == compiled
+    incompatible = make(tmp_path, plugin=plugin.replace("'>=2'", "'>=3'"), with_=(DNA,))
+    assert codes(incompatible) == ["dependency-version"]
+
+
+@pytest.mark.parametrize("constraint", ["^1.2", ">=1.2.3.4", ">=01", "", "1.2", ">=1.2 || <2"])
+def test_provider_range_syntax(tmp_path: Path, constraint: str) -> None:
+    plugin = PLUGIN + f"dependencies:\n  acme/dna: {{ version: '{constraint}' }}\n"
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert "stable plugin releases" in only(result, "schema")
+    assert ">=1.2,<2" in (result.problems[0].hint or "")
+
+
+def test_provider_range_points_to_the_constraint(tmp_path: Path) -> None:
+    plugin = PLUGIN + "dependencies:\n  acme/dna: { version: '>=1.3,<2' }\n"
+    result = make(tmp_path, plugin=plugin, with_=(DNA,))
+    assert "acme/lab requires acme/dna >=1.3,<2" in only(result, "dependency-plugin-version")
+    problem = result.problems[0]
+    assert "1.2.0" in problem.message
+    assert problem.path == ("dependencies", "acme/dna", "version")
+    assert "Pin a matching" in (problem.hint or "")
+    empty = make(tmp_path, plugin=plugin.replace("<2", "<1"), with_=(DNA,))
+    assert "allows no release" in only(empty, "dependency-plugin-version")

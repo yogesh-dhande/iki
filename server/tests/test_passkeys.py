@@ -270,6 +270,12 @@ def test_passkey_signing_requires_a_fresh_verified_assertion(invitation: str) ->
     assert authentication["issuer"] == ORIGIN and authentication["subject"] == str(owner.pk)
     assert authentication["methods"] == ["user_verification"]
     assert browser.answer(finish_path, fresh, proof).status_code == 403
+    # The API lists it as signed with the passkey.
+    listed = api.get(f"/entities/{ref}/signatures")
+    assert listed.status_code == 200, listed.content
+    [shown] = listed.json()["signatures"]
+    assert shown["authentication"]["protocol"] == "webauthn"
+    assert shown["authentication"]["issuer"] == ORIGIN
 
 
 def test_conversion_attaches_the_verified_subject_to_the_same_owner(

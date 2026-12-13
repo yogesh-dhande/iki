@@ -822,7 +822,11 @@ const entityRoute = createRoute({
       // An HRID that several of the reader's projects have a record of: the page asks
       // which, as an answer rather than an error.
       context.queryClient.query(recordPageQuery(params.ref, deps.project)).then(
-        () => null,
+        // The parts its Overview draws for its type, loaded with it (ADR 0381).
+        async (page) => {
+          await (await entityPages()).loadParts(page.type);
+          return null;
+        },
         (error: unknown) => {
           const records = choicesIn(error);
           if (records) return records;
@@ -830,6 +834,10 @@ const entityRoute = createRoute({
         },
       ),
       context.queryClient.query(typesQuery),
+      // The router loads its routes' own components before drawing them, but RecordPages
+      // is drawn by EntityOrChoice. Unloaded, it would suspend as the page is first drawn,
+      // and React reveals what a fallback stood for no sooner than 300 ms after it.
+      RecordPages.preload?.(),
     ]);
     return { choices };
   },
@@ -1096,6 +1104,30 @@ const backupHealthRoute = createRoute({
   component: BackupHealthPage,
 });
 
+// Admin → Moves (ADR 0380): work moving here from another deployment, and out.
+const movePages = () => import("./pages/moves");
+const movesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "moves",
+  loader: async ({ context }) => {
+    const { incomingMovesQuery, outgoingMovesQuery } = await import("./moves");
+    await Promise.all([
+      context.queryClient.query(incomingMovesQuery),
+      context.queryClient.query(outgoingMovesQuery),
+    ]);
+  },
+  component: lazyRouteComponent(movePages, "MovesPage"),
+});
+const moveRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "moves/$moveId",
+  loader: async ({ context, params }) => {
+    const { incomingMoveQuery } = await import("./moves");
+    return context.queryClient.query(incomingMoveQuery(params.moveId));
+  },
+  component: lazyRouteComponent(movePages, "MovePage"),
+});
+
 // Admin → Time zone (DA-S-5): the zone new projects start in, for Org Admins.
 const deploymentCalendarRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1226,6 +1258,8 @@ const routeTree = rootRoute.addChildren([
     reviewDefaultStagesRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
     backupHealthRoute,
+    movesRoute,
+    moveRoute,
     deploymentCalendarRoute,
   ]),
 ]);

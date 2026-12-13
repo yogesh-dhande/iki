@@ -86,6 +86,49 @@ def test_deploying_an_older_build_reverses_what_it_lacks(
     assert "notes" in columns(database, "acme__lab_sample")
 
 
+def test_rolling_back_a_historical_word_index_keeps_the_release_recipe(
+    lab: Path, database: str
+) -> None:
+    from iki_spec.naming import index_name
+
+    write_sample(lab, ("  count: { type: int }", "  count: { type: int }\n  notes: { type: text }"))
+    made("lab", "--no-input", cwd=lab.parent)
+    initial = build_to(lab.parent, "initial", "lab")
+    table = "acme__lab_sample"
+    index = index_name(table, "notes", "fts")
+    (lab / "migrations" / "0002_legacy_index.py").write_text(
+        "from iki_server.plugins import operations as iki\n\n"
+        "class Migration(iki.Migration):\n"
+        '    dependencies = [("acme__lab", "0001_initial")]\n'
+        "    operations = [\n"
+        '        iki.AddIndex("sample", iki.GinIndex('
+        'iki.SearchVector(iki.Left("notes", 100000), config="simple"), '
+        f"name={index!r})),\n"
+        "    ]\n"
+    )
+    legacy = build_to(lab.parent, "legacy", "lab")
+    assert f"create word index {index}" in deployed(legacy, database)
+    before = query(
+        database,
+        "SELECT oid, obj_description(oid, 'pg_class') FROM pg_class WHERE relname = %s",
+        index,
+    )
+    assert len(before) == 1 and before[0][1] == "iki:word-index"
+
+    # Django still reverses the recorded operation and retains the archived bytes.
+    # The index it observes today belongs to the release and is never dropped.
+    assert "Reversed acme/lab 0002_legacy_index" in deployed(initial, database)
+    assert applied(database, "acme__lab") == ["0001_initial"]
+    assert (
+        query(
+            database,
+            "SELECT oid, obj_description(oid, 'pg_class') FROM pg_class WHERE relname = %s",
+            index,
+        )
+        == before
+    )
+
+
 def test_rollback_reads_a_replacement_state_without_reversing_its_retained_tables(
     lab: Path, database: str
 ) -> None:

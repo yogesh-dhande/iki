@@ -24,7 +24,15 @@ from test_browser import (  # noqa: F401 - fixtures
     server,
     world,
 )
-from test_browser_notebook import document, entry, fits_a_phone, notebook, section, text
+from test_browser_notebook import (
+    document,
+    entry,
+    fits_a_phone,
+    notebook,
+    nothing_waits_to_sign,
+    section,
+    text,
+)
 from test_signatures import signed
 
 from iki_server.entities import notebooks
@@ -173,7 +181,10 @@ def test_an_author_types_a_whole_id_and_presses_enter_at_once(
 
     # Its own ID finds nothing to mention: an entry links to itself only by being itself.
     page.keyboard.press("Enter")
-    page.keyboard.type(f"See @{made.hrid}")
+    own_id = re.compile(rf"/api/v1/search\?[^#]*\bq={re.escape(made.hrid)}(?:&|$)")
+    with page.expect_response(own_id) as search:
+        page.keyboard.type(f"See @{made.hrid}")
+    assert search.value.ok, search.value.status
     expect(doc).to_contain_text(f"No record, run or file you can open matches “{made.hrid}”.")
     expect(choices.get_by_role("option")).to_have_count(0)
     assert_clean(page)
@@ -309,7 +320,7 @@ def test_an_author_corrects_a_returned_entry_with_a_pinned_record_and_signs_it_a
     note.get_by_text("Your latest writing is autosaved but isn’t in a revision yet.").wait_for()
     note.get_by_role("button", name="Checkpoint now").click()
     page.get_by_text(f"Checkpointed {made.hrid}. Read the new revision, then sign.").wait_for()
-    expect(note).to_have_count(0)
+    nothing_waits_to_sign(note)
     expect(signatures.get_by_role("button", name=re.compile("^Sign: ")).first).to_be_enabled()
     again = signed(world, "editor", str(made.pk), "submitted", field="review").signature
     assert again is not None
@@ -358,14 +369,16 @@ def test_after_the_editors_checkpoint_the_signatures_card_pins_records_for_signi
     document(page, made.title)
     signatures = page.get_by_role("region", name="Signatures")
     note = signatures.get_by_role("note")
-    expect(note).to_contain_text(
-        "A signature covers the exact revisions of the records, tables and files this entry "
-        "shows. Checkpoint now to pin them, then read the revision you sign."
-    )
+    expect(
+        note.get_by_text(
+            "A signature covers the exact revisions of the records, tables and files this entry "
+            "shows. Checkpoint now to pin them, then read the revision you sign."
+        )
+    ).to_be_visible()
     assert_clean(page)
     note.get_by_role("button", name="Checkpoint now").click()
     page.get_by_text(f"Checkpointed {made.hrid}. Read the new revision, then sign.").wait_for()
-    expect(note).to_have_count(0)
+    nothing_waits_to_sign(note)
     expect(signatures.get_by_role("button", name=re.compile("^Sign: ")).first).to_be_enabled()
     pinned = signed(world, "editor", str(made.pk), "signed", field="review").signature
     assert pinned is not None

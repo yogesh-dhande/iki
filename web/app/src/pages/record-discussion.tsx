@@ -136,7 +136,7 @@ export function RecordDiscussion({
   const pinned = useQueries({
     queries: pins.map((n) => ({ ...revisionQuery(ref, n), enabled: notebook })),
   });
-  const bodyAt = (n: number): ServerBlock[] | undefined =>
+  const bodyAt = (n: number): readonly ServerBlock[] | undefined =>
     n === entity.revision ? current : bodyOf(pinned[pins.indexOf(n)]?.data?.values);
 
   // A block's button asked: start a thread there, or show its threads.
@@ -1013,8 +1013,16 @@ function HistoryDialog({
                   {v.agent ? `, through ${v.agent.name}` : ""} · <UtcTime value={v.at} /> · version{" "}
                   {v.number}
                 </p>
+                {/* Written at the deployment a bundle import brought it from (ADR 0378). */}
+                {v.imported_from ? (
+                  <p className="comment-meta">
+                    At {v.imported_from}, before a bundle import brought it here.
+                  </p>
+                ) : null}
                 {v.body === null ? (
-                  <p className="comment-deleted">Its text was deleted here.</p>
+                  <p className="comment-deleted">
+                    Its text was deleted {v.imported_from ? `at ${v.imported_from}` : "here"}.
+                  </p>
                 ) : (
                   <CommentBody body={v.body} mentions={message.mentions ?? []} />
                 )}

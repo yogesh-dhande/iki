@@ -152,7 +152,7 @@ def types_of(result: Result) -> dict[str, EntityType]:
 
 def codes(result: Result) -> list[str]:
     # The lab's lots draw by purpose, a provisional key it's warned of (ADR 0293).
-    return [p.code for p in result.problems if p.code != "provisional-key"]
+    return [p.code for p in result.problems]
 
 
 def test_every_key_of_a_type_has_one_policy_the_schema_says() -> None:

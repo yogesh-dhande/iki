@@ -1,0 +1,17 @@
+[package]
+name = "iki-release"
+description = "Offline verification of Iki releases."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[dependencies]
+sigstore-verify.workspace = true
+
+[lints]
+workspace = true

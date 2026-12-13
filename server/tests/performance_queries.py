@@ -1,0 +1,309 @@
+"""Per-request SQL budgets on the same loaded deployment used by browser tests."""
+
+from __future__ import annotations
+
+import asyncio
+import traceback
+from dataclasses import dataclass
+from functools import partial
+from time import perf_counter
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+from api_client import Api
+from django.db import connection
+from django.db.backends.utils import CursorWrapper
+from org_world import build_world
+from psycopg import sql
+from test_mcp import data, token_for, tool
+
+from iki_server.entities import notebooks
+from iki_server.entities.models import Entity
+from iki_server.mcp import runtime
+from iki_server.samples import performance
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from uuid import UUID
+
+
+PAGE_SIZE = 100
+LARGE_TABLE_ROWS = 10_000
+
+
+@dataclass(frozen=True)
+class Budget:
+    queries: int
+    milliseconds: int
+
+
+BUDGETS = {
+    "GET /entities": Budget(40, 150),
+    "POST /entities/search": Budget(40, 150),
+    "GET /entities/{ref}/page": Budget(90, 300),
+    "GET /notebook-entries/{ref}/draft": Budget(35, 100),
+    "GET /entities/{ref}/request/lines": Budget(35, 100),
+    "GET /runs": Budget(35, 100),
+    "GET /entities/{ref}/page (assay plate)": Budget(80, 250),
+    "GET /admin/audit/": Budget(25, 100),
+    "MCP search_entities": Budget(45, 150),
+    "MCP list_runs": Budget(40, 100),
+    "MCP list_notebook_entries": Budget(45, 150),
+}
+
+
+@dataclass
+class Measurement:
+    queries: int
+    milliseconds: float
+    value: Any
+    slowest: str
+
+
+def measure(invoke: Callable[[], Any]) -> Measurement:
+    # Intercept Django at the cursor to include the MCP bridge's thread as well as normal
+    # request threads. The patch lasts exactly one request, with one request in flight.
+    durations: list[tuple[float, str]] = []
+    execute = CursorWrapper.execute
+
+    def traced(self: CursorWrapper, statement: Any, params: Any = None) -> Any:
+        began = perf_counter()
+        try:
+            return execute(self, statement, params)
+        finally:
+            elapsed = (perf_counter() - began) * 1_000
+            durations.append((elapsed, str(statement)))
+
+    with patch.object(CursorWrapper, "execute", traced):
+        value = invoke()
+    slowest = _describe_sql(max(durations, default=(0.0, ""))[1])
+    return Measurement(len(durations), sum(ms for ms, _ in durations), value, slowest)
+
+
+def _describe_sql(query: str) -> str:
+    query = " ".join(query.split())
+    start = query.upper().find(" FROM ")
+    return query[:64] + (" … " + query[start : start + 440] if start != -1 else query[64:440])
+
+
+def _nodes(plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    yield plan
+    for child in plan.get("Plans", []):
+        yield from _nodes(child)
+
+
+def _large_tables() -> dict[str, int]:
+    with connection.cursor() as cursor:
+        cursor.execute("ANALYZE")
+        cursor.execute(
+            "SELECT relname, reltuples::bigint FROM pg_class "
+            "WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'"
+        )
+        return {table: count for table, count in cursor.fetchall() if count >= LARGE_TABLE_ROWS}
+
+
+def _scans(invoke: Callable[[], Any], large_tables: dict[str, int]) -> dict[str, str]:
+    scans: dict[str, str] = {}
+    execute = CursorWrapper.execute
+
+    def explain(cursor: CursorWrapper, statement: Any, params: Any = None) -> Any:
+        # Explain within the request's actual transaction and planner settings. Use an
+        # ordinary second cursor even when the query itself uses a server-side cursor.
+        query = (
+            statement.as_string(cursor.db.connection)
+            if isinstance(statement, sql.Composable)
+            else str(statement)
+        )
+        if query.startswith("CREATE TEMPORARY TABLE iki_reach ON COMMIT DROP AS "):
+            query = query.split(" AS ", 1)[1]
+        if query.lstrip().upper().startswith(("SELECT ", "WITH ")):
+            with cursor.db.cursor() as plan_cursor:
+                execute(plan_cursor, "EXPLAIN (FORMAT JSON) " + query, params)
+                for node in _nodes(plan_cursor.fetchone()[0][0]["Plan"]):
+                    table = node.get("Relation Name")
+                    if node["Node Type"] == "Seq Scan" and table in large_tables:
+                        scan = f"{table} ({large_tables[table]:,} rows, alias {node.get('Alias')})"
+                        scans.setdefault(scan, node.get("Filter", query))
+        return execute(cursor, statement, params)
+
+    with patch.object(CursorWrapper, "execute", explain):
+        invoke()
+    return scans
+
+
+@dataclass(frozen=True)
+class Targets:
+    project: UUID
+    tube: UUID
+    plate: UUID
+    notebook: UUID
+    request: UUID
+
+
+def _targets(project: UUID) -> Targets:
+    owned = Entity.objects.filter(owner_project_id=project)
+    # The validation anchors have the most wells, edits and lines in their projects.
+    return Targets(
+        project=project,
+        tube=owned.filter(type=performance.TUBE).earliest("created_at").pk,
+        plate=owned.filter(type=performance.PLATE, hrid__regex=r"^APL-0").latest("created_at").pk,
+        notebook=owned.filter(type=notebooks.ENTRY).latest("revision", "created_at").pk,
+        request=owned.filter(type=performance.REQUEST, hrid__regex=r"^REQ-0")
+        .earliest("created_at")
+        .pk,
+    )
+
+
+def _json(response: Any) -> dict[str, Any]:
+    assert response.status_code == 200, (response.status_code, response.content[:1500])
+    return dict(response.json())
+
+
+async def _mcp(token: str, name: str, **arguments: Any) -> dict[str, Any]:
+    async with runtime.running():
+        return dict(data(await tool(token, name, **arguments)))
+
+
+def check_queries() -> None:
+    world = build_world()
+    seed = performance.load(world.users["editor"])
+    sizes = (performance.PILOT.rows, performance.SCREEN.rows)
+    targets = (
+        _targets(seed.pilot.pk),
+        _targets(seed.screen.pk),
+    )
+    tables = _large_tables()
+    assert {
+        "iki_entity",
+        "iki_entity_project",
+        "iki_action_run",
+        "iki_audit_event",
+        "iki_request_line",
+    } <= tables.keys(), tables
+    api = Api(world.browser("editor"))
+    admin = world.browser("auditor")
+    token = asyncio.run(token_for(world, scope="read"))
+    search_name = "Assay aliquot"
+    endpoints: dict[str, Callable[[Targets], Any]] = {
+        "GET /entities": lambda target: _json(
+            api.get("/entities", project=target.project, type=performance.TUBE, limit=PAGE_SIZE)
+        ),
+        "POST /entities/search": lambda target: _json(
+            api.post(
+                "/entities/search",
+                {
+                    "project": str(target.project),
+                    "type": performance.TUBE,
+                    "q": search_name,
+                    "limit": PAGE_SIZE,
+                },
+            )
+        ),
+        "GET /entities/{ref}/page": lambda target: _json(api.get(f"/entities/{target.tube}/page")),
+        "GET /notebook-entries/{ref}/draft": lambda target: _json(
+            api.get(f"/notebook-entries/{target.notebook}/draft")
+        ),
+        "GET /entities/{ref}/request/lines": lambda target: _json(
+            api.get(f"/entities/{target.request}/request/lines", limit=PAGE_SIZE)
+        ),
+        "GET /runs": lambda target: _json(
+            api.get("/runs", project=str(target.project), limit=PAGE_SIZE)
+        ),
+        "GET /entities/{ref}/page (assay plate)": lambda target: _json(
+            api.get(f"/entities/{target.plate}/page")
+        ),
+        "GET /admin/audit/": lambda target: admin.get(
+            "/admin/audit/", {"project": str(target.project), "action": "run.launched"}, secure=True
+        ),
+        "MCP search_entities": lambda target: asyncio.run(
+            _mcp(
+                token,
+                "search_entities",
+                project=str(target.project),
+                type=performance.TUBE,
+                q=search_name,
+                limit=PAGE_SIZE,
+            )
+        ),
+        "MCP list_runs": lambda target: asyncio.run(
+            _mcp(token, "list_runs", project=str(target.project), limit=PAGE_SIZE)
+        ),
+        "MCP list_notebook_entries": lambda target: asyncio.run(
+            _mcp(
+                token,
+                "list_notebook_entries",
+                project=str(target.project),
+                query="Screen batch",
+                limit=PAGE_SIZE,
+            )
+        ),
+    }
+
+    failures = []
+    for name, invoke in endpoints.items():
+        budget = BUDGETS[name]
+        try:
+            # Prime process caches and the connection consistently. Only the next request
+            # is timed, and it is the same request whose SQL is counted and explained.
+            for target in targets:
+                invoke(target)
+            pilot, screen = (measure(partial(invoke, target)) for target in targets)
+            for size, target, sample in zip(sizes, targets, (pilot, screen), strict=True):
+                _visible_result(name, size, target, sample.value)
+            small_count, large_count = pilot.queries, screen.queries
+            print(  # noqa: T201 - pass/fail gate's diagnostic
+                f"{name}: {small_count}/{large_count} SQL calls, "
+                f"{screen.milliseconds:.2f} ms at 1,000",
+                flush=True,
+            )
+            if (
+                small_count == 0
+                or max(small_count, large_count) > budget.queries
+                or large_count > small_count
+            ):
+                failures.append(
+                    f"{name}: SQL budget ≤ {budget.queries}, growth ≤ 0; "
+                    f"measured {small_count} at 10 / {large_count} at 1,000"
+                )
+            if screen.milliseconds > budget.milliseconds:
+                failures.append(
+                    f"{name}: DB-time budget ≤ {budget.milliseconds} ms; "
+                    f"measured {screen.milliseconds:.2f} ms at 1,000. Slowest: {screen.slowest}"
+                )
+            scans = _scans(partial(invoke, targets[1]), tables)
+            if scans:
+                failures.append(
+                    f"{name}: Seq Scan budget 0 on tables with ≥ {LARGE_TABLE_ROWS:,} rows; "
+                    f"measured {', '.join(sorted(scans))}\n"
+                    + "\n".join(
+                        f"  {table}: {_describe_sql(query)}"
+                        for table, query in sorted(scans.items())
+                    )
+                )
+        except Exception as error:
+            detail = "".join(traceback.format_exception(error))
+            failures.append(
+                f"{name}: budget ≤ {budget.queries} SQL calls and ≤ {budget.milliseconds} ms; "
+                f"measured no valid request or plan ({detail})"
+            )
+    assert not failures, "\n".join(failures)
+
+
+def _visible_result(name: str, size: int, target: Targets, got: Any) -> None:
+    if name == "GET /admin/audit/":
+        assert got.status_code == 200, (got.status_code, got.content[:1500])
+        prefix = f"RUN-900{1 if size == 10 else 2}".encode()
+        assert prefix in got.content and b"RUN-9003" not in got.content
+    elif name == "GET /notebook-entries/{ref}/draft":
+        assert len(got["body"]) == (4 if size == 10 else 200), got.keys()
+    elif name == "GET /entities/{ref}/page":
+        assert got["record"]["id"] == str(target.tube), got.keys()
+    elif name == "GET /entities/{ref}/page (assay plate)":
+        assert len(got["record"]["values"]["assignments"]) == min(size, 384)
+    else:
+        assert len(got["items"]) == min(size, PAGE_SIZE), (
+            f"expected {min(size, PAGE_SIZE)} items, measured {len(got['items'])}"
+        )
+        assert bool(got["next_cursor"]) is (size > PAGE_SIZE)
+        if name == "GET /entities/{ref}/request/lines":
+            assert got["counts"]["expected"] == size

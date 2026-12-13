@@ -4,13 +4,13 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
-from django.db.models import F
+from django.db.models import F, Q
 
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.entities import access, lists, registry, services
 from iki_server.entities.models import Entity
-from iki_server.entities.values import shape, to_json
+from iki_server.entities.values import shape
 from iki_spec import titles
 
 
@@ -122,19 +122,13 @@ def lookup(
             record_of[record.entry_id] = record
             if record.owner_project_id in preferred:
                 record_in[(record.entry_id, record.owner_project_id)] = record
-    titled = [
-        e
-        for e in {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}.values()
-        if _template(e.type) is not None
-    ]
-    titled_values = services.current_values_of(titled) if titled else {}
+    displayed = {r.pk: r for r in [*found, *record_of.values(), *record_in.values()]}
+    titled = services.titles_of(list(displayed.values()))
 
     def ref(e: Entity, shown_by: Entity) -> dict[str, Any]:
-        fields = shape(e.type).fields()
-        shown = {n: to_json(fields[n], v) for n, v in titled_values.get(shown_by.pk, {}).items()}
         out = {
             "hrid": e.hrid,
-            "title": title(shown_by, shown),
+            "title": titled[shown_by.pk] if shown_by.pk in titled else title(shown_by, {}),
             "type": e.type,
             # Archived as the record it's shown by is: itself, or an identity's record of it.
             "archived": shown_by.archived_at is not None,
@@ -196,11 +190,11 @@ def _formerly(ids: set[Any]) -> dict[Any, list[str]]:
     applied = ImportEntity.objects.filter(bundle_import__state=ImportState.APPLIED).exclude(
         hrid=F("hrid_here")
     )
-    for pk, hrid in applied.filter(entity_id__in=ids).values_list("entity_id", "hrid"):
-        out.setdefault(pk, set()).add(hrid)
     # A registry entry (ADR 0115) had the HRID its imported records had.
-    for entry, hrid in applied.filter(entry_id__in=ids).values_list("entry_id", "hrid"):
-        out.setdefault(entry, set()).add(hrid)
+    matches = applied.filter(Q(entity_id__in=ids) | Q(entry_id__in=ids))
+    for record, entry, hrid in matches.values_list("entity_id", "entry_id", "hrid"):
+        for pk in {record, entry} & ids:
+            out.setdefault(pk, set()).add(hrid)
     return {pk: sorted(hrids) for pk, hrids in out.items()}
 
 

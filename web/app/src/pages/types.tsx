@@ -287,7 +287,7 @@ export function TypeDetail() {
             <thead>
               <tr>
                 <th scope="col">Field</th>
-                <th scope="col">Holds</th>
+                <th scope="col">Kind</th>
                 <th scope="col">Rules</th>
                 {type.identity.length && !type.lab_list ? <th scope="col">Kept in</th> : null}
               </tr>
@@ -502,6 +502,12 @@ function TypeNotifications({
               {n.declared_by !== type.name ? (
                 <span className="row-meta">
                   From <TypeLink name={n.declared_by} types={types} />
+                </span>
+              ) : null}
+              {n.extension_plugin ? (
+                <span className="row-meta">
+                  The {n.extension_plugin} plugin adds it. It’s sent only in projects whose Admins
+                  turn it on in their settings.
                 </span>
               ) : null}
             </div>

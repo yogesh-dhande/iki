@@ -1,0 +1,16 @@
+apiVersion: iki/v1
+kind: Starter
+name: cell_check
+version: 1.0.0
+label: Cell bank check
+description: Choose how the project's bank checks become final evidence.
+governs: iki/cell_lines.CellCheck
+procedure: iki/cell_lines.cell_check_review@1
+flows: [accepted, research, regulated_qc]
+suggested: research
+slots:
+  recorder: { role: iki/cell_lines.recorder, minimum: viewer }
+  research_signer: { role: iki/cell_lines.research_signer, minimum: editor }
+  analyst: { role: iki/cell_lines.analyst, minimum: editor }
+  reviewer: { role: iki/cell_lines.reviewer, minimum: viewer }
+  qa: { role: iki/cell_lines.qa, minimum: viewer }

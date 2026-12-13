@@ -57,10 +57,16 @@ class PluginBaseline(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     revision = models.CharField(max_length=64)
     manifests = models.JSONField()
+    #: Older servers can still read the manifests; a missing marker means format 1.
+    format_version = models.PositiveSmallIntegerField(default=1, null=True)
 
     class Meta:
         db_table = "iki_plugin_baseline"
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(format_version__isnull=True) | Q(format_version=1),
+                name="iki_plugin_baseline_format",
+            ),
             models.CheckConstraint(condition=Q(id=1), name="iki_plugin_baseline_singleton"),
         ]
 

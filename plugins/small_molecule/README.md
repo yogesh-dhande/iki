@@ -351,9 +351,8 @@ compounds out again on a worker for each export.
 A compound's page has a **Structure** tab, the plugin's `depiction` component:
 its 2D structure, drawn in the browser by [RDKit.js](https://rdkitjs.com) from
 its SMILES, with its stereocentres labelled (R and S), and its SMILES under it
-to copy. RDKit.js is RDKit's MinimalLib compiled to WebAssembly, at the same
-release (2026.09.2) as the plugin's actions run, so the drawing is of the
-structure RDKit registered, perceived the same way.
+to copy. RDKit.js 2026.9.3 is RDKit's MinimalLib compiled to WebAssembly.
+The plugin's worker actions use RDKit 2026.9.2 to register the structure.
 
 It's drawn in the browser rather than stored as a picture. A component runs in
 a sandboxed frame that may compile WebAssembly but reaches nothing (ADR 0084),
@@ -364,26 +363,19 @@ nothing until a run had drawn it. Nor could the page show it: Iki shows file
 fields as downloads, and a component can't read files. A drawing kept in a
 text field would show as its markup.
 
-The module (`components/depiction.js`, 3.2 MiB) is built by `web/build.js`
-from the shared `@ikisci/science/chemical-depiction` element, its pinned
-RDKit.js (2026.9.2, BSD-3-Clause), and the field adapter in `web/src/depiction.js`. It holds RDKit.js's
+The module (`components/depiction.js`) is built by `web/build.js` from the
+shared `@ikisci/science/chemical-depiction` element, its pinned RDKit.js
+(2026.9.3, BSD-3-Clause), and the field adapter in `web/src/depiction.js`.
+It holds RDKit.js's
 loader, then its WebAssembly, gzipped and in base64, then the component. The
 frame unpacks the WebAssembly with the browser's `DecompressionStream` and
 hands it to RDKit.js, so RDKit.js fetches nothing. Rebuild it with
 `pnpm --filter @ikisci/small-molecule-web bundle`; `pnpm test` (in
 `make check`) fails if the committed module isn't what they build.
 
-One change is made to RDKit.js, because the frame's policy rightly allows no
-`eval`. The Emscripten release RDKit.js was built with writes the JavaScript
-side of each function embind binds as source and compiles it with
-`new Function`, and emval does the same for its method callers. The policy
-refuses that in each browser, as the plugin's test found. `web/packages/science/tools/rdkit-no-eval.mjs`
-swaps those two places for closures that do what their source did, much as
-Emscripten itself does without dynamic code: emval takes a closure under
-`-sDYNAMIC_EXECUTION=0`, and newer releases build embind's invokers ahead of
-time. Each place is found by its exact text, so a release that changes them
-fails the build rather than slipping through, and the build checks that
-nothing in the module evaluates code. The WebAssembly is RDKit's, unchanged.
+RDKit.js 2026.9.3 ships a loader that runs under the frame's policy without
+evaluating JavaScript strings. The build checks the loader for string evaluation
+and bundles the published loader and WebAssembly directly.
 The drawing is an SVG shown as an image, so nothing in it runs.
 
 ### Drawing a structure to register it

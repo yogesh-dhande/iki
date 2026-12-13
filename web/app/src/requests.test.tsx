@@ -197,15 +197,14 @@ function request(
   });
 }
 
-function lot(): Schemas["EntityOut"] {
-  return entity({
-    id: LOT_ID,
-    hrid: "SMP-000001",
-    type: SAMPLE.name,
-    title: "Lot 7",
-    values: { label: "Lot 7" },
-  });
-}
+const SENT_LOT: Schemas["SentRecordOut"] = {
+  id: LOT_ID,
+  hrid: "SMP-000001",
+  type: SAMPLE.name,
+  title: "Lot 7",
+  archived: false,
+  owner_project: ref(KINASE),
+};
 
 const SERVICES: Schemas["ServiceOut"][] = [
   {
@@ -291,7 +290,7 @@ describe("a request's page", () => {
       service: ref(CORE),
       submitted_at: SENT.submitted_at,
       submitted_by: SENT.submitted_by,
-      sent: [lot()],
+      sent: [SENT_LOT],
       results: [],
     });
     await renderApp("/entities/ARQ-000001/");
@@ -338,7 +337,7 @@ describe("a request's page", () => {
       service: ref(CORE),
       submitted_at: SENT.submitted_at,
       submitted_by: SENT.submitted_by,
-      sent: [lot()],
+      sent: [SENT_LOT],
       results: [],
     });
     await user.type(within(dialog).getByRole("textbox", { name: /^Reason/ }), "Q4 batch");
@@ -500,7 +499,7 @@ describe("a request's page", () => {
       service: ref(CORE),
       submitted_at: SENT.submitted_at,
       submitted_by: SENT.submitted_by,
-      sent: [lot()],
+      sent: [{ ...SENT_LOT, owner_project: null }],
       results: [result],
     });
     await renderApp("/entities/ARQ-000001/");
@@ -513,6 +512,11 @@ describe("a request's page", () => {
     // The service can't open the asking project: its name isn't a link.
     expect(within(panel).queryByRole("link", { name: "Kinase Atlas" })).toBeNull();
     expect(within(panel).getByRole("link", { name: "Protein Core" })).toBeInTheDocument();
+    const sent = await within(panel).findByRole("list", { name: "What it sent" });
+    expect(within(sent).getByRole("link", { name: "Lot 7" })).toHaveAttribute(
+      "href",
+      "/entities/SMP-000001/",
+    );
     const results = await within(panel).findByRole("list", { name: "Results" });
     expect(within(results).getByRole("link", { name: "ARS-000001" })).toBeInTheDocument();
   });

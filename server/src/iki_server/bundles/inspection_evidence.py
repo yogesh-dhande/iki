@@ -201,11 +201,20 @@ def collect(
         evidence.notes["comment_events_limit"] = 1
     discussion: dict[str, list[dict[str, Any]]] = {}
     if comment_ids:
-        events = comments.audit_events(user, {pin.record for pin in pins}).filter(
-            pk__in=comment_ids
-        )
-        for event in comments.audit_details(events).order_by("occurred_at", "pk"):
-            discussion.setdefault(event.target_id, []).append(comments.event_out(event))
+        records = {pin.record for pin in pins}
+        events = comments.audit_events(user, records).filter(pk__in=comment_ids)
+        # And those an import brought, from where the record was discussed before it moved
+        # here (ADR 0378), each with the deployment it happened at.
+        brought = comments.imported_events(user, records).filter(event_id__in=comment_ids)
+        found = [
+            (event.occurred_at, event.target_id, comments.event_out(event))
+            for event in comments.audit_details(events)
+        ] + [
+            (event.occurred_at, event.target_id, comments.imported_out(event))
+            for event in comments.imported_details(brought)
+        ]
+        for _, target, out in sorted(found, key=lambda event: (event[0], event[2]["id"])):
+            discussion.setdefault(target, []).append(out)
     by_record: dict[UUID, list[Pin]] = {}
     for pin in pins:
         by_record.setdefault(UUID(pin.record), []).append(pin)
@@ -385,6 +394,8 @@ def _record(
             if event["revision"] is None or event["revision"] <= pin.revision
         ]
         # The audit line has the same fields as any other: the prose stays in "comments".
+        # What an import brought isn't this deployment's audit trail: it's in "comments",
+        # saying where it happened (ADR 0378).
         trail.extend(
             {
                 "id": event["id"],
@@ -396,6 +407,7 @@ def _record(
                 "revision": event["revision"],
             }
             for event in exchanges
+            if "imported_from" not in event
         )
         trail.sort(key=lambda event: (event["at"], event["id"]))
         copies.append(

@@ -15,7 +15,8 @@ from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, keys, reading
+from iki_server.bundles import export, keys, members, reading
+from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -116,6 +117,9 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     m = bundle.manifest
     assert m["source"] == {
         "deployment": "test",
+        # Which deployment it is, which every personal install's name doesn't tell (ADR 0380).
+        "deployment_id": identity.deployment_id(),
+        "label": identity.label(),
         "url": m["source"]["url"],
         "iki": m["source"]["iki"],
         "key": TEST_KEY,
@@ -125,7 +129,11 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     assert m["project"]["name"] == "Kinases"
     # The structure, and the protein its chains name now; the others only as references.
     # And the protein's registry entry (ADR 0115), which its record is of.
-    assert m["counts"] == {
+    # And each optional member's lines (ADR 0378): these records have no amount, comment
+    # or audit event.
+    optional = {member.name for member in members.registered()}
+    assert all(m["counts"][name] == 0 for name in optional)
+    assert {k: n for k, n in m["counts"].items() if k not in optional} == {
         "entities": 2,
         "entries": 1,
         "revisions": 4,
@@ -179,8 +187,11 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     outside = {o["id"]: o for o in bundle.lines("outside.ndjson")}
     assert outside[str(lab["elsewhere"].pk)] == {
         "id": str(lab["elsewhere"].pk),
+        "kind": "record",
         "hrid": lab["elsewhere"].hrid,
+        "name": None,
         "type": "acme/protein.ProteinStructure",
+        "revision": lab["elsewhere"].revision,
         "why": "another-project",
     }
     # Only the kinase's first revision referred to it.
@@ -400,7 +411,10 @@ def test_the_commands_make_keys_and_verify_bundles(
     keys.private_key(private)  # is a key
     assert f"Its public key is {keys.public_text(keys.private_key(private))}." in made.err
     call_command("bundle_key", "--public")
-    assert capsys.readouterr().out.strip() == f"test={TEST_KEY}"
+    printed = capsys.readouterr()
+    # By the deployment's ID, which every personal install's name doesn't tell apart.
+    assert printed.out.strip() == f"{identity.deployment_id()}={TEST_KEY}"
+    assert identity.label() in printed.err
 
     _, out = exported(lab, tmp_path)
     with pytest.raises(CommandError, match="doesn't trust that key for test"):

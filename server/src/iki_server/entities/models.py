@@ -1438,6 +1438,11 @@ class NotebookStepWork(models.Model):
     via = models.CharField(max_length=16)
     client = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(db_default=Now())
+    #: Step work an import brought (ADR 0378): the import, and the run or batch it launched
+    #: where it was done when that didn't come with it (a batch, or a run that hadn't
+    #: finished), as it was there: its ID, HRID, action, its status or size, and ``at``, the
+    #: deployment it stayed at. Empty for work done here.
+    imported = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "iki_notebook_step_work"
@@ -1458,19 +1463,26 @@ class NotebookStepWork(models.Model):
                         batch__isnull=True,
                         request__isnull=True,
                     )
-                    | Q(
-                        kind=StepWorkKind.RUN,
-                        movement__isnull=True,
-                        run__isnull=False,
-                        batch__isnull=True,
-                        request__isnull=True,
+                    | (
+                        Q(
+                            kind=StepWorkKind.RUN,
+                            movement__isnull=True,
+                            batch__isnull=True,
+                            request__isnull=True,
+                        )
+                        & (Q(run__isnull=False) | Q(run__isnull=True, imported__has_key="run"))
                     )
-                    | Q(
-                        kind=StepWorkKind.BATCH,
-                        movement__isnull=True,
-                        run__isnull=True,
-                        batch__isnull=False,
-                        request__isnull=True,
+                    | (
+                        Q(
+                            kind=StepWorkKind.BATCH,
+                            movement__isnull=True,
+                            run__isnull=True,
+                            request__isnull=True,
+                        )
+                        & (
+                            Q(batch__isnull=False)
+                            | Q(batch__isnull=True, imported__has_key="batch")
+                        )
                     )
                     | Q(
                         kind=StepWorkKind.REQUEST,
@@ -1597,7 +1609,9 @@ class CommentMessage(models.Model):
 
 
 class CommentVersion(models.Model):
-    """An immutable message snapshot written with its corresponding record audit event."""
+    """An immutable message snapshot written with its corresponding record audit event, or,
+    for one an import brought, the source's event as the import keeps it (ADR 0378): one of
+    the two, never both."""
 
     APPEND_ONLY = True
 
@@ -1605,7 +1619,12 @@ class CommentVersion(models.Model):
     message = models.ForeignKey(CommentMessage, on_delete=models.PROTECT, related_name="versions")
     number = models.PositiveIntegerField()
     body = models.TextField()
-    event = models.OneToOneField("iki_audit.AuditEvent", on_delete=models.PROTECT, related_name="+")
+    event = models.OneToOneField(
+        "iki_audit.AuditEvent", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    imported_event = models.ForeignKey(
+        "iki_bundles.ImportedEvent", null=True, on_delete=models.PROTECT, related_name="+"
+    )
     deleted = models.BooleanField(default=False)
 
     class Meta:
@@ -1614,7 +1633,17 @@ class CommentVersion(models.Model):
             models.UniqueConstraint(
                 fields=["message", "number"], name="iki_comment_version_number"
             ),
+            models.CheckConstraint(
+                condition=Q(event__isnull=False, imported_event__isnull=True)
+                | Q(event__isnull=True, imported_event__isnull=False),
+                name="iki_comment_version_one_event",
+            ),
         ]
+
+    @property
+    def recorded(self) -> Any:  # noqa: ANN401 - an AuditEvent or an ImportedEvent
+        """The event that wrote it: its time, actor and agent, here or at its source."""
+        return self.event if self.event_id is not None else self.imported_event
 
 
 class CommentMention(models.Model):

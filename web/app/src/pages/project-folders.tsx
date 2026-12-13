@@ -646,7 +646,7 @@ function FolderFilters({ project, search }: { project: Project; search: FolderSe
     return type ? typeDisplayName(type, types).label : name;
   };
   return (
-    <div className="toolbar folders-toolbar">
+    <div className="toolbar toolbar-compact folders-toolbar">
       <span className="inline-field">
         <label htmlFor={`${ids}-type`}>Type</label>
         <select

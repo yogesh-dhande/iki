@@ -245,6 +245,93 @@ class Drill:
             command = [*self.limactl(), "shell", "--workdir", "/", "iki", "--", "sudo", *argv]
         return self.run(command, stdin=stdin, check=check, timeout=1800).stdout
 
+    def wsl_output(self, *argv: str) -> str:
+        executable = shutil.which("wsl.exe")
+        if executable is None:
+            raise OSError("WSL is unavailable")
+        result = subprocess.run(
+            [executable, *argv],
+            env=self.env(),
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=True,
+        )
+        return result.stdout.replace("\x00", "")
+
+    @contextlib.contextmanager
+    def wsl_memory(self, record: dict[str, Any]) -> Iterator[None]:
+        """Measure the running WSL guest without starting it during launcher preflight."""
+        if not WINDOWS:
+            yield
+            return
+        samples: list[tuple[int, int]] = []
+        stop = threading.Event()
+
+        def sample() -> None:
+            while not stop.is_set():
+                with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError, KeyError):
+                    running = self.wsl_output("--list", "--running", "--quiet")
+                    if "Iki" in running.split():
+                        text = self.wsl_output(
+                            "-d", "Iki", "-u", "root", "--exec", "cat", "/proc/meminfo"
+                        )
+                        memory = {}
+                        for line in text.splitlines():
+                            name, _, value = line.partition(":")
+                            if name in {"MemTotal", "MemAvailable"}:
+                                memory[name] = int(value.split()[0])
+                        samples.append((memory["MemTotal"], memory["MemAvailable"]))
+                stop.wait(2)
+
+        sampler = threading.Thread(target=sample)
+        sampler.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            sampler.join()
+            record["wsl_memory"] = {
+                "samples": len(samples),
+                "peak_used_kib": max(
+                    (total - available for total, available in samples), default=None
+                ),
+                "min_available_kib": min((available for _, available in samples), default=None),
+                "total_kib": max((total for total, _ in samples), default=None),
+            }
+            print(f"    WSL guest memory: {record['wsl_memory']}", flush=True)
+        if not samples:
+            raise Failed("The drill could not read memory usage from the running Iki guest.")
+
+    def diagnose_wsl_memory(self) -> None:
+        """Keep guest and task container evidence before a failed drill removes them."""
+        if not WINDOWS or "Iki" not in self.wsl_output("--list", "--running", "--quiet").split():
+            return
+        diagnostics = self.wsl_output(
+            "-d",
+            "Iki",
+            "-u",
+            "root",
+            "--exec",
+            "sh",
+            "-c",
+            r"""printf 'WSL allocation\n'
+grep -E '^Mem(Total|Available):' /proc/meminfo
+printf 'Kernel memory events\n'
+timeout 2s journalctl -k -b --utc --no-pager --grep 'oom|[Oo]ut of memory|[Kk]illed process' || true
+printf 'Iki pod states\n'
+statuses='.status.containerStatuses[*]'
+columns='NAME:.metadata.name,UID:.metadata.uid,PHASE:.status.phase'
+columns="$columns,RESTARTS:$statuses.restartCount,LAST_EXIT:$statuses.lastState.terminated.reason"
+timeout 2s k3s kubectl -n iki get pods -o "custom-columns=$columns" 2>&1 || true
+printf 'Task container limit, usage and memory events\n'
+prefix=/sys/fs/cgroup/memory
+timeout 3s k3s kubectl -n iki exec deploy/iki-tasks -c tasks -- \
+    cat "$prefix.max" "$prefix.current" "$prefix.events" 2>&1 || true""",
+        )
+        self.report["wsl_failure_diagnostics"] = {"captured_at": now(), "output": diagnostics}
+
     def kubectl(self, *argv: str, stdin: bytes | None = None, check: bool = True) -> str:
         return self.guest(
             "/usr/local/bin/k3s",
@@ -478,7 +565,10 @@ class Drill:
                 if not listener.startswith(("127.0.0.1:", "[::1]:")):
                     raise Failed(f"The plan listens on {listener}")
 
-        with self.step("Install: the guest, Iki in it, and the owner's one-time link") as record:
+        with (
+            self.step("Install: the guest, Iki in it, and the owner's one-time link") as record,
+            self.wsl_memory(record),
+        ):
             stop, errors = threading.Event(), list[str]()
             helper = threading.Thread(
                 target=self.start_mirror_when_the_guest_is_up, args=(stop, errors)
@@ -541,7 +631,10 @@ class Drill:
             self.ready()
             self.browser("signin", str(self.state))
 
-        with self.step("Backups to a folder of this computer, and a restore test") as record:
+        with (
+            self.step("Backups to a folder of this computer, and a restore test") as record,
+            self.wsl_memory(record),
+        ):
             kit = self.work / "recovery-kit.txt"
             self.iki(
                 "backup",
@@ -563,12 +656,18 @@ class Drill:
             self.iki("restore-test")
             self.iki("backup", "status")
 
-        with self.step("Owner reset: a new link replaces the passkey"):
+        with (
+            self.step("Owner reset: a new link replaces the passkey") as record,
+            self.wsl_memory(record),
+        ):
             reset = self.work / "reset.link"
             self.iki("owner-reset", "--invitation-out", str(reset))
             self.browser("replace", str(reset), str(self.state))
 
-        with self.step("Upgrade to the next release, and the passkey still signs in") as record:
+        with (
+            self.step("Upgrade to the next release, and the passkey still signs in") as record,
+            self.wsl_memory(record),
+        ):
             self.mirror()
             self.iki("upgrade", "--archive", str(self.next_archive))
             status = json.loads(self.iki("status", "--json", show=False).stdout)
@@ -766,6 +865,8 @@ class Drill:
         except BaseException as error:
             self.report["passed"] = False
             self.report["failure"] = str(error)[-3000:]
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                self.diagnose_wsl_memory()
             with contextlib.suppress(BaseException):
                 self.iki("status", check=False)
             with contextlib.suppress(BaseException):

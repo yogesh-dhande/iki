@@ -23,7 +23,7 @@ from iki_server.api.schemas import AgentOut, NotebookStepIn, Page, PersonRef, Pr
 from iki_server.entities import access, notebook_steps, notebooks, resolve, services
 from iki_server.entities.models import NotebookStepWork, Request, RequestLine
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
-from iki_server.runs.models import RunStatus
+from iki_server.runs.models import ActionRun, RunBatch, RunStatus
 from iki_spec import units
 
 router = Router(tags=["notebook entries"])
@@ -51,11 +51,19 @@ class StepWorkDrawOut(Schema):
     purpose: str | None
 
 
+#: What ``at`` says of a run or batch launched where the work was done before it was imported.
+_AT = (
+    "The deployment it stayed at, when the work was imported without it (ADR 0378): it has no "
+    "page here, and is as it was there. Null for one here."
+)
+
+
 class StepWorkRunOut(Schema):
     id: UUID
     hrid: str = Field(description="Such as RUN-000123.")
     action: str
     status: RunStatus
+    at: str | None = Field(None, description=_AT)
 
 
 class StepWorkBatchOut(Schema):
@@ -63,6 +71,7 @@ class StepWorkBatchOut(Schema):
     hrid: str = Field(description="Such as BAT-000123.")
     action: str
     size: int = Field(description="How many runs it launched.")
+    at: str | None = Field(None, description=_AT)
 
 
 class StepWorkRequestOut(Schema):
@@ -147,6 +156,15 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
         .filter(pk__in=[w.batch_id for w in items if w.batch_id])
         .values_list("pk", flat=True)
     )
+    # What imported work launched where it was done (ADR 0378): shown as it was there, or
+    # as it is here once a later bundle brought it.
+    kept = {k: [w.imported[k]["id"] for w in items if k in w.imported] for k in ("run", "batch")}
+    arrived_runs: dict[str, ActionRun | RunBatch] = {
+        str(r.pk): r for r in runs.visible_runs(user).filter(pk__in=kept["run"])
+    }
+    arrived_batches: dict[str, ActionRun | RunBatch] = {
+        str(b.pk): b for b in runs.visible_batches(user).filter(pk__in=kept["batch"])
+    }
     sent = _requests_out(user, [w.request_id for w in items if w.request_id])
     out = []
     for w in items:
@@ -170,26 +188,45 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
                 }
                 if m is not None
                 else None,
-                "run": {
-                    "id": w.run.pk,
-                    "hrid": w.run.hrid,
-                    "action": w.run.action,
-                    "status": w.run.status,
-                }
-                if w.run is not None and w.run.pk in readable_runs
-                else None,
-                "batch": {
-                    "id": w.batch.pk,
-                    "hrid": w.batch.hrid,
-                    "action": w.batch.action,
-                    "size": w.batch.size,
-                }
-                if w.batch is not None and w.batch.pk in readable_batches
-                else None,
+                "run": _launched(
+                    w.run if w.run is not None and w.run.pk in readable_runs else None,
+                    w.imported.get("run"),
+                    arrived_runs,
+                    "status",
+                ),
+                "batch": _launched(
+                    w.batch if w.batch is not None and w.batch.pk in readable_batches else None,
+                    w.imported.get("batch"),
+                    arrived_batches,
+                    "size",
+                ),
                 "request": sent.get(w.request_id) if w.request_id else None,
             }
         )
     return {"items": out, "refs": {str(pk): ref for pk, ref in refs.items()}}
+
+
+def _launched(
+    here: ActionRun | RunBatch | None,
+    kept: dict[str, Any] | None,
+    arrived: dict[str, ActionRun | RunBatch],
+    detail: str,
+) -> dict[str, Any] | None:
+    """A run or batch a step launched: ``here``, the user's to read; or as an import ``kept``
+    it, from where the work was done, unless it has arrived here since."""
+    if here is None and kept is not None:
+        here = arrived.get(kept["id"])
+        if here is None:
+            return {**kept, "id": UUID(kept["id"])}
+    if here is None:
+        return None
+    return {
+        "id": here.pk,
+        "hrid": here.hrid,
+        "action": here.action,
+        detail: getattr(here, detail),
+        "at": None,
+    }
 
 
 @router.get(

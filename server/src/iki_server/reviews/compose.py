@@ -32,7 +32,7 @@ from iki_server.org import lab_roles, permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.reviews import choices, pins, sync
-from iki_server.reviews.models import Choice, Composition, Flow, FlowState, Procedure
+from iki_server.reviews.models import Choice, Composition
 from iki_spec import procedures, schemas
 from iki_spec.model import SIGNATURE_MEANINGS, Field, ReviewProcedure, ReviewState
 
@@ -51,6 +51,7 @@ __all__ = [
     "check",
     "composed",
     "draft_of",
+    "lock",
     "save",
     "versions",
 ]
@@ -200,7 +201,7 @@ def composed(qualified: str) -> Composition | None:
         return None
     return (
         Composition.objects.filter(procedure_id=qualified)
-        .select_related("composed_by", "project")
+        .select_related("composed_by", "project", "based_on", "bundle_import__project")
         .first()
     )
 
@@ -209,7 +210,7 @@ def versions(project: Project | None, type_name: str) -> list[Composition]:
     """Every version composed for the type here, newest first."""
     return list(
         Composition.objects.filter(project=project, entity_type=type_name)
-        .select_related("composed_by", "based_on")
+        .select_related("composed_by", "based_on", "bundle_import__project")
         .order_by("-version")
     )
 
@@ -687,7 +688,7 @@ def _staffing(
 # --- Saving ---------------------------------------------------------------------------------
 
 
-def _lock(project: Project | None, type_name: str) -> None:
+def lock(project: Project | None, type_name: str) -> None:
     """Serializes compositions and choices for one type in one place."""
     with connection.cursor() as cursor:
         cursor.execute(
@@ -734,7 +735,7 @@ def save(
     if len(reason) > choices.MAX_REASON:
         raise Refused(f"Say why in {choices.MAX_REASON} characters or fewer.", field="reason")
     with transaction.atomic():
-        _lock(project, type_name)
+        lock(project, type_name)
         now = current(project, type_name)
         if now is None:
             raise Refused(
@@ -759,21 +760,7 @@ def save(
         if not changes:
             raise Refused("Nothing changed: these are the stages new records follow already.")
         data = sync.definition(procedure)
-        row = Procedure.objects.create(
-            qualified=procedure.qualified_name,
-            plugin=procedure.plugin,
-            name=procedure.name,
-            version=procedure.version,
-            label=procedure.label,
-            definition=data,
-            digest=sync.digest(data),
-        )
-        for flow_name, flow in procedure.flows.items():
-            Flow.objects.create(procedure=row, name=flow_name, label=flow.label)
-            FlowState.objects.bulk_create(
-                FlowState(procedure=row, flow=flow_name, state=s, locks=procedure.states[s].locks)
-                for s in flow.states
-            )
+        row = sync.keep(procedure, data, sync.digest(data))
         composition = Composition.objects.create(
             procedure=row,
             project=project,

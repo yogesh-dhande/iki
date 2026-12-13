@@ -1,0 +1,82 @@
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: cell_check_review
+version: 1
+label: Cell bank check review
+description: Choose how a bank check becomes final evidence for its cultures.
+slots:
+  recorder:
+    label: Cell bank check recorder
+    description: Accepts a check with its report attached.
+  research_signer:
+    label: Cell bank research signatory
+    description: Approves a recorded research check.
+  analyst:
+    label: Cell bank analyst
+    description: Records a check and signs its submission.
+  reviewer:
+    label: Cell bank reviewer
+    description: Reviews a check independently.
+  qa:
+    label: Cell bank QA
+    description: Releases an independently reviewed check.
+states:
+  recorded:
+    label: Recorded
+    description: The observation is recorded and awaits review.
+    set_by: [analyst, reviewer, qa]
+    reason: required
+  accepted:
+    label: Accepted
+    description: The attached report is the evidence for the check as recorded.
+    set_by: [recorder]
+    locks: true
+  signed_off:
+    label: Signed off
+    description: The research signatory who did the check approves it as recorded.
+    set_by: [research_signer]
+    locks: true
+    maker: true
+    signature:
+      meaning: approval
+      statement: I sign off this research check as recorded.
+  submitted:
+    label: Submitted
+    description: The analyst signed the result for independent review.
+    set_by: [analyst]
+    locks: true
+    maker: true
+    signature:
+      meaning: authorship
+      statement: I recorded this bank check as observed.
+  reviewed:
+    label: Independently reviewed
+    description: A reviewer has checked the results.
+    set_by: [reviewer]
+    locks: true
+    signature: { meaning: review }
+    independent_of: [creator, editors, { signers: [submitted] }]
+  released:
+    label: Released by QA
+    description: QA has signed the reviewed result for reporting, whatever the test found.
+    set_by: [qa]
+    locks: true
+    signature:
+      meaning: approval
+      label: QA release
+      statement: I release the reviewed bank check as reported.
+    independent_of: [creator, editors, { signers: [submitted, reviewed] }]
+flows:
+  accepted:
+    label: Accept without sign-off
+    summary: Accept the recorded check with its testing laboratory report attached.
+    route: [recorded, accepted]
+  research:
+    label: Research
+    summary: The person who did the check approves it, signing as the Cell bank research signatory.
+    route: [recorded, signed_off]
+  regulated_qc:
+    label: Regulated QC
+    summary: The analyst submits the check, a second person reviews it and QA signs its release.
+    route: [recorded, submitted, reviewed, released]
+    moves: { recorded: [submitted, reviewed] }

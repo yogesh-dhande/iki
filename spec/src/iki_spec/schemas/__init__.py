@@ -53,7 +53,9 @@ NAMES = (
     "run-output",
     "setup-input",
     "action-test",
+    "record-test",
     "bundle",
+    "move",
 )
 
 BASE_URL = "https://ikisci.org/schemas"
@@ -85,8 +87,15 @@ def _validator(name: str, part: str | None = None) -> Draft202012Validator:
 
 #: The keywords a schema property says how it's versioned with (ADR 0293): the release it
 #: came in, that it's deprecated (with `x-iki-deprecated-since` and `x-iki-use`), and that
-#: it's provisional, so a minor release may change it.
-MARKS = ("x-iki-since", "deprecated", "x-iki-provisional")
+#: it's provisional, so a minor release may change it. Source aliases tell the
+#: author the preferred spelling and compile it to the existing stored key.
+MARKS = (
+    "x-iki-since",
+    "deprecated",
+    "x-iki-provisional",
+    "x-iki-preferred-key",
+    "x-iki-source-alias",
+)
 
 
 class Mark:
@@ -115,8 +124,19 @@ _Marking = validators.extend(  # type: ignore[no-untyped-call]
 
 
 @cache
-def _marking(name: str) -> Any:  # noqa: ANN401 - a jsonschema validator
-    return _Marking(load(name), registry=registry())
+def _alias_registry() -> Registry[Any]:
+    # A referenced schema's explicit dialect makes jsonschema select its stock
+    # validator, dropping custom keywords. Use the same dialect implicitly here.
+    resources = [
+        (url(n), DRAFT202012.create_resource({k: v for k, v in load(n).items() if k != "$schema"}))
+        for n in NAMES
+    ]
+    return Registry().with_resources(resources)
+
+
+@cache
+def _marking(name: str, *, aliases: bool = False) -> Any:  # noqa: ANN401 - a jsonschema validator
+    return _Marking(load(name), registry=_alias_registry() if aliases else registry())
 
 
 def marks(name: str, document: Any) -> list[Mark]:  # noqa: ANN401 - manifest data is JSON-shaped
@@ -127,17 +147,24 @@ def marks(name: str, document: Any) -> list[Mark]:  # noqa: ANN401 - manifest da
     """
     found: dict[tuple[Path, str], Mark] = {}
 
-    def collect(errors: Any) -> None:  # noqa: ANN401 - jsonschema errors
+    def collect(errors: Any, *, aliases_only: bool = False) -> None:  # noqa: ANN401 - jsonschema errors
         for error in errors:
             if error.validator in MARKS:
                 path: Path = tuple(error.absolute_path)
-                if path:
-                    keyword = str(error.validator)
+                keyword = str(error.validator)
+                if path and (
+                    not aliases_only
+                    or keyword in ("x-iki-preferred-key", "x-iki-source-alias")
+                    or (keyword == "x-iki-since" and "x-iki-source-alias" in error.schema)
+                ):
                     found.setdefault((path, keyword), Mark(path, keyword, error.schema))
             if error.context:
-                collect(error.context)
+                collect(error.context, aliases_only=aliases_only)
 
     collect(_marking(name).iter_errors(document))
+    # Follow references for aliases without applying earlier release cutoffs
+    # in places where existing plugins did not previously encounter them.
+    collect(_marking(name, aliases=True).iter_errors(document), aliases_only=True)
     return sorted(found.values(), key=lambda m: (list(map(str, m.path)), m.keyword))
 
 
@@ -212,7 +239,7 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         if (
             validator == "enum"
             and isinstance(document, dict)
-            and document.get("kind") == "List"
+            and document.get("kind") in ("List", "Vocabulary")
             and len(path) == 2
             and path[0] == "fields"
         ):
@@ -309,6 +336,18 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
             path,
             f"`{where}` must be {_type_name(expected)}, not {_show(error.instance)}.",
             hint=_type_hint(expected, error.instance),
+        )
+        return
+    if (
+        validator == "pattern"
+        and len(path) == 3
+        and path[0] == "dependencies"
+        and path[2] == "version"
+    ):
+        yield SchemaIssue(
+            path,
+            f"`{where}` must compare stable plugin releases.",
+            hint='Use comma-separated comparisons, such as `version: ">=1.2,<2"`.',
         )
         return
     if validator == "pattern":
@@ -418,9 +457,14 @@ def _branches(schema: dict[str, Any], instance: Any) -> tuple[dict[str, Any], li
 
 
 def _unexpected(error: ValidationError) -> list[str]:
-    if isinstance(error.instance, dict):
+    if isinstance(error.instance, dict) and isinstance(error.schema, dict):
         allowed = _allowed_keys(error.schema)
-        extra = [k for k in error.instance if k not in allowed]
+        patterns = error.schema.get("patternProperties", {})
+        extra = [
+            key
+            for key in error.instance
+            if key not in allowed and not any(re.search(pattern, key) for pattern in patterns)
+        ]
         if extra:
             return extra
     return [error.message]  # pragma: no cover (always a mapping here)

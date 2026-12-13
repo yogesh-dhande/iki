@@ -17,12 +17,15 @@ def keep() -> None:
         encoded = json.dumps(manifests, sort_keys=True, separators=(",", ":")).encode()
         revision = hashlib.sha256(encoded).hexdigest()
     PluginBaseline.objects.update_or_create(
-        pk=1, defaults={"revision": revision, "manifests": manifests}
+        pk=1, defaults={"revision": revision, "manifests": manifests, "format_version": 1}
     )
 
 
 def current() -> tuple[str, dict[str, Plugin]] | None:
-    row = PluginBaseline.objects.filter(pk=1).first()
-    if row is None:
+    # A candidate reads this before its migrations run. Project the payload so this
+    # also works against the older table without a format_version column.
+    saved = PluginBaseline.objects.filter(pk=1).values_list("revision", "manifests").first()
+    if saved is None:
         return None
-    return row.revision, {name: plugin_from_dict(data) for name, data in row.manifests.items()}
+    revision, declarations = saved
+    return revision, {name: plugin_from_dict(data) for name, data in declarations.items()}

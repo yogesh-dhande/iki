@@ -198,7 +198,8 @@ def migrated(signed: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]) ->
     converted is converted as the migration converted it, ``new = old * scale + offset``,
     so it's the same double; a type renamed is named anew; an import's IDs (``ids``) name
     the people and registry entries of the fields and rows' cells it lists as they are
-    where it was imported. Raises :class:`Unexplained` for a conversion from a unit the
+    where it was imported, and the records a notebook document (``documents``) names.
+    Raises :class:`Unexplained` for a conversion from a unit the
     field wasn't in."""
     values = dict(signed.get("values") or {})
     units = dict(signed.get("units") or {})
@@ -264,6 +265,57 @@ def _named_here(values: dict[str, Any], change: Mapping[str, Any]) -> None:
             else r
             for r in rows
         ]
+    for name, ids in (change.get("documents") or {}).items():
+        if name in values:
+            values[name] = renamed_in_document(values[name], ids)
+
+
+def renamed_in_document(body: Any, ids: Mapping[str, str]) -> Any:  # noqa: ANN401 - JSON
+    """A notebook document naming each record by ``ids``' new ID for its old one (ADR 0378):
+    its record and mention blocks', its text's mentions, its working tables' cells and pins,
+    and its file blocks' records. Anything else stays as it is."""
+    if not isinstance(body, list) or not ids:
+        return body
+
+    def record(value: Any) -> Any:  # noqa: ANN401 - JSON
+        """A block, cell or pin naming a record by its ``record_id``, named anew."""
+        if not isinstance(value, dict) or not isinstance(value.get("record_id"), str):
+            return value
+        return {**value, "record_id": ids.get(value["record_id"], value["record_id"])}
+
+    def each(value: Any) -> Any:  # noqa: ANN401 - JSON
+        """A working table's cells or pins, each named anew."""
+        return {k: record(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+    out: list[Any] = []
+    for block in body:
+        block = record(block)
+        if not isinstance(block, dict):
+            out.append(block)
+            continue
+        block = dict(block)
+        if isinstance(spans := block.get("prose"), list):
+            block["prose"] = [
+                {**s, "mention": ids.get(s["mention"], s["mention"])}
+                if isinstance(s, dict) and isinstance(s.get("mention"), str)
+                else s
+                for s in spans
+            ]
+        table = block.get("working_table")
+        if isinstance(table, dict) and isinstance(table.get("rows"), list):
+            block["working_table"] = {
+                **table,
+                "rows": [
+                    {k: each(v) if k in ("cells", "pins") else v for k, v in row.items()}
+                    if isinstance(row, dict)
+                    else row
+                    for row in table["rows"]
+                ],
+            }
+        if isinstance(files := block.get("file_records"), list):
+            block["file_records"] = [record(r) for r in files]
+        out.append(block)
+    return out
 
 
 def described(changes: Sequence[Mapping[str, Any]]) -> str:
@@ -282,7 +334,8 @@ def described(changes: Sequence[Mapping[str, Any]]) -> str:
         elif c.get("kind") == "retype":
             said.append(f"its type renamed {c['to']}")
         elif c.get("kind") == "ids":
-            names = [f"`{n}`" for n in sorted({*(c.get("fields") or {}), *(c.get("cells") or {})})]
+            named = {*(c.get("fields") or {}), *(c.get("cells") or {}), *(c.get("documents") or {})}
+            names = [f"`{n}`" for n in sorted(named)]
             listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
             said.append(
                 f"{listed} naming people and registry entries as {c.get('here') or 'it'} does"

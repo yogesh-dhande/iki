@@ -33,7 +33,7 @@ from django.db import transaction
 from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
-from pydantic import ConfigDict, ValidationError, field_serializer
+from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer
 
 from iki_server.accounts.models import User
 from iki_server.amounts import eligibility
@@ -270,11 +270,12 @@ class RuleOut(Schema):
         description="The fields it reads: an edit is checked against it only if it changes "
         "one of them."
     )
-    hold: HoldRuleOut | None = Field(
+    review_required: HoldRuleOut | None = Field(
         None,
-        description="It holds a record that breaks it for review, rather than refuse it: a "
-        "save that breaks it needs `hold_reason`.",
+        description="A save that breaks this rule can stand with a `hold_reason`. The "
+        "listed roles can review it before the record enters a locking state.",
     )
+    hold: HoldRuleOut | None = Field(None, description="Earlier name for `review_required`.")
     unique: list[str] = Field(
         default_factory=list,
         description="No two of a project's records share these together, or with `within` "
@@ -319,11 +320,11 @@ class StateOut(Schema):
         description="The state this field returns to on a value edit under an unsigned lock. The "
         "correction needs a reason and permission to enter this state (ADR 0179).",
     )
-    holds_amount: bool = Field(
-        False,
-        description="A record in it is held (ADR 0139): none of its amount can be drawn, "
-        "transferred or split off until its state field is set to a state that doesn't.",
+    blocks_amount: bool | None = Field(
+        None,
+        description="This state prevents draws, transfers and splits from the record's amount.",
     )
+    holds_amount: bool = Field(False, description="Earlier name for `blocks_amount`.")
     reason: Literal["required", "optional"] | None = Field(
         description="Whether setting it asks why: required, optional, or not at all (null)."
     )
@@ -448,7 +449,9 @@ class RowOut(Schema):
     roles: list[RowRoleOut] = Field(description="What each role's rows take, in order.")
 
 
-class FieldOut(Schema):
+# The catalog and action specs construct these as dictionaries. Validate directly
+# from those dictionaries instead of resolving each field through Django's adapter.
+class FieldOut(BaseModel):
     name: str
     label: str
     description: str | None
@@ -771,12 +774,15 @@ class TypeNotificationOut(EventSelectorOut):
     )
     label: str
     description: str | None
-    declared_by: str = Field(description="The type that declares it: this one or a parent.")
+    declared_by: str = Field(description="The type it is declared on: this one or a parent.")
+    extension_plugin: str | None = Field(
+        None, description="The plugin adding it through a type extension (ADR 0387)."
+    )
     when: str = Field(description="When it's sent, in words: its selector's events.")
     only_some: bool = Field(description="Whether only records its conditions find send it.")
     tells: list[str] = Field(description="Whom it tells, in words.")
     email: bool = Field(description="Whether it's emailed unless someone chooses otherwise.")
-    required: bool = Field(description="Whether nobody can turn it off in Iki.")
+    required: bool = Field(description="Whether recipients always see it in Iki when it sends.")
 
 
 class RequestTypeOut(Schema):
@@ -1109,7 +1115,7 @@ class HoldCan(Schema):
     lift_why_not: str | None = Field(description="Why you may not lift its hold.")
 
 
-class EntityCan(Schema):
+class EntityCan(BaseModel):
     edit: bool = Field(
         description="Change it, archive or restore it: false for everyone when its plugin is "
         "detached, or while a state locks it."
@@ -1519,7 +1525,8 @@ class RecalculationOut(Schema):
     )
 
 
-class EntityOut(Schema):
+# The record readers supply a dictionary, including for each item in a search.
+class EntityOut(BaseModel):
     amendment_chain: NotebookAmendmentChain | None = None
     needs_recalculation: list[RecalculationOut] = Field(
         default_factory=list,
@@ -1592,8 +1599,8 @@ class EntityOut(Schema):
     )
     holds: list[HoldOut] = Field(
         default_factory=list,
-        description="The rules holding it for review (ADR 0127), oldest first. While any "
-        "does, it can't be set to a state that locks it.",
+        description="The rules it needs review for (ADR 0127), oldest first. Until each is "
+        "reviewed, it can't be set to a state that locks it.",
     )
     breaches: list[BreachOut] = Field(
         default_factory=list,
@@ -1666,8 +1673,8 @@ class EntityIn(Schema):
     hold_reason: str | None = Field(
         None,
         max_length=2000,
-        description="Why to save it though it breaks rules that hold records for review, "
-        "such as a result outside its specification (ADR 0127): it's saved, and held. "
+        description="Why to save it though it breaks rules that ask for review, such as a "
+        "result outside its specification (ADR 0127): it's saved, and needs review. "
         "Without it, such a save is refused with `hold_reason_required`.",
     )
     folder: UUID | None = Field(
@@ -1704,7 +1711,7 @@ class EntityPatch(Schema):
     hold_reason: str | None = Field(
         None,
         max_length=2000,
-        description="As for creating one: why to save values that break rules that hold.",
+        description="As for creating one: why to save values that break rules that ask for review.",
     )
 
 
@@ -1820,8 +1827,9 @@ class RevisionOut(Schema):
     )
     holds: list[HeldOut] = Field(
         default_factory=list,
-        description="The holds this revision opened (ADR 0127), by breaking a rule that "
-        "holds, each with its review once it's reviewed. Kept after the review.",
+        description="The rule reviews this revision opened or added to (ADR 0127), by "
+        "breaking a rule that asks for review, each with its review once it's reviewed. Kept "
+        "after the review.",
     )
     submitted: dict[str, Any] | None = Field(
         None,
@@ -2217,6 +2225,7 @@ def _type_storage(type_name: str) -> dict[str, Any] | None:
 
 
 def _rule_out(rule: Rule) -> dict[str, Any]:
+    review = {"reviewed_by": list(rule.hold)} if rule.hold else None
     return {
         "name": rule.key,
         "plugin": rule.plugin,
@@ -2228,7 +2237,8 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
         "message": rule.message,
         "fields": list(rule.fields or rule.reads),
         "reads": list(rule.reads),
-        "hold": {"reviewed_by": list(rule.hold)} if rule.hold else None,
+        "review_required": review,
+        "hold": review,
         "unique": list(rule.unique),
         "within": rule.within if rule.unique else None,
         "key_field": rule.unique[0] if rule.from_field else None,
@@ -2298,6 +2308,7 @@ def _state_out(state: State) -> dict[str, Any]:
         "set_by": list(state.set_by),
         "locks": state.locks,
         "on_edit": state.on_edit,
+        "blocks_amount": state.holds_amount,
         "holds_amount": state.holds_amount,
         "reason": state.reason,
         "guards": [
@@ -2489,6 +2500,8 @@ def type_flow(
 
 
 def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
+    if not entities:
+        return []
     # Their projects, for their states' and signatures' checks: one read for the page.
     prefetch_related_objects(entities, "owner_project")
     # Read these versions before the values. A concurrent change may show newer values
@@ -2555,6 +2568,37 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     from iki_server.storage import services as storage
 
     amounts_held = amounts.amounts_of(entities)
+    editable_records = {
+        entity.pk
+        for entity in entities
+        if entity.type not in frozen
+        and (
+            bool(asked[entity.pk]["yours"])
+            if entity.pk in asked
+            else (entity.owner_project_id, edit_actions[entity.type]) in editable
+        )
+    }
+    kept = storage.held_material(
+        user,
+        [
+            entity
+            for entity in entities
+            if entity.pk not in editable_records
+            and entity.archived_at is None
+            and entity.type not in frozen
+            and amounts.spec(entity.type) is not None
+            and storage.spec(entity.type) is not None
+        ],
+    )
+    material = eligibility.material_of(entities, values)
+    permissions.remember_roles(
+        user,
+        [
+            source.owner_project
+            for source in material.records.values()
+            if source.owner_project and eligibility.purpose_roles(source.type)
+        ],
+    )
     calendar_batch = Evaluation()
     restricted_projects = {
         e.owner_project_id for e in entities if eligibility.purpose_roles(e.type)
@@ -2569,22 +2613,12 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         owner = (
             projects.get(entity.owner_project_id) if entity.owner_project_id is not None else None
         )
-        editable_record = (
-            bool(asked[entity.pk]["yours"])
-            if entity.pk in asked
-            else (entity.owner_project_id, edit_actions[entity.type]) in editable
-        ) and entity.type not in frozen
+        editable_record = entity.pk in editable_records
         edit_amount = (
             editable_record and entity.archived_at is None and amounts.spec(entity.type) is not None
         )
         # Who keeps it may draw from it too, as a core does what it received (ADR 0180).
-        draw_amount = edit_amount or (
-            entity.archived_at is None
-            and amounts.spec(entity.type) is not None
-            and entity.type not in frozen
-            and storage.spec(entity.type) is not None
-            and storage.holds_material(user, entity)
-        )
+        draw_amount = edit_amount or entity.pk in kept
         transitions = offered.get(entity.pk, {})
         mine = ids_in(fields, values[entity.pk])
         shown = {
@@ -2634,6 +2668,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     DrawPurpose.values,
                     values[entity.pk],
                     evaluation=Evaluation(calendar_batch.instant),
+                    material=material,
                 ),
                 "can": {
                     "edit": editable_record and not entity.locked,
@@ -2647,7 +2682,9 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     "draw_purposes": [
                         purpose
                         for purpose in DrawPurpose
-                        if eligibility.purpose_refusals(user, entity, purpose, values[entity.pk])
+                        if eligibility.purpose_refusals(
+                            user, entity, purpose, values[entity.pk], material=material
+                        )
                         is None
                     ]
                     if draw_amount
@@ -3307,7 +3344,10 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         collection=filters.collection,
         run=filters.run,
     )
-    with _searching(parameters=True):
+    with (
+        _searching(parameters=True, indexed_joins=filters.project is not None),
+        access.projects_read_now(me),
+    ):
         result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
@@ -3348,12 +3388,12 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     ``{"field": "downstream", "op": "of", "value": "TUB-000001"}``, or with a ``depth``
     and ``edges``: ``{"entity": "TUB-000001", "depth": 5, "edges": ["reference"]}``; and
     ``is_set``, whether anything you can read is that way.
-    ``held`` and ``breaks`` (ADR 0127) find what plugins' rules caught: records a rule holds
-    for review now, and records that break a rule they were saved before (one its plugin
-    added or changed since, or one a bundle brought). They take a rule's name with ``eq``,
-    ``ne`` and ``in``, as ``{"field": "held", "op": "eq", "value": "mass_within_tolerance"}``,
-    and ``is_set``, held or breaking any rule. Each result's ``holds`` and ``breaches``
-    say which, and why.
+    ``review_required`` finds records with an open rule review. ``breaks`` finds records
+    that break a rule added or changed since the save, including rules a bundle brought.
+    Both take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.
+    Each result's ``holds`` and ``breaches`` say which, and why. The earlier filter
+    spelling ``held`` remains available, including on a type with a field named
+    ``review_required``.
     A search may run for 15 seconds: conditions on indexed fields keep it fast.
     """
     me = caller(request)
@@ -3374,10 +3414,8 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         descending=payload.sort.descending if payload.sort else False,
         then=tuple((t.field, t.descending) for t in payload.then),
     )
-    with _searching():
-        rows, cursor = search.page(
-            search.queryset(me, wanted), wanted, payload.cursor, payload.limit
-        )
+    with _searching(indexed_joins=payload.project is not None), access.projects_read_now(me):
+        rows, cursor = search.result_page(me, wanted, payload.cursor, payload.limit)
         return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 
 
@@ -3590,10 +3628,10 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def _searching(*, parameters: bool = False) -> Iterator[None]:
+def _searching(*, parameters: bool = False, indexed_joins: bool = False) -> Iterator[None]:
     """Runs a search with its time limit, answering for its mistakes."""
     try:
-        with search.time_limit():
+        with search.time_limit(indexed_joins=indexed_joins):
             yield
     except search.SearchError as error:
         raise Problem(
@@ -3818,8 +3856,8 @@ def _invalid(error: Invalid) -> Problem:
     if isinstance(error, checking.Held):
         return Problem(
             422,
-            "These values break rules that hold records for review. To save them anyway, say "
-            "why in `hold_reason`: the record is saved, and held until it's reviewed.",
+            "These values break rules that ask for review. To save them anyway, say why in "
+            "`hold_reason`: the record is saved, and needs review.",
             code="hold_reason_required",
             errors=plain + errors,
         )
@@ -4078,8 +4116,8 @@ def set_entity_state(
             found = _invalid(error)
             if isinstance(error, checking.Held):
                 found.detail = (
-                    "It breaks rules that hold records for review. To set it anyway, say why "
-                    "in `reason`: the record is held until it's reviewed."
+                    "It breaks rules that ask for review. To set it anyway, say why in "
+                    "`reason`: the record then needs review."
                 )
             raise found from None
         raise Problem(
@@ -4188,7 +4226,7 @@ def _hold_invalid(error: Invalid) -> Problem:
 @router.post(
     "/entities/{ref}/holds/{hold_id}/review",
     response=EntityOut,
-    summary="Review a hold",
+    summary="Review a record that broke a rule",
     openapi_extra=preconditions.changes(),
 )
 def review_hold(
@@ -4200,11 +4238,12 @@ def review_hold(
     if_match: IfMatch = None,
     project: UUID | None = None,
 ) -> dict[str, Any]:
-    """Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the
-    record's `ETag` as `If-Match` and the hold's `review_version` from the same read. If the
-    record, hold or deployed rule changed, it answers 412 and you need to read it again.
-    It takes a person with one of the rule's lab roles in the record's project, other than
-    whoever saved what held it: `holds[].can_review` says whether you may."""
+    """Records the review of a record that broke a rule asking for review (ADR 0127), with
+    why it may stand. Send the record's `ETag` as `If-Match` and the review's
+    `review_version` from the same read. If the record, its review or the deployed rule
+    changed, it answers 412 and you need to read it again. It takes a person with one of the
+    rule's lab roles in the record's project, other than whoever saved the values that broke
+    it: `holds[].can_review` says whether you may."""
     me = caller(request)
     entity = resolve.find(me, ref, project)
     expected = preconditions.expected(if_match)
@@ -4218,13 +4257,13 @@ def review_hold(
             expected_version=payload.review_version,
         )
     except RuleHold.DoesNotExist:
-        raise Problem(404, "It has no such hold.") from None
+        raise Problem(404, "It has no such rule review.") from None
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except holds.ReviewChanged as changed:
         raise preconditions.stale(
             changed.current,
-            "The record, hold or its rules changed. Read the record again before reviewing.",
+            "The record, its review or its rules changed. Read the record again before reviewing.",
         ) from None
     except Invalid as error:
         raise Problem(
@@ -4947,7 +4986,9 @@ def record_makings(me: User, entity: Entity, params: PageParams) -> dict[str, An
 
 
 class BundleOriginOut(Schema):
-    deployment: str = Field(description="The trusted deployment the bundle was from.")
+    deployment: str = Field(
+        description="The deployment the bundle was from, as people know it (ADR 0380)."
+    )
     project: str = Field(description="Its project there.")
     hrid: str = Field(description="Its HRID there.")
     action: Literal["new", "update"] = Field(
@@ -4994,7 +5035,7 @@ def record_bundle_origins(me: User, entity: Entity, params: PageParams) -> dict[
         made = row.bundle_import
         out.append(
             {
-                "deployment": made.trusted_as,
+                "deployment": made.source_label,
                 "project": made.source.get("project", {}).get("name", ""),
                 "hrid": row.hrid,
                 "action": row.action,

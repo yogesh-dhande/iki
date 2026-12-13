@@ -1,79 +1,95 @@
 """The three procedures for a bank check and the results each test accepts."""
 
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from first_party_dependencies import FIRST_PARTY, PLUGINS
 
-from iki_spec import rules
-from iki_spec.model import EntityType
+from iki_spec import procedures, rules
+from iki_spec.builtin import shipped_core
+from iki_spec.model import EntityType, Field, Plugin, ReviewProcedure
 from iki_spec.validate import load_plugin
 
 PLUGIN = PLUGINS / "cell_lines"
+NAME = "iki/cell_lines"
+PROCEDURE = f"{NAME}.cell_check_review@1"
+BINDING = {
+    role: f"{NAME}.{role}" for role in ("recorder", "research_signer", "analyst", "reviewer", "qa")
+}
 
 
 @pytest.fixture(scope="module")
-def check_type() -> EntityType:
+def cell_lines() -> Plugin:
     loaded = load_plugin(PLUGIN, dependencies=FIRST_PARTY[PLUGIN])
     assert loaded.problems == []
     assert loaded.plugin is not None
-    return loaded.plugin.types["iki/cell_lines.CellCheck"]
+    return loaded.plugin
 
 
-def test_lab_roles_select_the_procedure_at_project_setup(check_type: EntityType) -> None:
-    review = check_type.fields["review"]
-    assert review.initial == "recorded"
-    accepted = review.states["accepted"]
-    assert accepted.locks
-    assert accepted.on_edit is None
-    assert accepted.set_by == ("iki/cell_lines.recorder",)
-    assert accepted.signatures == ()
-    for state, role, meaning in [
-        ("signed_off", "research_signer", "approval"),
-        ("submitted", "analyst", "authorship"),
-        ("reviewed", "reviewer", "review"),
-        ("released", "qa", "approval"),
-    ]:
-        target = review.states[state]
-        assert target.locks
-        assert target.on_edit is None
-        assert target.set_by == (f"iki/cell_lines.{role}",)
-        assert [signature.meaning for signature in target.signatures] == [meaning]
-    assert review.states["recorded"].reason == "required"
+@pytest.fixture(scope="module")
+def check_type(cell_lines: Plugin) -> EntityType:
+    return cell_lines.types[f"{NAME}.CellCheck"]
 
 
-@pytest.mark.parametrize(
-    ("history", "target", "actor", "allowed"),
-    [
-        (["recorded"], "accepted", "recorder", True),
-        (["recorded", "submitted", "recorded"], "accepted", "recorder", False),
-        (["recorded", "accepted"], "recorded", "editor", False),
-        (["recorded"], "signed_off", "signer", True),
-        (["recorded"], "submitted", "analyst", True),
-        (["recorded"], "reviewed", "reviewer", False),
-        (["recorded"], "released", "qa", False),
-        (["recorded", "submitted"], "reviewed", "creator", False),
-        (["recorded", "submitted"], "reviewed", "analyst", False),
-        (["recorded", "submitted"], "reviewed", "editor", False),
-        (["recorded", "submitted"], "reviewed", "reviewer", True),
-        (["recorded", "submitted", "reviewed"], "released", "creator", False),
-        (["recorded", "submitted", "reviewed"], "released", "analyst", False),
-        (["recorded", "submitted", "reviewed"], "released", "editor", False),
-        (["recorded", "submitted", "reviewed"], "released", "reviewer", False),
-        (["recorded", "submitted", "reviewed"], "released", "qa", True),
-        (["recorded", "submitted", "recorded"], "signed_off", "signer", False),
-        (["recorded", "submitted", "recorded"], "submitted", "analyst", True),
-        (["recorded", "submitted", "reviewed"], "recorded", "editor", True),
-        (["recorded", "signed_off"], "recorded", "signer", False),
-        (["recorded", "submitted", "reviewed", "released"], "recorded", "qa", False),
-    ],
-)
-def test_who_can_sign_a_check_at_each_step(
-    check_type: EntityType, history: list[str], target: str, actor: str, allowed: bool
+@pytest.fixture(scope="module")
+def cell_procedure(cell_lines: Plugin) -> ReviewProcedure:
+    return cell_lines.procedures[PROCEDURE]
+
+
+def test_the_cell_check_starter_binds_the_plugin_roles_and_offers_its_flows(
+    cell_lines: Plugin, check_type: EntityType, cell_procedure: ReviewProcedure
 ) -> None:
-    review = check_type.fields["review"]
-    schema = rules.record_schema(check_type.label, check_type.fields, None)
-    variables = rules.guard_variables(schema, {"review": review}, [], review)
+    starter = cell_lines.starters[f"{NAME}.cell_check"]
+    assert starter.procedure == PROCEDURE and starter.governs == check_type.qualified_name
+    assert starter.flows == ("accepted", "research", "regulated_qc")
+    assert {name: slot.role for name, slot in starter.slots.items()} == BINDING
+    assert check_type.review is not None
+    assert not procedures.misfits(
+        check_type.review, check_type.label, cell_procedure, starter.flows
+    )
+    core = shipped_core().procedures["iki/core.result_review@1"]
+    assert procedures.misfits(check_type.review, check_type.label, core, starter.flows)
+
+
+@pytest.fixture(scope="module")
+def old_review() -> Field:
+    path = Path(__file__).parent / "data" / "cellcheck-review-v4.yaml"
+    return Field.from_manifest("review", yaml.safe_load(path.read_text())["review"], plugin=NAME)
+
+
+@pytest.fixture(scope="module")
+def reviews(check_type: EntityType, cell_procedure: ReviewProcedure) -> dict[str, Field]:
+    assert check_type.review is not None
+    return {
+        flow: procedures.review_field(
+            check_type.review, cell_procedure, flow, binding=BINDING, people=lambda _: None
+        )
+        for flow in cell_procedure.flows
+    }
+
+
+@dataclass(frozen=True)
+class Attempt:
+    flow: str
+    history: tuple[str, ...]
+    target: str
+    actor: str
+    role: str
+    signatures: tuple[str, ...] | None = None
+    formerly: tuple[str, ...] | None = None
+    has_report: bool = True
+    reason: str = ""
+
+
+def permits(check_type: EntityType, review: Field, attempt: Attempt) -> tuple[str, ...] | None:
+    state = review.states.get(attempt.target)
+    if state is None or BINDING[attempt.role] not in state.set_by:
+        return None
+    if state.reason == "required" and not attempt.reason:
+        return None
     people = {
         "recorded": "creator",
         "submitted": "analyst",
@@ -83,46 +99,109 @@ def test_who_can_sign_a_check_at_each_step(
         "accepted": "recorder",
     }
     changes = [
-        {"from": previous, "to": state, "by": people[state]}
-        for previous, state in zip(["", *history[:-1]], history, strict=True)
+        {"from": previous, "to": value, "by": people[value]}
+        for previous, value in zip(("", *attempt.history[:-1]), attempt.history, strict=True)
     ]
     last: dict[str, Any] = dict.fromkeys(review.states)
     last.update({change["to"]: change for change in changes})
     context = {
-        "state": {"field": "review", "from": history[-1], "to": target},
-        "actor": {"person": actor},
+        "state": {"field": "review", "from": attempt.history[-1], "to": attempt.target},
+        "actor": {"person": attempt.actor},
         "history": {"review": changes},
         "last": {"review": last},
-        "edits": {"review": {"recorded": [{"by": "editor", "fields": ["result"]}]}},
-        "record": {"report": "a-report"},
+        "edits": {
+            "review": {
+                "recorded": [
+                    {"by": "editor", "fields": ["result"]},
+                    {"by": "analyst", "fields": ["method"]},
+                ]
+            }
+        },
+        "record": {"report": "a-report" if attempt.has_report else None},
     }
-    guards = review.states[target].guards.values()
+    fields = {**check_type.fields, "review": review}
+    schema = rules.record_schema(check_type.label, fields, None)
+    variables = rules.guard_variables(schema, {"review": review}, BINDING.values(), review)
+    guards = state.guards.values()
     (outcomes,) = rules.evaluate(variables, [(g.check, rules.CONDITION) for g in guards], [context])
     assert all(o.error is None or o.empty for o in outcomes), outcomes
-    assert all(o.value for o in outcomes) == allowed
+    if not all(o.value for o in outcomes):
+        return None
+    return tuple(s.meaning for s in state.signatures)
 
 
-def test_an_unsigned_acceptance_needs_the_report(check_type: EntityType) -> None:
-    review = check_type.fields["review"]
-    schema = rules.record_schema(check_type.label, check_type.fields, None)
-    variables = rules.guard_variables(schema, {"review": review}, [], review)
-    guard = review.states["accepted"].guards["report_attached"]
-    contexts = [
-        {
-            "state": {"field": "review", "from": "recorded", "to": "accepted"},
-            "record": {"report": report},
-        }
-        for report in ("a-report", None)
-    ]
-    outcomes = rules.evaluate(variables, [(guard.check, rules.CONDITION)], contexts)
-    assert [row[0].value for row in outcomes] == [True, False]
+RECORDED = ("recorded",)
+SUBMITTED = (*RECORDED, "submitted")
+REVIEWED = (*SUBMITTED, "reviewed")
+CORRECTED = (*SUBMITTED, "recorded")
+RELEASED = (*REVIEWED, "released")
+SIGNED_OFF = (*RECORDED, "signed_off")
+ACCEPTED = (*RECORDED, "accepted")
+
+
+QC = "regulated_qc"
+ACCEPT = "accepted"
+RESEARCH = "research"
+AUTHORSHIP = ("authorship",)
+APPROVAL = ("approval",)
+REVIEW = ("review",)
+
+
+@pytest.mark.parametrize(
+    "attempt",
+    [
+        Attempt(ACCEPT, RECORDED, "accepted", "recorder", "recorder", ()),
+        Attempt(ACCEPT, RECORDED, "accepted", "recorder", "recorder", has_report=False),
+        Attempt(ACCEPT, RECORDED, "accepted", "analyst", "analyst"),
+        Attempt(QC, CORRECTED, "accepted", "recorder", "recorder"),
+        Attempt(ACCEPT, ACCEPTED, "recorded", "analyst", "analyst", reason="Correct it"),
+        Attempt(RESEARCH, RECORDED, "signed_off", "creator", "research_signer", APPROVAL),
+        Attempt(RESEARCH, RECORDED, "signed_off", "editor", "research_signer", APPROVAL),
+        Attempt(RESEARCH, RECORDED, "signed_off", "signer", "research_signer", formerly=APPROVAL),
+        Attempt(RESEARCH, RECORDED, "signed_off", "creator", "analyst"),
+        Attempt(QC, SUBMITTED, "reviewed", "signer", "reviewer", REVIEW),
+        Attempt(QC, RECORDED, "submitted", "analyst", "analyst", AUTHORSHIP),
+        Attempt(QC, RECORDED, "submitted", "other", "analyst", formerly=AUTHORSHIP),
+        Attempt(QC, RECORDED, "submitted", "creator", "reviewer"),
+        Attempt(QC, REVIEWED, "submitted", "analyst", "analyst"),
+        Attempt(QC, CORRECTED, "submitted", "analyst", "analyst", AUTHORSHIP),
+        Attempt(QC, RECORDED, "reviewed", "reviewer", "reviewer"),
+        Attempt(QC, SUBMITTED, "reviewed", "creator", "reviewer"),
+        Attempt(QC, SUBMITTED, "reviewed", "analyst", "reviewer"),
+        Attempt(QC, SUBMITTED, "reviewed", "editor", "reviewer"),
+        Attempt(QC, SUBMITTED, "reviewed", "reviewer", "recorder"),
+        Attempt(QC, SUBMITTED, "reviewed", "reviewer", "reviewer", REVIEW),
+        Attempt(QC, SUBMITTED, "released", "qa", "qa"),
+        Attempt(QC, REVIEWED, "released", "creator", "qa"),
+        Attempt(QC, REVIEWED, "released", "analyst", "qa"),
+        Attempt(QC, REVIEWED, "released", "editor", "qa"),
+        Attempt(QC, REVIEWED, "released", "reviewer", "qa"),
+        Attempt(QC, REVIEWED, "released", "qa", "reviewer"),
+        Attempt(QC, REVIEWED, "released", "qa", "qa", APPROVAL),
+        Attempt(QC, SUBMITTED, "recorded", "analyst", "analyst", (), reason="Correct it"),
+        Attempt(QC, REVIEWED, "recorded", "reviewer", "reviewer", (), reason="Correct it"),
+        Attempt(QC, REVIEWED, "recorded", "qa", "qa", (), reason="Correct it"),
+        Attempt(QC, REVIEWED, "recorded", "qa", "qa"),
+        Attempt(QC, REVIEWED, "recorded", "recorder", "recorder", reason="Correct it"),
+        Attempt(QC, RELEASED, "recorded", "qa", "qa", reason="Correct it"),
+        Attempt(QC, CORRECTED, "signed_off", "signer", "research_signer"),
+        Attempt(RESEARCH, SIGNED_OFF, "recorded", "qa", "qa", reason="Correct it"),
+    ],
+)
+def test_cell_check_review_parity(
+    check_type: EntityType,
+    old_review: Field,
+    reviews: dict[str, Field],
+    attempt: Attempt,
+) -> None:
+    before = attempt.formerly if attempt.formerly is not None else attempt.signatures
+    assert permits(check_type, old_review, attempt) == before
+    assert permits(check_type, reviews[attempt.flow], attempt) == attempt.signatures
 
 
 @pytest.fixture(scope="module")
-def lab_test_type() -> EntityType:
-    loaded = load_plugin(PLUGIN, dependencies=FIRST_PARTY[PLUGIN])
-    assert loaded.plugin is not None
-    return loaded.plugin.types["iki/cell_lines.CellCheckTest"]
+def lab_test_type(cell_lines: Plugin) -> EntityType:
+    return cell_lines.types[f"{NAME}.CellCheckTest"]
 
 
 def _check_variables(check_type: EntityType, lab_test_type: EntityType) -> dict[str, Any]:

@@ -249,12 +249,12 @@ def test_file_name_requires_read_access_even_with_a_visible_block(
         assert file.name not in str(found["notebook_matches"])
 
 
-def test_bounded_search_restores_jit_after_the_page() -> None:
+def test_bounded_search_uses_the_connections_jit_setting() -> None:
     with connection.cursor() as cursor:
         cursor.execute("SELECT set_config('jit', 'on', true)")
         with search.time_limit(pages=False):
             cursor.execute("SHOW jit")
-            assert cursor.fetchone() == ("off",)
+            assert cursor.fetchone() == ("on",)
         cursor.execute("SHOW jit")
         assert cursor.fetchone() == ("on",)
 

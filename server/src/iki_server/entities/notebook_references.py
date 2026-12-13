@@ -104,6 +104,13 @@ def pins(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def named(body: Sequence[Mapping[str, Any]]) -> set[UUID]:
+    """Every record, file or run a document names by its ID: its references and the records
+    its checkpoints pinned. A bundle follows them as it does ``ref`` values (ADR 0378)."""
+    found = {UUID(str(r["record_id"])) for r in references(body) if r.get("record_id")}
+    return found | {UUID(p["record_id"]) for p in pins(body)}
+
+
 def mentioning(ids: Collection[UUID], limit: int | None = None) -> list[tuple[UUID, UUID]]:
     """Each entry whose latest revision mentions one of ``ids`` in its text, shows it as a
     mention or record block or names it in a working table's cell, with the target, whoever
