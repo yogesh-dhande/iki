@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 from django.core.management import call_command
 from django.utils import timezone
+from requests import HTTPError
 
 from iki_server.audit.models import AuditEvent
 from iki_server.core import backup_health
@@ -237,6 +238,96 @@ def test_google_reads_the_pitr_window_backup_pages_and_bucket_lag(
     assert "/projects/proj/instances/iki/getLatestRecoveryTime" in get.call_args_list[1].args[0]
     assert get.call_args_list[3].kwargs["params"]["pageToken"] == "next"
     assert 'bucket_name="files"' in get.call_args_list[4].kwargs["params"]["filter"]
+
+
+@pytest.mark.parametrize("project", ["recovery", "111111111111"])
+def test_google_locked_snapshot_matches_the_database_in_paginated_sources(
+    monkeypatch: pytest.MonkeyPatch, project: str
+) -> None:
+    now = timezone.now()
+    cutoff = now - timedelta(minutes=5)
+    vault = "projects/recovery/locations/us-east1/backupVaults/standby"
+    plan = "projects/recovery/locations/us-east1/backupPlans/standby"
+    source = f"{vault}/dataSources/standby"
+    service = backup_health.GOOGLE_BACKUP_DR_API
+    seen: list[str] = []
+
+    def data_source(name: str, project_id: str, project_number: str) -> dict[str, Any]:
+        return {
+            "name": f"{vault}/dataSources/{name}",
+            "dataSourceGcpResource": {
+                "gcpResourcename": f"projects/{project_number}/instances/standby",
+                "cloudSqlInstanceDatasourceProperties": {
+                    "name": f"projects/{project_id}/instances/standby",
+                },
+            },
+        }
+
+    replies = {
+        (vault, None): {
+            "effectiveTime": (now - timedelta(days=8)).isoformat(),
+            "backupMinimumEnforcedRetentionDuration": "3024000s",
+        },
+        (plan, None): {"logRetentionDays": 35},
+        (f"{vault}/dataSources", None): {
+            "nextPageToken": "next",
+            "dataSources": [data_source("other", "unrelated", "222222222222")],
+        },
+        (f"{vault}/dataSources", "next"): {
+            "dataSources": [data_source("standby", "recovery", "111111111111")],
+        },
+        (f"{source}/backups", None): {
+            "backups": [
+                {
+                    "state": "ACTIVE",
+                    "consistencyTime": cutoff.isoformat(),
+                    "enforcedRetentionEndTime": (now + timedelta(days=1)).isoformat(),
+                },
+                {
+                    "state": "ACTIVE",
+                    "consistencyTime": now.isoformat(),
+                    "enforcedRetentionEndTime": now.isoformat(),
+                },
+            ],
+        },
+    }
+
+    def get(url: str, params: dict[str, str] | None, **_: Any) -> Mock:
+        assert url.startswith(service)
+        path = url.removeprefix(service)
+        seen.append(path)
+        query = params or {}
+        if "filter" in query:
+            return Mock(
+                status_code=400,
+                raise_for_status=Mock(
+                    side_effect=HTTPError("The request was invalid: invalid list filter")
+                ),
+            )
+        body = replies[path, query.get("pageToken")]
+        return Mock(json=lambda: body)
+
+    transport = Mock()
+    transport.__enter__ = Mock(return_value=Mock(get=get))
+    transport.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr("google.auth.default", lambda **_: (Mock(), project))
+    monkeypatch.setattr(backup_health, "AuthorizedSession", lambda *args, **kwargs: transport)
+    monkeypatch.setattr(backup_health, "restrict_google_session", lambda _: None)
+    config = {
+        "project": project,
+        "database": "standby",
+        "recoveryCopy": {"vault": vault, "plan": plan},
+    }
+
+    observed = backup_health._google_locked(config, now)
+    assert observed == backup_health.LockedReading(35, cutoff, None)
+    assert seen == [
+        vault,
+        plan,
+        f"{vault}/dataSources",
+        f"{vault}/dataSources",
+        f"{source}/backups",
+    ]
 
 
 def _checks(status: backup_health.Health) -> dict[str, tuple[str, str | None]]:

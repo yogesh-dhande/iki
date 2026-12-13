@@ -716,9 +716,32 @@ def _aws_locked(config: dict[str, Any], now: datetime) -> LockedReading:
     )
 
 
+GOOGLE_BACKUP_DR_API = "https://backupdr.googleapis.com/v1/"
+
+
+def _google_locked_snapshot(
+    vault: str,
+    database: str,
+    now: datetime,
+    pages: Callable[[str, str], Iterable[dict[str, Any]]],
+) -> datetime | None:
+    snapshots: list[datetime] = []
+    # Backup and DR rejects filters on the Cloud SQL data source identity.
+    for source in pages(f"{GOOGLE_BACKUP_DR_API}{vault}/dataSources", "dataSources"):
+        resource = source.get("dataSourceGcpResource", {})
+        cloud_sql = resource.get("cloudSqlInstanceDatasourceProperties", {})
+        if database not in (cloud_sql.get("name"), resource.get("gcpResourcename")):
+            continue
+        snapshots.extend(
+            _aware(backup["consistencyTime"])
+            for backup in pages(f"{GOOGLE_BACKUP_DR_API}{source['name']}/backups", "backups")
+            if backup["state"] == "ACTIVE" and _aware(backup["enforcedRetentionEndTime"]) > now
+        )
+    return max(snapshots, default=None)
+
+
 def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
     copy = config["recoveryCopy"]
-    service = "https://backupdr.googleapis.com/v1/"
     credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"], request=credential_request()
     )
@@ -741,7 +764,7 @@ def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
                     return
                 params["pageToken"] = token
 
-        vault = get(service + copy["vault"])
+        vault = get(GOOGLE_BACKUP_DR_API + copy["vault"])
         effective = vault.get("effectiveTime")
         locked = effective is not None and _aware(effective) <= now
         bucket = copy.get("bucket")
@@ -750,7 +773,7 @@ def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
         def window() -> int | None:
             if not locked:
                 return None
-            plan = get(service + copy["plan"])
+            plan = get(GOOGLE_BACKUP_DR_API + copy["plan"])
             database_days = min(
                 int(plan["logRetentionDays"]),
                 int(vault["backupMinimumEnforcedRetentionDuration"].removesuffix("s")) // 86400,
@@ -767,21 +790,7 @@ def _google_locked(config: dict[str, Any], now: datetime) -> LockedReading:
             if not locked:
                 return None
             database = f"projects/{config['project']}/instances/{config['database']}"
-            sources = pages(
-                f"{service}{copy['vault']}/dataSources",
-                "dataSources",
-                filter=f"dataSourceGcpResource.cloudSqlInstanceDatasourceProperties.name={database}",
-            )
-            return max(
-                (
-                    _aware(backup["consistencyTime"])
-                    for source in sources
-                    for backup in pages(f"{service}{source['name']}/backups", "backups")
-                    if backup["state"] == "ACTIVE"
-                    and _aware(backup["enforcedRetentionEndTime"]) > now
-                ),
-                default=None,
-            )
+            return _google_locked_snapshot(copy["vault"], database, now, pages)
 
         def lag() -> int | None:
             recent = (now - timedelta(days=1)).isoformat()
