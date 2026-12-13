@@ -22,8 +22,6 @@ variables {
   network_id         = "projects/iki-test-project/global/networks/iki-test"
   allocated_ip_range = "iki-test-services"
   kms_key            = "projects/iki-test-project/locations/europe-west1/keyRings/iki-test/cryptoKeys/database"
-  dr_region          = "europe-west4"
-  dr_kms_key         = "projects/iki-test-project/locations/europe-west4/keyRings/iki-test-dr/cryptoKeys/database-dr"
   backup_location    = "europe-west4"
 }
 
@@ -36,8 +34,8 @@ run "it_survives_losing_a_zone" {
 
 run "it_is_encrypted_with_a_key_of_its_own" {
   assert {
-    condition     = google_sql_database_instance.this.encryption_key_name == var.kms_key && google_sql_database_instance.dr[0].encryption_key_name == var.dr_kms_key
-    error_message = "The database and its replica should be encrypted with their own keys."
+    condition     = google_sql_database_instance.this.encryption_key_name == var.kms_key
+    error_message = "The database should be encrypted with their own keys."
   }
 }
 
@@ -62,14 +60,14 @@ run "nobody_outside_reaches_it_and_every_connection_is_tls" {
 
 run "connections_and_ddl_are_logged_through_pgaudit" {
   assert {
-    condition = alltrue(flatten([for i in [google_sql_database_instance.this, google_sql_database_instance.dr[0]] : [
+    condition = alltrue(flatten([for i in [google_sql_database_instance.this] : [
       for f in [
         "log_connections=on", "log_disconnections=on", "log_checkpoints=on", "log_lock_waits=on",
         "log_min_error_statement=error", "log_statement=ddl", "cloudsql.enable_pgaudit=on",
         "pgaudit.log=ddl,role", "cloudsql.iam_authentication=on",
       ] : contains([for d in one(i.settings).database_flags : "${d.name}=${d.value}"], f)
     ]]))
-    error_message = "Connections, locks, errors, DDL and role changes should be logged, on the database and its replica, and IAM sign-in on."
+    error_message = "Connections, locks, errors, DDL and role changes should be logged, on the database and its standby, and IAM sign-in on."
   }
 }
 
@@ -100,19 +98,12 @@ run "deletable_only_when_told_to_tear_down" {
     deletion_protection = false
   }
   assert {
-    condition     = !google_sql_database_instance.this.deletion_protection && !one(google_sql_database_instance.this.settings).deletion_protection_enabled && !google_sql_database_instance.dr[0].deletion_protection && !one(google_sql_database_instance.dr[0].settings).deletion_protection_enabled
-    error_message = "With deletion_protection off, OpenTofu and Cloud SQL should both let the database and its replica go."
+    condition     = !google_sql_database_instance.this.deletion_protection && !one(google_sql_database_instance.this.settings).deletion_protection_enabled
+    error_message = "With deletion_protection off, OpenTofu and Cloud SQL should both let the database go."
   }
   assert {
     condition     = one(google_sql_database_instance.this.settings).retain_backups_on_delete
     error_message = "Deleting it should still keep its backups."
-  }
-}
-
-run "a_replica_follows_it_in_the_dr_region" {
-  assert {
-    condition     = google_sql_database_instance.dr[0].master_instance_name == google_sql_database_instance.this.name && google_sql_database_instance.dr[0].region == "europe-west4"
-    error_message = "A replica in the DR region should follow the database."
   }
 }
 
@@ -132,14 +123,6 @@ run "refuses_enterprise_with_35_days" {
     edition = "ENTERPRISE"
   }
   expect_failures = [var.backup_retention_days]
-}
-
-run "refuses_a_replica_without_its_key" {
-  command = plan
-  variables {
-    dr_kms_key = null
-  }
-  expect_failures = [var.dr_kms_key]
 }
 
 run "a_password_policy_cloud_sql_accepts" {

@@ -1,6 +1,6 @@
 # 0368. AWS can keep a read replica in its other region
 
-- Status: Accepted
+- Status: Superseded by [ADR 0377](0377-recovery-administrators-own-the-database-standby.md)
 - Date: 2026-12-05
 - Refines: [0097](0097-reference-aws-infrastructure-in-opentofu.md), [0100](0100-recovering-from-a-lost-region-from-the-same-code.md) and [0366](0366-backup-health-is-shown-and-told-against-targets.md); follows [0107](0107-reference-gcp-infrastructure-in-opentofu.md)
 

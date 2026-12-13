@@ -4,7 +4,7 @@
 
 It follows deploy/gcp/production/README.md's runbook in IKI_GCP_PROJECT: the bootstrap,
 the infrastructure (made small: two system nodes, no GPUs, the smallest database, no DR
-replica), External Secrets, the secrets and database roles, and Iki's chart, with server
+database), External Secrets, the secrets and database roles, and Iki's chart, with server
 and worker images Cloud Build makes there. Iki is served by an internal load balancer
 only, with a certificate this test makes; the test reaches it by `kubectl port-forward`.
 Then it checks what a deployment must do, and always tears it down with
@@ -1050,7 +1050,6 @@ def variables(s: Settings, gcp: Gcp, state_key: str, writers: list[str]) -> dict
             },
         },
         "database_tier": "db-perf-optimized-N-2",
-        "database_replica": False,
         "data_access_services": list(s.data_access),
         "log_retention_days": 30,
         "optional_secrets": ["backend-worker-token"],

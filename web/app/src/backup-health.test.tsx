@@ -58,19 +58,10 @@ function health(fields: Partial<BackupHealth>): BackupHealth {
     failed_backups: 0,
     file_replication: "measured",
     file_replication_lag_seconds: 12,
-    database_replica: "measured",
-    database_replica_restorable_at: null,
-    database_replica_lag_seconds: null,
-    database_backup_copy: "unavailable",
-    database_backup_copy_restorable_at: null,
-    database_backup_copy_lag_seconds: null,
     last_restore_drill_at: null,
     restore_drill_age_seconds: null,
     recovery_window_days: null,
     expected_recovery_window_days: null,
-    locked_backup_at: null,
-    locked_backup_age_seconds: null,
-    locked_backup_interval_seconds: null,
     locked_files_lag_seconds: null,
     checks: [],
     alerts: [],
@@ -302,7 +293,6 @@ describe("backup health's words", () => {
       check({ key: "database", label: "" }),
       check({ key: "locked_files", label: "" }),
       check({ key: "recovery_window", label: "" }),
-      check({ key: "locked_backup", label: "" }),
     ];
     expect(standbySplit(own)).toEqual({ own, standby: [] });
     const standby = check({ key: "recovery_standby", label: "" });
@@ -781,7 +771,7 @@ describe("Admin → Backup health", () => {
       health({
         checks: [
           check({ key: "database", label: "Database recovery point", target: 300 }),
-          check({ key: "locked_backup", label: "Newest locked database copy", target: 3600 }),
+          check({ key: "locked_files", label: "Locked file replication lag", target: 900 }),
         ],
       }),
     );
@@ -790,7 +780,7 @@ describe("Admin → Backup health", () => {
     await screen.findByRole("status", { name: "Summary" });
     expect(rows().map((r) => r[0])).toEqual([
       "Database recovery point",
-      "Newest locked database copy",
+      "Locked file replication lag",
     ]);
     expect(screen.queryByRole("region", { name: "Recovery standby" })).toBeNull();
     expect(screen.getByRole("region", { name: "Checks" })).not.toHaveTextContent("standby");

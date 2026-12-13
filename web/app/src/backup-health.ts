@@ -68,8 +68,7 @@ export function reading(check: BackupCheck): string | null {
   if (check.unit === "count") return `${measured.toLocaleString("en-GB")} failed`;
   if (check.unit === "days") return plural(measured, "day");
   if (check.key === "restore_drill") return `${duration(measured)} ago`;
-  if (check.key === "locked_backup" || check.key === "standby_locked_backup")
-    return `${duration(measured)} old`;
+  if (check.key === "standby_locked_backup") return `${duration(measured)} old`;
   return `${duration(measured)} behind`;
 }
 
@@ -82,8 +81,7 @@ export function atLabel(check: BackupCheck): string {
   if (check.key === "restore_drill") {
     return check.alert === "restore_test_failed" ? "Failed" : "Verified";
   }
-  if (["locked_backup", "standby_locked_backup", "backup_files"].includes(check.key))
-    return "Taken";
+  if (["standby_locked_backup", "backup_files"].includes(check.key)) return "Taken";
   return "At";
 }
 

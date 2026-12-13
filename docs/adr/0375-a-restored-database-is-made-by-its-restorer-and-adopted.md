@@ -6,6 +6,11 @@
   [0349](0349-recovery-copies-have-independent-administrators.md); builds on
   [0373](0373-volumes-are-derived-data-recorded-checked-and-rebuilt.md)
 
+[ADR 0377](0377-recovery-administrators-own-the-database-standby.md) uses the
+recovery project's own database and vault for regional recovery. The local
+point-in-time clone and adoption procedure still applies to rollback. The
+source-side grants below record the earlier source-vault restore design.
+
 ## Context
 
 ADR 0349 keeps locked recovery copies under separate administrators: on Google Cloud, a

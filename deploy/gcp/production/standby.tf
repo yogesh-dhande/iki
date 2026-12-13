@@ -14,7 +14,7 @@ variable "standby" {
 
 output "standby_publisher" {
   value = {
-    service_attachment = module.database.standby_service_attachment
+    service_attachment = one(module.database[*].standby_service_attachment)
     authority_reader   = "serviceAccount:${module.access.backup_health_service_account}"
   }
 }

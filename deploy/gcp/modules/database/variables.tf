@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Names everything this module makes, such as iki-production: the instance, and <name>-dr for its replica."
+  description = "Names everything this module makes, such as iki-production: the instance and its local resources."
   type        = string
 
   validation {
@@ -110,28 +110,6 @@ variable "maintenance_window" {
   default = { day = 7, hour = 4 }
 }
 
-variable "dr_region" {
-  description = "Where the cross-region replica is. Null: no replica, such as for a deployment recovering into what was its DR region while the lost one is down."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.dr_region == null || var.dr_region != var.region
-    error_message = "The replica's region must differ from the database's."
-  }
-}
-
-variable "dr_kms_key" {
-  description = "The replica's key, from the kms module: in the DR region."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.dr_region == null || var.dr_kms_key != null
-    error_message = "A replica in dr_region needs dr_kms_key: a key in that region (Cloud SQL encrypts with keys in its own region)."
-  }
-}
-
 variable "iam_principals" {
   description = "People, groups or service accounts who may sign in to Postgres with IAM rather than a password, such as your DBAs' group. They get no privileges there until granted some."
   type = list(object({
@@ -151,13 +129,12 @@ variable "adopt" {
   type = object({
     instance = string
     kms_key  = string
-    replica  = optional(string)
   })
   default = null
 }
 
 variable "deletion_protection" {
-  description = "Refuse to delete the database and its replica, in OpenTofu and in Cloud SQL. Turn off only to tear a deployment down: deleting it still keeps its backups."
+  description = "Refuse to delete the database, in OpenTofu and in Cloud SQL. Turn off only to tear a deployment down: deleting it still keeps its backups."
   type        = bool
   default     = true
 }
@@ -166,12 +143,6 @@ variable "labels" {
   description = "Labels on everything this module makes."
   type        = map(string)
   default     = {}
-}
-
-variable "vaulted_backups" {
-  description = "Let the separately administered Backup and DR plan control backups and log retention."
-  type        = bool
-  default     = false
 }
 
 

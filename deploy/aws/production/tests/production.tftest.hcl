@@ -335,31 +335,6 @@ run "pods_reach_s3_only_at_its_endpoints_ranges" {
   }
 }
 
-run "recovery_copies_keep_hourly_database_snapshots" {
-  command = plan
-  variables {
-    recovery_copies = {
-      account_id     = "222222222222"
-      bucket_arn     = "arn:aws:s3:::iki-test-recovery-222222222222"
-      bucket_key_arn = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
-      observer_arn   = "arn:aws:iam::222222222222:role/iki-test-read-locked-backups"
-      region         = "eu-west-2"
-      vault_arn      = "arn:aws:backup:eu-west-2:222222222222:backup-vault:iki-test-recovery"
-      vault_key_arn  = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
-      window_days    = 35
-    }
-    dr_region = "eu-west-2"
-  }
-  assert {
-    condition     = one(aws_backup_plan.recovery[0].rule).schedule == "cron(15 * ? * * *)"
-    error_message = "AWS Backup should start one retained snapshot copy every hour."
-  }
-  assert {
-    condition     = one(one(one(aws_backup_plan.recovery[0].rule).copy_action).lifecycle).delete_after == 35
-    error_message = "The locked snapshot copies must cover the production PITR window."
-  }
-}
-
 run "refuses_shorter_recovery_copy_window" {
   command = plan
   variables {
@@ -369,103 +344,9 @@ run "refuses_shorter_recovery_copy_window" {
       bucket_key_arn = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
       observer_arn   = "arn:aws:iam::222222222222:role/iki-test-read-locked-backups"
       region         = "eu-west-2"
-      vault_arn      = "arn:aws:backup:eu-west-2:222222222222:backup-vault:iki-test-recovery"
-      vault_key_arn  = "arn:aws:kms:eu-west-2:222222222222:key/22222222-2222-2222-2222-222222222222"
       window_days    = 34
     }
     dr_region = "eu-west-2"
   }
   expect_failures = [var.recovery_copies]
-}
-
-run "without_a_read_replica_the_copy_is_the_replicated_backups" {
-  command = plan
-  assert {
-    condition     = length(module.database_replica) == 0 && output.database_replica == null
-    error_message = "No read replica unless asked for."
-  }
-  assert {
-    condition     = yamldecode(output.helm_values).backupHealth.replicaInstance == "" && yamldecode(output.helm_values).backupHealth.replica == "eu-central-1"
-    error_message = "Backup Health should read the replicated backups, against AWS's 30-minute default."
-  }
-  assert {
-    condition     = module.database.dr_backups_arn != null
-    error_message = "The database's backups are copied to the DR region either way."
-  }
-}
-
-run "a_read_replica_in_the_dr_region_when_asked" {
-  variables {
-    database_replica = { zones = ["eu-central-1a", "eu-central-1b"] }
-  }
-  assert {
-    condition     = module.database_replica[0].source_arn == module.database.arn && module.database_replica[0].identifier == "iki-test-dr"
-    error_message = "It should replicate this deployment's database, as <name>-dr."
-  }
-  assert {
-    condition     = module.database_replica[0].kms_key_arn == module.database.backup_key_arn
-    error_message = "It should be encrypted with the database's key in the DR region, its replicated backups' key."
-  }
-  assert {
-    condition     = module.database_replica[0].region == "eu-central-1"
-    error_message = "It should be in the DR region."
-  }
-  assert {
-    condition     = module.database_replica[0].instance_class == module.database.instance_class && !module.database_replica[0].multi_az
-    error_message = "By default, the database's class, in one zone."
-  }
-  assert {
-    condition     = module.database_replica[0].parameter_family == module.database.parameter_family
-    error_message = "It should run the database's major version, with its parameters."
-  }
-  assert {
-    condition     = module.database_replica[0].deletion_protection
-    error_message = "It should refuse deletion."
-  }
-  assert {
-    condition     = module.database.dr_backups_arn != null
-    error_message = "The replicated backups stay, for when the replica can't be used."
-  }
-  assert {
-    condition     = yamldecode(output.helm_values).backupHealth.replicaInstance == "iki-test-dr" && yamldecode(output.helm_values).backupHealth.replica == "eu-central-1"
-    error_message = "Backup Health should read the replica's lag, and still the replicated backups."
-  }
-  assert {
-    condition     = output.database_replica == { identifier = "iki-test-dr", arn = "arn:aws:rds:eu-central-1:123456789012:db:iki-test-dr", region = "eu-central-1" }
-    error_message = "The runbook's output names the replica recovery promotes."
-  }
-}
-
-run "a_read_replica_of_another_class_in_two_zones" {
-  command = plan
-  variables {
-    database_replica = { zones = ["eu-central-1a", "eu-central-1b"], instance_class = "db.r7g.xlarge", multi_az = true }
-  }
-  assert {
-    condition     = module.database_replica[0].instance_class == "db.r7g.xlarge" && module.database_replica[0].multi_az
-    error_message = "The class and Multi-AZ given should be the replica's."
-  }
-}
-
-run "teardown_lets_the_read_replica_go" {
-  command = plan
-  variables {
-    database_replica    = { zones = ["eu-central-1a", "eu-central-1b"] }
-    deletion_protection = false
-  }
-  assert {
-    condition     = !module.database_replica[0].deletion_protection
-    error_message = "Turning deletion protection off should let the replica go too."
-  }
-}
-
-run "turning_the_tier_off_lets_only_the_read_replica_go" {
-  command = plan
-  variables {
-    database_replica = { zones = ["eu-central-1a", "eu-central-1b"], deletion_protection = false }
-  }
-  assert {
-    condition     = !module.database_replica[0].deletion_protection && var.deletion_protection
-    error_message = "The replica's own switch should let it go, and leave the database protected."
-  }
 }

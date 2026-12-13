@@ -53,13 +53,6 @@ The provisioning identity needs `ssm:GetParameter` for the public
 group rollout when the selected release changes.
 [Bottlerocket AMI parameters](https://docs.aws.amazon.com/eks/latest/userguide/retrieve-ami-id-bottlerocket.html)
 
-For an existing deployment, extending the retention of the RDS automated
-backup copy replaces the backup replication configuration. Schedule that
-change with time to check the copy's `RestoreWindow` afterwards. RDS
-retains existing replicated backups through their original retention
-period, so use `RestoreWindow.EarliestTime` to see how far back the copy
-actually reaches as the longer window fills. [RDS backup replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.StopReplicating.html)
-
 ### Existing AWS KMS keys
 
 Set `deployment_key_arns` in `terraform.tfvars` for the roles you want
@@ -94,17 +87,15 @@ supported. Cross-account use requires both the key policy and the
 calling role's IAM policy (and a service that supports the chosen key
 location). Keep key and alias administration with the owner.
 
-| Input                                                 | Region      | Identities and permissions to prepare                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database`                                            | `region`    | Allow the RDS provisioning identity to describe the key and let RDS create its resource grant. Bind service use to `rds.<region>.<dns-suffix>` as applicable. If using independent RDS copies, the source key policy also needs the recovery account's RDS-mediated `kms:Decrypt`, `kms:DescribeKey` and `kms:ReEncryptFrom`. [RDS encryption](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html) |
-| `database_performance_insights`                       | `region`    | Permit RDS-mediated `kms:GenerateDataKey` and `kms:Decrypt` for Performance Insights and the identities that read it. Use the RDS service and database encryption context. [Performance Insights key policies](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.access-control.cmk-policy.html)                                                                                                         |
-| `database_logs`, `flow_logs`, `eks_logs`              | `region`    | Grant the regional CloudWatch Logs service principal use of only its key for its log groups. Scope `kms:EncryptionContext:aws:logs:arn` to `/aws/rds/instance/<name>/postgresql` and `upgrade`, `/aws/vpc/<name>/flow-logs`, or `/aws/eks/<name>/cluster`, respectively. [CloudWatch Logs key policies](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html)                                     |
-| `database_backup_replica`                             | `dr_region` | Allow the provisioning identity and RDS to create and use the destination grant. Ensure the recovery identity can describe and use this key through RDS in the destination Region. This ARN is recorded with the replicated automated backups. [RDS regional backup replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.Replicating.Enable.html)                                               |
-| `database_replica_logs`, `database_replica_flow_logs` | `dr_region` | With `database_replica` only. Grant the DR region's CloudWatch Logs service principal use of only its key for its log groups: `/aws/rds/instance/<name>-dr/postgresql` and `upgrade`, or `/aws/vpc/<name>-dr/flow-logs`. The replica's storage uses `database_backup_replica`.                                                                                                                                                  |
-| `files`                                               | `region`    | Allow the Iki pod identity to generate data keys and decrypt its objects, and `<name>-files-replication` to decrypt source versions via S3. Scope the S3 encryption context to the deployment bucket or object prefix. S3 Bucket Keys use the bucket ARN as the context.                                                                                                                                                        |
-| `files_replica`                                       | `dr_region` | Allow `<name>-files-replication` to encrypt, generate data keys, and decrypt for S3 Bucket Key integrity checks through destination S3, on the exact replica bucket. Allow the destination recovery identity to decrypt the retained versions. [S3 replication with KMS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html)                                                         |
-| `eks_secrets`                                         | `region`    | The identity creating the cluster needs `kms:DescribeKey` and `kms:CreateGrant` on this key for EKS. Follow the EKS API guidance for its grant conditions. [EKS envelope encryption](https://docs.aws.amazon.com/eks/latest/userguide/enable-kms.html)                                                                                                                                                                          |
-| `eks_nodes`                                           | `region`    | Allow the deployment's EC2 Auto Scaling service-linked role to use the key for EBS volumes and to create the needed grants. The key administrator arranges cross-account grants before launch. [Auto Scaling EBS permissions](https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html)                                                                                                |
+| Input                                    | Region      | Identities and permissions to prepare                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database`                               | `region`    | Allow the RDS provisioning identity to describe the key and let RDS create its resource grant. Bind service use to `rds.<region>.<dns-suffix>` as applicable. If using independent RDS copies, the source key policy also needs the recovery account's RDS-mediated `kms:Decrypt`, `kms:DescribeKey` and `kms:ReEncryptFrom`. [RDS encryption](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html) |
+| `database_performance_insights`          | `region`    | Permit RDS-mediated `kms:GenerateDataKey` and `kms:Decrypt` for Performance Insights and the identities that read it. Use the RDS service and database encryption context. [Performance Insights key policies](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.access-control.cmk-policy.html)                                                                                                         |
+| `database_logs`, `flow_logs`, `eks_logs` | `region`    | Grant the regional CloudWatch Logs service principal use of only its key for its log groups. Scope `kms:EncryptionContext:aws:logs:arn` to `/aws/rds/instance/<name>/postgresql` and `upgrade`, `/aws/vpc/<name>/flow-logs`, or `/aws/eks/<name>/cluster`, respectively. [CloudWatch Logs key policies](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html)                                     |
+| `files`                                  | `region`    | Allow the Iki pod identity to generate data keys and decrypt its objects, and `<name>-files-replication` to decrypt source versions via S3. Scope the S3 encryption context to the deployment bucket or object prefix. S3 Bucket Keys use the bucket ARN as the context.                                                                                                                                                        |
+| `files_replica`                          | `dr_region` | Allow `<name>-files-replication` to encrypt, generate data keys, and decrypt for S3 Bucket Key integrity checks through destination S3, on the exact replica bucket. Allow the destination recovery identity to decrypt the retained versions. [S3 replication with KMS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html)                                                         |
+| `eks_secrets`                            | `region`    | The identity creating the cluster needs `kms:DescribeKey` and `kms:CreateGrant` on this key for EKS. Follow the EKS API guidance for its grant conditions. [EKS envelope encryption](https://docs.aws.amazon.com/eks/latest/userguide/enable-kms.html)                                                                                                                                                                          |
+| `eks_nodes`                              | `region`    | Allow the deployment's EC2 Auto Scaling service-linked role to use the key for EBS volumes and to create the needed grants. The key administrator arranges cross-account grants before launch. [Auto Scaling EBS permissions](https://docs.aws.amazon.com/autoscaling/ec2/userguide/key-policy-requirements-EBS-encryption.html)                                                                                                |
 
 Record `tofu output -json regional_recovery_keys`, the database's
 `DbiResourceId` and the replica bucket ID in the recovery record.
@@ -277,28 +268,19 @@ chart's values it writes. The chart's own tests render the chart with
 those values (`tests/helm-values.yaml`) and `values-production.yaml`, so a
 change to either that the chart can't take fails there.
 
-## Independently administered recovery copies
+## Independently administered recovery
 
-Have the recovery account's administrators run [the recovery-copies root](../recovery-copies)
-with their own state and credentials. The two accounts must be in the same AWS
-Organization with AWS Backup cross-account copying enabled. Administrators of
-the workload receive no recovery account role that can change retention, keys
-or access policies.
+Provision the database standby and its vault with
+[`deploy/aws/recovery-standby`](../recovery-standby) in the recovery account.
+Follow the [standby runbook](../../../docs/recovery-standby.md) to seed it and
+verify the private publisher connection. Keep the standby's state and serving
+credentials with the recovery administrators.
 
-Set `recovery_copies` to that root's `source_configuration` output. The
-recovery root must use the production `dr_region`. Its `window_days` must
-equal `database.backup_retention_days` (35 by default). The production root
-retains native RDS PITR, schedules hourly snapshot copies and adds a second
-S3 replication destination with deletion marker replication disabled. Allow the
-collector to reach regional STS, RDS, Backup, S3 and CloudWatch endpoints
-through the configured backup network policy.
-
-Use [S3 Batch Replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-batch-replication-batch.html)
-to seed applicable historical versions and verify the completion report. Check
-the effective window and newest snapshot age in Backup Health once the
-compliance lock's cooling-off period has passed. Follow
-[account-loss recovery](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
-to restore a snapshot and the corresponding object versions.
+Apply [`deploy/aws/recovery-copies`](../recovery-copies) for independent locked
+files. Pass its `source_configuration` as `recovery_copies`. Use
+[S3 Batch Replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-batch-replication-batch.html)
+for versions that predate the rule. Confirm file replication separately from the
+database standby.
 
 ## Idle activation
 

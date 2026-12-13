@@ -40,8 +40,6 @@ AUTHORITY = {"provider": "aws", "generation": "source"}
 #: recovery authority this deployment reads.
 CONFIG = {
     **WITHOUT_STANDBY,
-    "replica": "",
-    "replicaInstance": "",
     "authority": {"generation": "source"},
 }
 STANDBY = "Recovery standby"
@@ -87,8 +85,6 @@ def observe(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[Authori
             ("enabled", now - timedelta(minutes=2)),
             0,
             40,
-            backup_health.UNKNOWN_REPLICA,
-            backup_health.UNKNOWN_REPLICA,
         )
         monkeypatch.setattr(backup_health, "_aws", Mock(return_value=reading))
         backup_health.collect()

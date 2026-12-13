@@ -58,11 +58,11 @@ resource "aws_iam_role" "standby_policy_reader" {
 data "aws_iam_policy_document" "standby_policy_reader" {
   statement {
     actions   = ["rds:DescribeDBInstances"]
-    resources = [module.database.arn]
+    resources = [local.database.arn]
   }
   statement {
     actions   = ["rds:DescribeDBParameters"]
-    resources = [module.database.parameter_group_arn]
+    resources = [local.database.parameter_group_arn]
   }
 }
 
@@ -90,7 +90,7 @@ resource "aws_route" "standby_database" {
 
 resource "aws_vpc_security_group_ingress_rule" "standby" {
   for_each          = local.standby_peer == null ? toset([]) : local.standby_peer.database_cidrs
-  security_group_id = module.database.security_group_id
+  security_group_id = local.database.security_group_id
   description       = "PostgreSQL replication from the recovery standby subnet"
   cidr_ipv4         = each.value
   ip_protocol       = "tcp"
@@ -104,7 +104,7 @@ output "standby_publisher" {
     vpc_id                 = module.network.vpc_id
     database_cidrs         = module.network.database_subnet_cidrs
     authority_reader       = module.access.backup_health_role_arn
-    database_arn           = module.database.arn
+    database_arn           = local.database.arn
     policy_reader_role_arn = one(aws_iam_role.standby_policy_reader[*].arn)
   }
 }

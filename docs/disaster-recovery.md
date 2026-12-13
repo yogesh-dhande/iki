@@ -1,39 +1,20 @@
 # Disaster recovery
 
-How a production deployment on AWS
-([`deploy/aws/production`](../deploy/aws/production)) comes back after
-losing data or its region, and how you prove it would.
-[ADR 0097](adr/0097-reference-aws-infrastructure-in-opentofu.md) sets the
-targets. Losing the region loses at most **30 minutes of data** (RPO): the
-database's copy in the DR region is RDS's replicated automated backups, whose
-latest restorable time a drill measured 7 to 21 minutes behind. With the
-[regional recovery tier](#the-regional-recovery-tier) on, a read replica in the
-DR region brings that to about **5 minutes**. Restoring in the same region
-uses point-in-time recovery, to within 5 minutes. Either way, Iki serves again
-**within 4 hours** (RTO).
-[ADR 0099](adr/0099-restores-are-checked-and-tested-automatically.md) and
-[ADR 0100](adr/0100-recovering-from-a-lost-region-from-the-same-code.md)
-cover the checks and the recovery. On Google Cloud
-([`deploy/gcp/production`](../deploy/gcp/production), ADR 0107), the
-database's replica is promoted and the dual-region files bucket adopted
-instead. The replica is seconds behind, so losing a region loses at most 5
-minutes of data there. Its runbook's
-[Recovering from a lost region](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
-has the provider-specific steps. Both clouds use the fencing and verification below.
+Iki’s production deployments use local point-in-time recovery on AWS and Google
+Cloud. Regional recovery uses a PostgreSQL standby in an independently administered
+recovery account or project. The regional recovery point target is 30 minutes on
+AWS and five minutes on Google Cloud. The time-to-serve target is four hours on
+both clouds. See [ADR 0377](adr/0377-recovery-administrators-own-the-database-standby.md)
+and the [recovery standby runbook](recovery-standby.md).
 
-For the recovery-owned logical standby, follow the [standby runbook](recovery-standby.md)
-and [ADR 0377](adr/0377-recovery-administrators-own-the-database-standby.md).
-That topology becomes the production recovery path after both live proofs pass.
+| What           | Local protection                | Recovery protection                                |
+| -------------- | ------------------------------- | -------------------------------------------------- |
+| Database       | Native PITR                     | Recovery-owned logical standby with locked history |
+| Durable files  | Versioned storage               | Replicated versions and independent locked copies  |
+| Secrets        | Encrypted provider secret store | Approved recovery escrow                           |
+| Infrastructure | OpenTofu and encrypted state    | Recovery-owned state and the pinned release        |
 
-Commands run from the repository's root, with the production runbook's
-helper: `out() { tofu -chdir=deploy/aws/production output -raw "$1"; }`.
-
-| What               | Kept                                                      | Copied to the DR region                                                                                           |
-| ------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The database       | Multi-AZ with 35 days of point-in-time recovery           | Automated backups and transaction logs for 35 days by default, and a read replica with the regional recovery tier |
-| Durable files      | S3 keeps earlier versions without a lifecycle expiry      | S3 replicates versions to the DR bucket                                                                           |
-| Secrets            | Secrets Manager, with a key of their own                  | Replicas, with a key there                                                                                        |
-| The infrastructure | This repository's OpenTofu, and its state in the region's | Rebuilt from the same code (below)                                                                                |
+For AWS commands below, use `out() { tofu -chdir=deploy/aws/production output -raw "$1"; }`.
 
 `iki-server check_restore` decides whether a restore is whole, whichever
 way it was made. It checks that every migration is applied, every encrypted
@@ -48,19 +29,10 @@ if your data placement policy permits at least two regions on the chosen
 cloud. For a single-country requirement, both regions must be in that
 country.
 
-- **AWS** places RDS backup copies, S3 file versions, and Secrets Manager
-  replicas in the recovery region. An enabled RDS read replica also runs there.
-- **Google Cloud** places its standard Cloud SQL backups and the default
-  read replica in the recovery region. Cloud Storage uses a dual-region
-  bucket, and Secret Manager keeps a replica in each region. Review the
-  selected multi-region location for bootstrap state and its key, and for
-  the key of a custom dual-region files bucket.
-
-When restoring service in the recovery region while the original primary
-region is unavailable, choose an approved third region for the recovered
-deployment's new copies. The [AWS procedure](#recovering-from-a-lost-region)
-and the [Google Cloud procedure](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
-show where to set it.
+The recovery-side root provisions the standby and its locked database history
+in the recovery region. The source keeps local backups. The production roots
+place file and secret replicas in the approved locations. Review Cloud Storage's
+dual-region bucket and state and key locations separately on Google Cloud.
 
 ## Be ready, before you need it
 
@@ -70,54 +42,10 @@ show where to set it.
   takes effect quickly.
 - **This repository, and your `terraform.tfvars`, somewhere the region's
   loss doesn't take**, such as your Git host.
-- **Watch replication** on [Admin → Backup health](#backup-health). It reads
-  the files' replication lag from S3 (`ReplicationLatency`, with
-  `replication_time_control`), the backups' from RDS
-  (`describe-db-instance-automated-backups`, `RestoreWindow`), and the read
-  replica's from CloudWatch (`ReplicaLag`) when the tier is on.
-- **A drill every quarter** (below), timed against the RTO.
-
-## The regional recovery tier
-
-How much data losing the region loses depends on the database's copy there
-([ADR 0368](adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md)):
-
-| Tier                   | The database's copy in the DR region                              | Data lost (RPO)    | Serving again (RTO) | What it adds                                                                                                     |
-| ---------------------- | ----------------------------------------------------------------- | ------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Standard (the default) | Replicated automated backups, 7 to 21 minutes behind when drilled | At most 30 minutes | Within 4 hours      | Nothing beyond the backups' copies                                                                               |
-| Regional recovery tier | A read replica, seconds behind, and the replicated backups        | About 5 minutes    | Within 4 hours      | A second database instance of the database's class in the DR region, its storage, and cross-Region data transfer |
-
-Both tiers restore within the region to within 5 minutes. With the tier on, a
-recovery from losing the region falls back to the replicated backups when the
-replica can't be promoted, losing up to 30 minutes.
-
-The AWS live test checks both tier states in one deployment, turning the tier on
-as below. Promoting the replica and recovering from it, with the fallback to the
-replicated backups, is still to be proven by a live outage drill
-([ADR 0368](adr/0368-aws-can-keep-a-read-replica-in-its-other-region.md)): until
-then, rehearse it in your own drill before relying on it.
-
-To turn it on, add to `terraform.tfvars` and apply, as for any change:
-
-```hcl
-database_replica = {
-  zones = ["eu-central-1a", "eu-central-1b"]   # two or more zones in the DR region
-  # instance_class = "db.r7g.large"            # the database's by default
-  # multi_az       = true                      # one zone by default
-  # cidr           = "10.41.0.0/16"            # the replica's own network; nothing is routed to it
-}
-```
-
-It makes `<name>-dr` in the DR region: encrypted with the DR region's database
-key, with the database's parameters, deletion protected, in a network of its own
-that nothing reaches. The first copy takes as long as a snapshot of the database
-and its transfer. Upgrade the chart with the new `helm_values`, so Backup Health
-measures the replica against 5 minutes and the replicated backups against 30.
-
-To turn it off, apply once with `deletion_protection = false` in
-`database_replica`, which leaves the database's own protection on, then remove
-`database_replica` and apply again. The saved-plan check allows deleting the
-replica while it is still one, never once it's been promoted.
+- **Watch replication** in [Admin → Backup health](#backup-health). The standby
+  observer reports the last applied point, slot health and its locked history.
+  The source collector reports local PITR and file replication separately.
+- **A drill every quarter**, timed against the recovery target.
 
 ## Fence the deployment
 
@@ -519,7 +447,7 @@ with the source configuration and key versions.
 6. Point the deployment at the new database, and deploy the source image by
    digest with its recorded plugin lockfile and secret versions, with
    `recoveryMode=true`. On Google Cloud, take the failed instance and its
-   replica out of OpenTofu's state, keeping both, let the next apply adopt the
+   database out of OpenTofu's state, keep the instance, and let the next apply adopt the
    clone, and point the database secrets at it:
 
    ```console
@@ -530,7 +458,7 @@ with the source configuration and key versions.
    ```
 
    With recovery copies, have their administrators set the recovery-copies
-   root's `instance` to the clone and apply, so the vault protects it. Reconcile outside effects as in
+   reseed the standby after the restored writer is verified. Reconcile outside effects as in
    [Verify before resuming writes](#verify-before-resuming-writes), then
    leave recovery mode with the normal Helm upgrade of the source image.
    The restored database last finished deploying that build, so the
@@ -550,41 +478,26 @@ Org Admins see **Admin → Backup health** in the web app
 It lists each check with what was measured, its target and its state: good,
 warning, failing or can't be read. The checks are:
 
-| Check                                | Measured                                                             | Default target                                                  |
-| ------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Database recovery point              | How old the latest restorable database time is                       | 5 minutes                                                       |
-| Database copy in the other region    | How far the cross-region copy is behind                              | 30 minutes on AWS, 5 on Google Cloud or with AWS's read replica |
-| Database backups in the other region | With AWS's read replica: how far the replicated backups are behind   | 30 minutes                                                      |
-| Failed backups                       | Failures the provider reported in the last 24 hours                  | None                                                            |
-| File replication lag                 | The files bucket's replication lag                                   | 15 minutes                                                      |
-| Last verified restore drill          | How long ago the last drill was recorded with `record_restore_drill` | 90 days                                                         |
+| Check                       | Measured                                        | Default target                          |
+| --------------------------- | ----------------------------------------------- | --------------------------------------- |
+| Database recovery point     | Age of the latest local PITR point              | Five minutes                            |
+| Recovery standby            | Age of the last durably applied heartbeat       | 30 minutes on AWS, five on Google Cloud |
+| Failed backups              | Provider-reported failures in the last 24 hours | None                                    |
+| File replication lag        | Lag reported for the files bucket               | 15 minutes                              |
+| Last verified restore drill | Age of the successful drill receipt             | 90 days                                 |
 
-With [recovery copies](adr/0349-recovery-copies-have-independent-administrators.md),
-it also checks the locked recovery window, the newest locked database copy and
-locked file replication. The same report is `GET /api/v1/backup-health`, Python
-`client.backup_health()` and the `get_backup_health` MCP tool. Tokens need read
-and admin scopes and access to all projects. A reported database recovery window
-alone does not qualify as evidence for an upgrade.
+The standby also reports the verified cutoff during a fence, locked history,
+source slot retention, authentication and the authority's reachability. Locked
+file retention and replication are checked separately. Access the same report
+through `GET /api/v1/backup-health`, Python `client.backup_health()` or the
+`get_backup_health` MCP tool.
 
-Set other targets with `backupHealth.targets` (`databaseMinutes`,
-`replicaMinutes`, `backupCopyMinutes`, `fileReplicationMinutes`,
-`restoreDrillDays`). Left unset, `replicaMinutes` is the copy's: 30 for AWS's
-replicated automated backups, 5 for a replica, Google Cloud's or AWS's with the
-[regional recovery tier](#the-regional-recovery-tier). With AWS's replica, the
-replicated backups are a second check against `backupCopyMinutes`, which warns
-rather than fails: the replica still holds the recovery point. A replica that is
-gone, has been promoted, or that RDS reports as not replicating fails. The page shows each reading beside the target
-it's measured against, so a missed target shows.
-
-Production OpenTofu configures a dedicated collector identity and network
-route. It reads the provider every two minutes. On AWS it reads RDS, the
-automated backups replicated to the DR region, the read replica if there is one,
-and CloudWatch's replication metrics in the replica region. On Google Cloud it reads Cloud SQL, the replica's
-lag and Cloud Monitoring. The reference GCP deployment enables Turbo Replication
-to report file lag. Turbo Replication adds a per-GB charge. Setting
-`turbo_replication=false` on GCP leaves numeric lag unavailable. Readings
-older than ten minutes aren't trusted. Missing samples or access failures
-appear as can't be read, never as passing.
+Set targets with `backupHealth.targets` using `databaseMinutes`,
+`standbyMinutes`, `fileReplicationMinutes` and `restoreDrillDays`. The source
+collector reads local backup telemetry and file replication every two minutes.
+The recovery observer writes the standby report through the authority journal.
+Google Cloud's Turbo Replication reports numeric file lag and adds a per-GB
+charge. A missing or stale sample is shown as unreadable.
 
 A deployment with no provider integration shows each check as one Iki can't
 read. A deployment known to have no PITR can declare
@@ -604,16 +517,10 @@ told like any other condition until a later test passes. See
 [Back up and test a restore](installer.md#back-up-and-restore-test).
 
 Iki tells Org Admins, in Iki and by email unless they turn it off, when a
-condition lasts. That is five minutes for a critical one: no PITR, an
-unreadable or late database point, a missing, broken or late cross-region copy,
-or a locked copy that fails. It is ten minutes for a warning: failed backups,
-unreadable backup history or replica, replicated backups missing, late or
-unreadable beside AWS's read replica, file replication lag over its target or
-unavailable, or a restore drill missing or overdue. Iki tells them again when
-those conditions end. Each notice is audited as `backup_health.alerted` or
-`backup_health.cleared`, and organization webhooks receive both, to forward to
-an on-call tool. With Helm's monitoring alerts enabled, Prometheus alerts on the
-same conditions.
+condition lasts. Critical conditions are sent after five minutes and warnings
+after ten. Iki sends a second notice when the condition clears. Each notice is
+audited as `backup_health.alerted` or `backup_health.cleared` and is available to
+organization webhooks and the chart's Prometheus alerts.
 
 ## Restoring in the same region
 
@@ -663,206 +570,23 @@ bulk change or a bad migration:
 
 ## Recovering from a lost region
 
-The deployment is stood up again in the DR region from the same code, with
-another name, `iki-production-r1` in the examples. Bucket and IAM role
-names are global, and the lost deployment's still exist. With the
-[regional recovery tier](#the-regional-recovery-tier), its database is restored
-from the lost deployment's read replica, once promoted: about 5 minutes before
-the region was lost. Otherwise, or when the replica can't be promoted, it's
-restored from the replicated backups, to the latest time they reach: up to 30
-minutes before. Its secrets are copied from their
-replicas, so the same keys decrypt the same values. Its files bucket is
-the lost deployment's replica. Check which files made it there at the
-database's recovery point. The records still name the lost bucket, so the chart is told
-the replica is now where its objects are (`files.bucketAliases`).
+Use the recovery-side identity and follow
+[Promote or recover history](recovery-standby.md#promote-or-recover-history).
+If the original writer is reachable, [fence the deployment](#fence-the-deployment).
+Confirm it is drained or unreachable, preserve the verified
+cutoff, and detach the subscriber before enabling serving. The recovery
+control plane switches DNS, revokes the old workers, supplies the serving
+secrets and keeps dispatch paused until reconciliation succeeds.
 
-Keep a record as you go: who decided, when each step started and ended,
-and what `check_restore` said. It's your evidence of the recovery.
+Attach the existing recovery-owned database to the serving cluster over its
+private route. Set the production root's `recovery.database` from that endpoint
+and its subnet ranges. Run `iki-server check_restore` before accepting writes.
+For a historical cutoff, restore the selected locked point into a private
+recovery-side instance and attach that instance by the same procedure.
 
-### 1. Fence the lost deployment
-
-[Fence the lost deployment](#fence-the-deployment) before restoring from
-its backups. Keep it fenced through cutover and afterwards.
-
-### 2. State for the new deployment
-
-The lost deployment's state is in the lost region. The new one's goes in
-this region, in a workspace of its own:
-
-```console
-export AWS_REGION=eu-central-1    # the DR region
-cd deploy/aws/bootstrap
-tofu init
-tofu workspace new r1
-tofu apply -var region=$AWS_REGION -var name=iki-production-r1
-tofu output -raw backend_hcl > ../production/backend-r1.hcl
-```
-
-### 3. The database's copy
-
-With the regional recovery tier, promote the lost deployment's read replica.
-Fence first (step 1): promotion is irreversible, and a promoted replica takes no
-more of the lost database's changes. Note the time you promote it.
-
-```console
-aws rds describe-db-instances --region "$DR_REGION" --db-instance-identifier iki-production-dr \
-  --query 'DBInstances[0].[DBInstanceStatus,StatusInfos,KmsKeyId]'
-aws rds promote-read-replica --region "$DR_REGION" --db-instance-identifier iki-production-dr \
-  --backup-retention-period 35
-aws rds wait db-instance-available --region "$DR_REGION" --db-instance-identifier iki-production-dr
-aws rds describe-db-instances --region "$DR_REGION" --db-instance-identifier iki-production-dr \
-  --query 'DBInstances[0].[ReadReplicaSourceDBInstanceIdentifier,LatestRestorableTime,KmsKeyId]'
-```
-
-RDS refuses to promote a replica while it's taking a backup: wait and try
-again. Go on when it names no source and its latest restorable time is after
-you promoted it, which takes up to about 5 minutes more. Note its `KmsKeyId`
-for step 4. Record how far behind Backup Health last measured it before the
-region was lost: that is the data the recovery loses.
-
-If the replica is gone, isn't `available`, or can't be promoted within your
-RTO, use the replicated backups instead and record why. They lose up to 30
-minutes.
-
-### 4. The infrastructure
-
-Use the recovery Region and credentials that work there. Identify the
-replicated database backups by the saved RDS resource ID and select the
-backup ARN, its restore window, and its exact KMS key. Save the replica
-bucket's default KMS key and look up each key required by the file and
-receipt versions chosen for that recovery point. These reads go to the
-destination Region.
-
-```console
-aws rds describe-db-instance-automated-backups --region "$DR_REGION" \
-  --dbi-resource-id "$SOURCE_DBI_RESOURCE_ID" \
-  --query 'DBInstanceAutomatedBackups[].[DBInstanceAutomatedBackupsArn,RestoreWindow,KmsKeyId]'
-aws s3api get-bucket-encryption --region "$DR_REGION" --bucket "$REPLICA_BUCKET"
-aws s3api head-object --region "$DR_REGION" --bucket "$REPLICA_BUCKET" \
-  --key "$OBJECT_KEY" --version-id "$OBJECT_VERSION" --query '[VersionId,SSEKMSKeyId]'
-```
-
-From the promoted replica, `promoted_replica = true` takes the place of
-`database_backups_arn`, and `database_key_arn` is the replica's `KmsKeyId`.
-The restore is a point-in-time restore of the promoted replica, into this
-deployment's own network, to its latest restorable time unless told a moment.
-
-Copy `terraform.tfvars` to `recovery.tfvars` and change the name and
-Regions. Recheck each supplied role ARN. Use the selected backup and
-bucket keys under `recovery`. Any other active role in the recovery
-Region and its new replica Region needs a key in its own Region.
-
-```hcl
-name            = "iki-production-r1"
-region          = "eu-central-1"       # the old DR Region
-dr_region       = "eu-north-1"         # where the new copies go
-zones           = ["eu-central-1a", "eu-central-1b", "eu-central-1c"]
-certificate_arn = "arn:aws:acm:eu-central-1:…"
-
-recovery = {
-  name                 = "iki-production"
-  database_backups_arn = "arn:aws:rds:eu-central-1:…:auto-backup:ab-…"
-  # promoted_replica   = true  # instead of database_backups_arn: restore from iki-production-dr
-  database_key_arn     = "arn:aws:kms:eu-central-1:…:key/…"
-  files_key_arn        = "arn:aws:kms:eu-central-1:…:key/…"
-  # restore_time = "2026-11-16T09:41:00Z"  # omit to restore to the last available time
-  # historical_file_key_arns = ["arn:aws:kms:eu-central-1:…:key/…"]
-}
-```
-
-Ask the key owner to authorize the recovery operator's access to the
-backup and object keys, and the restored deployment's pod and replication
-roles' use of the file keys. Keep any historical keys required by selected
-versions available with decrypt permission through S3. RDS PITR uses
-the selected backup's key. The saved-plan check reads its ARN from the
-destination's backup metadata. For a separately administered,
-retention-locked snapshot, record the copied snapshot's key in the
-recovery account and use the [account-loss procedure](#recovering-after-loss-of-source-credentials).
-See the [AWS deployment key permissions](../deploy/aws/production/README.md#existing-aws-kms-keys).
-
-```console
-cd deploy/aws/production
-tofu init -reconfigure -backend-config=backend-r1.hcl
-umask 077
-tofu plan -var-file=recovery.tfvars -out=recovery.tfplan
-python3 ../modules/key-reference/check_plan.py recovery.tfplan \
-  --file-version "$REPLICA_BUCKET" "$OBJECT_KEY" "$OBJECT_VERSION"
-tofu apply recovery.tfplan
-unlink recovery.tfplan
-```
-
-From a promoted replica, the check also refuses to go on while `<name>-dr` is
-still a replica, if its key isn't `database_key_arn`, or if it has no
-restorable time yet.
-
-Repeat `--file-version` with exact version IDs to verify access to the
-selected object and receipt versions and their original keys. Use the
-later recovery verification to check all bytes against the restored
-database. Keep `recovery` set while this deployment runs so subsequent
-plans retain the restored database and adopted bucket.
-
-### 5. Secrets and the database's roles
-
-```console
-deploy/aws/scripts/recover-secrets.sh iki-production iki-production-r1 "$(out database_address)"
-deploy/aws/scripts/create-database-roles.sh iki-production-r1
-out external_secrets | kubectl apply -f -
-```
-
-The first copies each secret from its replica into the new deployment's,
-pointing the database's at the new host. The second signs in as the master
-with an IAM token, since the restored database kept the master's `rds_iam`
-grant. It finds the roles already there, with their passwords, and stores
-this region's RDS CA. Your identity needs `rds-db:connect` on the new
-deployment's `database_master_user_arn` output.
-
-### 6. The cluster's controllers and Iki
-
-Install the controllers and Iki as in steps 3 and 5 of the
-[production runbook](../deploy/aws/production/README.md), adding
-`--set recoveryMode=true,recoveryVerificationOnly=true` to the Helm install and deferring the commands
-that need running web pods. `helm_values` names the replica as the files
-bucket, with the lost bucket aliased to it. Keep DNS on its existing target.
-
-### 7. Check it
-
-[Recover earlier file versions](#recover-earlier-file-versions) where needed,
-then [verify the restore before resuming writes](#verify-before-resuming-writes).
-Record "Data until" and the time the region was lost to measure the data lost.
-
-### 8. Switch over
-
-Check the bucket's CORS and lifecycle rules as in the production runbook,
-then point Iki's host name at the new ALB (`kubectl -n iki get ingress iki-web`).
-People sign in as before. Self-hosted workers and those on the VM tier
-reconnect by the host name. Tell people what time their work was kept to.
-
-### The promoted replica
-
-Once the recovered deployment is verified and serving, the promoted replica
-has done its job. Keep it until your recovery record is closed, then delete it
-with a final snapshot:
-
-```console
-aws rds modify-db-instance --region "$DR_REGION" --db-instance-identifier iki-production-dr \
-  --no-deletion-protection --apply-immediately
-aws rds delete-db-instance --region "$DR_REGION" --db-instance-identifier iki-production-dr \
-  --final-db-snapshot-identifier iki-production-dr-final
-```
-
-Its network, keys and log groups are the lost deployment's, and go when you
-tear the lost deployment down. To keep the tier in the recovered deployment,
-set `database_replica` in `recovery.tfvars`: it makes a replica of the new
-database in the new DR region.
-
-### Failing back
-
-The recovered deployment is production now, with its own copies in its own
-DR region. To return to the original region, recover again in the other
-direction, in a planned window, with step 1 fencing the current one, and step 3 promoting its replica if it
-has one. The
-lost region's old resources stay until you delete them; they're protected
-from deletion until you lift that.
+When the earlier region returns, rebuild a fresh standby there from the current
+writer. Record acknowledged writes beyond the recovered cutoff and keep them
+outside the recovered database.
 
 ## Signing in as the database's master user
 
@@ -921,9 +645,7 @@ proven by drills:
   point a staging install of Iki at it, run `check_restore`, and time it.
 - **Yearly**: recover into the DR region as above, in a separate account
   or with another name, short of switching DNS, and time it against the
-  RTO. With the regional recovery tier, recover from the promoted replica,
-  and from the replicated backups as well, since either may be the one you
-  use.
+  RTO. Drill both direct standby promotion and isolated restore of a retained standby backup.
 
 Record each drill's date, timings, `check_restore`'s report and what you
 changed after it, for your validation file.
@@ -935,102 +657,16 @@ Record it before running a subsequent migration.
 
 ## Recovering after loss of source credentials
 
-Use separate administrators and credentials for the AWS recovery account or
-Google Cloud recovery project. Keep the recovery infrastructure state, release
-image and plugin lock, application decryption-key versions, and the recovery
-bucket and vault identifiers available to those administrators. Copy signing
-and decryption material through the deployment's approved secrets escrow. On
-Google Cloud, that's the recovery project's escrow: run
-`deploy/gcp/scripts/escrow-secrets.sh` after `put-secrets.sh` and after every
-rotation ([the recovery-copies root](../deploy/gcp/recovery-copies/README.md)).
-Retain each source decryption key version while any retained record or backup
-depends on it.
+Keep the recovery state, release image and plugin lock, application key versions,
+file bucket and vault references available to the recovery administrators. Use the
+recovery journal to select the standby cutoff or its locked history. The
+[standby procedure](recovery-standby.md#promote-or-recover-history) works with
+recovery credentials alone.
 
-| Case                                                                          | Database recovery point                                                          | Target and evidence                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AWS everyday recovery                                                         | Native RDS PITR                                                                  | Five minutes. Check the latest restorable time in Backup Health.                                                                                                                                                                                                                    |
-| AWS regional recovery                                                         | Replicated RDS PITR in the DR region                                             | Thirty minutes. Check how far the copy in the other region is behind in Backup Health.                                                                                                                                                                                              |
-| AWS regional recovery with the regional recovery tier                         | The read replica in the DR region, promoted                                      | About five minutes. Check how far the copy in the other region is behind in Backup Health; the replicated backups are the fallback, at thirty.                                                                                                                                      |
-| AWS source credentials lost                                                   | Completed snapshot in the independent AWS Backup vault                           | One hour. The hourly schedule has a start window, and completion, copy delays or maintenance can extend actual data loss. Backup Health alerts when the source snapshot is older than one hour.                                                                                     |
-| Google Cloud everyday recovery, and project loss with the source's IAM intact | Cloud SQL PITR through the independently administered plan and vault data source | Five minutes. The recovery administrators' conditioned clone role on the serving instance authorizes the cross-project PITR. Backup Health reports the latest restorable time. If transaction logs are unavailable, recover the selected retained backup and report its actual age. |
-
-Google Cloud has no restore from the vault that the recovery administrators can make
-alone once the source project's IAM is lost or tampered with: both a point-in-time
-restore and a whole-backup restore check a permission on the source instance
-([ADR 0375's findings](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md#findings-what-a-restore-from-the-vault-checks-in-the-source-project-2026-12-07)).
-The per-cloud recovery paths are being unified into one architecture on both
-clouds: a standby copy of the database owned by the recovery project or account,
-which its administrators promote alone (roadmap row 62ao). Until it's proven, no
-recovery point is promised for that case.
-
-Allow for the file copy lag when choosing a point. The S3 recovery rule uses
-replication time control. The GCP copy job starts every five minutes and writes
-a watermark after copying the observed source generations. A lag sample or
-watermark helps select a candidate restore. The verified hash and receipt
-checks establish that the selected point is complete. Versions that had
-already disappeared when replication was enabled need independent evidence or
-an existing backup. Existing S3 versions must be backfilled using Batch
-Replication before claiming coverage.
-
-1. Use the independent credentials and fence source traffic and dispatch.
-   Create an isolated replacement database and an empty versioned destination
-   files bucket. Keep source aliases and file prefixes in the recovery record.
-2. On AWS, list completed recovery points in the locked vault and restore the
-   selected RDS snapshot with AWS Backup. Record the copied snapshot's KMS key
-   and confirm the recovery identity can use it through RDS in the vault Region.
-   Obtain the cutoff from the retained
-   RDS snapshot's `SnapshotDatabaseTime`, or its original snapshot creation
-   time when the former is unavailable. Record the recovery point ARN, the
-   cutoff and the observed lag. On GCP, find the Cloud SQL data source in the
-   recovery vault:
-
-   ```console
-   gcloud backup-dr data-sources list --project "$RECOVERY_PROJECT" \
-     --location "$REGION" --backup-vault "$VAULT"
-   ```
-
-   As the recovery administrators, apply the production root for the
-   replacement deployment, in the recovery project or a new one, with
-   `restored_database = { instance, point_in_time, data_source }` and
-   `restored_files` naming the lost deployment's files bucket. Apply its
-   network and keys first, make the instance with the `restore_database`
-   output, which restores it under the replacement's own database key, then
-   apply in full
-   ([ADR 0375](adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
-   Copy the escrowed secrets into it, naming its database host, then let
-   `put-secrets.sh` set Cloud SQL's `postgres` password:
-
-   ````console
-   deploy/gcp/scripts/recover-secrets.sh "$PROJECT" iki-production iki-production \
-     "$(tofu output -raw database_address)" --from "$RECOVERY_PROJECT" "$ESCROW_PREFIX"
-   ``` [AWS Backup restore](https://docs.aws.amazon.com/aws-backup/latest/devguide/restoring-rds.html)
-   and [Cloud SQL vaulted PITR](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/pitr#perform_a_pitr_using_the_backup_vault).
-   ````
-
-3. With the recovery credentials, materialize the matching durable object
-   versions. Run one of these from the released server environment with the
-   correct AWS region or Google credentials. Supply the original configured
-   file prefix if there was one.
-
-   ```sh
-   python -m iki_server.core.recovery_files s3-restore LOCKED_BUCKET EMPTY_BUCKET --cutoff "$RECOVERY_TIME"
-   python -m iki_server.core.recovery_files gcs-restore LOCKED_BUCKET EMPTY_BUCKET --cutoff "$RECOVERY_TIME"
-   ```
-
-   For each file key the command copies the newest version at or before the
-   cutoff. It also carries the later receipt entries to the replacement bucket
-   so recovery mode can reconcile effects that took place after the database
-   point. The production credentials have no write access to the replacement
-   bucket. Set the restored chart's file bucket, alias the former primary
-   bucket, and retain the prefix. External in-place registrations continue to
-   use their original bucket and version. Verify them with `--external`.
-
-4. Follow the [verified recovery and upgrade procedure](#prepare-a-recovery-point-for-an-upgrade)
-   and [recovery-mode instructions](#verify-before-resuming-writes). Match
-   all owned and external files to the database with `check_restore --hashes
---external --restored-at "$RECOVERY_TIME" --operator "$OPERATOR"`. Treat a missing or
-   mismatched object as a failed recovery point. Finish receipt reconciliation
-   and resolve uncertain effects before resuming scheduling and delivery.
+On Google Cloud, run `deploy/gcp/scripts/escrow-secrets.sh` after provisioning
+and at every rotation. Retain each decryption key while a record or backup
+depends on it. Restore file versions for the selected cutoff before verifying
+the recovered deployment.
 
 ### Runs' images after losing the source
 

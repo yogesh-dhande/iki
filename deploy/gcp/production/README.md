@@ -166,41 +166,13 @@ configuration for the check.
 
 ### Recovering from a lost region
 
-The deployment is stood up again in its DR region from the same code,
-under another name (`iki-production-r1` here), with a third region as its
-DR region, since nothing can be made in the lost one. The lost
-deployment's service accounts, keys and secrets still exist, so names
-can't be reused. The database replica is promoted, the same dual-region
-bucket serves files, and the secrets are copied from their replicas, so
-the same keys decrypt the same values. Keep a record as you go: who
-decided, when each step started and ended, and what `check_restore` said.
-
-1. [Fence the lost deployment](../../../docs/disaster-recovery.md#fence-the-deployment).
-   Also disable its server's service account, which its pods use to reach
-   the shared bucket:
-   `gcloud iam service-accounts disable <lost deployment>-server@<project>.iam.gserviceaccount.com`.
-2. **Promote the replica** into a database of its own:
-   `gcloud sql instances promote-replica iki-production-dr`.
-3. **State for the new deployment**, in the same multi-regional bucket,
-   in a workspace of its own: `tofu init -backend-config=backend.hcl`,
-   then `tofu workspace new r1`.
-4. **The infrastructure**, with `name = "iki-production-r1"`, `region`
-   the lost deployment's DR region, `dr_region` a third, and
-   `recovery = { name = "iki-production", lost_region = "<the lost one>" }`
-   in `terraform.tfvars` (the example shows it). `tofu apply` imports the
-   promoted database and the bucket, rather than making new ones, then
-   makes the database regional and backed up as a new one would be.
-5. **Secrets**:
-   `deploy/gcp/scripts/recover-secrets.sh <project> iki-production iki-production-r1 "$(out database_address)"`,
-   then `eval "$(out put_secrets)"`, which sets a new `postgres` password. The database's roles came with it.
-6. **The cluster's controllers and Iki** follow steps 3 and 5 above, with
-   the CA Secret from `create_database_roles`. Add `--set recoveryMode=true,recoveryVerificationOnly=true`
-   to the Helm install and defer the commands that need running web pods.
-   The file records still name the same bucket.
-7. [Recover earlier file versions](../../../docs/disaster-recovery.md#recover-earlier-file-versions)
-   where needed and
-   [verify the restore before resuming writes](../../../docs/disaster-recovery.md#verify-before-resuming-writes).
-   Then point your DNS name at the new address.
+Follow the [recovery standby runbook](../../../docs/recovery-standby.md).
+As recovery administrators, confirm the source is drained or unreachable,
+detach the standby and convert it to private regional serving. Set
+`recovery.database` to the recovery instance and its private endpoint and
+CIDRs. Rebuild the cluster from the pinned release, using recovery-owned
+serving secrets and files. Verify before switching DNS and keep dispatch paused
+until reconciliation clears it.
 
 ## Tearing it down
 
@@ -235,55 +207,28 @@ fails there. OpenTofu's tests can't import, so a recovery's imports are
 checked only for the names they expect; the database and storage modules'
 tests check adopting what they import.
 
-## Independently administered recovery copies
+## Independently administered recovery
 
-Have a separate recovery administrator use [the recovery-copies root](../recovery-copies)
-in a separate project. Supply its `source_configuration` output as
-`recovery_copies`. The plan, vault and instance key must be in the instance's
-region. The plan's log window must match `database_backup_retention_days` and
-the source bucket's soft-delete window must cover it.
+Run [`deploy/gcp/recovery-standby`](../recovery-standby) in the recovery
+project. Seed it from the source's quiet window, then verify native apply and
+the recovery-owned vault. Follow the
+[standby runbook](../../../docs/recovery-standby.md) for promotion and historical
+restore.
 
-The root makes the vault's service account a Cloud SQL backup operator here,
-and gives the recovery administrators the `<name>_recovery_attach` role, which
-attaches the plan and starts backups and nothing else
-([ADR 0375](../../../docs/adr/0375-a-restored-database-is-made-by-its-restorer-and-adopted.md)).
-
-Cloud SQL enhanced backups use the instance's key. On an existing deployment
-with a workload-owned key, use a planned cutover into an instance encrypted
-under the recovery administrator's key. Follow the
-[verified recovery point procedure](../../../docs/disaster-recovery.md#prepare-a-recovery-point-for-an-upgrade).
-Do the cutover with deletion protection in place and verify the restored data
-before changing traffic. When the instance and reader IAM are ready, have the
-recovery administrator attach the backup plan and start the copy job using the
-root's `association_enabled` setting. Set `vaulted_backups = true` in
-production so the Backup and DR plan controls log retention, apply, then
-upgrade the Helm release with the new `helm_values` output: Backup Health reads
-the independent copy only from the chart's `backupHealth.recoveryCopy`. Verify
-the configured file prefix and the first locked copy before qualifying the
-deployment.
-
-Use [the account-loss runbook](../../../docs/disaster-recovery.md#recovering-after-loss-of-source-credentials)
-to recover from the vault and materialize the corresponding object versions.
+The independent [file and release copies](../recovery-copies/README.md) use
+the separate `recovery-copies` root. Pass its `source_configuration` as
+`recovery_copies` and enable its file replication job. Put each release's
+images and secret versions in the recovery project before depending on it.
 
 ## A restored database
 
-`restored_database` adopts an instance made outside OpenTofu: a restore from the
-recovery copies' vault after losing the source (`data_source`), or a
-point-in-time clone of this deployment's own instance after a failed upgrade
-(`source_instance`). Apply the network and keys, make the instance with the
-`restore_database` output's command, then apply again, which imports it:
-
-```console
-tofu apply -target=module.network -target=module.kms
-eval "$(tofu output -raw restore_database)"
-tofu apply
-```
-
-After a rollback, take the failed instance and its replica out of the state
-first, keeping both, and point the secrets at the clone with
-`scripts/rehost-database-secrets.sh`. The
-[rollback runbook](../../../docs/disaster-recovery.md#roll-back-to-the-recorded-point)
-has every step.
+For a local rollback, set `restored_database` to the source instance, clone
+name and RFC 3339 cutoff. [Fence the deployment](../../../docs/disaster-recovery.md#fence-the-deployment).
+Run the command in `restore_database`, remove the failed instance's database
+address from the production OpenTofu state, and apply to adopt the clone. Keep
+the failed instance for reconciliation. On a regional recovery, attach the
+recovery-side serving instance through `recovery.database` and keep its
+existing recovery state.
 
 ## Idle activation
 

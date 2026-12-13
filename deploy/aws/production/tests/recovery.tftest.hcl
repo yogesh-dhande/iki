@@ -114,68 +114,56 @@ override_resource {
   values = { id = "iki-test-files-123456789012", arn = "arn:aws:s3:::iki-test-files-123456789012" }
 }
 
-run "recovering_from_the_lost_deployments_promoted_read_replica" {
-  # Planned before the next run applies a restore from backups: runs in a file share state.
-  command = plan
+run "attach_the_recovery_owned_database_and_adopt_the_files" {
+  command = apply
   variables {
     recovery = {
-      name             = "iki-lost"
-      promoted_replica = true
+      name                = "iki-lost"
+      source_files_bucket = "iki-lost-files-111111111111"
+      files_bucket        = "iki-lost-files-dr-123456789012"
+      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+      database = {
+        identifier          = "iki-lost-standby"
+        arn                 = "arn:aws:rds:eu-west-1:123456789012:db:iki-lost-standby"
+        address             = "iki-lost-standby.internal.example.com"
+        security_group_id   = "sg-00000000000000000"
+        master_user_arn     = "arn:aws:rds-db:eu-west-1:123456789012:dbuser:db-standby/iki_admin"
+        parameter_group_arn = "arn:aws:rds:eu-west-1:123456789012:pg:iki-lost-standby"
+        cidrs               = ["10.91.0.0/24"]
+      }
     }
   }
   assert {
-    condition     = module.database.restored_from == "iki-lost-dr"
-    error_message = "The database should be restored from the lost deployment's read replica, <name>-dr, promoted."
+    condition     = length(module.database) == 0 && output.database_address == var.recovery.database.address
+    error_message = "Attach the serving recovery database without making another database."
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).backupHealth.database == var.recovery.database.identifier && yamldecode(output.helm_values).networkPolicy.egress.database.to[0].ipBlock.cidr == "10.91.0.0/24"
+    error_message = "The backup collector and private network policy use the recovery database."
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).files.bucketAliases["iki-lost-files-111111111111"] == "iki-lost-files-dr-123456789012"
+    error_message = "Read records naming the lost source bucket from the adopted files."
   }
 }
 
-run "refuses_two_sources_for_the_database" {
+run "refuses_a_database_outside_the_recovery_account" {
   command = plan
   variables {
     recovery = {
-      name                 = "iki-lost"
-      promoted_replica     = true
-      database_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
-    }
-  }
-  expect_failures = [var.recovery]
-}
-
-run "refuses_no_source_for_the_database" {
-  command = plan
-  variables {
-    recovery = { name = "iki-lost" }
-  }
-  expect_failures = [var.recovery]
-}
-
-run "recovering_it_restores_the_database_and_reads_the_lost_bucket_from_its_copy" {
-  variables {
-    recovery = {
-      name                 = "iki-lost"
-      database_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
-    }
-  }
-  assert {
-    condition     = module.database.restored_from == "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
-    error_message = "The database should be restored from the lost one's backups."
-  }
-  assert {
-    condition     = yamldecode(output.helm_values).files.bucket == "iki-lost-files-dr-123456789012"
-    error_message = "Iki's files bucket should be the lost deployment's copy, which holds every file."
-  }
-  assert {
-    condition     = yamldecode(output.helm_values).files.bucketAliases == { "iki-lost-files-123456789012" = "iki-lost-files-dr-123456789012" }
-    error_message = "The chart should be told the lost bucket's objects are in the copy."
-  }
-}
-
-run "refuses_to_recover_under_the_lost_deployments_name" {
-  command = plan
-  variables {
-    recovery = {
-      name                 = "iki-test"
-      database_backups_arn = "arn:aws:rds:eu-west-1:123456789012:auto-backup:ab-abcdefghijklmnop"
+      name                = "iki-lost"
+      source_files_bucket = "iki-lost-files-111111111111"
+      files_bucket        = "iki-lost-files-dr-123456789012"
+      files_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+      database = {
+        identifier          = "iki-lost-standby"
+        arn                 = "arn:aws:rds:eu-west-1:111111111111:db:iki-lost-standby"
+        address             = "iki-lost-standby.internal.example.com"
+        security_group_id   = "sg-00000000000000000"
+        master_user_arn     = "arn:aws:rds-db:eu-west-1:123456789012:dbuser:db-standby/iki_admin"
+        parameter_group_arn = "arn:aws:rds:eu-west-1:123456789012:pg:iki-lost-standby"
+        cidrs               = ["10.91.0.0/24"]
+      }
     }
   }
   expect_failures = [var.recovery]

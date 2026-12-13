@@ -96,29 +96,11 @@ variable "backup_retention_days" {
   }
 }
 
-variable "recovery_account_id" {
-  description = "Recovery account allowed to decrypt source snapshots through RDS for re-encryption."
-  type        = string
-  default     = null
-}
-
 variable "deletion_protection" {
   description = "Refuse to delete the database. Turn it off only to tear the deployment down (deploy/aws/scripts/teardown.sh does)."
   type        = bool
   default     = true
   nullable    = false
-}
-
-variable "dr_backup_retention_days" {
-  description = "How far back the copy in the DR region reaches, in days."
-  type        = number
-  default     = 35
-  nullable    = false
-
-  validation {
-    condition     = var.dr_backup_retention_days >= var.backup_retention_days && var.dr_backup_retention_days <= 35
-    error_message = "The DR backup retention must cover the database recovery window and cannot exceed 35 days."
-  }
 }
 
 variable "log_retention_days" {
@@ -139,33 +121,6 @@ variable "maintenance_window" {
   default     = "sun:04:30-sun:05:30"
 }
 
-variable "restore_from" {
-  description = "Recovering from a lost region (docs/disaster-recovery.md): what to restore the database from, and the moment (RFC 3339), or null for the latest it reaches. Either the lost database's automated backups, copied here, or its read replica here, promoted (source_db_instance, its identifier). Null: a new, empty database."
-  type = object({
-    automated_backups_arn = optional(string)
-    source_db_instance    = optional(string)
-    restore_time          = optional(string)
-  })
-  default = null
-
-  validation {
-    condition     = var.restore_from == null || try((var.restore_from.automated_backups_arn == null) != (var.restore_from.source_db_instance == null), false)
-    error_message = "restore_from names one source: the automated backups copied here (automated_backups_arn) or the promoted read replica (source_db_instance)."
-  }
-  validation {
-    condition     = try(var.restore_from.automated_backups_arn == null, true) || can(regex("^arn:[^:]+:rds:[^:]+:[0-9]{12}:auto-backup:ab-", var.restore_from.automated_backups_arn))
-    error_message = "restore_from.automated_backups_arn should be an automated backup's ARN, arn:aws:rds:<region>:<account>:auto-backup:ab-...: describe-db-instance-automated-backups gives it."
-  }
-  validation {
-    condition     = try(var.restore_from.source_db_instance == null, true) || can(regex("^[a-z][a-z0-9-]{0,61}[a-z0-9]$", var.restore_from.source_db_instance))
-    error_message = "restore_from.source_db_instance should be the promoted replica's identifier, such as iki-production-dr."
-  }
-  validation {
-    condition     = var.restore_from == null || try(var.restore_from.restore_time == null || can(formatdate("YYYY", var.restore_from.restore_time)), false)
-    error_message = "restore_from.restore_time should be an RFC 3339 time, such as 2026-11-16T09:41:00Z."
-  }
-}
-
 variable "tags" {
   description = "Tags on everything this module makes."
   type        = map(string)
@@ -173,12 +128,11 @@ variable "tags" {
 }
 
 variable "kms_key_arns" {
-  description = "Existing KMS key ARNs by RDS encryption purpose. backup_replica is in aws.dr. The other keys are in the database Region."
+  description = "Existing KMS key ARNs by RDS encryption purpose. All keys are in the database Region."
   type = object({
     storage              = optional(string)
     performance_insights = optional(string)
     logs                 = optional(string)
-    backup_replica       = optional(string)
   })
   default  = {}
   nullable = false

@@ -4,7 +4,6 @@ follow-up (gcp_recovery_inventory.py), and what the run builds from what it find
 (gcp_recovery.py), checked offline: no project, no credentials."""
 
 import datetime
-import hashlib
 import json
 import re
 import shutil
@@ -12,12 +11,11 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import gcp_recovery
 import gcp_recovery_inventory as rec
 import gcp_recovery_locks as locks
-import gcp_recovery_probe as probe
 import pytest
 import test_gcp_live as live
 from gcp_recovery import RecoverySettings
@@ -669,42 +667,6 @@ def output_keys(root: str, output: str) -> set[str]:
     raise AssertionError(f"no output {output} in {root}")
 
 
-def test_the_copies_first_phase_is_what_the_copies_root_takes(tmp_path: Path) -> None:
-    rs = settings(tmp_path)
-    found = gcp_recovery.copies_variables(
-        rs,
-        source_number="123",
-        administrator="serviceAccount:admin@lab-recovery.iam.gserviceaccount.com",
-        source="serviceAccount:deployer@shared-lab.iam.gserviceaccount.com",
-        vault_lock_time=datetime.datetime(2026, 12, 7, 18, 0, tzinfo=datetime.UTC),
-    )
-    variables = declared("recovery-copies")
-    assert set(found) <= set(variables), set(found) - set(variables)
-    assert {v for v, default in variables.items() if not default} <= set(found)
-    assert found["association_enabled"] is False and "replicator_image" not in found
-    assert found["vault_lock_time"] == "2026-12-07T18:00:00Z"
-    # The source's identity only adds; the recovery identity administers.
-    assert (
-        found["escrow_writers"]
-        == found["image_pushers"]
-        == ["serviceAccount:deployer@shared-lab.iam.gserviceaccount.com"]
-    )
-    assert found["administrators"] == ["serviceAccount:admin@lab-recovery.iam.gserviceaccount.com"]
-
-
-def test_the_preflight_predicts_the_copies_configuration_by_its_names(tmp_path: Path) -> None:
-    rs = settings(tmp_path)
-    found = gcp_recovery.predicted_copies(rs, "serviceAccount:admin@x.iam.gserviceaccount.com")
-    assert set(found) == output_keys("recovery-copies", "source_configuration")
-    assert found["vault"] == VAULT and found["plan"] == PLAN
-    assert found["files_bucket"] == f"{RUN}-recovery-{RECOVERY}"
-    # The replicator's account ID, as replication.tf derives it.
-    digest = hashlib.sha256(RUN.encode()).hexdigest()[:8]
-    assert found["file_reader"].startswith(f"serviceAccount:{RUN[:15]}-copy-{digest}@")
-    registry = gcp_recovery.predicted_registry(rs)
-    assert registry["url"] == f"us-central1-docker.pkg.dev/{RECOVERY}/{RUN}-recovery-images"
-
-
 def test_the_copy_is_complete_through_its_newest_watermark() -> None:
     listing = (
         "gs://b/complete-through/2026-12-07T17:55:00.000001+00:00\n"
@@ -719,44 +681,6 @@ def test_the_copy_is_complete_through_its_newest_watermark() -> None:
 
 def point(at: str, value: dict[str, Any]) -> dict[str, Any]:
     return {"interval": {"startTime": at, "endTime": at}, "value": value}
-
-
-def test_replica_lag_is_read_from_monitorings_points_oldest_first() -> None:
-    series = {  # newest first, as Monitoring answers
-        "timeSeries": [
-            {
-                "points": [
-                    point("2026-12-07T08:44:00Z", {"int64Value": "3"}),
-                    point("2026-12-07T08:43:00Z", {"doubleValue": 1.5}),
-                ]
-            },
-            {"points": [point("2026-12-07T08:45:00Z", {})]},
-        ]
-    }
-    assert gcp_recovery.lag_points(series) == [
-        ("2026-12-07T08:43:00Z", 1.5),
-        ("2026-12-07T08:44:00Z", 3.0),
-    ]
-    assert gcp_recovery.lag_points({}) == []
-
-
-def test_a_new_replica_is_held_to_the_target_from_when_it_first_caught_up() -> None:
-    """Attempt 4's replica: its first point (383 s) was its first copy of the database, made
-    with the source; every point after it was within 3 s."""
-    points = [
-        ("2026-12-07T08:42:00Z", 383.147402),
-        ("2026-12-07T08:43:00Z", 0.0),
-        ("2026-12-07T08:54:00Z", 1.107411),
-        ("2026-12-07T08:58:00Z", 2.750547),
-    ]
-    seeding, held = gcp_recovery.since_caught_up(points, 300)
-    assert seeding == points[:1] and held == points[1:]
-    # Falling behind after catching up counts.
-    late = [*points, ("2026-12-07T09:10:00Z", 301.0)]
-    assert max(lag for _, lag in gcp_recovery.since_caught_up(late, 300)[1]) == 301.0
-    # A replica that never caught up is held to the target throughout.
-    never = [("2026-12-07T08:42:00Z", 900.0), ("2026-12-07T08:43:00Z", 600.0)]
-    assert gcp_recovery.since_caught_up(never, 300) == ([], never)
 
 
 SERVER = "us-central1-docker.pkg.dev/shared-lab/ikic-12071530-server"
@@ -839,27 +763,6 @@ def test_the_fence_only_denies_and_covers_every_machine_of_the_source() -> None:
     assert {"--direction=EGRESS", "--action=DENY", "--rules=all", "--priority=0"} <= set(args)
     assert not any(a.startswith(("--allow", "--source-ranges")) for a in args)
     assert f"--target-service-accounts={','.join(accounts)}" in args
-
-
-def test_the_restored_root_restores_from_the_vault_and_reads_the_kept_copies() -> None:
-    base = {"name": f"{RUN}-r", "database_replica": True, "image_writers": ["x"]}
-    found = gcp_recovery.restored_variables(
-        base,
-        instance=f"{RUN}-r",
-        point_in_time="2026-12-07T18:00:00Z",
-        data_source="projects/lab-recovery/locations/us-central1/backupVaults/v/dataSources/d",
-        source_bucket=f"{RUN}-files",
-        source_registries=[SERVER, WORKER],
-        registry={
-            "repository": "projects/lab-recovery/locations/us-central1/repositories/r",
-            "url": KEPT,
-        },
-    )
-    assert set(found) <= set(declared("production"))
-    assert found["restored_database"]["instance"] == f"{RUN}-r"
-    assert found["restored_images"]["aliases"] == {SERVER: KEPT, WORKER: KEPT}
-    assert found["database_replica"] is False and found["image_writers"] == []
-    assert base["database_replica"] is True, "the standard variables are left as they were"
 
 
 def test_the_restored_chart_runs_the_sources_digests_from_the_recovery_registry() -> None:
@@ -1166,76 +1069,6 @@ def test_each_marker_is_a_protein_of_its_own() -> None:
 # --- The deleted-source probe -----------------------------------------------------------------
 
 
-def test_the_probe_restores_from_the_data_source_with_the_newest_active_backup() -> None:
-    failed = {"name": "ds/failed"}
-    clone = {"name": "ds/clone"}
-    sources = [
-        (failed, [{"state": "ACTIVE", "consistencyTime": "2026-12-07T12:00:00Z"}]),
-        (
-            clone,
-            [
-                {"state": "ACTIVE", "consistencyTime": "2026-12-07T13:00:00.5Z"},
-                {"state": "CREATING", "consistencyTime": "2026-12-07T14:00:00Z"},
-                {"state": "ACTIVE"},
-            ],
-        ),
-    ]
-    name, at = probe.newest_backup(sources)
-    assert name == "ds/clone"
-    assert probe.point(at) == "2026-12-07T13:01:00Z"
-    with pytest.raises(AssertionError, match="no active backup"):
-        probe.newest_backup([(failed, [{"state": "DELETING"}])])
-
-
-def test_the_probes_restore_is_the_sources_machine_unreachable_and_deletable() -> None:
-    args = probe.restore_args("ds/clone", "ikic-12071144-p", "2026-12-07T13:01:00Z", "r1")
-    assert args[:6] == [
-        "sql", "instances", "point-in-time-restore", "ds/clone", "ikic-12071144-p",
-        "2026-12-07T13:01:00Z",
-    ]  # fmt: skip
-    joined = " ".join(args)
-    assert "--edition ENTERPRISE_PLUS --tier db-perf-optimized-N-2" in joined
-    assert "--no-deletion-protection" in args and "--ssl-mode ENCRYPTED_ONLY" in joined
-    assert "authorized-networks" not in joined
-
-
-def test_each_permission_an_audit_entry_checked_is_one_finding() -> None:
-    entries = [
-        {
-            "timestamp": "2026-12-07T13:23:35Z",
-            "protoPayload": {
-                "methodName": "cloudsql.instances.clone",
-                "authenticationInfo": {"principalEmail": "admin@recovery"},
-                "status": {"code": 7},
-                "authorizationInfo": [
-                    {
-                        "permission": "cloudsql.instances.clone",
-                        "resource": "i/src",
-                        "granted": False,
-                    }
-                ],
-            },
-        },
-        {"timestamp": "2026-12-07T13:24:00Z", "protoPayload": {"methodName": "x"}},
-    ]
-    assert probe.checks(entries) == [
-        {
-            "at": "2026-12-07T13:23:35Z",
-            "method": "cloudsql.instances.clone",
-            "principal": "admin@recovery",
-            "permission": "cloudsql.instances.clone",
-            "resource": "i/src",
-            "granted": False,
-            "status": 7,
-        }
-    ]
-    since = datetime.datetime(2026, 12, 7, 13, 20, tzinfo=datetime.UTC)
-    assert probe.audit_filter(since, "ikic-12071144") == (
-        'timestamp >= "2026-12-07T13:20:00Z" AND protoPayload.serviceName = '
-        '"cloudsql.googleapis.com" AND protoPayload.resourceName : "/instances/ikic-12071144"'
-    )
-
-
 def test_a_backup_already_running_is_waited_out_and_anything_else_fails() -> None:
     busy = (
         "ERROR: (gcloud.backup-dr.backup-plan-associations.trigger-backup) "
@@ -1268,14 +1101,14 @@ case "$1 $2 $3" in
         printf '{"dnsNames": [{"connectionType": "PRIVATE_SERVICES_ACCESS", '
         printf '"dnsScope": "%s"}]}' "$scope" ;;
     esac ;;
-  "sql instances point-in-time-restore" | "sql instances clone") touch "$MADE" ;;
+  "sql instances clone") touch "$MADE" ;;
   "sql instances patch") echo GOOGLE_MANAGED_CAS_CA >"$CA_FILE" ;;
 esac
 """
 
 
 def restore_database(
-    tmp_path: Path, kind: str, ca: str, *, there: bool = False, **env: str
+    tmp_path: Path, ca: str, *, there: bool = False, **env: str
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     tools = tmp_path / "bin"
     tools.mkdir()
@@ -1290,9 +1123,10 @@ def restore_database(
     result = subprocess.run(  # noqa: S603 - the script under test
         [
             str(RESTORE),
-            *("lab-recovery", "iki-lab-r", "us-central1", "net", "range", "key"),
-            *("ENTERPRISE_PLUS", "db-perf-optimized-N-2", "2026-12-07T21:56:16.609Z"),
-            *(kind, "source"),
+            "lab-recovery",
+            "iki-lab-r",
+            "source",
+            "2026-12-07T21:56:16.609Z",
         ],
         capture_output=True,
         text=True,
@@ -1406,19 +1240,13 @@ def test_standby_promotion_waits_for_psc_before_enabling_ha(tmp_path: Path, mode
 
 
 @pytest.mark.parametrize("there", [False, True])
-def test_a_database_restored_from_the_vault_gets_its_certificate_from_cas(
+def test_a_local_clone_with_a_legacy_ca_gets_its_certificate_from_cas(
     tmp_path: Path, there: bool
 ) -> None:
-    """A vault's point-in-time restore made the instance with Cloud SQL's internal CA, so it
-    had no name of its own under Private Services Access, and the apply that would adopt it
-    stopped on the private zone's precondition (live run ikic-12072111). Patched to
-    Certificate Authority Service's CA, it got one (checked on that run's instance)."""
-    result, calls = restore_database(
-        tmp_path, "--data-source", "GOOGLE_MANAGED_INTERNAL_CA", there=there
-    )
+    result, calls = restore_database(tmp_path, "GOOGLE_MANAGED_INTERNAL_CA", there=there)
     assert result.returncode == 0, result.stderr
     assert calls.count(PATCH_CA) == 1
-    restores = [i for i, c in enumerate(calls) if "point-in-time-restore" in c]
+    restores = [i for i, c in enumerate(calls) if " instances clone " in c]
     if there:
         assert not restores
     else:
@@ -1426,28 +1254,12 @@ def test_a_database_restored_from_the_vault_gets_its_certificate_from_cas(
 
 
 def test_a_clone_that_kept_its_sources_certificate_is_not_patched(tmp_path: Path) -> None:
-    result, calls = restore_database(tmp_path, "--source-instance", "GOOGLE_MANAGED_CAS_CA")
+    result, calls = restore_database(tmp_path, "GOOGLE_MANAGED_CAS_CA")
     assert result.returncode == 0, result.stderr
     assert not [c for c in calls if " patch " in c]
 
 
 def test_a_restored_database_with_no_name_of_its_own_stops_the_restore(tmp_path: Path) -> None:
-    result, _ = restore_database(
-        tmp_path, "--data-source", "GOOGLE_MANAGED_INTERNAL_CA", NO_NAME="1"
-    )
+    result, _ = restore_database(tmp_path, "GOOGLE_MANAGED_INTERNAL_CA", NO_NAME="1")
     assert result.returncode == 1
     assert "no name of its own under Private Services Access" in result.stderr
-
-
-def test_the_restored_deployment_has_the_window_the_standard_checks_read(tmp_path: Path) -> None:
-    # Live run ikic-12081544: the VM-tier check read gcp-window.json from the restored
-    # deployment's work directory, which had none, and failed after its run had passed.
-    since = datetime.datetime(2026, 12, 8, 17, 40, tzinfo=datetime.UTC)
-    rs = settings(tmp_path)
-    tools = cast(live.Gcp, object())
-    restored = gcp_recovery.restored_deployment(rs, tools, "suite", since)
-    assert restored.settings == rs.restored
-    assert restored.workdir == rs.restored.workdir
-    assert restored.tools is tools
-    window = json.loads((rs.restored.workdir / "gcp-window.json").read_text())
-    assert window == {"start": since.isoformat()}

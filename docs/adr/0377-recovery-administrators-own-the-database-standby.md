@@ -168,3 +168,17 @@ A recovery-region outage leaves the source serving and triggers an authority hea
 Unit tests cover every core migration, plugin validation and generation, declared and undeclared SQL, nondeterministic expressions, slot sizing and status, authority polling and journal transitions, sequences and alerts. A two-PostgreSQL dev-cluster exercise runs a plugin upgrade with a rename, type change, drop and backfill, then verifies source and standby equality. Inject a checksum mismatch and prove that the same reseed runs with writes open. Interrupt a release after standby DDL and recover from the prior generation under recovery credentials. Also exercise bootstrap, publisher loss and promotion, resize and catch-up, authority outage, historical restore, and actual reads and writes. Policy tests assert isolation for networks, roles, state, keys, logs, and locked retention. The full driver rehearses against kind and fake cloud APIs with short-lived tokens, real rollout waits and known error fixtures.
 
 Each live plan needs explicit approval, a cost ceiling and verified teardown. Make stages independently runnable, persisting the checkpoints before stage B step 3, through steps 3–6, and after the recovered database is attached. Exercise clean first install, continuous replication and bounded WAL, source-credential loss, source-side denied operations, promotion and job integrity, historical restore and release rollback, and lock enforcement after each service's effective date. Record all stage outcomes and costs, including instances a restore creates before infrastructure state adopts them. Both live proofs and the exact-head repository gate precede merge. The retired paths are enumerated in the [removal list](../62ao-recovery-standby-removals.md).
+
+## Live proof record
+
+AWS and Google Cloud passed independent steady-state, promotion, release and
+locked-history stages. The steady-state stage ran on PostgreSQL 17 and 18 in
+each cloud and exercised the shared role bootstrap SQL. Promotion observed the
+deposed source polling read-only in 7.2 seconds on AWS and 24.0 seconds on
+Google Cloud. The historical restore on each cloud replayed 1,000 rows and
+accepted a new write after source access was removed.
+
+The [stage receipts](../../deploy/live-standby-runs.json) identify the tested
+commits and their settled list-price cost reports. A stage stays current
+while its covered paths match the tested commit. `make live-due STRICT=1`
+checks every required stage before a release.
