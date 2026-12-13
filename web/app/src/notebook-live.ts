@@ -8,6 +8,10 @@
 import { useSyncExternalStore } from "react";
 
 export interface LiveState {
+  /** Its draft is read: what follows is known. */
+  loaded: boolean;
+  /** The entry's latest revision, as its draft was saved over. */
+  revision: number;
   /** Autosaves wait for a checkpoint. */
   pending: boolean;
   /** Typed and not yet saved. */
@@ -42,6 +46,8 @@ export function registerDraft(id: string, draft: LiveDraft): () => void {
 }
 
 const NONE: LiveState = {
+  loaded: false,
+  revision: 0,
   pending: false,
   dirty: false,
   signingCheckpoint: false,

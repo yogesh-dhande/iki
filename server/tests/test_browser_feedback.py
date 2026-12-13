@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from org_world import World
-from playwright.sync_api import Page, Request, Route
+from playwright.sync_api import Locator, Page, Request, Route, expect
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
     assert_clean,
@@ -322,4 +322,146 @@ def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) 
     page.mouse.up()
     tokens.get_by_text("Copy the token now.").wait_for()
     assert RegistrationToken.objects.filter(label="Lab 3 HPLC PCs").exists()
+    assert_clean(page)
+
+
+#: Where an element is on the page, not in the window: Chromium and Firefox scroll to keep
+#: what's in view still when something above it changes size (scroll anchoring); WebKit
+#: doesn't, so there a press lands somewhere else. Measured this way, a move shows in each.
+ON_THE_PAGE = "el => el.getBoundingClientRect().top + window.scrollY"
+
+
+#: The record page's parts above the entry, and the Signatures card's, with their heights:
+#: what moved, when something did.
+PARTS = """() => [...document.querySelectorAll('.record-main > *, #signatures > *')].map(
+  (el) => `${el.className || el.tagName}: ${Math.round(el.getBoundingClientRect().height)}`
+)"""
+
+
+def tops(*targets: Locator) -> list[float]:
+    return [round(cast(float, target.evaluate(ON_THE_PAGE)), 1) for target in targets]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_an_entrys_saves_move_nothing_below_what_says_them(
+    open_as: Any, world: World, width: int
+) -> None:
+    """Writing in an entry its author signs: the Signatures card's note, the editor's status
+    and revision, and its note on what a checkpoint makes each keep room for everything they
+    say. So typing, each save's answer and a checkpoint move neither the Sign button nor the
+    result table below them, and a press on Submit results as a save answers submits. (Each
+    save moved the table 55 px in WebKit, and a press there ended on its help text.)"""
+    from test_browser_comments import dismiss_notices
+    from test_browser_notebook import document, entry, notebook
+
+    from iki_server.entities.models import Entity
+
+    notebook(world)
+    table = {
+        "kind": "table",
+        "table": {
+            "type": "acme/protein.Sample",
+            "columns": [{"field": "label"}, {"field": "purity"}],
+            "rows": [{"id": "6f1d1c5e-3c1b-4d0e-9a59-2f0b4b6e7a10", "cells": [None, None]}],
+        },
+    }
+    written = entry(world, "ABL1 kinase domain, nickel eluate", [table])
+    page: Page = open_as("editor", f"/entities/{written.hrid}/")
+    page.set_viewport_size({"width": width, "height": 900})
+    doc = document(page, written.title)
+    status = doc.locator(".nb-bar").get_by_role("status")
+    expect(status).to_have_text("All saved.")
+    results = doc.get_by_role("group", name="Result table · Sample")
+    sign = page.get_by_role("region", name="Signatures").get_by_role(
+        "button", name=re.compile("^Sign: ")
+    )
+    submit = results.get_by_role("button", name="Submit results")
+    reading: set[Request] = set()
+    page.on("request", lambda r: reading.add(r) if "/api/v1/events" not in r.url else None)
+    page.on("requestfinished", lambda r: reading.discard(r))
+    page.on("requestfailed", lambda r: reading.discard(r))
+    settled(page, reading)
+    drawn = tops(sign.first, results)
+    parts = page.evaluate(PARTS)
+
+    def saving(request: Request) -> bool:
+        return request.method == "PUT" and urlsplit(request.url).path.endswith("/draft")
+
+    held: list[Route] = []
+    page.route(
+        "**/api/v1/notebook-entries/*/draft*",
+        lambda route: held.append(route) if saving(route.request) else route.fallback(),
+    )
+    seen: dict[str, list[float]] = {}
+
+    def type_in(column: str, value: str, n: int) -> None:
+        with page.expect_request(saving):
+            results.get_by_role("textbox", name=f"{column}, row 1").fill(value)
+        expect(status).to_have_text("Saving…")
+        page.evaluate(FRAMES)
+        seen[f"typed {n}"] = tops(sign.first, results)
+
+    def answered(n: int) -> None:
+        with page.expect_response(lambda r: saving(r.request)):
+            held.pop().continue_()
+        expect(status).to_have_text(re.compile("^Saved at "))
+        settled(page, reading)
+        seen[f"saved {n}"] = tops(sign.first, results)
+
+    type_in("Label", "ABL1-E2", 0)
+    answered(0)
+    doc.locator(".nb-bar").get_by_role("button", name="Checkpoint now").click()
+    expect(doc.locator(".nb-revision").first).to_have_text("Revision 2")
+    settled(page, reading)
+    seen["checkpointed"] = tops(sign.first, results)
+    # Its confirmation is said at the foot of the window, over what scrolls under it.
+    page.get_by_text(re.compile(r"^Saved revision 2\.")).wait_for()
+    dismiss_notices(page)
+    type_in("Purity", "0.811", 1)
+    # The save answers under a press on Submit results.
+    press(page, submit)
+    pressed = submit.bounding_box()
+    answered(1)
+    page.unroute("**/api/v1/notebook-entries/*/draft*")
+    moved = {when: at for when, at in seen.items() if at != drawn}
+    assert not moved, (
+        f"The Sign button and the table were at {drawn}; then {moved}. "
+        f"Above them, first: {parts}; last: {page.evaluate(PARTS)}"
+    )
+    assert submit.bounding_box() == pressed, f"{pressed}, then {submit.bounding_box()}"
+    page.mouse.up()
+    expect(results).to_contain_text("All 1 row submitted.")
+    assert Entity.objects.filter(type="acme/protein.Sample").count() == 1
+
+
+def test_a_records_history_buttons_come_without_moving_the_discussion(
+    open_as: Any, world: World
+) -> None:
+    """Each value's history button comes with the record's overview, after the rest of the
+    page: its room is kept till then, so the Discussion below holds still, and a press on its
+    button as the overview answers opens it. (WebKit's press ended on the section once.)"""
+    from test_browser_comments import discussion, lysozyme
+
+    record = lysozyme(world)
+    page: Page = open_as("editor", "/")
+    page.set_viewport_size({"width": 390, "height": 844})
+    held: list[Route] = []
+    page.route("**/api/v1/entities/*/overview", lambda route: held.append(route))
+    with page.expect_request("**/api/v1/entities/*/overview"):
+        page.goto(f"/entities/{record.hrid}/")
+    region = discussion(page)
+    start = region.get_by_role("button", name="Start a discussion")
+    values = page.get_by_role("region", name="Values")
+    expect(values.locator(".history-button")).to_have_count(0)
+    press(page, start)
+    pressed = start.bounding_box()
+    drawn = tops(start)
+    with page.expect_response("**/api/v1/entities/*/overview"):
+        held[0].continue_()
+    expect(values.locator(".history-button").first).to_be_visible()
+    page.evaluate(FRAMES)
+    assert tops(start) == drawn
+    assert start.bounding_box() == pressed, f"{pressed}, then {start.bounding_box()}"
+    page.mouse.up()
+    expect(region.get_by_role("textbox", name="Your comment")).to_be_focused()
     assert_clean(page)

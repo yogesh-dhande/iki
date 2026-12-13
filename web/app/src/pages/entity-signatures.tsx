@@ -28,6 +28,7 @@ import {
   useMessages,
 } from "../ui";
 import { refreshFor } from "../refreshed-when";
+import { useSteady } from "../steady";
 import {
   assignReviewer,
   planStage,
@@ -123,7 +124,9 @@ export function EntitySignatures({
   const [verify, setVerify] = useState(false);
   const listed = useQuery({ ...signaturesQuery(ref, true), enabled: verify });
   const { signatures, missing } = (verify ? listed.data : undefined) ?? summary;
-  const wanted = entity.can.sign;
+  // Read again as the record changes (a result table's records submitted, say), above the
+  // entry's document: as it was while a press is on (steady.ts).
+  const wanted = useSteady(entity.can.sign);
   const [chosen, setChosen] = useState<{ field: string; to: string; index: number } | null>(null);
   const [withdrawing, setWithdrawing] = useState<Signature | null>(null);
   const chosenChange = chosen
@@ -221,30 +224,60 @@ export function EntitySignatures({
 }
 
 /**
- * A notebook entry being written on this page, with writing not in a revision yet, or
- * records it shows not yet pinned (ADR 0335): a signature is on a revision that pins them,
- * so it waits for a signing checkpoint. This says so, and takes the checkpoint here, rather
- * than leaving the reason on each Sign button. Iki says when one is needed with nothing new
- * written, as after the editor's own checkpoint, which doesn't pin.
+ * A notebook entry being written on this page (ADR 0335): a signature is on a revision that
+ * pins the records, tables and files it shows, so writing not in a revision yet, or records
+ * not pinned yet, wait for a signing checkpoint. This says which, and takes the checkpoint
+ * here, rather than leaving the reason on each Sign button. Iki says when one is needed with
+ * nothing new written, as after the editor's own checkpoint, which doesn't pin.
+ *
+ * It's shown for as long as the entry's editor is on the page, saying which revision is
+ * signed when nothing waits, and keeps room for each thing it says: so typing, a save
+ * answering or a checkpoint never moves the Sign buttons and the document below it.
  */
 function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
-  const { draft, state } = useLiveDraft(entity.id);
+  const live = useLiveDraft(entity.id);
   const { say } = useMessages();
-  if (!draft || (!state.pending && !state.dirty && !state.signingCheckpoint)) return null;
+  // It comes as the editor does, after the card: between presses, never under one.
+  const draft = useSteady(live.draft);
+  const { state } = live;
+  if (!draft) return null;
+  const now: Waiting | null = !state.loaded
+    ? null
+    : state.dirty
+      ? "typing"
+      : state.pending
+        ? "writing"
+        : state.signingCheckpoint
+          ? "pins"
+          : "nothing";
+  const needed = now !== null && now !== "nothing";
+  const turn = (which: Waiting) =>
+    now === which ? {} : { className: "nb-turn-off", "aria-hidden": true as const };
   return (
-    <div className="alert alert-info nb-sign-first" role="note">
-      <p>
-        {state.dirty || state.pending
-          ? `${
-              state.dirty
-                ? "Your latest typing isn’t saved yet."
-                : "Your latest writing is autosaved but isn’t in a revision yet."
-            } A signature is given on a revision, so checkpoint it first, then read the revision you sign.`
-          : "A signature covers the exact revisions of the records, tables and files this entry shows. Checkpoint now to pin them, then read the revision you sign."}
+    // Its room is kept while the editor reads the draft, with nothing in it to read yet.
+    <div
+      className={`alert alert-info nb-sign-first${now ? "" : " nb-sign-reading"}`}
+      role="note"
+      aria-hidden={now ? undefined : true}
+    >
+      <p className="nb-turns">
+        <span {...turn("typing")}>Your latest typing isn’t saved yet. {ON_A_REVISION}</span>
+        <span {...turn("writing")}>
+          Your latest writing is autosaved but isn’t in a revision yet. {ON_A_REVISION}
+        </span>
+        <span {...turn("pins")}>
+          A signature covers the exact revisions of the records, tables and files this entry shows.
+          Checkpoint now to pin them, then read the revision you sign.
+        </span>
+        <span {...turn("nothing")}>
+          You sign revision {String(state.revision)}, which has everything written here.
+        </span>
       </p>
       <Button
         busy={state.checkpointing}
         busyText="Checkpointing…"
+        disabled={!needed}
+        {...(needed ? {} : { label: "Checkpoint now: nothing new to checkpoint" })}
         onClick={() => {
           void draft.checkpoint(to === "submitted" ? "submit" : "sign").then((made) => {
             if (made) say(`Checkpointed ${entity.hrid}. Read the new revision, then sign.`);
@@ -256,6 +289,12 @@ function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
     </div>
   );
 }
+
+/** What a signature on a notebook entry waits for, if anything. */
+type Waiting = "typing" | "writing" | "pins" | "nothing";
+
+const ON_A_REVISION =
+  "A signature is given on a revision, so checkpoint it first, then read the revision you sign.";
 
 /** How many records, in projects whoever reads it can't open, beside those it names. */
 export function unseenText(count: number): string {

@@ -2350,17 +2350,18 @@ main.admin-main {
 }
 
 /* Compact controls alone, with no labelled field above any: one row, centred, close to what
-   they filter. */
-.toolbar:not(:has(> .field)) {
+   they filter. Marked where the toolbar is drawn, not found with `:has()`, which made the
+   browser restyle much of a long page on each change. `.toolbar.toolbar-compact` keeps the
+   weight the rules above lose to. */
+.toolbar.toolbar-compact {
   align-items: center;
   gap: calc(8rem / 13);
   margin-bottom: calc(12rem / 13);
 }
 
 /* What compact controls render: a select and its hidden label (with its help or error), a
-   button, a segmented choice, and what goes at the toolbar's end. Named, not `> *`: a universal
-   child of a `:has()` makes the browser restyle far more of a long page on each change. */
-.toolbar:not(:has(> .field)) > :where(.button, select, label, p, .segmented, .toolbar-end) {
+   button, a segmented choice, and what goes at the toolbar's end. */
+.toolbar.toolbar-compact > :where(.button, select, label, p, .segmented, .toolbar-end) {
   margin-bottom: 0;
 }
 
@@ -3746,6 +3747,14 @@ a.lineage-node:focus-visible {
 .history-button[aria-expanded="true"] {
   color: var(--text);
   background: var(--surface-2);
+}
+
+/* Where the button goes, till the record's history is read: as big, with nothing in it. */
+.history-slot {
+  display: inline-flex;
+  flex: none;
+  width: calc(28rem / 13);
+  height: calc(28rem / 13);
 }
 
 .history-button svg {
@@ -9124,6 +9133,7 @@ button.scan-choice:disabled {
   gap: 0.4rem;
   margin: 0;
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
@@ -9184,6 +9194,22 @@ button.scan-choice:disabled {
 .nb-pending {
   margin: 0 0 0.75rem;
   font-size: var(--text-sm);
+}
+
+/* Texts that take turns in one place, all laid out in it, one shown: it's as tall as the
+   tallest whichever is shown, so a change of turn moves nothing below it. */
+.nb-turns {
+  display: grid;
+  justify-items: start;
+}
+
+.nb-turns > * {
+  grid-area: 1 / 1;
+}
+
+.nb-turns > .nb-turn-off,
+.nb-sign-reading {
+  visibility: hidden;
 }
 
 /* An entry whose lock was lifted (ADR 0120): why, and the author's reason for the changes. */

@@ -301,7 +301,11 @@ export function RequestLines({ entity }: { entity: Entity }) {
         </p>
       ) : null}
       {serving ? (
-        <div className="toolbar" role="group" aria-label="Set where the chosen samples are">
+        <div
+          className="toolbar toolbar-compact"
+          role="group"
+          aria-label="Set where the chosen samples are"
+        >
           {ACTIONS.filter((a) => first.can_set.includes(a.state)).map((a) => {
             const ok = fits(a.state);
             const why = `${id}-${a.state}-why`;

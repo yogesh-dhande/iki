@@ -799,7 +799,11 @@ function FieldRows({
                 </div>
                 {provenance ? (
                   <FieldHistory field={f} entity={entity} revision={provenance[f.name]} />
-                ) : null}
+                ) : (
+                  // Its room, till its history is read: the button comes without moving
+                  // what's below it, such as the Discussion's buttons.
+                  <span className="history-slot" aria-hidden="true" />
+                )}
               </dd>
             </div>
           );

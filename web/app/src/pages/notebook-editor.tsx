@@ -102,6 +102,7 @@ import {
   useMentionSearch,
 } from "./notebook-mention";
 import { ProseInput, type ProseHandle, type ProseKeys } from "./notebook-prose";
+import { useSteady } from "../steady";
 import {
   useWorkingCalculation,
   WorkingContext,
@@ -229,6 +230,18 @@ interface Slash {
   index: number;
 }
 
+function savedAtText(at: number): string {
+  const time = new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `Saved at ${time}.`;
+}
+
+/** Times as wide as any the status says it saved at (its digits are as wide as each other):
+ * a two-digit hour, morning and afternoon. */
+const SAVED_AT_ROOM = [
+  new Date(2000, 0, 1, 10, 0).getTime(),
+  new Date(2000, 0, 1, 22, 0).getTime(),
+];
+
 /** The status line: whether what's typed is in Iki, and the revision it'd checkpoint. */
 export function saveStatus(
   draft: DraftSnapshot,
@@ -256,16 +269,38 @@ export function saveStatus(
     ? ` ${String(held)} ${held === 1 ? "block isn’t" : "blocks aren’t"} ready to save yet.`
     : "";
   if (draft.savedAt) {
-    const at = new Date(draft.savedAt).toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-    return { text: `Saved at ${at}.${heldText}`, tone: held ? "warning" : "" };
+    return { text: `${savedAtText(draft.savedAt)}${heldText}`, tone: held ? "warning" : "" };
   }
   return {
     text: draft.pending ? `Saved.${heldText}` : `All saved.${heldText}`,
     tone: held ? "warning" : "",
   };
+}
+
+/**
+ * What a checkpoint would make of what's written: autosaves are in the entry's history,
+ * not a revision, till one is made. It keeps room for both things it says, so changing from
+ * one to the other, as a save answers or a checkpoint is made, moves nothing below it. While
+ * a save waits on something the person must do, the status says what, and this says nothing.
+ */
+export function CheckpointNote({ draft }: { draft: DraftSnapshot }) {
+  const stuck = Boolean(draft.error ?? draft.conflict) || draft.awaitingReason;
+  const ahead = !stuck && (draft.pending || draft.dirty || draft.saving);
+  const current = !stuck && !ahead;
+  return (
+    <p className="nb-pending nb-turns muted">
+      <span className={ahead ? undefined : "nb-turn-off"} aria-hidden={ahead ? undefined : true}>
+        Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
+        {String(draft.revision + 1)}: signing needs a revision, and search finds only what’s in one.
+      </span>
+      <span
+        className={current ? undefined : "nb-turn-off"}
+        aria-hidden={current ? undefined : true}
+      >
+        Everything written here is in revision {String(draft.revision)}.
+      </span>
+    </p>
+  );
 }
 
 export function NotebookEditor({
@@ -347,6 +382,10 @@ export function NotebookEditor({
   });
   const now = useNow();
   const status = saveStatus(draft, now);
+  // Said above the document as a save answers: drawn between presses, never under one, so
+  // nothing a press began on moves before it's let go (steady.ts).
+  const notice = useSteady(draft.notice);
+  const refused = useSteady(draft.error?.kind === "refused" ? draft.error : null);
   const unsaved = draft.dirty || draft.saving || draft.conflict !== null || draft.error !== null;
   const guard = useLeaveGuard(unsaved);
   const full = blocks.length >= MAX_BLOCKS;
@@ -847,18 +886,32 @@ export function NotebookEditor({
                 <h2 className="section-title" id={`${id}-title`}>
                   <span className="visually-hidden">{title}:</span> Entry
                 </h2>
-                <p
-                  className={`nb-status${status.tone ? ` nb-status-${status.tone}` : ""}`}
-                  id={statusId}
-                  role="status"
-                >
-                  {status.text}
-                </p>
-                <span className="nb-revision" title="The entry’s current revision">
-                  {draft.pending
-                    ? `Changes since revision ${String(draft.revision)}`
-                    : `Revision ${String(draft.revision)}`}
-                </span>
+                {/* Each as wide as the longest it says as saves come and go, so the bar's
+                    buttons wrap the same way whatever it says now. */}
+                <div className="nb-turns">
+                  <p
+                    className={`nb-status${status.tone ? ` nb-status-${status.tone}` : ""}`}
+                    id={statusId}
+                    role="status"
+                  >
+                    {status.text}
+                  </p>
+                  {SAVED_AT_ROOM.map((at) => (
+                    <span key={at} className="nb-status nb-turn-off" aria-hidden="true">
+                      {savedAtText(at)}
+                    </span>
+                  ))}
+                </div>
+                <div className="nb-turns">
+                  <span className="nb-revision" title="The entry’s current revision">
+                    {draft.pending
+                      ? `Changes since revision ${String(draft.revision)}`
+                      : `Revision ${String(draft.revision)}`}
+                  </span>
+                  <span className="nb-revision nb-turn-off" aria-hidden="true">
+                    Changes since revision {String(draft.revision)}
+                  </span>
+                </div>
                 <div className="nb-bar-actions">
                   <FormatButtons
                     onMark={(mark) => {
@@ -931,16 +984,10 @@ export function NotebookEditor({
                 </div>
               </div>
               <CorrectionPanel draft={draft} controller={controller} />
-              {draft.pending && !draft.dirty ? (
-                <p className="nb-pending muted">
-                  Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
-                  {String(draft.revision + 1)}: signing needs a revision, and search finds only
-                  what’s in one.
-                </p>
-              ) : null}
-              {draft.notice ? (
+              <CheckpointNote draft={draft} />
+              {notice ? (
                 <div className="alert alert-info nb-notice" role="status">
-                  <p>{draft.notice}</p>
+                  <p>{notice}</p>
                   <Button
                     variant="quiet"
                     onClick={() => {
@@ -951,10 +998,10 @@ export function NotebookEditor({
                   </Button>
                 </div>
               ) : null}
-              {draft.error?.kind === "refused" ? (
+              {refused ? (
                 <div className="alert alert-error" role="alert">
                   <p>
-                    Your latest changes aren’t saved. {draft.error.message} They’re kept in this
+                    Your latest changes aren’t saved. {refused.message} They’re kept in this
                     browser: Iki tries again when you next change the entry, or choose Try again.
                   </p>
                   <Button
