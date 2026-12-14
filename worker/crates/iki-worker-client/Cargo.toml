@@ -22,7 +22,7 @@ ureq.workspace = true
 security-framework = "3.7.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Services"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Services"] }
 
 [lints.rust]
 # Only the Windows platform adapter may cross the FFI boundary.
