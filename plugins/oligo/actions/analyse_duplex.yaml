@@ -23,7 +23,7 @@ effects:
         - pairing
         - molecular_weight_sodium
 software:
-  - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+  - { name: RDKit, version: "2026.09.3", url: https://www.rdkit.org }
 keeps:
   duplex:
     reads:

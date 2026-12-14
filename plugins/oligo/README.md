@@ -66,7 +66,7 @@ extinction and bases are computed from the monomers' structures.
 ## Actions
 
 They run on backend workers, in the `oligo-tools` environment: Python 3.12
-with [RDKit](https://www.rdkit.org) 2026.09.2 from PyPI (`rdkit`,
+with [RDKit](https://www.rdkit.org) 2026.09.3 from PyPI (`rdkit`,
 BSD-3-Clause), the small_molecule plugin's release, which asks for 512 MiB.
 
 - **`register_oligonucleotide`**: registers an oligonucleotide by its HELM,
