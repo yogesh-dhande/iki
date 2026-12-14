@@ -36,11 +36,10 @@ aho-corasick = "=1.1.5"
 # Signals sent to a whole process group, and locks on files, without unsafe code.
 rustix = { version = "1.1.6", features = ["fs", "process", "system"] }
 signal-hook = "0.4.6"
-# HTTPS with rustls (ring for its cryptography). Certificates are checked against the
-# OS's trust store only, so a corporate proxy's CA works once IT has installed it, as it
-# does for browsers, and no bundled root list goes stale.
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
+# HTTPS with rustls and AWS-LC's hybrid X25519MLKEM768 key exchange. Use the OS's
+# trust store so a corporate proxy's CA works once IT has installed it.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json"] }
 # Plugin bundles from the server (ADR 0059): gzipped tars, unpacked by hand so only
 # regular files land, in pure Rust.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
