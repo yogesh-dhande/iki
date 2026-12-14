@@ -24,7 +24,16 @@ updates:
       # together, and they share internal packages: one bumped alone leaves two
       # copies of react-stately's types, which don't typecheck together.
       react-spectrum:
-        patterns: ["react-aria", "react-aria-components", "react-stately", "@react-aria/*", "@react-stately/*", "@react-types/*", "@internationalized/*"]
+        patterns:
+          [
+            "react-aria",
+            "react-aria-components",
+            "react-stately",
+            "@react-aria/*",
+            "@react-stately/*",
+            "@react-types/*",
+            "@internationalized/*",
+          ]
     ignore:
       # Node types must match the Node major we run (24 LTS, see .node-version).
       - dependency-name: "@types/node"
