@@ -34,7 +34,7 @@ params:
 effects:
   creates: [{ type: iki/core.Collection }]
 software:
-  - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+  - { name: RDKit, version: "2026.09.3", url: https://www.rdkit.org }
 runs_on: { tier: backend, environment: chemistry-tools, resources: { memory: 1Gi } }
 command: [python, ./scripts/search.py, substructure]
 deterministic: true

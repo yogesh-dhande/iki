@@ -8,7 +8,7 @@ apiVersion: iki/v1
 kind: Environment
 name: oligo-tools
 label: Oligonucleotide tools
-description: RDKit 2026.09.2 and Iki's HELM reader, on Python 3.12.
+description: RDKit 2026.09.3 and Iki's HELM reader, on Python 3.12.
 tiers: [backend, self_hosted]
 # What it needs at least: RDKit and a few thousand oligonucleotides fit in 512 MiB.
 resources: { cpu: 0.25, memory: 512Mi }

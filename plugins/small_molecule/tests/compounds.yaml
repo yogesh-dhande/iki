@@ -34,7 +34,7 @@ name: aspirin_descriptors
 description: >-
   Aspirin's descriptors, as RDKit computes them: 180.16 g/mol (PubChem's 180.16),
   TPSA 63.6 Å² (PubChem's 63.6), Crippen logP 1.31, QED 0.55; and its Molfile, as
-  CoordGen lays it out in RDKit 2026.09.2: V2000, kekulized, its title line empty.
+  CoordGen lays it out in RDKit 2026.09.3: V2000, kekulized, its title line empty.
 action: compute_descriptors
 inputs:
   compound:

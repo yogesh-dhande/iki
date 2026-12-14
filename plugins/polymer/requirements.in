@@ -9,4 +9,4 @@
 #
 # RDKit is BSD-3-Clause; its wheels bundle Boost (BSL-1.0) and the InChI Trust's InChI
 # library (MIT). It needs numpy and Pillow.
-rdkit==2026.9.2
+rdkit==2026.9.3

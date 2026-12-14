@@ -498,7 +498,7 @@ def described(tmp_path: Path, *compounds: dict[str, Any]) -> dict[str, Any]:
     return output
 
 
-# Aspirin as RDKit 2026.09.2 lays it out with CoordGen: V2000, kekulized, its title (the
+# Aspirin as RDKit 2026.09.3 lays it out with CoordGen: V2000, kekulized, its title (the
 # first line) empty for Iki to write the record's name in.
 ASPIRIN_MOLFILE = """
      RDKit          2D
