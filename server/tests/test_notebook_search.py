@@ -311,6 +311,19 @@ def value_matches(api: Api, world: World, term: str) -> list[list[Any]]:
     ]
 
 
+def values_found(api: Api, world: World, term: str) -> list[list[Any]]:
+    """Each consumer's notebook matches for the term, whichever entries carry them.
+
+    A number can also find an entry by its HRID (``NB-000088`` contains 88), and HRIDs
+    are drawn from a sequence that rolled-back tests don't return, so which entry has
+    which number depends on the tests run before it.
+    """
+    return [
+        [match for item in results for match in item["notebook_matches"]]
+        for results in entry_results(api, world, term)
+    ]
+
+
 def only_match(api: Api, world: World, term: str) -> dict[str, Any]:
     found = entry_results(api, world, term)
     [[first], *_] = found
@@ -375,12 +388,12 @@ def test_captured_values_follow_capture_and_checkpoint_order_at_their_pins(world
         }, term
     # Failed rows and raw cells contribute nothing, even inside the checkpointed table.
     for term in ("Calibrant B2", "Rejected aliquot", "120"):
-        assert value_matches(reader, world, term) == [[], [], [], []], term
+        assert values_found(reader, world, term) == [[], [], [], []], term
 
     # Correcting the result later leaves the captured value and its pin alone.
     response(editor.patch(f"/entities/{result['id']}", {"values": {"purity": 91}}, headers=seen(1)))
     assert only_match(reader, world, "98.5")["result"]["revision"] == 1
-    assert value_matches(reader, world, "91") == [[], [], [], []]
+    assert values_found(reader, world, "91") == [[], [], [], []]
     opened = response(reader.get(f"/entities/{result['id']}/revisions/1"))
     assert opened["values"]["purity"] == 98.5
 
@@ -537,7 +550,7 @@ def test_result_access_token_scope_and_revocation_govern_value_matches(
     actual = access.visible
     monkeypatch.setattr(access, "visible", lambda user: actual(user).exclude(pk=result["id"]))
     assert value_matches(reader, world, "stability study") == [[], [], [], []]
-    assert value_matches(reader, world, "88") == [[], [], [], []]
+    assert values_found(reader, world, "88") == [[], [], [], []]
     [group] = response(reader.get("/search", q="stability study", kind="entities"))["groups"]
     assert group["total"] == 0
     assert only_match(reader, world, "Plate reader run")["block_id"]
