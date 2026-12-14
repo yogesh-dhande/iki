@@ -308,7 +308,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-15
-    timeout-minutes: 15
+    # The tests take about 2 minutes. GitHub counts the wait for a macOS runner
+    # against this limit, and on busy days that wait passes 15 minutes, so a
+    # job that never started failed CI. 60 leaves room for the queue.
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults:
