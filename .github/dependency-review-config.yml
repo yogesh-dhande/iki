@@ -44,6 +44,20 @@ allow-dependencies-licenses:
   # Their license exceptions are in worker/deny.toml.
   - pkg:cargo/notify@9.0.0
   - pkg:cargo/winx@0.36.4
+  # Each of these has a reviewed exception, for that package alone, in
+  # osv-scanner.toml; scripts/ci/tests/test_licence_exceptions.py keeps the two in step.
+  # Inter, the app's typeface (SIL OFL 1.1), ships unmodified beside its licence.
+  - pkg:npm/@fontsource-variable/inter
+  # jwcrypto (LGPL-3.0-or-later), unmodified and dynamically imported, as psycopg.
+  - pkg:pypi/jwcrypto
+  # OpenMM, whose PyPI metadata misstates what it bundles.
+  - pkg:pypi/openmm
+  # Development-only data packages for the web app's lint and unit tests.
+  - pkg:npm/caniuse-lite
+  - pkg:npm/language-subtag-registry
+  - pkg:npm/mdn-data
+  # Mozilla's root certificates as data, locked only for a wasm32 target never built.
+  - pkg:cargo/webpki-root-certs
 # Mirrors the time-limited exception in osv-scanner.toml.
 allow-ghsas:
   - GHSA-g3hv-75wg-m249
