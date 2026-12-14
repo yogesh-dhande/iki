@@ -274,11 +274,6 @@ Exceptions live in `osv-scanner.toml` (vulnerabilities expire on a set date),
   only.
 - A denial-of-service advisory in minimatch, reachable only through ESLint's
   handling of our own lint config. Expires 2027-01-15.
-- In images (`.grype.yaml`, each with a `# Until` date that
-  `make check-deps` enforces): CPython 3.14.10's FIPS-mode regression in
-  hashlib (CVE-2026-119170), which needs OpenSSL in FIPS mode, and Iki's
-  images don't enable it. Until 3.14.11 is released and in the base image,
-  or 2026-12-15.
 
 CI tools are installed by `scripts/ci/install-tools.sh` at pinned versions with
 SHA-256 checksums. GitHub Actions are pinned by commit SHA.
