@@ -93,7 +93,7 @@ fn agent_with_certificate(
         .provider(TlsProvider::Rustls)
         .root_certs(RootCerts::PlatformVerifier)
         .client_cert(certificate)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .build();
     Agent::config_builder()
         .tls_config(tls)
