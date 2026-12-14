@@ -43,7 +43,8 @@ check-workflows: ## Lint GitHub workflows and verify which jobs run
 	pytest_version=$$(sed -n '/^name = "pytest"$$/{n;p;}' uv.lock | cut -d'"' -f2); \
 	  pyyaml_version=$$(sed -n '/^name = "pyyaml"$$/{n;p;}' uv.lock | cut -d'"' -f2); \
 	  uv run --no-project --with "pytest==$$pytest_version" --with "pyyaml==$$pyyaml_version" \
-	    pytest -q -c /dev/null -p no:cacheprovider scripts/ci/tests/test_ci_jobs.py
+	    pytest -q -c /dev/null -p no:cacheprovider scripts/ci/tests/test_ci_jobs.py \
+	      scripts/ci/tests/test_licence_exceptions.py
 
 .PHONY: check-deps
 check-deps: ## Vulnerabilities and licenses in every lockfile (osv-scanner, cargo-deny)
