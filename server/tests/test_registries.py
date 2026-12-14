@@ -1046,7 +1046,7 @@ def test_registries_are_kept_apart(world: World) -> None:
     )
     assert project.status_code == 201, project.content
     theirs = Project.objects.get(pk=project.json()["id"])
-    assert theirs.registry_id is not None and str(theirs.registry_id) == client["id"]
+    assert str(theirs.registry_id) == client["id"]
     member = api_as(world, "team_member")
     editor = api_as(world, "editor")
     mine = create(editor, world.project, {"sequence": SEQUENCE}).json()
