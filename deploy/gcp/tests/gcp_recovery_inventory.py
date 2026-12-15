@@ -625,14 +625,20 @@ def followup(
     ]
     for listed in locked_left(after, "backup vaults", rs):
         vault = vault_name(rs, listed)
+        # Each deletion is skipped once done, so a rerun picks up where the last one stopped:
+        # a plan's deletion finishes after the script has looked.
         lines += [
-            f"g backup-dr backup-vaults delete {q(vault)} --ignore-inactive-datasources \\",
-            "  --ignore-backup-plan-references --no-async",
+            f"if g backup-dr backup-vaults describe {q(vault)} >/dev/null 2>&1; then",
+            f"  g backup-dr backup-vaults delete {q(vault)} --ignore-inactive-datasources \\",
+            "    --ignore-backup-plan-references --no-async",
+            "fi",
             f"g backup-dr backup-vaults describe {q(vault)} >/dev/null 2>&1 && left+=({q(vault)})",
         ]
     for plan in locked_left(after, "backup plans", rs):
         lines += [
-            f"g backup-dr backup-plans delete {q(plan)}",
+            f"if g backup-dr backup-plans describe {q(plan)} >/dev/null 2>&1; then",
+            f"  g backup-dr backup-plans delete {q(plan)}",
+            "fi",
             f"g backup-dr backup-plans describe {q(plan)} >/dev/null 2>&1 && left+=({q(plan)})",
         ]
     lines.append("# The copies' keys: rotation off, every version scheduled for destruction.")
