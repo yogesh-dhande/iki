@@ -582,11 +582,14 @@ if [[ $(date -u +%Y-%m-%dT%H:%M:%SZ) < $due ]]; then
   exit 1
 fi
 : "${{IKI_GCP_RECOVERY_TOKEN_COMMAND:?the recovery administrators token command}}"
+# The token command runs with the caller's gcloud settings, before this script's own.
+token=$(eval "$IKI_GCP_RECOVERY_TOKEN_COMMAND")
+[[ -n $token ]] || {{ echo "The token command printed no token." >&2; exit 1; }}
 export CLOUDSDK_CONFIG CLOUDSDK_AUTH_ACCESS_TOKEN_FILE
 CLOUDSDK_CONFIG=$(mktemp -d)
 trap 'rm -rf "$CLOUDSDK_CONFIG"' EXIT
 CLOUDSDK_AUTH_ACCESS_TOKEN_FILE="$CLOUDSDK_CONFIG/token"
-(umask 077; eval "$IKI_GCP_RECOVERY_TOKEN_COMMAND" >"$CLOUDSDK_AUTH_ACCESS_TOKEN_FILE")
+(umask 077; printf '%s\n' "$token" >"$CLOUDSDK_AUTH_ACCESS_TOKEN_FILE")
 g() {{ gcloud "$@" --project {project} --quiet; }}
 left=()
 """
