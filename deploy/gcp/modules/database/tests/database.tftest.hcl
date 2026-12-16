@@ -218,3 +218,36 @@ run "standby_publisher_uses_private_scram" {
     error_message = "The standby publisher must use recovery-only PSC and its SCRAM and log protection flags."
   }
 }
+
+
+run "postgres_18_uses_the_sized_standby_wal_reserve" {
+  command = plan
+
+  variables {
+    engine_version    = "18"
+    max_disk_size_gib = 600
+    standby = {
+      project_id   = "example-recovery"
+      wal_keep_mib = 259232
+    }
+  }
+
+  assert {
+    condition = (
+      google_sql_database_instance.this.database_version == "POSTGRES_18" &&
+      one([
+        for flag in one(google_sql_database_instance.this.settings).database_flags :
+        flag.value if flag.name == "max_slot_wal_keep_size"
+      ]) == "259232"
+    )
+    error_message = "Cloud SQL PG18 must receive the capacity plan's complete reserve in MiB."
+  }
+
+  assert {
+    condition = (
+      one(google_sql_database_instance.this.settings).disk_autoresize &&
+      one(google_sql_database_instance.this.settings).disk_autoresize_limit == 600
+    )
+    error_message = "Cloud SQL storage must be able to grow into the planned WAL reserve."
+  }
+}
