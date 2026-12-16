@@ -270,7 +270,7 @@ def _autodetector() -> type:
                 if _is_plugin(app_label):
                     for migration in app_migrations:
                         operations = _fold_into_created(app_label, migration.operations)
-                        migration.operations = operations  # type: ignore[misc]
+                        migration.operations = operations
 
         def changes(self, *args: Any, **kwargs: Any) -> dict[str, list[Migration]]:  # noqa: ANN401 - Django's signature
             changes: dict[str, list[Migration]] = super().changes(*args, **kwargs)
@@ -280,7 +280,7 @@ def _autodetector() -> type:
                     continue
                 for migration in app_migrations:
                     operations = self._with_history_rules(app_label, migration.operations)
-                    migration.operations = operations  # type: ignore[misc]
+                    migration.operations = operations
                     needs = []
                     if any(isinstance(op, AppendOnly) for op in operations):
                         # AppendOnly's trigger function.
@@ -296,7 +296,7 @@ def _autodetector() -> type:
                         needs.append(("iki_entities", "0004_search"))
                     for needed in needs:
                         if needed not in migration.dependencies:
-                            migration.dependencies = [*migration.dependencies, needed]  # type: ignore[misc]
+                            migration.dependencies = [*migration.dependencies, needed]
                 if len(app_migrations) == 1 and not named:
                     _rename(app_migrations[0])
                 try:
@@ -505,7 +505,7 @@ def _rename(migration: Any) -> None:  # noqa: ANN401 - a Django migration
     if not kept or migration.initial:
         return
     probe = Migration("probe", migration.app_label)
-    probe.operations = kept  # type: ignore[misc]
+    probe.operations = kept
     number = migration.name.split("_", 1)[0]
     migration.name = f"{number}_{probe.suggest_name()}"
 

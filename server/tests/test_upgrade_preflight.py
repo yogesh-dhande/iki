@@ -7,7 +7,7 @@ import sys
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -240,7 +240,7 @@ def test_plan_orders_core_before_plugins_and_needs_migration_space(
 
     # Insert pending steps after the real migrations already applied by the fixture.
     class Pending(migrations.Migration):
-        operations: ClassVar[list[Operation]] = [migrations.RunSQL(migrations.RunSQL.noop)]
+        operations: list[Operation] = [migrations.RunSQL(migrations.RunSQL.noop)]  # noqa: RUF012 - the stubs declare it per instance
 
     class CorePending(Pending):
         atomic = False

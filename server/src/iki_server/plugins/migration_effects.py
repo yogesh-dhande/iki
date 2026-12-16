@@ -103,12 +103,12 @@ def split_generated(migrations_to_write: list[migrations.Migration]) -> None:
                     f"{number}_part{index:02d}_{kind}_{description}",
                     migration.app_label,
                 )
-                part.dependencies = dependencies  # type: ignore[misc]
-                part.operations = operations  # type: ignore[misc]
+                part.dependencies = dependencies
+                part.operations = operations
                 part.initial = migration.initial  # type: ignore[misc]
                 result.append(part)
                 dependencies = [(part.app_label, part.name)]
-            migration.dependencies = dependencies  # type: ignore[misc]
-            migration.operations = groups[-1][1]  # type: ignore[misc]
+            migration.dependencies = dependencies
+            migration.operations = groups[-1][1]
         result.append(migration)
     migrations_to_write[:] = result

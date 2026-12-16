@@ -18,7 +18,7 @@ effects:
   creates:
     - { type: Duplex, derived_from: [sense, antisense] }
 software:
-  - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+  - { name: RDKit, version: "2026.09.3", url: https://www.rdkit.org }
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/oligos.py, duplex]
 deterministic: true

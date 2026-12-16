@@ -589,6 +589,93 @@ def test_the_follow_up_refuses_before_its_due(tmp_path: Path) -> None:
     assert ran.returncode == 1 and "Not yet" in ran.stderr
 
 
+def test_a_due_follow_up_gets_its_token_with_the_callers_gcloud_settings(tmp_path: Path) -> None:
+    # Live on 2026-12-15: the token command inherited the script's empty configuration
+    # and its not-yet-written token file, so impersonation failed and nothing ran.
+    rs = settings(tmp_path)
+    after = inventory(buckets={f"{RUN}-recovery-{RECOVERY}"})
+    path, _ = rec.followup(rs, after, datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    bin_dir, seen, caller = tmp_path / "bin", tmp_path / "seen", tmp_path / "caller-gcloud"
+    bin_dir.mkdir()
+    gcloud = bin_dir / "gcloud"
+    gcloud.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "$1 $2" == "auth print-access-token" ]]; then\n'
+        '  echo "token config=$CLOUDSDK_CONFIG file=${CLOUDSDK_AUTH_ACCESS_TOKEN_FILE-}"'
+        f" >>{seen}\n"
+        "  echo the-token\n"
+        "  exit 0\n"
+        "fi\n"
+        f'echo "call $1 $2 with $(cat "$CLOUDSDK_AUTH_ACCESS_TOKEN_FILE")" >>{seen}\n'
+        # Nothing is left to describe, so every describe finds nothing.
+        "exit 1\n"
+    )
+    gcloud.chmod(0o755)
+    ran = subprocess.run(  # noqa: S603
+        ["bash", str(path)],  # noqa: S607 - bash from PATH, as the follow-up runs
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "CLOUDSDK_CONFIG": str(caller),
+            "IKI_GCP_RECOVERY_TOKEN_COMMAND": "gcloud auth print-access-token",
+        },
+    )
+    assert ran.returncode == 0, ran.stderr
+    lines = seen.read_text().splitlines()
+    assert lines[0] == f"token config={caller} file="
+    assert lines[1:] and all(line.endswith("with the-token") for line in lines[1:])
+
+
+def test_a_follow_up_run_again_finishes_once_everything_is_gone(tmp_path: Path) -> None:
+    # Live on 2026-12-15: a plan's deletion finished after the first run had looked, and
+    # the rerun stopped at the vault, already deleted.
+    rs = settings(tmp_path)
+    after = inventory(
+        buckets={f"{RUN}-recovery-{RECOVERY}"},
+        backup_vaults={VAULT},
+        backups={f"{VAULT}/dataSources/d1/backups/b1"},
+        backup_plans={PLAN},
+    )
+    path, _ = rec.followup(rs, after, datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gcloud = bin_dir / "gcloud"
+    # Every resource is gone: each describe, and each deletion, is a 404.
+    gcloud.write_text(
+        "#!/usr/bin/env bash\n"
+        '[[ "$1 $2" == "auth print-access-token" ]] && { echo the-token; exit 0; }\n'
+        "exit 1\n"
+    )
+    gcloud.chmod(0o755)
+    ran = subprocess.run(  # noqa: S603
+        ["bash", str(path)],  # noqa: S607 - bash from PATH, as the follow-up runs
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "IKI_GCP_RECOVERY_TOKEN_COMMAND": "gcloud auth print-access-token",
+        },
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert "Nothing of" in ran.stdout
+
+
+def test_a_follow_up_refuses_a_token_command_that_prints_nothing(tmp_path: Path) -> None:
+    rs = settings(tmp_path)
+    path, _ = rec.followup(rs, inventory(), datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    ran = subprocess.run(  # noqa: S603
+        ["bash", str(path)],  # noqa: S607 - bash from PATH, as the follow-up runs
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": "/usr/bin:/bin", "IKI_GCP_RECOVERY_TOKEN_COMMAND": "true"},
+    )
+    assert ran.returncode == 1 and "printed no token" in ran.stderr
+
+
 def test_a_follow_up_is_kept_in_the_local_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

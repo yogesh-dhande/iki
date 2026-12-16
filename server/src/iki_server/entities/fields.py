@@ -8,7 +8,7 @@ from typing import Any
 from django.db import models
 
 
-class QuantityField(models.FloatField):  # type: ignore[type-arg]
+class QuantityField(models.FloatField):
     """A quantity, stored as a double precision number in its canonical UCUM unit.
 
     The unit is part of the field, so migrations record it, and a change of
@@ -27,7 +27,7 @@ class QuantityField(models.FloatField):  # type: ignore[type-arg]
         return name, path, args, kwargs
 
 
-class StateField(models.CharField):  # type: ignore[type-arg]
+class StateField(models.CharField):
     """A state field (ADR 0125): one of its states, by name.
 
     The states are part of the field, so migrations record them: a state that

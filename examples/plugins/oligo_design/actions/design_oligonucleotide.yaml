@@ -90,7 +90,7 @@ effects:
     - { type: iki/oligo.Monomer, cardinality: many }
     - { type: iki/oligo.Oligonucleotide }
 software:
-  - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+  - { name: RDKit, version: "2026.09.3", url: https://www.rdkit.org }
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/design.py]
 deterministic: true

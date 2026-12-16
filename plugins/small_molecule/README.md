@@ -60,7 +60,7 @@ salt form, with RDKit's standardisation and descriptors.
 ## Actions
 
 They run on backend workers, in the `chemistry-tools` environment: Python 3.12
-with [RDKit](https://www.rdkit.org) 2026.09.2 from PyPI (`rdkit`,
+with [RDKit](https://www.rdkit.org) 2026.09.3 from PyPI (`rdkit`,
 BSD-3-Clause), which asks for 512 MiB. RDKit's wheels carry what it needs
 (Boost, and the InChI Trust's InChI library 1.07.3), so the plugin needs no
 image of its own, as the protein plugin's Biopython doesn't.
@@ -68,7 +68,7 @@ image of its own, as the protein plugin's Biopython doesn't.
 Each action lists its software, by name and the version its environment
 installs, so what it makes is recorded as made with it
 ([ADR 0106](../../docs/adr/0106-how-an-entity-was-made-recorded-by-iki-or-stated-by-its-source.md)):
-RDKit 2026.09.2, and the InChI library 1.07.3 for those that identify
+RDKit 2026.09.3, and the InChI library 1.07.3 for those that identify
 compounds. A registered compound is RDKit's standardisation of what it was
 given, so it's recorded as made with them, fetched from PubChem or ChEMBL too:
 the fetches standardise and identify the record's SMILES as a SMILES line is,
@@ -302,7 +302,7 @@ formula weight for each parent must be what the drawing weighs; when it isn't
 
 ### Descriptors
 
-From the compound's SMILES, as RDKit 2026.09.2 computes them:
+From the compound's SMILES, as RDKit 2026.09.3 computes them:
 
 - **Molecular weight**: as `Descriptors.MolWt` counts its atoms, but by
   CIAAW's standard atomic weights 2024, the table every Iki plugin weighs by
@@ -352,7 +352,7 @@ A compound's page has a **Structure** tab, the plugin's `depiction` component:
 its 2D structure, drawn in the browser by [RDKit.js](https://rdkitjs.com) from
 its SMILES, with its stereocentres labelled (R and S), and its SMILES under it
 to copy. RDKit.js 2026.9.3 is RDKit's MinimalLib compiled to WebAssembly.
-The plugin's worker actions use RDKit 2026.9.2 to register the structure.
+The plugin's worker actions use RDKit 2026.9.3 to register the structure.
 
 It's drawn in the browser rather than stored as a picture. A component runs in
 a sandboxed frame that may compile WebAssembly but reaches nothing (ADR 0084),
@@ -435,8 +435,8 @@ Its environment's packages are pinned, with their hashes, in
 releases in the repository's dev dependencies, where
 `server/tests/test_small_molecule_actions.py` runs the actions: `make
 check-deps` checks they match, and that each is at least 3 days old. The
-`software` versions are RDKit's own (`rdkit.__version__`, 2026.09.2, which
-PyPI calls 2026.9.2) and the InChI library's (`rdkit.Chem.inchi.GetInchiVersion()`).
+`software` versions are RDKit's own (`rdkit.__version__`, 2026.09.3, which
+PyPI calls 2026.9.3) and the InChI library's (`rdkit.Chem.inchi.GetInchiVersion()`).
 
 `server/tests/test_first_party_plugins.py` checks that it's valid, that its
 migrations match its manifests, and that it migrates forwards and back. The

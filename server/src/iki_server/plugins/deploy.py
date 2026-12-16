@@ -532,7 +532,7 @@ def _settle(action: str, migration: Migration | None = None, fake: bool | None =
             ):
                 raise DeployError(f"{migration} declares a backfill for {op.migration}.")
         # Django copies this class attribute into a fresh list in Migration.__init__.
-        migration.operations = integrity.guard_raw_operations(migration.operations)  # type: ignore[misc]
+        migration.operations = integrity.guard_raw_operations(migration.operations)
     if action in ("apply_success", "unapply_success"):
         connection.check_constraints()
 

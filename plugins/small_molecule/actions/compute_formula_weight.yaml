@@ -12,7 +12,7 @@ inputs:
 effects:
   updates: { batch: { fields: [formula_weight] } }
 software:
-  - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+  - { name: RDKit, version: "2026.09.3", url: https://www.rdkit.org }
 keeps:
   batch:
     reads:

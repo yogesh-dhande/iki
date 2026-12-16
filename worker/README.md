@@ -261,6 +261,14 @@ tests in `server/tests/test_worker_e2e.py` build the binary and run it
 against the real server; `server/tests/test_worker_local.py` runs it with
 `run --local`.
 
+Worker, collector, and personal installer HTTPS uses rustls with AWS-LC.
+It offers the hybrid `X25519MLKEM768` key exchange in TLS 1.3 and still
+verifies certificates against the operating system's trust store. The
+non-FIPS build uses the system C compiler on Linux and macOS and MSVC on
+Windows. On x86-64 Windows, rustls enables AWS-LC's prebuilt assembly
+objects as a fallback when NASM is unavailable. The same provider supports
+a separate FIPS build with additional toolchain requirements.
+
 ## Collecting instrument files
 
 Build `iki-collector` with `cargo build --locked --release -p iki-collector`

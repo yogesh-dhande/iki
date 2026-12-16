@@ -33,6 +33,7 @@ import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
@@ -428,7 +429,8 @@ def _new_option(
     model = form.entry_model
     assert model is not None  # noqa: S101 - lists' options are entries
     code = given[LIST_CODE]
-    existing = (
+    # superseded_by is nullable: the stubs type a self-referencing key's id as never None.
+    existing: tuple[str, dt.datetime | None, UUID | None] | None = (
         model._default_manager.filter(registry_id=registry_.pk, type=type_name, **{LIST_CODE: code})
         .values_list("hrid", "archived_at", "superseded_by")
         .first()
