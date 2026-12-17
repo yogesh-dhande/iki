@@ -36,7 +36,7 @@ from django.utils.json import normalize_json
 from opentelemetry import metrics, trace
 
 from iki_server import health
-from iki_server.core import backup_health, read_only, recovery_mode, standby_drain
+from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
@@ -130,9 +130,9 @@ class Runner:
         now = timezone.now()
         with (
             recovery_mode.background_writes() as (paused, why),
+            fence.background(standby_drain.LOCK),
             transaction.atomic(),
         ):
-            standby_drain.lock_control(shared=True)
             if standby_drain.current() is not None:
                 return None
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
@@ -257,8 +257,7 @@ class Runner:
     def _finish(self, record: TaskRecord, **fields: Any) -> bool:  # noqa: ANN401
         """Records the outcome, if this runner still holds the lease."""
         while True:
-            with transaction.atomic():
-                standby_drain.lock_control(shared=True)
+            with fence.background(standby_drain.LOCK), transaction.atomic():
                 if standby_drain.current() is None:
                     updated = TaskRecord.objects.filter(
                         pk=record.pk,
@@ -307,8 +306,7 @@ class Runner:
         with self._lock:
             held = list(self.running.items())
         if held:
-            with transaction.atomic():
-                standby_drain.lock_control(shared=True)
+            with fence.background(standby_drain.LOCK), transaction.atomic():
                 if standby_drain.current() is not None:
                     return
                 for task_id, token in held:
@@ -321,8 +319,11 @@ class Runner:
         """Returns attempts whose lease ran out to the queue (or fails them, at the limit)."""
         now = timezone.now()
         recovered = 0
-        with recovery_mode.window() as paused, transaction.atomic():
-            standby_drain.lock_control(shared=True)
+        with (
+            recovery_mode.window() as paused,
+            fence.background(standby_drain.LOCK),
+            transaction.atomic(),
+        ):
             if paused or standby_drain.current() is not None:
                 return 0
             expired = TaskRecord.objects.select_for_update(skip_locked=True).filter(
