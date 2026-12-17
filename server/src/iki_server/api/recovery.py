@@ -24,19 +24,28 @@ class BackupAlertOut(Schema):
 
 class BackupCheckOut(Schema):
     key: str = Field(
-        description="database, database_replica, database_backup_copy, failed_backups, "
-        "file_replication, restore_drill, recovery_window, locked_backup or locked_files; "
+        description="database, failed_backups, "
+        "file_replication, restore_drill, recovery_window or locked_files; "
         "with the single-machine installer's backups, backup_files, backup_keys and "
-        "backup_copy too."
+        "backup_copy too. A recovery standby adds recovery_standby, recovery_authority, "
+        "standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup "
+        "and standby_recovery_window."
     )
     label: str
     state: backup_health.State = Field(description="unknown: it can't be read.")
     note: str = Field(description="Why it's in this state, in a sentence.")
-    at: datetime | None = Field(description="The time the reading is of.")
-    measured: int | None = Field(description="The reading, in unit: an age, a lag or a count.")
+    at: datetime | None = Field(
+        description="The reading's time, or the verified standby cutoff during a fence."
+    )
+    measured: int | None = Field(
+        description="The reading in its unit, such as lag or the share of reserved WAL held."
+    )
     target: int | None = Field(description="Its target, in unit.")
     unit: backup_health.Unit
     alert: str | None = Field(description="The alert it raises, if any.")
+    reason: backup_health.CheckReason | None = Field(
+        default=None, description="Whether a release or promotion has paused the standby."
+    )
 
 
 class InstallerTargetOut(Schema):
@@ -115,27 +124,12 @@ class BackupHealthOut(Schema):
     )
     file_replication: backup_health.Replication
     file_replication_lag_seconds: int | None
-    database_replica: backup_health.Replica = Field(
-        description="The database's copy in its other region: unavailable when none is set "
-        "up to be read, broken when it's a replica no longer replicating."
-    )
-    database_replica_restorable_at: datetime | None
-    database_replica_lag_seconds: int | None
-    database_backup_copy: backup_health.Replica = Field(
-        description="On AWS with a read replica as the copy, the automated backups also "
-        "replicated to the other region, which recovery falls back to: unavailable otherwise."
-    )
-    database_backup_copy_restorable_at: datetime | None
-    database_backup_copy_lag_seconds: int | None
     last_restore_drill_at: datetime | None
     restore_drill_age_seconds: int | None
     recovery_window_days: int | None = Field(
-        description="Shortest observed protection window across the locked files and database."
+        description="Observed retention window for locked files."
     )
     expected_recovery_window_days: int | None
-    locked_backup_at: datetime | None
-    locked_backup_age_seconds: int | None
-    locked_backup_interval_seconds: int | None
     locked_files_lag_seconds: int | None
     checks: list[BackupCheckOut] = Field(
         description="What Admin → Backup health shows, in its order, against the targets."

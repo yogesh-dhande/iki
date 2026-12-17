@@ -266,6 +266,17 @@ def test_dependency_review_compares_the_right_commits() -> None:
     assert inputs["head-ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
+def test_dependency_review_uses_the_local_license_allowlist() -> None:
+    workflow_config = WORKFLOWS.parent / "dependency-review-config.yml"
+    local_allowlist = WORKFLOWS.parent.parent / "scripts/supply-chain/allowed-licenses.txt"
+    allowed = {
+        line.strip()
+        for line in local_allowlist.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert set(yaml.safe_load(workflow_config.read_text())["allow-licenses"]) == allowed
+
+
 def test_contract_shards_run_the_same_selection_with_the_same_worker_count() -> None:
     contracts = workflow("ci.yml")["jobs"]["contracts"]
     strategy = contracts["strategy"]

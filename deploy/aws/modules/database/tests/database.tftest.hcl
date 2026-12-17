@@ -26,25 +26,6 @@ mock_provider "aws" {
   }
 }
 
-mock_provider "aws" {
-  alias = "dr"
-  mock_data "aws_region" {
-    defaults = { region = "eu-central-1" }
-  }
-  mock_data "aws_partition" {
-    defaults = { partition = "aws" }
-  }
-  mock_data "aws_caller_identity" {
-    defaults = { account_id = "123456789012" }
-  }
-  mock_data "aws_iam_policy_document" {
-    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
-  }
-  mock_resource "aws_kms_key" {
-    defaults = { arn = "arn:aws:kms:eu-central-1:123456789012:key/11111111-1111-1111-1111-111111111111" }
-  }
-}
-
 variables {
   name                   = "iki-test"
   vpc_id                 = "vpc-0123"
@@ -114,23 +95,16 @@ run "connections_need_tls_and_are_logged" {
   }
 }
 
-run "a_read_replica_gets_the_same_parameters" {
-  assert {
-    condition     = toset([for p in output.parameters : "${p.name}=${p.value}"]) == toset([for p in aws_db_parameter_group.this.parameter : "${p.name}=${p.value}"]) && output.parameter_family == "postgres18"
-    error_message = "The parameters handed to the read replica should be exactly the database's."
-  }
-}
-
 run "no_master_password_is_kept_anywhere" {
   # A random one is written once (write-only), and RDS manages none in Secrets Manager:
-  # it couldn't make a read replica of the database if it did (ADR 0371).
+  # the administrator uses IAM tokens after bootstrap (ADR 0371).
   assert {
     condition     = aws_db_instance.this.password == null && aws_db_instance.this.password_wo == null && aws_db_instance.this.password_wo_version == 1
     error_message = "The master password should be write-only, never in state or plan."
   }
   assert {
     condition     = aws_db_instance.this.manage_master_user_password != true && length(aws_db_instance.this.master_user_secret) == 0
-    error_message = "RDS shouldn't manage the master password in Secrets Manager: no read replica could be made."
+    error_message = "The IAM-only master does not use a stored password."
   }
   assert {
     condition     = aws_db_instance.this.iam_database_authentication_enabled && aws_db_instance.this.username == "iki_admin"
@@ -150,17 +124,6 @@ run "it_recovers_to_any_minute_of_the_last_35_days" {
   assert {
     condition     = aws_db_instance.this.deletion_protection && !aws_db_instance.this.skip_final_snapshot && !aws_db_instance.this.delete_automated_backups
     error_message = "It shouldn't be deletable by accident, and destroying it should keep a final snapshot and its backups."
-  }
-}
-
-run "its_backups_are_copied_to_the_dr_region" {
-  assert {
-    condition     = aws_db_instance_automated_backups_replication.dr.source_db_instance_arn == aws_db_instance.this.arn
-    error_message = "The instance's automated backups should be replicated."
-  }
-  assert {
-    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == aws_kms_key.dr[0].arn && aws_db_instance_automated_backups_replication.dr.retention_period == 35
-    error_message = "The copy should be encrypted with a key in the DR region and cover all 35 days of point-in-time recovery."
   }
 }
 
@@ -261,15 +224,6 @@ run "it_plans_before_the_cluster_exists" {
   }
 }
 
-run "refuses_dr_backups_shorter_than_the_recovery_window" {
-  command = plan
-  variables {
-    backup_retention_days    = 28
-    dr_backup_retention_days = 27
-  }
-  expect_failures = [var.dr_backup_retention_days]
-}
-
 
 run "externally_administered_keys_are_read_only" {
   command = plan
@@ -278,7 +232,6 @@ run "externally_administered_keys_are_read_only" {
       storage              = "arn:aws:kms:eu-west-1:222222222222:key/11111111-1111-4111-8111-111111111111"
       performance_insights = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-4222-8222-222222222222"
       logs                 = "arn:aws:kms:eu-west-1:222222222222:key/44444444-4444-4444-8444-444444444444"
-      backup_replica       = "arn:aws:kms:eu-central-1:222222222222:key/55555555-5555-4555-8555-555555555555"
     }
   }
   override_data {
@@ -314,17 +267,6 @@ run "externally_administered_keys_are_read_only" {
       key_usage   = "ENCRYPT_DECRYPT"
     }
   }
-  override_data {
-    target = module.external_backup_key.data.aws_kms_key.external["backup_replica"]
-    values = {
-      arn         = "arn:aws:kms:eu-central-1:222222222222:key/55555555-5555-4555-8555-555555555555"
-      enabled     = true
-      key_state   = "Enabled"
-      key_manager = "CUSTOMER"
-      key_spec    = "SYMMETRIC_DEFAULT"
-      key_usage   = "ENCRYPT_DECRYPT"
-    }
-  }
   assert {
     condition     = aws_db_instance.this.kms_key_id == var.kms_key_arns.storage && aws_db_instance.this.performance_insights_kms_key_id == var.kms_key_arns.performance_insights
     error_message = "RDS storage and Performance Insights use their own supplied keys."
@@ -334,11 +276,7 @@ run "externally_administered_keys_are_read_only" {
     error_message = "Database logs use their own supplied key."
   }
   assert {
-    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == var.kms_key_arns.backup_replica
-    error_message = "The remote backup copy uses the key in its Region."
-  }
-  assert {
-    condition     = length(aws_kms_key.database) == 0 && length(aws_kms_alias.database) == 0 && length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0 && length(aws_kms_key.dr) == 0 && length(aws_kms_alias.dr) == 0
+    condition     = length(aws_kms_key.database) == 0 && length(aws_kms_alias.database) == 0 && length(aws_kms_key.logs) == 0 && length(aws_kms_alias.logs) == 0
     error_message = "No database keys or aliases will enter state or be destroyed."
   }
 }
@@ -388,4 +326,27 @@ run "rejects_postgres_19" {
   }
 
   expect_failures = [var.engine_version]
+}
+
+run "standby_publisher_uses_private_scram" {
+  command = plan
+
+  variables {
+    standby_wal_keep_mib = 102400
+  }
+
+  assert {
+    condition = !aws_db_instance.this.publicly_accessible && alltrue([
+      for name, value in {
+        password_encryption                 = "scram-sha-256"
+        "rds.accepted_password_auth_method" = "scram"
+        log_parameter_max_length            = "0"
+        log_parameter_max_length_on_error   = "0"
+        } : one([
+          for parameter in aws_db_parameter_group.this.parameter :
+          parameter.value if parameter.name == name
+      ]) == value
+    ])
+    error_message = "The standby publisher must be private and accept only SCRAM passwords without logging credentials."
+  }
 }

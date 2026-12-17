@@ -1,0 +1,506 @@
+[
+  {
+    "cloud": "aws",
+    "stage": "A",
+    "major": 18,
+    "commit": "dc6b609bcd40934e2e3261249eaa09c3b5dbfd12",
+    "started": "2026-12-11T17:12:57Z",
+    "duration_seconds": 5031,
+    "cost_usd": 1.1541549376265998,
+    "result_file": "stage-a-5/aws-results.json",
+    "result_sha256": "9ee1bf99d8e5c7845e3c82956405d24cb499a61b4e4a2b0bf01720697012d52d",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-5/source/aws-cost.json",
+        "usd": 0.10271410842340183
+      },
+      "recovery": {
+        "file": "stage-a-5/recovery/aws-cost.json",
+        "usd": 0.12653225539605784
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "A",
+    "major": 17,
+    "commit": "dc6b609bcd40934e2e3261249eaa09c3b5dbfd12",
+    "started": "2026-12-11T19:28:24Z",
+    "duration_seconds": 2991,
+    "cost_usd": 0.9396867748096736,
+    "result_file": "stage-a-7/aws-results.json",
+    "result_sha256": "e5459407a8c1039f94f9e87e1c69307212d1d4fe7f44a8cd174ef32141b95b47",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-7/source/aws-cost.json",
+        "usd": 0.03901989182631659
+      },
+      "recovery": {
+        "file": "stage-a-7/recovery/aws-cost.json",
+        "usd": 0.0569279198254414
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "B",
+    "major": 18,
+    "commit": "dc6b609bcd40934e2e3261249eaa09c3b5dbfd12",
+    "started": "2026-12-12T00:16:03Z",
+    "duration_seconds": 5465,
+    "cost_usd": 1.8919491676090794,
+    "result_file": "stage-b-6/aws-results.json",
+    "result_sha256": "ef77f4c1ab5965104504a506a92859ab4d039e873e21bc9cf80cab33878d2af5",
+    "cost_reports": {
+      "source": {
+        "file": "stage-b-6/source/aws-cost.json",
+        "usd": 0.06876421344598174
+      },
+      "recovery": {
+        "file": "stage-b-6/recovery/aws-cost.json",
+        "usd": 0.11586134722850075
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 18,
+    "commit": "961f4361a491b3ec870ff5dcc19b371ee21a73ab",
+    "started": "2026-12-12T21:16:08Z",
+    "duration_seconds": 3817,
+    "cost_usd": 3.3073665967887718,
+    "result_file": "stage-a-7/gcp-results.json",
+    "result_sha256": "e06373f449b92b9a8c61cd8bef0119b01b3da6d1176cbd5aa60feea9c4dd3af7",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-7/gcp-source/gcp-cost.json",
+        "usd": 0.12125301380088788
+      },
+      "recovery": {
+        "file": "stage-a-7/gcp-recovery/gcp-cost.json",
+        "usd": 0.346418796718311
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 17,
+    "commit": "961f4361a491b3ec870ff5dcc19b371ee21a73ab",
+    "started": "2026-12-12T22:21:55Z",
+    "duration_seconds": 3165,
+    "cost_usd": 2.9639716289187383,
+    "result_file": "stage-a-8/gcp-results.json",
+    "result_sha256": "1296d406a400b5d9112bbf28930151dbd0b1f4ef8136613087f260538fde6858",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-8/gcp-source/gcp-cost.json",
+        "usd": 0.08893072854849787
+      },
+      "recovery": {
+        "file": "stage-a-8/gcp-recovery/gcp-cost.json",
+        "usd": 0.22341005235223857
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "C",
+    "major": 18,
+    "commit": "961f4361a491b3ec870ff5dcc19b371ee21a73ab",
+    "started": "2026-12-13T00:36:22Z",
+    "duration_seconds": 6194,
+    "cost_usd": 6.51069499571698,
+    "result_file": "stage-c-1/gcp-results.json",
+    "result_sha256": "ada32d1259c42f3cc5991d043ebcf04040fccb2e6ad9a724299a5c46fe027b82",
+    "cost_reports": {
+      "source": {
+        "file": "stage-c-1/gcp-source/gcp-cost.json",
+        "usd": 0.25917348151139763
+      },
+      "recovery": {
+        "file": "stage-c-1/gcp-recovery/gcp-cost.json",
+        "usd": 0.7394492318901088
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "B",
+    "major": 18,
+    "commit": "34abdc512f093714da55a285e2c0c232747e0b62",
+    "started": "2026-12-13T08:16:33Z",
+    "duration_seconds": 3523,
+    "cost_usd": 3.9167461103476575,
+    "result_file": "stage-b-3/gcp-results.json",
+    "result_sha256": "aab1c8e832e1f9510cd3a202bcfc9f67cf6c865461296f26758e07cdd8e35b4f",
+    "cost_reports": {
+      "source": {
+        "file": "stage-b-3/gcp-source/gcp-cost.json",
+        "usd": 0.1117736998278928
+      },
+      "recovery": {
+        "file": "stage-b-3/gcp-recovery/gcp-cost.json",
+        "usd": 0.30944071572828524
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "D",
+    "major": 18,
+    "commit": "717bf51a30d65821e28cc2605d97dbfe2f76500b",
+    "started": "2026-12-13T12:04:42Z",
+    "duration_seconds": 4446,
+    "cost_usd": 1.1150626688327026,
+    "result_file": "stage-d-5/gcp-results.json",
+    "result_sha256": "4cccda2619b69478b0d34f9593b577fb4fe1ff74e7e9153bff1d0fd332742d6a",
+    "cost_reports": {
+      "source": {
+        "file": "stage-d-5/gcp-source/gcp-cost.json",
+        "usd": 0.0898023968968561
+      },
+      "recovery": {
+        "file": "stage-d-5/gcp-recovery/gcp-cost.json",
+        "usd": 0.6503422145027459
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "C",
+    "major": 18,
+    "commit": "717bf51a30d65821e28cc2605d97dbfe2f76500b",
+    "started": "2026-12-13T13:25:53Z",
+    "duration_seconds": 7458,
+    "cost_usd": 2.1429656050962103,
+    "result_file": "stage-c-4/aws-results.json",
+    "result_sha256": "daf0f94d588971753d19a5cef002f07e47ce39a84c3a03bd50997b5184983e41",
+    "cost_reports": {
+      "source": {
+        "file": "stage-c-4/source/aws-cost.json",
+        "usd": 0.09867337543251903
+      },
+      "recovery": {
+        "file": "stage-c-4/recovery/aws-cost.json",
+        "usd": 0.26962822414628235
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "D",
+    "major": 18,
+    "commit": "717bf51a30d65821e28cc2605d97dbfe2f76500b",
+    "started": "2026-12-13T15:31:24Z",
+    "duration_seconds": 4022,
+    "cost_usd": 1.4527591099391932,
+    "result_file": "stage-d-4/aws-results.json",
+    "result_sha256": "9b21baca4cac8edb475037218bca6fff05fb59a868eb14a2b0917fcb26bd60d7",
+    "cost_reports": {
+      "source": {
+        "file": "stage-d-4/source/aws-cost.json",
+        "usd": 0.038017961689459666
+      },
+      "recovery": {
+        "file": "stage-d-4/recovery/aws-cost.json",
+        "usd": 0.12050517998331049
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 18,
+    "commit": "781480d0a44222d325133f4de1b1b6c87b37f7a5",
+    "started": "2026-12-13T18:50:15Z",
+    "duration_seconds": 3793,
+    "cost_usd": 3.2863756112284053,
+    "result_file": "stage-a-9/gcp-results.json",
+    "result_sha256": "ee0ed917498251df75bbfd90c8f72ced645e162779de088bdb64cd039c6c24f8",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-9/gcp-source/gcp-cost.json",
+        "usd": 0.11925157915234989
+      },
+      "recovery": {
+        "file": "stage-a-9/gcp-recovery/gcp-cost.json",
+        "usd": 0.33788180757524905
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 17,
+    "commit": "781480d0a44222d325133f4de1b1b6c87b37f7a5",
+    "started": "2026-12-13T19:55:17Z",
+    "duration_seconds": 3333,
+    "cost_usd": 3.0357761929849127,
+    "result_file": "stage-a-10/gcp-results.json",
+    "result_sha256": "1892e0a8dc8dafea3fe3def08c6e08f28400679aa76301b54bf2a8310b16105b",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-10/gcp-source/gcp-cost.json",
+        "usd": 0.09507586362992737
+      },
+      "recovery": {
+        "file": "stage-a-10/gcp-recovery/gcp-cost.json",
+        "usd": 0.26474569591234015
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "B",
+    "major": 18,
+    "commit": "781480d0a44222d325133f4de1b1b6c87b37f7a5",
+    "started": "2026-12-13T20:52:08Z",
+    "duration_seconds": 3560,
+    "cost_usd": 3.9246225067493405,
+    "result_file": "stage-b-4/gcp-results.json",
+    "result_sha256": "b0fa65bce09ec5952ee973507dedb598610209d3da4cd38794a6fb954ca53205",
+    "cost_reports": {
+      "source": {
+        "file": "stage-b-4/gcp-source/gcp-cost.json",
+        "usd": 0.11358508944043195
+      },
+      "recovery": {
+        "file": "stage-b-4/gcp-recovery/gcp-cost.json",
+        "usd": 0.313685209520908
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "C",
+    "major": 18,
+    "commit": "781480d0a44222d325133f4de1b1b6c87b37f7a5",
+    "started": "2026-12-13T21:52:28Z",
+    "duration_seconds": 5700,
+    "cost_usd": 6.4152419508106115,
+    "result_file": "stage-c-2/gcp-results.json",
+    "result_sha256": "aaf3aef8306d6093d896afc1725bcc241e78c3653080823f04a820e3904f080c",
+    "cost_reports": {
+      "source": {
+        "file": "stage-c-2/gcp-source/gcp-cost.json",
+        "usd": 0.24133556435238326
+      },
+      "recovery": {
+        "file": "stage-c-2/gcp-recovery/gcp-cost.json",
+        "usd": 0.6560806985029276
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "D",
+    "major": 18,
+    "commit": "781480d0a44222d325133f4de1b1b6c87b37f7a5",
+    "started": "2026-12-13T23:29:02Z",
+    "duration_seconds": 4502,
+    "cost_usd": 1.1199653230578692,
+    "result_file": "stage-d-6/gcp-results.json",
+    "result_sha256": "2df643dec37018bbc77cb89b7696076da0e62d397f3b90ab3c8f6cea63502569",
+    "cost_reports": {
+      "source": {
+        "file": "stage-d-6/gcp-source/gcp-cost.json",
+        "usd": 0.09034791084180792
+      },
+      "recovery": {
+        "file": "stage-d-6/gcp-recovery/gcp-cost.json",
+        "usd": 0.6540926687537318
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 17,
+    "commit": "69db2e693ba203b6d9826cd56bf943b1dc9480c1",
+    "started": "2026-12-16T12:18:32Z",
+    "duration_seconds": 3023,
+    "cost_usd": 2.949593618930403,
+    "result_file": "stage-a-12/gcp-results.json",
+    "result_sha256": "7489780d52a260fd048d4fa54c2726e2fc4fdb5e0f51c0d61bfe03fa855ae2c0",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-12/gcp-source/gcp-cost.json",
+        "usd": 0.08467820271568102
+      },
+      "recovery": {
+        "file": "stage-a-12/gcp-recovery/gcp-cost.json",
+        "usd": 0.20935384877229982
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "B",
+    "major": 18,
+    "commit": "69db2e693ba203b6d9826cd56bf943b1dc9480c1",
+    "started": "2026-12-16T13:09:55Z",
+    "duration_seconds": 3942,
+    "cost_usd": 4.012083375930067,
+    "result_file": "stage-b-5/gcp-results.json",
+    "result_sha256": "87492b4a133896359e7ff475ae89cb1450af407560696401a3b51d381a11d7e0",
+    "cost_reports": {
+      "source": {
+        "file": "stage-b-5/gcp-source/gcp-cost.json",
+        "usd": 0.12335862593605139
+      },
+      "recovery": {
+        "file": "stage-b-5/gcp-recovery/gcp-cost.json",
+        "usd": 0.36598910013525815
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "C",
+    "major": 18,
+    "commit": "69db2e693ba203b6d9826cd56bf943b1dc9480c1",
+    "started": "2026-12-16T14:16:56Z",
+    "duration_seconds": 5811,
+    "cost_usd": 6.448449190347946,
+    "result_file": "stage-c-3/gcp-results.json",
+    "result_sha256": "f51cee405f802e31561f9693f34c4751b192271cc32d7c024b01686f52f1cee7",
+    "cost_reports": {
+      "source": {
+        "file": "stage-c-3/gcp-source/gcp-cost.json",
+        "usd": 0.24760413976963552
+      },
+      "recovery": {
+        "file": "stage-c-3/gcp-recovery/gcp-cost.json",
+        "usd": 0.6827459863490951
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "D",
+    "major": 18,
+    "commit": "69db2e693ba203b6d9826cd56bf943b1dc9480c1",
+    "started": "2026-12-16T15:55:03Z",
+    "duration_seconds": 4594,
+    "cost_usd": 1.1300057016683158,
+    "result_file": "stage-d-7/gcp-results.json",
+    "result_sha256": "977c1e5d4973719cb573bbabacf686f3a64fd592f04ab4240704c5330d319f25",
+    "cost_reports": {
+      "source": {
+        "file": "stage-d-7/gcp-source/gcp-cost.json",
+        "usd": 0.09194543340117275
+      },
+      "recovery": {
+        "file": "stage-d-7/gcp-recovery/gcp-cost.json",
+        "usd": 0.6568550250446676
+      }
+    }
+  },
+  {
+    "cloud": "gcp",
+    "stage": "A",
+    "major": 18,
+    "commit": "c2509d0ee02d29c5c9f0f43d3464b713c816ca0c",
+    "started": "2026-12-16T19:11:09Z",
+    "duration_seconds": 3774,
+    "cost_usd": 3.2762049949759873,
+    "result_file": "stage-a-13/gcp-results.json",
+    "result_sha256": "feaa6bdaa3e0695cc73d674e9e04abb49ea029b01ba4b00bb7981c57e60d86e1",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-13/gcp-source/gcp-cost.json",
+        "usd": 0.11839685869533624
+      },
+      "recovery": {
+        "file": "stage-a-13/gcp-recovery/gcp-cost.json",
+        "usd": 0.3288671922681583
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "A",
+    "major": 18,
+    "commit": "c2509d0ee02d29c5c9f0f43d3464b713c816ca0c",
+    "started": "2026-12-16T20:15:37Z",
+    "duration_seconds": 4632,
+    "cost_usd": 1.0858079234816103,
+    "result_file": "stage-a-8/aws-results.json",
+    "result_sha256": "11ddd6e1b45ce5b6699a74b2f9573fc81db5d64393d918b88d537dbd77ef49ef",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-8/source/aws-cost.json",
+        "usd": 0.09466063722561645
+      },
+      "recovery": {
+        "file": "stage-a-8/recovery/aws-cost.json",
+        "usd": 0.06469560598065449
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "A",
+    "major": 17,
+    "commit": "c2509d0ee02d29c5c9f0f43d3464b713c816ca0c",
+    "started": "2026-12-16T21:34:21Z",
+    "duration_seconds": 3189,
+    "cost_usd": 0.9454962175479299,
+    "result_file": "stage-a-9/aws-results.json",
+    "result_sha256": "d3329b4456fd5f4c98c0fbb665cf1bc8b9b6004c010064dd0659e2a0d3cb0fb4",
+    "cost_reports": {
+      "source": {
+        "file": "stage-a-9/source/aws-cost.json",
+        "usd": 0.04098338327547945
+      },
+      "recovery": {
+        "file": "stage-a-9/recovery/aws-cost.json",
+        "usd": 0.060492473604250384
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "C",
+    "major": 18,
+    "commit": "c2509d0ee02d29c5c9f0f43d3464b713c816ca0c",
+    "started": "2026-12-16T23:49:32Z",
+    "duration_seconds": 7592,
+    "cost_usd": 2.1387627023193967,
+    "result_file": "stage-c-5/aws-results.json",
+    "result_sha256": "3bc8cd2b48f719e363694beb1f51650692bc9f627e7887f9c0c6029ba78c33e5",
+    "cost_reports": {
+      "source": {
+        "file": "stage-c-5/source/aws-cost.json",
+        "usd": 0.09985111408318113
+      },
+      "recovery": {
+        "file": "stage-c-5/recovery/aws-cost.json",
+        "usd": 0.2656328168554376
+      }
+    }
+  },
+  {
+    "cloud": "aws",
+    "stage": "D",
+    "major": 18,
+    "commit": "c2509d0ee02d29c5c9f0f43d3464b713c816ca0c",
+    "started": "2026-12-17T01:57:46Z",
+    "duration_seconds": 4123,
+    "cost_usd": 1.4535428600153402,
+    "result_file": "stage-d-5/aws-results.json",
+    "result_sha256": "ae56b048880a0e369674ac2bd9fad284aa76371fa62f875224b0cedac88e718c",
+    "cost_reports": {
+      "source": {
+        "file": "stage-d-5/source/aws-cost.json",
+        "usd": 0.03956021007065449
+      },
+      "recovery": {
+        "file": "stage-d-5/recovery/aws-cost.json",
+        "usd": 0.11235737248925418
+      }
+    }
+  }
+]

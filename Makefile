@@ -75,7 +75,7 @@ check-chart: ## Helm lint (strict) with the minimum required values
 #: The AWS (ADR 0097) and Google Cloud (ADR 0107) modules, each checked on its own as the
 #: root a team copies it into, and the bootstrap and production roots that put them together.
 INFRA_CLOUDS := deploy/aws deploy/gcp
-INFRA_MODULES := $(foreach cloud,$(INFRA_CLOUDS),$(wildcard $(cloud)/modules/*) $(cloud)/bootstrap $(cloud)/production $(cloud)/recovery-copies)
+INFRA_MODULES := $(foreach cloud,$(INFRA_CLOUDS),$(wildcard $(cloud)/modules/*) $(cloud)/bootstrap $(cloud)/production $(cloud)/recovery-copies $(cloud)/recovery-standby)
 CHECKOV_VERSION := 3.4.5
 
 .PHONY: check-infra
@@ -272,7 +272,7 @@ live-idp: ## Check real browser sign-in with PROVIDER=okta|entra. SCIM=1 uses a 
 	PYTHONPATH=deploy/live uv run --locked python -u -m idp check --provider "$(PROVIDER)" $(if $(filter 1,$(SCIM)),--scim)
 
 .PHONY: live-due
-live-due: ## Which clouds' live tests are due: each one's last passing run, and what it tests that changed since (STRICT=1: exit 1 if any is due)
+live-due: ## Which live standby stages are due and which covered paths changed (STRICT=1: exit 1 if any is due)
 	python3 deploy/live/live_runs.py due $(if $(STRICT),--strict)
 
 .PHONY: check-gcp-live
@@ -280,20 +280,10 @@ check-gcp-live: ## Deploy Iki to the Google Cloud project IKI_GCP_PROJECT for re
 	@test -n "$(IKI_GCP_PROJECT)" || (echo "Set IKI_GCP_PROJECT: the project to deploy in, and bill." && false)
 	uv run pytest deploy/gcp/tests/test_gcp_live.py --gcp-live -p no:xdist -v -s
 
-.PHONY: check-gcp-recovery-live
-check-gcp-recovery-live: ## The live recovery test (row 62ah): the standard checks, then a restore from the recovery copies in IKI_GCP_RECOVERY_PROJECT as its administrators. Bills both projects (make gcp-live-cost ESTIMATE=1 RECOVERY=1). PREFLIGHT=1: plan every root, make nothing. Never on CI.
-	@test -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and IKI_GCP_RECOVERY_TOKEN_COMMAND." && false)
-	$(if $(PREFLIGHT),IKI_GCP_PREFLIGHT=1) uv run pytest deploy/gcp/tests/test_gcp_recovery_live.py --gcp-live -p no:xdist -v -s
-
 .PHONY: check-gcp-recovery-locks
-check-gcp-recovery-locks: ## A day after check-gcp-recovery-live: run IKI_GCP_NAME's vault lock is in effect, so the source's identity and the recovery administrators each try to delete or shorten its copies, and must be refused. Bills nothing. Never on CI.
+check-gcp-recovery-locks: ## Verify retained vault and file locks for the historical 62ah run IKI_GCP_NAME: the source's identity and the recovery administrators each try to delete or shorten its copies, and must be refused. Bills nothing. Never on CI.
 	@test -n "$(IKI_GCP_NAME)" -a -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_NAME (the run), IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and both token commands." && false)
 	uv run pytest deploy/gcp/tests/test_gcp_recovery_locks_live.py --gcp-live -p no:xdist -v -s
-
-.PHONY: check-gcp-recovery-probe
-check-gcp-recovery-probe: ## After check-gcp-recovery-live has torn run IKI_GCP_NAME down: as the recovery administrators only, a point-in-time restore of the deleted source from the vault, the permissions Cloud SQL checked read from both audit logs, then deleted. Bills the probe's instance while it lasts. Never on CI.
-	@test -n "$(IKI_GCP_NAME)" -a -n "$(IKI_GCP_PROJECT)" -a -n "$(IKI_GCP_RECOVERY_PROJECT)" || (echo "Set IKI_GCP_NAME (the run), IKI_GCP_PROJECT and IKI_GCP_RECOVERY_PROJECT, and both token commands." && false)
-	uv run pytest deploy/gcp/tests/test_gcp_recovery_probe_live.py --gcp-live -p no:xdist -v -s
 
 .PHONY: gcp-live-cost
 gcp-live-cost: ## What the last check-gcp-live run cost: lifetimes from the audit logs, list prices from the Billing Catalog (ESTIMATE=1: before a run; RECOVERY=1: the recovery run)

@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from django.tasks import TaskContext
 
+from iki_server.core import standby_seed
 from iki_server.tasks import task
 from iki_server.tasks.backend import GiveUp, Retry
 
@@ -58,6 +60,11 @@ def ordinary(label: str) -> None:
 def touch(path: str) -> None:
     """For runner processes: leaves a file behind as proof it ran."""
     Path(path).write_text("ran")
+
+
+@task(max_attempts=1)
+def write_cutoff_row(marker: str) -> None:
+    standby_seed.write_marker(UUID(marker))
 
 
 #: Not a task: the runner must refuse to call it by path.

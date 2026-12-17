@@ -18,7 +18,6 @@ from django.db import migrations, models
 # A record's row is in its owner project; an entry's in its registry. Datetimes compare
 # as UTC, whatever the writer's session says.
 KEEP = r"""
-DELETE FROM iki_unique_value;
 DROP FUNCTION IF EXISTS iki_unique_value_keep() CASCADE;
 DROP FUNCTION IF EXISTS iki_rule_unique_keep() CASCADE;
 ALTER FUNCTION iki_rule_range_keep() SET TimeZone = 'UTC';
@@ -80,7 +79,6 @@ $$;
 
 PREVIOUS = "\n".join(
     [
-        "DELETE FROM iki_unique_value;",
         "DROP FUNCTION IF EXISTS iki_vendor_barcode_check() CASCADE;",
         "DROP FUNCTION IF EXISTS iki_unique_keep() CASCADE;",
         "ALTER FUNCTION iki_rule_range_keep() RESET TimeZone;",
@@ -91,10 +89,9 @@ PREVIOUS = "\n".join(
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0030_record_export_limits")]
+    dependencies = [("iki_entities", "0031_one_uniqueness_03_data")]
 
     operations = [
-        migrations.RunSQL(KEEP, PREVIOUS),
         migrations.RemoveConstraint(model_name="uniquevalue", name="iki_unique_value_once"),
         migrations.RemoveConstraint(
             model_name="uniquevalue", name="iki_unique_value_once_in_registry"

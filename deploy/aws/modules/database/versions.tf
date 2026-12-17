@@ -5,8 +5,6 @@ terraform {
     aws = {
       source  = "hashicorp/aws"
       version = ">= 6.73, < 7.0"
-      # aws.dr is the disaster-recovery region, where backups are copied.
-      configuration_aliases = [aws.dr]
     }
   }
 }

@@ -1,4 +1,4 @@
-"""The live recovery test's settings and its second identity (test_gcp_recovery_live.py).
+"""Recovery evidence and identities for the retained 62ah lock checks.
 
 The recovery run (roadmap row 62ah, ADR 0375) works in two projects as two identities: the
 source deployment in IKI_GCP_PROJECT as IKI_GCP_TOKEN_COMMAND's identity, as the standard
@@ -11,7 +11,6 @@ from the environment only, never the repository.
 
 import datetime
 import gzip
-import hashlib
 import io
 import json
 import os
@@ -24,7 +23,7 @@ from typing import Any
 
 import iki_live
 from PIL import Image
-from test_gcp_live import VM_CA_SECRET, Deployment, Gcp, Settings
+from test_gcp_live import VM_CA_SECRET, Gcp, Settings
 
 #: The recovery window, in days, the copies are kept for: the shortest the root takes,
 #: since everything locked for it is left behind until it passes.
@@ -119,32 +118,6 @@ def recovery_tools(settings: Settings) -> Gcp:
 # --- What the run builds from what it finds (checked offline: test_gcp_recovery_helpers.py) ---
 
 
-def copies_variables(
-    rs: RecoverySettings,
-    *,
-    source_number: str,
-    administrator: str,
-    source: str,
-    vault_lock_time: datetime.datetime,
-) -> dict[str, Any]:
-    """The recovery-copies root's first phase: unattached, no copy job yet. The recovery
-    identity administers; the source's identity may only add escrowed secret versions and
-    push released images."""
-    return {
-        "project_id": rs.project,
-        "source_project_id": rs.source.project,
-        "source_project_number": source_number,
-        "deployment": rs.source.name,
-        "region": rs.source.region,
-        "window_days": rs.window_days,
-        "vault_lock_time": vault_lock_time.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "association_enabled": False,
-        "administrators": [administrator],
-        "escrow_writers": [source],
-        "image_pushers": [source],
-    }
-
-
 def copied_through(listing: str) -> datetime.datetime | None:
     """The newest time the copy job finished a pass from, by its watermarks in the locked
     bucket (recovery_files' complete-through/<started>), from a gcloud storage ls."""
@@ -158,30 +131,6 @@ def copied_through(listing: str) -> datetime.datetime | None:
         if when.tzinfo is not None:
             found.append(when)
     return max(found, default=None)
-
-
-def lag_points(series: Mapping[str, Any]) -> list[tuple[str, float]]:
-    """Cloud Monitoring's points from a timeSeries.list answer: each one's end time and
-    reading in seconds, oldest first."""
-    found = []
-    for one in series.get("timeSeries", []):
-        for point in one.get("points", []):
-            value = point.get("value", {})
-            reading = value.get("doubleValue", value.get("int64Value"))
-            if reading is not None:
-                found.append((str(point.get("interval", {}).get("endTime", "")), float(reading)))
-    return sorted(found)
-
-
-def since_caught_up(
-    points: Sequence[tuple[str, float]], target: float
-) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
-    """A new replica's points split where it first caught up (lag within `target`): before,
-    its first copy of the database, which no promise covers, as there was no replica yet;
-    from then on, what the regional target holds it to. A replica that never caught up
-    is held to it throughout."""
-    first = next((i for i, (_, lag) in enumerate(points) if lag <= target), 0)
-    return list(points[:first]), list(points[first:])
 
 
 def refused(stderr: str) -> bool:
@@ -275,57 +224,6 @@ def fence_rule_args(rule: str, network: str, accounts: list[str]) -> list[str]:
         f"--target-service-accounts={','.join(accounts)}",
         "--description=Live recovery test: the source fenced at the declared incident",
     ]
-
-
-def restored_deployment(
-    rs: RecoverySettings, tools: Gcp, suite_version: str, since: datetime.datetime
-) -> Deployment:
-    """The restored deployment, as the standard suite sees a deployment. It has no stand-up
-    of its own, so its work directory gets the window the standard checks read its cloud
-    activity from (gcp-window.json), from when the restore began. Without it, the VM-tier
-    check failed after its run had passed (live run ikic-12081544)."""
-    r = rs.restored
-    r.workdir.mkdir(parents=True, exist_ok=True)
-    (r.workdir / "gcp-window.json").write_text(json.dumps({"start": since.isoformat()}))
-    return Deployment(
-        cloud="gcp",
-        name=r.name,
-        workdir=r.workdir,
-        tools=tools,
-        suite_version=suite_version,
-        settings=r,
-    )
-
-
-def restored_variables(
-    base: Mapping[str, Any],
-    *,
-    instance: str,
-    point_in_time: str,
-    data_source: str,
-    source_bucket: str,
-    source_registries: list[str],
-    registry: Mapping[str, str],
-) -> dict[str, Any]:
-    """The restored deployment's production root: the standard variables, restoring from
-    the vault, reading the source's records from its own bucket and the source's images
-    from the recovery registry, with no DR replica (the run measures the source's)."""
-    found = dict(base)
-    found.update(
-        restored_database={
-            "instance": instance,
-            "point_in_time": point_in_time,
-            "data_source": data_source,
-        },
-        restored_files=source_bucket,
-        restored_images={
-            "repository": registry["repository"],
-            "aliases": dict.fromkeys(source_registries, registry["url"]),
-        },
-        database_replica=False,
-        image_writers=[],
-    )
-    return found
 
 
 def restored_chart_values(registry: str, digests: Mapping[str, str]) -> dict[str, Any]:
@@ -504,25 +402,6 @@ def local_state(root: Path) -> None:
 def copies_name(rs: RecoverySettings) -> str:
     """The recovery-copies root's name for its key ring, vault, plan and association."""
     return f"{rs.source.name}-recovery"
-
-
-def predicted_copies(rs: RecoverySettings, administrator: str) -> dict[str, Any]:
-    """The copies root's source_configuration before it's applied, by its names, for the
-    preflight's plan of the source root."""
-    s, name = rs.source, copies_name(rs)
-    ring = f"projects/{rs.project}/locations/{s.region}/keyRings/{name}"
-    replicator = f"{s.name[:15]}-copy-{hashlib.sha256(s.name.encode()).hexdigest()[:8]}"
-    return {
-        "project_id": rs.project,
-        "window_days": rs.window_days,
-        "files_bucket": f"{name}-{rs.project}",
-        "file_reader": f"serviceAccount:{replicator}@{rs.project}.iam.gserviceaccount.com",
-        "database_key": f"{ring}/cryptoKeys/database",
-        "vault": f"projects/{rs.project}/locations/{s.region}/backupVaults/{name}",
-        "plan": f"projects/{rs.project}/locations/{s.region}/backupPlans/{name}",
-        "vault_service_account": f"vault-preflight@{rs.project}.iam.gserviceaccount.com",
-        "administrators": [administrator],
-    }
 
 
 def predicted_registry(rs: RecoverySettings) -> dict[str, str]:

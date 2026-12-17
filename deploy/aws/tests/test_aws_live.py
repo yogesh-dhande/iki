@@ -35,15 +35,6 @@ Other settings:
   for it, and tagged ``iki-test=true`` and ``iki-deployment=<name>``.
 - IKI_AWS_REGION, IKI_AWS_DR_REGION, IKI_AWS_ZONES (comma separated): us-east-1,
   us-west-2, and the region's a and b zones by default.
-- IKI_AWS_DATABASE_REPLICA: the regional recovery tier (ADR 0368), a read replica of the
-  database in the DR region, of its class, in IKI_AWS_DR_ZONES (the DR region's a and b
-  zones by default). Unset (or ``then-on``), the run starts without it, checks there is no
-  replica and that the replicated backups alone are the copy, against 30 minutes; then
-  applies ``database_replica``, upgrades Iki with the replica named to Backup Health, and
-  checks the replica and both copies' targets. That's the run the release gate counts
-  (deploy/live/live_runs.py), and it adds about 40 minutes, the replica's hours, storage
-  and cross-Region transfer, and IKI_AWS_CAP_HOURS defaults to 3 for it. ``1`` has the
-  replica from the start, ``0`` never: for looking into one tier state alone.
 - IKI_AWS_SYSTEM_TYPE, IKI_AWS_RUNS_TYPE, IKI_AWS_DATABASE_CLASS: m7i-flex.large,
   c7i-flex.large and db.t4g.small (the database module refuses anything smaller).
 - IKI_AWS_CAP_HOURS: how long a run may go before tearing down starts, 2 by default.
@@ -57,7 +48,6 @@ import datetime
 import ipaddress
 import json
 import os
-import re
 import sys
 import tempfile
 import time
@@ -105,7 +95,6 @@ EXTERNAL_DNS = ("https://kubernetes-sigs.github.io/external-dns", "external-dns"
 #: RDS's master user, which signs in with IAM tokens alone (ADR 0371).
 MASTER_USER = "iki_admin"
 #: How long the read replica may take to replay past the master's rds_iam grant.
-READ_REPLICA_GRANT_WAIT_SECONDS = 600
 SECRETS = (
     "iki-secret-key",
     "iki-encryption-keys",
@@ -132,7 +121,6 @@ def cli_tags(s: Settings, key: str = "Key", value: str = "Value") -> list[str]:
 class Deployment(iki_live.Live):
     settings: Settings = None  # type: ignore[assignment]
     #: Whether the regional recovery tier is on now: from the start, or once turned on.
-    replica_on: bool = False
     #: The production root's variables as last applied, and Helm's command for Iki.
     configuration: dict[str, Any] = field(default_factory=dict)
     chart: tuple[str, ...] = ()
@@ -629,36 +617,30 @@ def check_permissions(aws: Aws, s: Settings) -> None:
 
 
 def check_capacity(aws: Aws, s: Settings) -> None:
-    """RDS offers the database's class and version in each zone the run puts it in (the read
-    replica's in the DR Region, unless the tier stays off); each Region has room for the
-    VPC the run adds there; and the nodes the pools may grow to fit in the vCPUs the account
-    may run besides what runs now."""
-    places = [(s.region, s.zones)]
-    if s.replica_mode != "off":
-        places.append((s.dr_region, s.dr_zones))
-    for region, zones in places:
-        options = aws.aws_json(
-            "rds",
-            "describe-orderable-db-instance-options",
-            "--engine",
-            "postgres",
-            "--db-instance-class",
-            s.database_class,
-            region=region,
-        )["OrderableDBInstanceOptions"]
-        offered = {
-            zone["Name"]
-            for option in options
-            if option["EngineVersion"].split(".")[0] == DATABASE_ENGINE
-            for zone in option["AvailabilityZones"]
-        }
-        missing = sorted(set(zones) - offered)
-        assert not missing, (
-            f"RDS doesn't offer PostgreSQL {DATABASE_ENGINE} on {s.database_class} in {missing}"
-        )
-        vpcs = len(aws.aws_json("ec2", "describe-vpcs", region=region)["Vpcs"])
-        allowed = quota(aws, "vpc", VPC_QUOTA, region)
-        assert vpcs < allowed, f"{region} has {vpcs} of its {allowed:g} VPCs: no room for one more"
+    """Check RDS, VPC and node capacity where the deployment will run."""
+    region = s.region
+    options = aws.aws_json(
+        "rds",
+        "describe-orderable-db-instance-options",
+        "--engine",
+        "postgres",
+        "--db-instance-class",
+        s.database_class,
+        region=region,
+    )["OrderableDBInstanceOptions"]
+    offered = {
+        zone["Name"]
+        for option in options
+        if option["EngineVersion"].split(".")[0] == DATABASE_ENGINE
+        for zone in option["AvailabilityZones"]
+    }
+    missing = sorted(set(s.zones) - offered)
+    assert not missing, (
+        f"RDS doesn't offer PostgreSQL {DATABASE_ENGINE} on {s.database_class} in {missing}"
+    )
+    vpcs = len(aws.aws_json("ec2", "describe-vpcs", region=region)["Vpcs"])
+    allowed = quota(aws, "vpc", VPC_QUOTA, region)
+    assert vpcs < allowed, f"{region} has {vpcs} of its {allowed:g} VPCs: no room for one more"
     types = aws.aws_json(
         "ec2", "describe-instance-types", "--instance-types", s.system_type, s.runs_type
     )["InstanceTypes"]
@@ -696,11 +678,8 @@ def quota(aws: Aws, service: str, code: str, region: str) -> float:
     return found
 
 
-def variables(
-    s: Settings, aws: Aws, state_key: str, certificate: str, me: str, *, replica: bool
-) -> dict[str, Any]:
-    """The production root's variables: the runbook's, as small as the modules allow, and
-    with the regional recovery tier if replica."""
+def variables(s: Settings, aws: Aws, state_key: str, certificate: str, me: str) -> dict[str, Any]:
+    """The production root's variables: the runbook's, at disposable test sizes."""
     return {
         "name": s.name,
         "region": s.region,
@@ -731,8 +710,6 @@ def variables(
             "allocated_storage_gib": 20,
             "max_allocated_storage_gib": 40,
         },
-        # The regional recovery tier, when the run asks for it (ADR 0368).
-        **(replica_variable(s) if replica else {}),
         "secrets_recovery_window_days": 7,
         "state_kms_key_arn": state_key,
         "public_host": s.host,
@@ -741,11 +718,6 @@ def variables(
         "optional_secrets": ["backend-worker-token"],
         "tags": tags(s),
     }
-
-
-def replica_variable(s: Settings) -> dict[str, Any]:
-    """database_replica, as the runbook turns the regional recovery tier on (ADR 0368)."""
-    return {"database_replica": {"zones": list(s.dr_zones)}}
 
 
 def kubernetes_version(aws: Aws) -> str:
@@ -1131,10 +1103,7 @@ def stand_up(d: Deployment) -> None:
     # Check the same saved plans an operator applies. External keys are an explicit opt-in
     # within the live suite and must already be usable by the deployment's role and AWS services.
     production = work / "deploy/aws/production"
-    d.replica_on = s.replica_from_the_start
-    configuration = variables(
-        s, aws, state_key, certificate, public_address(), replica=d.replica_on
-    )
+    configuration = variables(s, aws, state_key, certificate, public_address())
     if supplied := os.environ.get("IKI_AWS_LIVE_DEPLOYMENT_KEY_ARNS"):
         configuration["deployment_key_arns"] = json.loads(Path(supplied).read_text())
     d.configuration = configuration
@@ -1322,32 +1291,6 @@ def apply_reviewed(aws: Aws, work: Path, configuration: dict[str, Any], *args: s
         aws.tofu("production", "apply", "-input=false", plan)
 
 
-def turn_the_replica_on(d: Deployment) -> None:
-    """The regional recovery tier, turned on in the running deployment as
-    docs/disaster-recovery.md says: database_replica applied, then Iki upgraded with the
-    new helm_values, which name the replica to Backup Health."""
-    s, aws = d.settings, d.aws
-    d.configuration = {**d.configuration, **replica_variable(s)}
-    apply_reviewed(aws, s.workdir, d.configuration)
-    d.replica_on = True
-    production = s.workdir / "deploy/aws/production"
-    values = aws.output("helm_values")
-    told = yaml.safe_load(values)["backupHealth"]
-    assert told["replicaInstance"] == f"{s.name}-dr", told
-    (production / "values-aws.yaml").write_text(values)
-    # An upgrade, so the migration hook asks for a recovery point, as at stand-up.
-    aws.helm(
-        *d.chart,
-        "--set-string",
-        "migrate.recovery.overrideOperator=live-harness",
-        "--set-string",
-        "migrate.recovery.overrideReason=Turn the regional recovery tier on",
-        "--wait",
-        "--timeout",
-        "20m",
-    )
-
-
 @pytest.fixture(scope="module")
 def deployment(request: pytest.FixtureRequest) -> Iterator[Deployment]:
     s = Settings.from_env(new=True)
@@ -1359,7 +1302,6 @@ def deployment(request: pytest.FixtureRequest) -> Iterator[Deployment]:
         suite_version=SUITE_VERSION,
         cap_seconds=s.cap_hours * 3600,
         settings=s,
-        variant=s.variant,
     )
     yield from iki_live.lifecycle(d, request)
 
@@ -1502,26 +1444,6 @@ def test_the_app_role_cannot_delete_durable_file_versions(deployment: Deployment
     iki_live.check_durable_file_version_is_protected(deployment.aws)
 
 
-def test_the_dr_backup_covers_the_database_recovery_window(deployment: Deployment) -> None:
-    aws, settings = deployment.aws, deployment.settings
-    (database,) = aws.aws_json(
-        "rds", "describe-db-instances", "--db-instance-identifier", settings.name
-    )["DBInstances"]
-    (replica,) = (
-        copy["DBInstanceAutomatedBackupsArn"]
-        for copy in database["DBInstanceAutomatedBackupsReplications"]
-        if copy["DBInstanceAutomatedBackupsArn"].split(":")[3] == settings.dr_region
-    )
-    (backup,) = aws.aws_json(
-        "rds",
-        "describe-db-instance-automated-backups",
-        "--db-instance-automated-backups-arn",
-        replica,
-        region=settings.dr_region,
-    )["DBInstanceAutomatedBackups"]
-    iki_live.check_aws_dr_recovery_window(database, backup)
-
-
 def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment) -> None:
     aws, settings = deployment.aws, deployment.settings
     expected = aws.output_json("external_deployment_keys")
@@ -1535,21 +1457,6 @@ def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment
         "database": database.get("KmsKeyId"),
         "database_performance_insights": database.get("PerformanceInsightsKMSKeyId"),
     }
-    if "database_backup_replica" in expected:
-        (replica,) = (
-            copy["DBInstanceAutomatedBackupsArn"]
-            for copy in database["DBInstanceAutomatedBackupsReplications"]
-            if copy["DBInstanceAutomatedBackupsArn"].split(":")[3] == settings.dr_region
-        )
-        (backup,) = aws.aws_json(
-            "rds",
-            "describe-db-instance-automated-backups",
-            "--db-instance-automated-backups-arn",
-            replica,
-            region=settings.dr_region,
-        )["DBInstanceAutomatedBackups"]
-        observed["database_backup_replica"] = backup.get("KmsKeyId")
-
     for role, bucket, region in (
         ("files", aws.output("files_bucket"), settings.region),
         ("files_replica", f"{settings.name}-files-dr-{aws.account()}", settings.dr_region),
@@ -1602,52 +1509,7 @@ def test_supplied_keys_are_used_by_the_running_deployment(deployment: Deployment
 
 
 def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
-    iki_live.check_backup_health(
-        deployment.aws, "aws", require_lag=True, read_replica=deployment.replica_on
-    )
-
-
-def test_the_read_replica_is_there_only_when_asked_and_encrypted_in_the_dr_region(
-    deployment: Deployment,
-) -> None:
-    check_the_tier(deployment)
-
-
-def test_the_regional_recovery_tier_turns_on_in_the_running_deployment(
-    deployment: Deployment,
-) -> None:
-    """then-on: the deployment, checked without the tier above, gets it as an operator would
-    turn it on, and the same checks then find the replica, and Backup Health measuring it
-    against 5 minutes and the replicated backups against 30. With the tier on from the start
-    or never, there's nothing to turn on: the checks above were of that state."""
-    if deployment.settings.replica_mode != "then-on":
-        return
-    assert not deployment.replica_on, "then-on starts without the tier"
-    turn_the_replica_on(deployment)
-    check_the_tier(deployment)
-    check_the_replica_has_the_masters_grant(deployment)
-    iki_live.check_backup_health(deployment.aws, "aws", require_lag=True, read_replica=True)
-
-
-def check_the_replica_has_the_masters_grant(deployment: Deployment) -> None:
-    """The master signs in with an IAM token alone (ADR 0371), and the replica will let it
-    once promoted: nothing reaches the replica to sign in before then (ADR 0368), but it
-    replays the database's WAL, catalogs and all, so once its replay passes the point the
-    master was found a member of rds_iam, it has the grant too, and the promoted replica
-    and a database restored from it sign in the same way."""
-    aws, s = deployment.aws, deployment.settings
-    member, lsn = as_master(
-        aws, s, "SELECT pg_has_role(current_user, 'rds_iam', 'member'), pg_current_wal_lsn();"
-    ).split("|")
-    assert member == "t", "the master isn't a member of rds_iam: it would sign in with a password"
-    assert re.fullmatch(r"[0-9A-F]+/[0-9A-F]+", lsn), lsn
-    passed = f"SELECT count(*) FROM pg_stat_replication WHERE replay_lsn >= '{lsn}'::pg_lsn;"  # noqa: S608 - an LSN, checked
-    until(
-        f"the read replica replaying past {lsn}, where the master has rds_iam",
-        lambda: as_master(aws, s, passed) != "0",
-        READ_REPLICA_GRANT_WAIT_SECONDS,
-        every=20,
-    )
+    iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
 
 
 def as_master(aws: Aws, s: Settings, sql: str) -> str:
@@ -1734,91 +1596,6 @@ def as_master(aws: Aws, s: Settings, sql: str) -> str:
         aws.run("kubectl", "-n", "iki", "delete", "secret", pod, "--ignore-not-found", check=False)
 
 
-def check_the_tier(deployment: Deployment) -> None:
-    """With the regional recovery tier on (ADR 0368), the database has a read replica in the
-    DR region: replicating from it, encrypted with the DR region's key (the one its
-    replicated backups use), reached by no one, refusing deletion, monitored and logged as
-    the database is, and within 5 minutes by CloudWatch's ReplicaLag, beside the replicated
-    backups it falls back to. Off, there is none."""
-    aws, s = deployment.aws, deployment.settings
-    found = aws.run(
-        "aws",
-        "rds",
-        "describe-db-instances",
-        "--db-instance-identifier",
-        f"{s.name}-dr",
-        "--region",
-        s.dr_region,
-        "--output",
-        "json",
-        check=False,
-    )
-    if not deployment.replica_on:
-        assert found.returncode != 0 and "DBInstanceNotFound" in found.stderr, found.stdout
-        assert replica_output(aws) is None
-        return
-    assert found.returncode == 0, found.stderr
-    (replica,) = json.loads(found.stdout)["DBInstances"]
-    (database,) = aws.aws_json("rds", "describe-db-instances", "--db-instance-identifier", s.name)[
-        "DBInstances"
-    ]
-    (copied,) = (
-        c["DBInstanceAutomatedBackupsArn"]
-        for c in database["DBInstanceAutomatedBackupsReplications"]
-        if c["DBInstanceAutomatedBackupsArn"].split(":")[3] == s.dr_region
-    )
-    (backups,) = aws.aws_json(
-        "rds",
-        "describe-db-instance-automated-backups",
-        "--db-instance-automated-backups-arn",
-        copied,
-        region=s.dr_region,
-    )["DBInstanceAutomatedBackups"]
-    iki_live.check_aws_read_replica(
-        replica, database, backups, lambda: replica_lag(aws, s, f"{s.name}-dr")
-    )
-    named = replica_output(aws)
-    assert named and named["arn"] == replica["DBInstanceArn"], named
-
-
-def replica_output(aws: Aws) -> dict[str, Any] | None:
-    """The production root's database_replica output, or None while the tier is off:
-    OpenTofu keeps no output whose value is null, so `output database_replica` would say
-    there's no such output, and the outputs together just don't have it."""
-    outputs = json.loads(aws.run("tofu", "-chdir=deploy/aws/production", "output", "-json").stdout)
-    found: dict[str, Any] | None = (outputs.get("database_replica") or {}).get("value")
-    return found
-
-
-def replica_lag(aws: Aws, s: Settings, identifier: str) -> float | None:
-    """CloudWatch's newest ReplicaLag of the replica, in seconds: None if there's none yet,
-    or RDS couldn't tell (-1)."""
-    now = datetime.datetime.now(datetime.UTC)
-    points = aws.aws_json(
-        "cloudwatch",
-        "get-metric-statistics",
-        "--namespace",
-        "AWS/RDS",
-        "--metric-name",
-        "ReplicaLag",
-        "--dimensions",
-        f"Name=DBInstanceIdentifier,Value={identifier}",
-        "--start-time",
-        (now - datetime.timedelta(minutes=15)).isoformat(),
-        "--end-time",
-        now.isoformat(),
-        "--period",
-        "60",
-        "--statistics",
-        "Maximum",
-        region=s.dr_region,
-    )["Datapoints"]
-    if not points:
-        return None
-    newest = max(points, key=lambda p: p["Timestamp"])["Maximum"]
-    return None if newest < 0 else float(newest)
-
-
 def test_network_policies_hold_for_a_web_pod_made_after_stand_up(deployment: Deployment) -> None:
     """A fresh web pod reaches what its policies allow and nothing they don't, and no pod
     was refused a network over its policies (ADR 0372)."""
@@ -1834,22 +1611,7 @@ def test_unfenced_database_cannot_be_offered_for_cutover(deployment: Deployment)
 
 
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:
-    """Last: everything goes, and nothing else in the account changed; the read replica's
-    log groups in the DR region too, if it had one."""
+    """Last: every disposable resource goes and the rest of the account stays intact."""
     problems = deployment.tear_down()
     deployment.torn_down_checked = True
     assert not problems, "\n".join(problems)
-    s = deployment.settings
-    left = replica_log_groups(deployment.aws, s)
-    assert not left, f"the read replica's log groups in {s.dr_region}: {left}"
-
-
-def replica_log_groups(aws: Aws, s: Settings) -> list[str]:
-    """The read replica's log groups in the DR region: its Postgres logs and flow logs."""
-    found = []
-    for prefix in (f"/aws/rds/instance/{s.name}-dr/", f"/aws/vpc/{s.name}-dr/"):
-        groups = aws.aws_json(
-            "logs", "describe-log-groups", "--log-group-name-prefix", prefix, region=s.dr_region
-        )["logGroups"]
-        found += [g["logGroupName"] for g in groups]
-    return found

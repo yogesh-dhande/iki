@@ -12,7 +12,7 @@ from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.core import fence, read_only
+from iki_server.core import fence, read_only, standby_drain
 from iki_server.core.models import RecoverySession
 
 LOCK = 0x494B495245434F56
@@ -50,7 +50,10 @@ def background_writes() -> Iterator[tuple[str, str]]:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT (SELECT reason FROM iki_recovery_session WHERE ended_at IS NULL),"
-                " (SELECT reason FROM iki_deployment_mode WHERE id = 1)"
+                " (SELECT CASE WHEN deposed_generation <> ''"
+                " AND deposed_generation = COALESCE(NULLIF(%s, ''), deposed_generation)"
+                " THEN %s ELSE reason END FROM iki_deployment_mode WHERE id = 1)",
+                [read_only.authority_generation(), read_only.DEPOSED_REASON],
             )
             paused, read_only_reason = cursor.fetchone()
         yield str(settings.IKI_RECOVERY_MODE_REASON or paused or ""), read_only_reason or ""
@@ -90,6 +93,7 @@ def change() -> Iterator[None]:
     with audit.cli(), transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+        standby_drain.lock_control()
         yield
 
 
@@ -134,6 +138,7 @@ def enable(
             target=session,
             data={**data, "restored": restored},
         )
+        standby_drain.synchronize_modes()
         return session
 
 
@@ -152,3 +157,4 @@ def disable(*, operator: str, explanation: str, accept: set[UUID] | None = None)
         session.ended_at = timezone.now()
         session.save(update_fields=["ended_at"])
         audit.record("deployment.recovery_mode_disabled", target=session, data=data)
+        standby_drain.synchronize_modes()

@@ -395,7 +395,7 @@ def _plan_and_plugins(report: DeploymentPreflightReport) -> None:
                 "an object Iki does not own. Resolve the name conflict before applying.",
             )
     for migration in forwards:
-        if problems := deploy.rename_problems(migration):
+        if problems := deploy.rename_problems(migration, executor.loader):
             raise deploy.DeployError("\n".join(problems))
     if conflicts := executor.loader.detect_conflicts():
         raise deploy.DeployError(f"Conflicting migration tips: {conflicts}. Build a merged graph.")
