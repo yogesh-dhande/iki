@@ -29,6 +29,9 @@ _RESIZE_REASON = "Only Chromium records layout shifts around a test resize"
 _REASONS_BY_TEST = {
     f"{_RESIZE_TEST}[firefox-viewport-confirmation]": {_RESIZE_REASON},
     f"{_RESIZE_TEST}[webkit-viewport-confirmation]": {_RESIZE_REASON},
+    "server/tests/test_62ao_drain_audit.py::test_kind_driver_controls_the_owner_guard": {
+        "Needs the kind standby rehearsal"
+    },
     "server/tests/test_api_idor.py::test_another_projects_objects_are_never_reached": {
         "names nothing of a project's"
     },
