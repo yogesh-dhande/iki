@@ -44,6 +44,10 @@ its position.
 Use this sequence for first setup, lost slots and failed apply or verification.
 Use a new recovery candidate and keep the last retained point available.
 A disconnected standby with an intact slot uses the same slot to reconnect.
+Give each standby control command the database owner's connection and set
+`IKI_APP_DATABASE_URL` to the app's existing database connection. The owner
+verifies the app login against the same primary before arming the guard. If
+the check fails, correct the app connection or role membership before continuing.
 On a new Cloud SQL source, wait until `gcloud sql instances get-latest-recovery-time`
 reports a usable recovery window before taking the quiet-window marker.
 

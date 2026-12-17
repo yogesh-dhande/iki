@@ -2978,7 +2978,8 @@ def test_provider_access_is_exclusive_to_the_backup_collector_and_authority(
         env = authority["spec"]["template"]["spec"]["containers"][0]["env"]
         database = next(item for item in env if item["name"] == "IKI_DATABASE_URL")
         assert database["valueFrom"]["secretKeyRef"]["name"] == "iki-db-owner"
-        assert not any(item["name"] == "IKI_APP_DATABASE_URL" for item in env)
+        app = next(item for item in env if item["name"] == "IKI_APP_DATABASE_URL")
+        assert app["valueFrom"]["secretKeyRef"]["name"] == "iki-db-app"
     assert policy["podSelector"]["matchExpressions"] == [
         {"key": "app.kubernetes.io/name", "operator": "In", "values": ["iki"]},
         {"key": "app.kubernetes.io/instance", "operator": "In", "values": ["iki"]},

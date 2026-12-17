@@ -22,6 +22,7 @@ from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.bundles import export, exports
 from iki_server.bundles.models import BundleExport, ExportState
+from iki_server.core import standby_drain
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, comments, notebook_references, services
 from iki_server.entities.models import Entity, NotebookCaptureRow, NotebookEdit, Revision
@@ -427,12 +428,10 @@ def _pinned_links(entity: Entity, pin: Pin, values: dict[str, Any]) -> Iterable[
 def write(context: TaskContext[Any, Any], export_id: str) -> str:
     from iki_server.bundles import inspection_evidence
 
-    states = [ExportState.QUEUED]
-    if context.attempt > 1:
-        states.append(ExportState.WRITING)
-    claimed = BundleExport.objects.filter(pk=export_id, state__in=states).update(
-        state=ExportState.WRITING
-    )
+    # The queued task can resume a writer without spending a retry on the drain.
+    claimed = BundleExport.objects.filter(
+        pk=export_id, state__in=[ExportState.QUEUED, ExportState.WRITING]
+    ).update(state=ExportState.WRITING)
     made = BundleExport.objects.select_related("project__team", "agent", "requested_by").get(
         pk=export_id
     )
@@ -471,7 +470,9 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
             storage.upload_file(out, storage.bundle_key(made.pk), media_type(made))
     except export.ExportError as error:
         return exports._failed(made, str(error))
-    except Exception:
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         logger.exception("inspection_export_failed", export=export_id)
         if context.attempt >= ATTEMPTS:
             exports._failed(made, "Something went wrong writing the evidence. Try again.")

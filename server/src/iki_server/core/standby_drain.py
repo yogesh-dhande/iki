@@ -1,14 +1,17 @@
 """PostgreSQL's owner-installed write guard for a published standby source."""
 
 import json
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 
-from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections
+from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.backends.utils import CursorWrapper
 from psycopg import Connection, Cursor, Error, connect, sql
+from psycopg.conninfo import make_conninfo
 
 LOCK = 0x494B49535444524E
 READ_ONLY = "IK001"
@@ -29,14 +32,18 @@ class Refusal:
     recovery: bool = False
 
 
-def refusal(error: DatabaseError) -> Refusal | None:
-    cause = error.__cause__
-    if not isinstance(cause, Error) or cause.sqlstate not in (READ_ONLY, RECOVERY):
-        return None
-    return Refusal(
-        cause.diag.message_primary or "The deployment is draining writes.",
-        recovery=cause.sqlstate == RECOVERY,
-    )
+def refusal(error: BaseException) -> Refusal | None:
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        if isinstance(cause, Error) and cause.sqlstate in (READ_ONLY, RECOVERY):
+            return Refusal(
+                cause.diag.message_primary or "The deployment is draining writes.",
+                recovery=cause.sqlstate == RECOVERY,
+            )
+        seen.add(id(cause))
+        cause = cause.__cause__ or cause.__context__
+    return None
 
 
 def _installed(cursor: ControlCursor) -> Refusal | None:
@@ -44,7 +51,8 @@ def _installed(cursor: ControlCursor) -> Refusal | None:
     (comment,) = cursor.fetchall()[0]
     if comment is None:
         return None
-    return Refusal(**json.loads(comment))
+    state = json.loads(comment)
+    return Refusal(state["reason"], recovery=state["recovery"])
 
 
 def current(*, using: str = DEFAULT_DB_ALIAS) -> Refusal | None:
@@ -95,6 +103,53 @@ def _guarded(cursor: ControlCursor) -> dict[Relation, set[str]]:
     return found
 
 
+def _check_application(cursor: ControlCursor, table_oids: list[int]) -> str:
+    url = os.environ.get("IKI_APP_DATABASE_URL")
+    if not url:
+        raise ValueError("Supply the deployment's app database connection in IKI_APP_DATABASE_URL.")
+    cursor.execute(
+        """
+        SELECT session_user, current_database(), pg_postmaster_start_time(), ARRAY(
+            SELECT DISTINCT pg_get_userbyid(c.relowner) FROM pg_class c
+            WHERE c.oid = ANY(%s::oid[]) OR c.oid IN (
+                SELECT tree.relid FROM unnest(%s::oid[]) root(oid)
+                CROSS JOIN LATERAL pg_partition_tree(root.oid) tree
+            )
+        )
+        """,
+        [table_oids, table_oids],
+    )
+    owner, name, started, table_owners = cursor.fetchall()[0]
+    # Use the same transport policy as the owner connection, including the pinned CA.
+    transport = cursor.connection.info.get_parameters()
+    options = {
+        key: value
+        for key, value in transport.items()
+        if key in {"sslmode", "sslrootcert", "channel_binding", "connect_timeout"}
+    }
+    options.setdefault("connect_timeout", "5")
+    try:
+        with connect(make_conninfo(url, **options), autocommit=True) as application:
+            row = application.execute(
+                """
+                SELECT current_database(), pg_postmaster_start_time(), pg_is_in_recovery(),
+                       EXISTS (SELECT FROM unnest(%s::name[]) AS owners(role)
+                               WHERE pg_has_role(session_user, role, 'MEMBER'))
+                """,
+                [[owner, *table_owners]],
+            ).fetchone()
+    except Error:
+        raise ValueError("Could not verify the app database login for the standby drain.") from None
+    if row is None or row[:3] != (name, started, False):
+        raise ValueError("The app and owner database connections must reach the same primary.")
+    if row[3]:
+        raise ValueError(
+            "The app database login must be separate from the owner and cannot be a member "
+            "of the owner or a published table's owner. Configure a least-privileged app login."
+        )
+    return str(owner)
+
+
 def _install(cursor: ControlCursor, state: Refusal) -> bool:
     tables = _tables(cursor)
     guarded = _guarded(cursor)
@@ -102,8 +157,9 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
         return False
 
     cursor.execute("SET LOCAL lock_timeout = '5s'")
-    cursor.execute("SELECT session_user")
-    (owner,) = cursor.fetchall()[0]
+    table_oids = list(tables.values())
+    owner = _check_application(cursor, table_oids)
+    armed_at = _armed_at(cursor)
     body = sql.SQL("""
         BEGIN
             IF session_user <> {}::name THEN
@@ -129,9 +185,16 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
         ).format(sql.Literal(raw_body))
     )
     cursor.execute("REVOKE ALL ON FUNCTION public.iki_standby_write_guard() FROM PUBLIC")
+    cursor.execute("SELECT clock_timestamp(), pg_postmaster_start_time()")
+    now, postmaster_started_at = cursor.fetchall()[0]
+    state_comment = {
+        **asdict(state),
+        "armed_at": (armed_at or now).isoformat(),
+        "postmaster_started_at": postmaster_started_at.isoformat(),
+    }
     cursor.execute(
         sql.SQL("COMMENT ON FUNCTION public.iki_standby_write_guard() IS {}").format(
-            sql.Literal(json.dumps(asdict(state)))
+            sql.Literal(json.dumps(state_comment))
         )
     )
     missing = [table for table in tables if _WRITE_TRIGGER not in guarded.get(table, ())]
@@ -159,7 +222,7 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
         JOIN pg_class c ON c.oid = tree.relid
         JOIN pg_namespace n ON n.oid = c.relnamespace
         """,
-        [list(tables.values())],
+        [table_oids],
     )
     partitions = {(schema, name) for schema, name in cursor.fetchall()}
     for table in sorted(set(tables) | partitions):
@@ -173,8 +236,33 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
     return True
 
 
+def _armed_at(cursor: ControlCursor) -> datetime | None:
+    # A physical seed can carry the installed trigger for weeks. That time must
+    # never be credited to task leases when the restored copy starts serving.
+    cursor.execute(
+        """
+        SELECT CASE WHEN (state->>'postmaster_started_at')::timestamptz = pg_postmaster_start_time()
+                    THEN (state->>'armed_at')::timestamptz END
+        FROM (SELECT obj_description(to_regprocedure(%s), 'pg_proc')::jsonb AS state) installed
+        """,
+        [FUNCTION],
+    )
+    (armed_at,) = cursor.fetchall()[0]
+    return cast(datetime | None, armed_at)
+
+
 def _remove(cursor: ControlCursor) -> None:
     cursor.execute("SET LOCAL lock_timeout = '5s'")
+    if (armed_at := _armed_at(cursor)) is not None:
+        cursor.execute("SELECT to_regclass('public.iki_task') IS NOT NULL")
+        if cursor.fetchall()[0][0]:
+            # Lease renewals were fenced. Give attempts that entered with a live
+            # lease their remaining time back before any recovery sweep can run.
+            cursor.execute(
+                "UPDATE public.iki_task SET lease_expires_at = lease_expires_at "
+                "+ (clock_timestamp() - %s) WHERE status = 'RUNNING' AND lease_expires_at >= %s",
+                [armed_at, armed_at],
+            )
     for table, names in _guarded(cursor).items():
         for name in sorted(names):
             cursor.execute(

@@ -55,7 +55,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["wait_for_database", "--timeout", {{ .Values.migrate.waitForDatabaseSeconds | quote }}]
           env:
-            {{- include "iki.migratorEnv" . | nindent 12 }}
+            {{- include "iki.ownerEnv" . | nindent 12 }}
             - name: IKI_DB_POOL
               value: "false"
           resources:
@@ -95,7 +95,7 @@ spec:
             - {{ . | quote }}
             {{- end }}
           env:
-            {{- include "iki.migratorEnv" . | nindent 12 }}
+            {{- include "iki.ownerEnv" . | nindent 12 }}
             # One short-lived connection is enough for migrations.
             - name: IKI_DB_POOL
               value: "false"

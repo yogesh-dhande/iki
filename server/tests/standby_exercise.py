@@ -92,6 +92,18 @@ def main() -> None:
             "NAME": urlsplit(inputs[name]).path[1:],
         }
 
+    app_role = "iki_test_standby_app"
+    app_password = secrets.token_urlsafe(32)
+    for alias in ("default", "recovery"):
+        with connections[alias].cursor() as cursor:
+            cursor.execute(
+                sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                    sql.Identifier(app_role), sql.Literal(app_password)
+                )
+            )
+    source_app = make_conninfo(os.environ["IKI_DATABASE_URL"], user=app_role, password=app_password)
+    os.environ["IKI_APP_DATABASE_URL"] = source_app
+
     configure_publication(PUBLICATION, "postgres")
     first = _seed("recovery", "iki_test_initial", inputs["publisher"])
     with connection.cursor() as source:
@@ -127,7 +139,11 @@ def main() -> None:
             "CREATE PUBLICATION iki_test_restored_guard FOR TABLE iki_recovery_seed_marker"
         )
     try:
-        with standby_drain.window("Hold restored writes.", using="recovery"):
+        recovery_app = make_conninfo(inputs["recovery"], user=app_role, password=app_password)
+        with (
+            patch.dict(os.environ, IKI_APP_DATABASE_URL=recovery_app),
+            standby_drain.window("Hold restored writes.", using="recovery"),
+        ):
             marker = uuid4()
             standby_seed.write_marker(marker)
             standby_verify.wait_for_marker(marker, using="recovery", timeout=20)
@@ -142,7 +158,6 @@ def main() -> None:
                 sql.Literal(rotated)
             )
         )
-        source.execute("CREATE ROLE iki_test_standby_app NOLOGIN")
     configure_publication(PUBLICATION, "iki_test_publisher_rotated")
     assert (
         standby_subscription.rotate_publisher(
@@ -194,7 +209,7 @@ def main() -> None:
                 subscription="iki_test_initial",
                 publication=PUBLICATION,
                 reader="iki_test_publisher_rotated",
-                app_role="iki_test_standby_app",
+                app_role=app_role,
                 apply_timeout=20,
             )
 

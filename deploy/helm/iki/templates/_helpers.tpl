@@ -87,22 +87,17 @@ name) and "poolMaxSize".
 {{ include "iki.commonEnv" . }}
 {{- end -}}
 
-{{/* Only control commands connect as the database owner. */}}
-{{- define "iki.databaseOwner" -}}
+{{/*
+Only database owner commands get both connections. They grant app privileges
+or verify the app login before installing a drain.
+*/}}
+{{- define "iki.ownerEnv" -}}
+{{- $ctx := . -}}
 - name: IKI_DATABASE_URL
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.database.migrator.existingSecret }}
-      key: {{ .Values.database.migrator.uriKey }}
-{{- end -}}
-
-{{/*
-Environment for the migrate Job: connects as the owner and knows the app's
-role so it can grant privileges.
-*/}}
-{{- define "iki.migratorEnv" -}}
-{{- $ctx := . -}}
-{{ include "iki.databaseOwner" $ctx }}
+      name: {{ $ctx.Values.database.migrator.existingSecret }}
+      key: {{ $ctx.Values.database.migrator.uriKey }}
 - name: IKI_APP_DATABASE_URL
   valueFrom:
     secretKeyRef:

@@ -41,7 +41,7 @@ from iki_server.accounts.models import Kind as UserKind
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
-from iki_server.core import read_only, recovery_mode, sweeps
+from iki_server.core import read_only, recovery_mode, standby_drain, sweeps
 from iki_server.entities import registry, search, selectors
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
@@ -248,7 +248,9 @@ def fire(firing_id: str) -> str:
         try:
             with transaction.atomic():
                 _fire(firing)
-        except Exception:
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
             # What it doesn't end with why (a bug, a constraint the launch breaks) is
             # undone and counted: the sweep tries it again, and past a few, it fails.
             _failed(firing)
@@ -526,7 +528,7 @@ def tick(now: datetime | None = None) -> int:
     done = 0
     installed = triggers()
     with recovery_mode.window() as paused, read_only.write_window() as why:
-        if paused or why:
+        if paused or why or standby_drain.current() is not None:
             return 0
         due = list(
             ProjectTrigger.objects.select_for_update(skip_locked=True)

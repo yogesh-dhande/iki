@@ -1,15 +1,18 @@
 """A standby drain protects its publication even when a request reaches the database."""
 
+import json
 import os
 import re
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from subprocess import CompletedProcess
-from uuid import uuid4
+from threading import Event
+from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api, problem
@@ -19,6 +22,7 @@ from django.conf import settings
 from django.core.management import CommandError, call_command
 from django.db import DEFAULT_DB_ALIAS, DatabaseError, connection, connections, transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.tasks import TaskResultStatus
 from django.test import Client, override_settings
 from django.urls import path
 from django.utils import timezone
@@ -26,8 +30,10 @@ from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
 from org_world import build_world
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from standby_promotion_evidence import owner_drain
 from standby_run import Stage, execute
+from task_fixtures import write_cutoff_row
 from test_accounts import ADMIN
 from test_bundle_exports import made
 from test_oauth import form_post, signed_in_token
@@ -35,9 +41,13 @@ from test_passkeys import ORIGIN, PersonalBrowser, enroll
 from test_passkeys import invitation as invitation
 from test_saml import ADA, start_sign_in
 from test_scim import Scim
+from test_triggers import due as scheduled_trigger
+from test_triggers import robot, scheduled_on
 from test_workers import queued, worker
 
 from iki_server.accounts.session_policy import LAST_SEEN
+from iki_server.audit.models import AuditEvent
+from iki_server.bundles.models import BundleExport, ExportState
 from iki_server.core import (
     cutover_data,
     db_roles,
@@ -52,7 +62,9 @@ from iki_server.core import (
 )
 from iki_server.core.models import DeploymentMode
 from iki_server.core.standby_verify import _relations
-from iki_server.runs.models import Worker, WorkerProof
+from iki_server.files import storage
+from iki_server.runs import triggers
+from iki_server.runs.models import TriggerFiring, Worker, WorkerProof
 from iki_server.scim import tokens as scim_tokens
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
@@ -66,31 +78,42 @@ EXPLANATION = "Verify the recovery cutoff"
 @contextmanager
 def _application() -> Iterator[None]:
     owner = connections[DEFAULT_DB_ALIAS]
+    login = conninfo_to_dict(os.environ["IKI_APP_DATABASE_URL"])
+    runtime = owner.copy(alias=DEFAULT_DB_ALIAS)
+    runtime.settings_dict.update(USER=login["user"], PASSWORD=login["password"])
+    connections[DEFAULT_DB_ALIAS] = runtime
+    try:
+        yield
+    finally:
+        runtime.close()
+        connections[DEFAULT_DB_ALIAS] = owner
+
+
+@pytest.fixture(autouse=True)
+def application_login(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     username = f"app_drain_{uuid4().hex}"
     role = sql.Identifier(username)
     password = token_urlsafe(32)
-    with owner.cursor() as cursor:
+    with connection.cursor() as cursor:
         cursor.execute(
             sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(password))
         )
     try:
         db_roles.grant(username)
-        runtime = owner.copy(alias=DEFAULT_DB_ALIAS)
-        runtime.settings_dict.update(USER=username, PASSWORD=password)
-        connections[DEFAULT_DB_ALIAS] = runtime
-        try:
-            yield
-        finally:
-            runtime.close()
-            connections[DEFAULT_DB_ALIAS] = owner
+        database = connections[DEFAULT_DB_ALIAS].get_connection_params()
+        address = {key: database[key] for key in ("host", "port", "dbname") if key in database}
+        monkeypatch.setenv(
+            "IKI_APP_DATABASE_URL", make_conninfo(user=username, password=password, **address)
+        )
+        yield
     finally:
-        with owner.cursor() as cursor:
+        with connection.cursor() as cursor:
             cursor.execute(sql.SQL("DROP OWNED BY {}").format(role))
             cursor.execute(sql.SQL("DROP ROLE {}").format(role))
 
 
 @pytest.fixture(autouse=True)
-def publication() -> Iterator[None]:
+def publication(application_login: None) -> Iterator[None]:
     with connection.cursor() as cursor:
         cursor.execute("SELECT session_user")
         owner = cursor.fetchone()[0]
@@ -106,6 +129,38 @@ def publication() -> Iterator[None]:
         read_only.set_mode(enabled=False, operator=OPERATOR, explanation="End test maintenance")
         with connection.cursor() as cursor:
             cursor.execute(sql.SQL("DROP PUBLICATION {}").format(sql.Identifier(PUBLICATION)))
+
+
+@pytest.mark.parametrize("login", ["owner", "member", "missing"])
+def test_the_drain_refuses_an_unproven_or_privileged_app_login(
+    login: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = os.environ["IKI_APP_DATABASE_URL"]
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT session_user")
+        owner = cursor.fetchone()[0]
+        if login == "member":
+            cursor.execute(
+                sql.SQL("GRANT {} TO {} WITH INHERIT FALSE").format(
+                    sql.Identifier(owner), sql.Identifier(str(conninfo_to_dict(app)["user"]))
+                )
+            )
+    if login == "owner":
+        database = connections[DEFAULT_DB_ALIAS].get_connection_params()
+        monkeypatch.setenv(
+            "IKI_APP_DATABASE_URL",
+            make_conninfo(app, user=owner, password=database.get("password", "")),
+        )
+    if login == "missing":
+        monkeypatch.delenv("IKI_APP_DATABASE_URL")
+    monkeypatch.setattr(standby_transport, "require_operator", lambda _: None)
+    message = "Supply the deployment's app" if login == "missing" else "must be separate"
+    with pytest.raises(CommandError, match=message):
+        call_command("standby_drain", "begin", operator=OPERATOR, reason=EXPLANATION)
+    with pytest.raises(ValueError, match=message), standby_drain.window(EXPLANATION):
+        pytest.fail("The guard armed without a separate verified app login.")
+    assert standby_drain.current() is None
+    assert not read_only.reason() and recovery_mode.active() is None
 
 
 def _published_rows() -> dict[str, cutover_data.TableEvidence]:
@@ -309,10 +364,167 @@ def test_runner_renewal_cannot_change_the_cutoff() -> None:
     runner.running[task.pk] = claimed.lease_token
     read_only.set_mode(enabled=True, operator=OPERATOR, explanation=EXPLANATION)
     before = _published_rows()
-    with _application(), pytest.raises(DatabaseError) as raised:
+    with _application():
         runner.renew_leases()
-    assert standby_drain.refusal(raised.value) == standby_drain.Refusal(EXPLANATION)
+        assert runner.recover_expired() == 0
     assert _published_rows() == before
+
+
+@pytest.mark.parametrize("when", ["task write", "recording outcome"])
+def test_a_guarded_job_finishes_once_after_the_drain(
+    when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = Runner(queues=["default"])
+    marker = uuid4()
+    entered, proceed, wrote = Event(), Event(), Event()
+    insert = standby_seed.write_marker
+
+    def write_marker(marker_id: UUID) -> int:
+        if entered.is_set():
+            return insert(marker_id)
+        if when == "recording outcome":
+            xid = insert(marker_id)
+            entered.set()
+            assert proceed.wait(10)
+            wrote.set()
+            return xid
+        entered.set()
+        assert proceed.wait(10)
+        try:
+            return insert(marker_id)
+        except DatabaseError as error:
+            assert standby_drain.refusal(error) == standby_drain.Refusal(EXPLANATION)
+            raise
+        finally:
+            wrote.set()
+
+    def run() -> None:
+        with _application():
+            assert runner.run_ready() == (2 if when == "task write" else 1)
+
+    monkeypatch.setattr(standby_seed, "write_marker", write_marker)
+    result = write_cutoff_row.enqueue(str(marker))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(run)
+        try:
+            assert entered.wait(10)
+            with standby_drain.window(EXPLANATION):
+                proceed.set()
+                assert wrote.wait(10)
+                result.refresh()
+                assert result.status == TaskResultStatus.RUNNING and result.attempts == 1
+        finally:
+            proceed.set()
+        future.result(timeout=15)
+
+    finished = TaskRecord.objects.get(pk=result.id)
+    assert finished.status == TaskResultStatus.SUCCESSFUL and finished.attempts == 1
+    assert not finished.errors
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT count(*) FROM iki_recovery_seed_marker WHERE id = %s", [marker])
+        assert cursor.fetchone() == (1,)
+
+
+@override_settings(IKI_EGRESS_PROXY_URL="http://egress-proxy:3128")
+def test_a_due_schedule_runs_once_after_the_drain() -> None:
+    world = build_world()
+    scheduled_on(world, robot(world))
+    at = scheduled_trigger(world).next_run_at
+    assert at is not None
+    with standby_drain.window(EXPLANATION), _application():
+        assert triggers.tick(at) == 0
+        assert scheduled_trigger(world).next_run_at == at
+        assert not TriggerFiring.objects.exists()
+    with _application():
+        assert triggers.tick(at) == 1
+        assert triggers.tick(at) == 0
+    assert TriggerFiring.objects.get().scheduled_for == at
+
+
+@pytest.mark.parametrize("local", [True, False], ids=["local", "physical-copy"])
+def test_only_a_local_drain_pauses_the_lease_clock(local: bool) -> None:
+    runner = Runner(queues=["default"])
+    result = write_cutoff_row.enqueue(str(uuid4()))
+    assert runner.claim() is not None
+    now = timezone.now()
+    deadline = now - timedelta(seconds=30)
+    TaskRecord.objects.filter(pk=result.id).update(lease_expires_at=deadline)
+    with standby_drain.window(EXPLANATION):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT obj_description(to_regprocedure(%s), 'pg_proc')", [standby_drain.FUNCTION]
+            )
+            state = json.loads(cursor.fetchone()[0])
+            # Move the guard's clock back past the lease deadline without sleeping.
+            state["armed_at"] = (now - timedelta(minutes=1)).isoformat()
+            if not local:
+                state["postmaster_started_at"] = state["armed_at"]
+            cursor.execute(
+                sql.SQL("COMMENT ON FUNCTION public.iki_standby_write_guard() IS {}").format(
+                    sql.Literal(json.dumps(state))
+                )
+            )
+        assert TaskRecord.objects.get(pk=result.id).lease_expires_at == deadline
+    claimed = TaskRecord.objects.get(pk=result.id)
+    assert claimed.status == TaskResultStatus.RUNNING
+    assert claimed.attempts == 1 and not claimed.errors
+    if local:
+        assert claimed.lease_expires_at is not None and claimed.lease_expires_at > now
+        with _application():
+            assert runner.recover_expired() == 0
+    else:
+        assert claimed.lease_expires_at == deadline
+
+
+@pytest.mark.usefixtures("s3")
+def test_a_deferred_bundle_export_resumes_its_existing_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = build_world()
+    record = made(world, {"name": "ABL1", "sequence": "MKT"})
+    request = Api(world.browser("admin")).post(
+        f"/projects/{world.project.pk}/bundles",
+        {"entities": [record.hrid], "reason": "Keep this dataset"},
+    )
+    assert request.status_code == 202, request.content
+    export = BundleExport.objects.get(pk=request.json()["id"])
+    uploaded, proceed, deferred = Event(), Event(), Event()
+    runner = Runner(queues=["default"])
+    upload = storage.upload_file
+    defer = runner._defer
+
+    def upload_file(path: Path, key: str, media_type: str) -> None:
+        upload(path, key, media_type)
+        if not uploaded.is_set():
+            uploaded.set()
+            assert proceed.wait(10)
+
+    def defer_export(task: TaskRecord) -> str:
+        deferred.set()
+        return defer(task)
+
+    def run() -> None:
+        with _application():
+            assert runner.run_ready() == 2
+
+    monkeypatch.setattr(storage, "upload_file", upload_file)
+    monkeypatch.setattr(runner, "_defer", defer_export)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(run)
+        try:
+            assert uploaded.wait(10)
+            with standby_drain.window(EXPLANATION):
+                proceed.set()
+                assert deferred.wait(10)
+                export.refresh_from_db()
+                assert export.state == ExportState.WRITING
+                assert not AuditEvent.objects.filter(action="bundle.exported").exists()
+        finally:
+            proceed.set()
+        future.result(timeout=15)
+    export.refresh_from_db()
+    assert export.state == ExportState.READY
+    assert AuditEvent.objects.filter(action="bundle.exported").count() == 1
 
 
 def test_a_new_publication_member_is_guarded_at_schema_commit() -> None:
@@ -321,6 +533,10 @@ def test_a_new_publication_member_is_guarded_at_schema_commit() -> None:
         with transaction.atomic(), connection.cursor() as cursor:
             standby_drain.lock_control()
             cursor.execute("CREATE TABLE release_records (id integer PRIMARY KEY)")
+            login = conninfo_to_dict(os.environ["IKI_APP_DATABASE_URL"])["user"]
+            cursor.execute(
+                sql.SQL("GRANT INSERT ON release_records TO {}").format(sql.Identifier(str(login)))
+            )
             cursor.execute(
                 sql.SQL("ALTER PUBLICATION {} ADD TABLE release_records").format(
                     sql.Identifier(PUBLICATION)
