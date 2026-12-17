@@ -79,6 +79,7 @@ export IKI_TEST_STANDBY_SOURCE_CONNINFO
 IKI_TEST_STANDBY_SOURCE_CONNINFO="host=source hostaddr=$node_ip port=$(cat "$work/source.port") user=postgres password=$publisher_password sslmode=verify-full sslrootcert=$work/tls.crt channel_binding=require require_auth=scram-sha-256 options=-crow_security=off"
 export IKI_TEST_STANDBY_CONTEXT="$context" IKI_TEST_STANDBY_NAMESPACE="$namespace"
 uv run --locked pytest -q server/tests/test_plugin_migrations.py::test_release_across_recovery_standby \
+  server/tests/test_62ao_drain_audit.py::test_kind_driver_controls_the_owner_guard \
   deploy/live/test_standby_seed.py deploy/live/test_standby_run.py deploy/live/test_rds_audit.py
 if kc logs deployment/recovery | rg -q -F -- "$publisher_password"; then
   echo "The subscriber's DDL log contains the publisher password." >&2

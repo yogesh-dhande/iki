@@ -10,7 +10,7 @@ from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.migration import Migration
 
-from iki_server.core import fence, read_only, recovery_mode, standby_seed, standby_subscription
+from iki_server.core import fence, standby_drain, standby_seed, standby_subscription
 from iki_server.core.standby_verify import wait_for_marker
 from iki_server.plugins import deploy, physical, sync
 from iki_server.plugins.migration_effects import migration_kind
@@ -51,7 +51,9 @@ def apply(
             plan, lambda step: migration_kind(step[0].operations) != "data"
         )
     ]
-    with fence.background(recovery_mode.LOCK, read_only.LOCK, exclusive=True):
+    with fence.background(standby_drain.LOCK, exclusive=True):
+        if standby_drain.current() is None:
+            raise ValueError("The publisher's database write guard must stay armed during release.")
         marker = _barrier(standby, apply_timeout)
         preserve(marker)
         if batches:

@@ -406,6 +406,7 @@ MIDDLEWARE = [
     "iki_server.web.middleware.SecurityHeadersMiddleware",
     "iki_server.web.csp.ContentSecurityPolicyMiddleware",
     "iki_server.api.middleware.ApiResponseMiddleware",
+    "iki_server.web.standby_conflict.middleware",
     # servestatic, also caching the web app's Vite-hashed files for ever.
     "iki_server.web.frontend.ServeStaticMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",

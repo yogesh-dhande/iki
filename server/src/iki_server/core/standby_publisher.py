@@ -7,6 +7,8 @@ from django.apps.registry import Apps
 from django.db import connection, transaction
 from psycopg import sql
 
+from iki_server.core import standby_drain
+
 # These tables are recomputed or carry local operational observations and authority.
 LOCAL_TABLES = frozenset(
     {
@@ -48,6 +50,7 @@ def _inventory(rows: Iterable[tuple[str, str, str, bool]], registry: Apps) -> li
 def configure_publication(publication: str, reader: str, *, registry: Apps = apps) -> list[str]:
     """Grant initial-copy reads and publish the checked durable relations in one transaction."""
     with transaction.atomic(), connection.cursor() as cursor:
+        standby_drain.lock_control()
         cursor.execute("SELECT EXISTS (SELECT FROM pg_largeobject_metadata)")
         if cursor.fetchone()[0]:
             raise ValueError(
@@ -82,4 +85,5 @@ def configure_publication(publication: str, reader: str, *, registry: Apps = app
             )
         )
         cursor.execute(statement.format(identifier, tables))
+        standby_drain.refresh()
     return names

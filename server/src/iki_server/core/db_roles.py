@@ -125,6 +125,11 @@ def problems() -> list[str]:
         if cursor.fetchone()[0]:
             found.append("can create objects in the schema")
         cursor.execute(
+            "SELECT has_parameter_privilege(current_user, 'session_replication_role', 'SET')"
+        )
+        if cursor.fetchone()[0]:
+            found.append("can bypass application triggers")
+        cursor.execute(
             "SELECT count(*) FROM pg_tables WHERE schemaname = current_schema() "
             "AND pg_has_role(current_user, tableowner, 'USAGE')"
         )

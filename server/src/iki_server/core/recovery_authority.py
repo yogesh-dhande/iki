@@ -16,7 +16,7 @@ from django.utils import timezone
 from google.auth.transport.requests import AuthorizedSession
 from pydantic import BaseModel, Field
 
-from iki_server.core import read_only
+from iki_server.core import read_only, standby_drain
 from iki_server.core.models import DeploymentMode
 from iki_server.google_http import credential_request, restrict_google_session
 
@@ -279,10 +279,13 @@ def poll(config: Mapping[str, Any]) -> None:
             # Drain admitted writers before latching the local read-only state.
             with connection.cursor() as cursor:
                 cursor.execute("SELECT pg_advisory_xact_lock(%s)", [read_only.LOCK])
+            standby_drain.lock_control()
         mode, _ = DeploymentMode.objects.select_for_update().get_or_create(pk=1)
         if deposed and mode.deposed_generation != generation:
             mode.deposed_generation = generation
             mode.save(update_fields=["deposed_generation"])
+        if deposed:
+            standby_drain.synchronize(standby_drain.Refusal(read_only.DEPOSED_REASON))
         if mode.authority_checked_at is None or started >= mode.authority_checked_at:
             mode.authority_generation = generation
             mode.authority_checked_at = started

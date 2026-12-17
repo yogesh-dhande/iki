@@ -11,7 +11,7 @@ from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from pydantic import BaseModel
 
-from iki_server.core import read_only, recovery_mode, standby_transport
+from iki_server.core import read_only, recovery_mode, standby_drain, standby_transport
 from iki_server.core import recovery_authority as journal
 from iki_server.core.standby_publisher import configure_publication
 from iki_server.plugins import deploy, standby_release
@@ -58,7 +58,11 @@ class Command(BaseCommand):
         try:
             standby_transport.require_operator(DEFAULT_DB_ALIAS)
             standby_transport.require_operator(standby)
-            if read_only.reason() in ("", read_only.DEPOSED_REASON) or not recovery_mode.reason():
+            if (
+                read_only.reason() in ("", read_only.DEPOSED_REASON)
+                or not recovery_mode.reason()
+                or standby_drain.current() is None
+            ):
                 raise CommandError(
                     "Enable maintenance and pause dispatch before applying the release."
                 )

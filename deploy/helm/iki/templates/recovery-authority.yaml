@@ -35,7 +35,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["poll_recovery_authority"]
           env:
-            {{- include "iki.env" . | nindent 12 }}
+            {{- include "iki.databaseOwner" . | nindent 12 }}
+            {{- include "iki.commonEnv" . | nindent 12 }}
             - name: IKI_DB_POOL
               value: "false"
           resources:

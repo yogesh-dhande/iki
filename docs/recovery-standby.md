@@ -50,8 +50,15 @@ reports a usable recovery window before taking the quiet-window marker.
 1. Run `capture_standby_seed --slot SLOT --publication PUBLICATION
 --clock-error-ms BOUND` on the source. Save the JSON result. It captures
    two adjacent published commits and an exact whole-second restore timestamp
-   between them. Ordinary traffic resumes when the command releases the fence.
+   between them. Use the source database owner's connection. PostgreSQL blocks
+   application writes until the command removes the guard.
    Wait for the provider to archive WAL through that timestamp.
+
+   If the controller stopped while a short guard was armed, inspect the
+   deployment and journal state before resuming. When there is no other
+   active drain, the owner can remove the interrupted guard with
+   `read_only_mode disable --operator OPERATOR --reason REASON`.
+
 2. Restore the source at `restore_at` with native PITR. Put the resulting copy
    in isolated networking and keep it outside Iki service routing. On AWS,
    take a manual snapshot of the restored instance, share that snapshot and
@@ -135,8 +142,10 @@ reports a usable recovery window before taking the quiet-window marker.
 Prepare the verified old recovery cutoff and pinned build before starting.
 Record the recovery-only backup identifier in the authority journal with
 `begin-release`, using the expected journal version and writer generation.
-Stage the pinned candidate build and use the audited maintenance and dispatch
-controls in [ADR 0353](adr/0353-database-cutover-seals-one-source-position.md).
+Stage the pinned candidate build. As the source database owner, run
+`standby_drain begin --operator OPERATOR --reason REASON` to arm the database
+guard and pause dispatch. Keep this owner connection separate from the web
+application's role.
 
 Run `apply_standby_release` under recovery control with the source migrator
 connection, recovery migrator connection, approved forward plan and old
@@ -146,9 +155,11 @@ database. It records standby execution separately from the published Django
 ledger. A schema group refreshes its publication before the following data
 group writes rows. The release waits for the applied marker at each boundary.
 After the final marker, record the candidate with `applied`. Pin matching
-snapshots, bring the release out of maintenance and let checksum comparison
-continue. Treat an apply error or a checksum mismatch as degraded. Once the
-source release is valid and serving, run the quiet-window seed again.
+snapshots. As the source owner, run `read_only_mode disable` and then
+`recovery_mode disable` with the operator and reason to reopen writes and
+dispatch while checksum comparison continues. Treat an apply error or a
+checksum mismatch as degraded. Once the source release is valid and serving,
+run the quiet-window seed again.
 
 If interrupted before the final marker, the previously selected point and
 pinned build remain the recovery target. Inspect both ledgers and the slot
@@ -157,8 +168,11 @@ a concurrent promotion.
 
 ## Promote or recover history
 
-1. Confirm the source is drained or unreachable. For a planned fence,
-   publish the final sequence watermark and wait for the final marker.
+1. Confirm the source is drained or unreachable. For a planned promotion,
+   run `standby_drain begin --operator OPERATOR --reason REASON` as the source
+   database owner, publish the final sequence watermark and wait for the final
+   marker. If aborting before deposing the source, run
+   `standby_drain abort --operator OPERATOR --reason REASON` on the source.
    Read the selected or applied standby cutoff and record who confirmed
    source disposition. Use `recovery_journal … begin-promotion` with the
    writer generation, journal version, incoming generation and confirmation.
@@ -176,11 +190,14 @@ a concurrent promotion.
    If recovering a historical point, allocate the restored endpoint in isolated
    networking and prove the same steps against the saved build and backup.
 3. Restore the pinned build, files and keys and rebuild setup volumes.
-   Run `iki-server check_restore`. Use serving secrets controlled by
+   Run `iki-server check_restore` with the recovery database owner's
+   connection. Use serving secrets controlled by
    recovery, switch DNS, revoke old worker registrations and register the
    workers again against the recovered endpoint. Keep dispatch paused until
    [ADR 0347](adr/0347-recovery-reconciles-outside-effects-before-dispatch.md)
-   reconciliation has cleared it. Finish the recovery journal transition.
+   reconciliation has cleared it. As the recovery database owner, run
+   `standby_drain end --operator OPERATOR --reason REASON` after reconciliation,
+   then finish the recovery journal transition.
 4. Run `report_source_writes` against the old source and the recovered copy,
    or supply external acknowledgement receipts as newline-delimited JSON.
    Start from an earlier verified common cutoff so the report includes

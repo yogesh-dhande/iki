@@ -9,7 +9,7 @@ from django.db import DEFAULT_DB_ALIAS, connections
 from pydantic import BaseModel
 from pydantic.config import ConfigDict
 
-from iki_server.core import cutover_data, fence, read_only, recovery_mode, standby_seed
+from iki_server.core import cutover_data, standby_drain, standby_seed
 from iki_server.core.recovery_authority import StandbyFailure
 
 
@@ -44,7 +44,7 @@ def matching_snapshots(standby: str, *, apply_timeout: float, scan_timeout: int)
         raise ValueError("Verification needs independent transactions on both databases.")
     marker = uuid4()
     with ExitStack() as snapshots:
-        with fence.background(recovery_mode.LOCK, read_only.LOCK, exclusive=True):
+        with standby_drain.window("Selecting a common recovery standby cutoff."):
             standby_seed.write_marker(marker)
             wait_for_marker(marker, using=standby, timeout=apply_timeout)
             snapshots.enter_context(cutover_data.read_snapshot(scan_timeout, using=standby))

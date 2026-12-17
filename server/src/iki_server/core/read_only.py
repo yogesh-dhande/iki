@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import connection, transaction
 
 from iki_server.audit import log as audit
-from iki_server.core import fence
+from iki_server.core import fence, standby_drain
 from iki_server.core.models import DeploymentMode
 
 # Separate from migration, provisioning, quota and storage locks. PostgreSQL queues an
@@ -25,7 +25,8 @@ def authority_generation() -> str:
 
 def reason() -> str:
     row = DeploymentMode.objects.filter(pk=1).values_list("reason", "deposed_generation").first()
-    if row and row[1] and row[1] == authority_generation():
+    generation = authority_generation()
+    if row and row[1] and (not generation or row[1] == generation):
         return DEPOSED_REASON
     return row[0] if row else ""
 
@@ -54,13 +55,16 @@ def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:
         raise ValueError("Supply the operator's name or deployment identity.")
     with audit.cli(), transaction.atomic():
         _exclusive()
+        standby_drain.lock_control()
         previous = (
             DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
         )
         current = explanation if enabled else ""
         if previous == current:
+            standby_drain.synchronize_modes()
             return False
         _switch(current, explanation, previous, data={"operator": operator})
+        standby_drain.synchronize_modes()
     return True
 
 

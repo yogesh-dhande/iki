@@ -7,12 +7,13 @@ import os
 import secrets
 import subprocess
 import sys
+import time
 from datetime import timedelta
 from io import StringIO
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import django
 from psycopg import sql
@@ -74,7 +75,14 @@ def main() -> None:
     from django.db import connection, connections
     from django.utils import timezone
 
-    from iki_server.core import read_only, recovery_mode, standby_subscription
+    from iki_server.core import (
+        read_only,
+        recovery_mode,
+        standby_drain,
+        standby_seed,
+        standby_subscription,
+        standby_verify,
+    )
     from iki_server.core import recovery_authority as journal
     from iki_server.core.standby_publisher import configure_publication
 
@@ -96,15 +104,36 @@ def main() -> None:
         original_sender = row[0]
         source.execute("SELECT pg_terminate_backend(%s)", [original_sender])
         assert source.fetchone() == (True,)
-    # A broken wire must not disable apply or require recreating the slot.
-    assert not _compare("recovery")
+    # The apply worker replaces its connection asynchronously on the same slot.
+    deadline = time.monotonic() + 20
     with connection.cursor() as source:
-        source.execute(
-            "SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s",
-            ["iki_test_initial"],
+        while True:
+            source.execute(
+                "SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s",
+                ["iki_test_initial"],
+            )
+            row = source.fetchone()
+            if row and row[0] is not None and row[0] != original_sender:
+                break
+            assert time.monotonic() < deadline, f"Same-slot reconnect stalled: {row!r}"
+            time.sleep(0.1)
+    differences = _compare("recovery")
+    assert not differences, differences
+
+    # A physical seed carries the guard to the recovery database. Logical
+    # apply must still be able to reach the cutoff before that copy serves.
+    with connections["recovery"].cursor() as target:
+        target.execute(
+            "CREATE PUBLICATION iki_test_restored_guard FOR TABLE iki_recovery_seed_marker"
         )
-        row = source.fetchone()
-        assert row and row[0] is not None and row[0] != original_sender
+    try:
+        with standby_drain.window("Hold restored writes.", using="recovery"):
+            marker = uuid4()
+            standby_seed.write_marker(marker)
+            standby_verify.wait_for_marker(marker, using="recovery", timeout=20)
+    finally:
+        with connections["recovery"].cursor() as target:
+            target.execute("DROP PUBLICATION iki_test_restored_guard")
 
     rotated = secrets.token_urlsafe(32)
     with connection.cursor() as source:

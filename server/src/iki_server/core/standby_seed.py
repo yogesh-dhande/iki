@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from django.db import connection, transaction
 
-from iki_server.core import fence, read_only, recovery_mode
+from iki_server.core import standby_drain
 from iki_server.core.recovery_standby import SeedBoundary, decode_commit, pg_lsn
 
 
@@ -49,7 +49,7 @@ def capture(slot: str, publication: str, *, max_clock_error: timedelta) -> SeedB
         if not cursor.fetchone()[0]:
             raise ValueError("Publish the recovery seed marker table before taking a seed.")
     first, last = uuid4(), uuid4()
-    with fence.background(recovery_mode.LOCK, read_only.LOCK, exclusive=True):
+    with standby_drain.window("Capturing a recovery standby seed."):
         before_xid = write_marker(first)
         time.sleep(2 * max_clock_error.total_seconds() + 4)
         after_xid = write_marker(last)

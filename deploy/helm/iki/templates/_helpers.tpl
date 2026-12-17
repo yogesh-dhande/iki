@@ -87,17 +87,22 @@ name) and "poolMaxSize".
 {{ include "iki.commonEnv" . }}
 {{- end -}}
 
-{{/*
-Environment for the migrate Job: connects as the migrator, which owns the
-schema, and knows the app's role so it can grant it privileges.
-*/}}
-{{- define "iki.migratorEnv" -}}
-{{- $ctx := . -}}
+{{/* Only control commands connect as the database owner. */}}
+{{- define "iki.databaseOwner" -}}
 - name: IKI_DATABASE_URL
   valueFrom:
     secretKeyRef:
-      name: {{ $ctx.Values.database.migrator.existingSecret }}
-      key: {{ $ctx.Values.database.migrator.uriKey }}
+      name: {{ .Values.database.migrator.existingSecret }}
+      key: {{ .Values.database.migrator.uriKey }}
+{{- end -}}
+
+{{/*
+Environment for the migrate Job: connects as the owner and knows the app's
+role so it can grant privileges.
+*/}}
+{{- define "iki.migratorEnv" -}}
+{{- $ctx := . -}}
+{{ include "iki.databaseOwner" $ctx }}
 - name: IKI_APP_DATABASE_URL
   valueFrom:
     secretKeyRef:

@@ -12,7 +12,7 @@ from django.db import DEFAULT_DB_ALIAS, connection, connections
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
-from iki_server.core import cutover_schema, read_only, recovery_mode
+from iki_server.core import cutover_schema, read_only, recovery_mode, standby_drain
 from iki_server.core.models import UsageJournal, UsagePage
 from iki_server.core.snapshots import snapshot
 from iki_server.usage import journal
@@ -183,10 +183,17 @@ def _definition(oid: int, *, binary_text_cast: bool, using: str = DEFAULT_DB_ALI
                     predicate
                 )
             indexes.append((definition, valid))
+        # The standby guard is an operational fence. A snapshot taken while it is
+        # armed must still compare all of the tables' durable application triggers.
         cursor.execute(
-            "SELECT pg_get_triggerdef(oid), tgenabled, tgqual IS NOT NULL FROM pg_trigger "
-            'WHERE tgrelid = %s AND NOT tgisinternal ORDER BY tgname COLLATE "C"',
-            [oid],
+            "SELECT pg_get_triggerdef(t.oid), t.tgenabled, t.tgqual IS NOT NULL "
+            "FROM pg_trigger t JOIN pg_proc f ON f.oid = t.tgfoid "
+            "JOIN pg_namespace n ON n.oid = f.pronamespace "
+            "WHERE t.tgrelid = %s AND NOT t.tgisinternal "
+            "AND NOT (n.nspname = 'public' AND f.proname = %s AND f.pronargs = 0 "
+            "AND t.tgname = ANY(%s)) "
+            'ORDER BY t.tgname COLLATE "C"',
+            [oid, standby_drain.FUNCTION_NAME, list(standby_drain.TRIGGERS)],
         )
         triggers = [
             (

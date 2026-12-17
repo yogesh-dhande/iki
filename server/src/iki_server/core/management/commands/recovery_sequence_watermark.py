@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
-from iki_server.core import fence, read_only, recovery_mode, standby_sequences
+from iki_server.core import fence, standby_drain, standby_sequences
 
 
 class Command(BaseCommand):
@@ -16,7 +16,7 @@ class Command(BaseCommand):
 
     def handle(self, *, action: str, **_: object) -> None:
         try:
-            with fence.background(recovery_mode.LOCK, read_only.LOCK, exclusive=True):
+            with fence.background(standby_drain.LOCK, exclusive=True):
                 if action == "publish":
                     standby_sequences.publish_watermark()
                 else:

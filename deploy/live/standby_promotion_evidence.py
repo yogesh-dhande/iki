@@ -2,13 +2,21 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 from uuid import UUID
 
+from django.core.management import call_command
 from django.db import DEFAULT_DB_ALIAS
 
-from iki_server.core import cutover_data, standby_verify
+from iki_server.core import cutover_data, standby_drain, standby_verify
+
+
+def owner_drain(action: Literal["begin", "abort", "end"], *, operator: str, reason: str) -> None:
+    """Drive and check the same committed owner lifecycle on either provider."""
+    call_command("standby_drain", action, operator=operator, reason=reason)
+    if (standby_drain.current() is not None) != (action == "begin"):
+        raise RuntimeError("The database write guard did not reach the requested state.")
 
 
 def compare_drained(

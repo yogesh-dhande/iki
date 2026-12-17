@@ -7,7 +7,7 @@ from django.db import connection
 from django.utils import timezone
 from psycopg import sql
 
-from iki_server.core import read_only
+from iki_server.core import read_only, standby_drain
 from iki_server.core.models import RecoveryHeartbeat
 from iki_server.core.standby_publisher import LOCAL_TABLES
 from iki_server.entities import hrids, registry
@@ -81,7 +81,8 @@ def inventory() -> list[Sequence]:
 def heartbeat() -> None:
     """Publish source time and the globally allocated sequence cache high-water marks."""
     with read_only.write_window() as reason:
-        if not reason:
+        standby_drain.lock_control(shared=True)
+        if not reason and standby_drain.current() is None:
             publish_watermark()
 
 
