@@ -313,6 +313,8 @@ _STANDBY_STAGE_PATHS = {
     ),
     "B": (
         *_STANDBY_MIGRATIONS,
+        "deploy/live/standby_promotion_evidence.py",
+        "server/src/iki_server/api/worker.py",
         "deploy/helm/",
         ":(exclude,glob)deploy/helm/iki/tests/**",
         "server/Dockerfile",
@@ -329,6 +331,7 @@ _STANDBY_STAGE_PATHS = {
         "server/src/iki_server/web/middleware.py",
         "server/src/iki_server/web/read_only.py",
         "server/src/iki_server/runs/queue.py",
+        "server/src/iki_server/runs/worker_auth.py",
         "server/src/iki_server/tasks/runner.py",
         "server/src/iki_server/core/management/commands/poll_recovery_authority.py",
         "server/src/iki_server/core/management/commands/recovery_journal.py",

@@ -279,6 +279,10 @@ def stage_entries(sha: str) -> list[live_runs.StageEntry]:
     [
         (None, None, []),
         ("deploy/gcp/scripts/prepare-standby-serving.sh", None, ["gcp B"]),
+        ("deploy/live/standby_promotion_evidence.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/api/worker.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/runs/worker_auth.py", None, ["gcp B", "aws B"]),
+        ("server/tests/test_standby_worker_drain.py", None, []),
         ("deploy/helm/iki/tests/test_chart.py", None, []),
         ("deploy/aws/modules/database/tests/database.tftest.hcl", None, []),
         ("deploy/gcp/modules/database/tests/recovery.tftest.hcl", None, []),
