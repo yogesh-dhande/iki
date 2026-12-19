@@ -1949,8 +1949,11 @@ class CreatesOut(TypedDict):
 
 class CurrentCheckOut(TypedDict):
     """Whether current values match the latest revision, independently of signatures."""
+    #: Why the record could not be checked.
+    detail: NotRequired[str | None]
     entry_revision: int | None
-    ok: bool
+    #: True for a match, false for a mismatch, null when the type isn’t installed.
+    ok: bool | None
     revision: int
 
 

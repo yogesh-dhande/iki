@@ -88,7 +88,10 @@ class CurrentCheckOut(Schema):
 
     revision: int
     entry_revision: int | None
-    ok: bool
+    ok: bool | None = Field(
+        description="True for a match, false for a mismatch, null when the type isn’t installed."
+    )
+    detail: str | None = Field(None, description="Why the record could not be checked.")
 
 
 class SignatureVerificationOut(Schema):

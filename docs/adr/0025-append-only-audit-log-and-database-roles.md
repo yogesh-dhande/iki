@@ -74,7 +74,11 @@ Run `iki-server verify_records` as the app role to check every record and
 registry entry with retained values, including archived records. It reads
 bounded batches, logs each failed record and revision without copying
 field values, alerts Auditors with a link to the log and exits nonzero
-if any check fails.
+if any check fails or cannot run. Detached plugins keep their types
+available for verification. For a type that is no longer installed,
+the API returns `ok: null` and names the type. The command counts those
+records separately and sends Auditors a separate alert with a link to
+the affected records in the audit log.
 
 **Two database roles.**
 

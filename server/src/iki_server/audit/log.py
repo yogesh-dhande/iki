@@ -260,6 +260,7 @@ ACTIONS: dict[str, str] = {
     "entity.moved": "Moved a project's record to the entry that superseded its own",
     "entity.assigned": "Assigned a record to someone, or took them off it",
     "entity.verification_failed": "Found a record that needs review against its history",
+    "entity.verification_unavailable": "Couldn’t check a record because its type isn’t installed",
     "entity.migrated": "Migrated a record’s values",
     "entity.state_changed": "Set a record's state",
     "entity.put_on_hold": "Put a record on hold",

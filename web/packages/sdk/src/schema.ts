@@ -12888,10 +12888,18 @@ export interface components {
          * @description Whether current values match the latest revision, independently of signatures.
          */
         CurrentCheckOut: {
+            /**
+             * Detail
+             * @description Why the record could not be checked.
+             */
+            detail?: string | null;
             /** Entry Revision */
             entry_revision: number | null;
-            /** Ok */
-            ok: boolean;
+            /**
+             * Ok
+             * @description True for a match, false for a mismatch, null when the type isn’t installed.
+             */
+            ok: boolean | null;
             /** Revision */
             revision: number;
         };

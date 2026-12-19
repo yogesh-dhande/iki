@@ -138,6 +138,15 @@ RECORD_VERIFICATION_FAILED = register(
         audience=Audience.AUDITORS,
     )
 )
+RECORD_VERIFICATION_UNAVAILABLE = register(
+    Kind(
+        "entity.verification_unavailable",
+        "Record verification couldn’t finish",
+        "A record couldn’t be checked because its type isn’t installed.",
+        group="Security",
+        audience=Audience.AUDITORS,
+    )
+)
 COMMENT_MENTION = register(
     Kind(
         "comment.mentioned",

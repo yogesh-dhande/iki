@@ -40,7 +40,8 @@ from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
 from iki_server.core.ids import uuid7
-from iki_server.entities import requests, states
+from iki_server.entities import registry, requests, states
+from iki_server.entities.consistency import type_not_installed
 from iki_server.entities.history import history_changes as history_changes
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import Invalid, exact_reference_ids, shape
@@ -1585,6 +1586,9 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
     if document.get("evidence"):
         checks.append(_signed_on_check(signature, document["evidence"]))
     if entity is not None:
+        if entity.type not in registry.types():
+            checks.append(proof.Check("record", False, type_not_installed(entity.type)))
+            return checks
         checks.append(_record_check(signature, entity))
         if "reviewed" in document:
             reference = _review_reference(

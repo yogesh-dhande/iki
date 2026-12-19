@@ -19,33 +19,57 @@ class Command(BaseCommand):
     help = "Compare current records with their latest revisions and alert Auditors."
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django
-        checked = failed = 0
+        total = failed = unavailable = 0
+        missing_types: set[str] = set()
         ids = Entity.objects.filter(purged_at=None).order_by("pk").values_list("pk", flat=True)
         with log.cli():
             for batch in batched(ids.iterator(chunk_size=500), 500):
                 results = check_current(batch)
-                checked += len(results)
+                total += len(results)
                 for key, result in results.items():
                     if result.ok:
                         continue
-                    failed += 1
-                    log.record(
-                        "entity.verification_failed",
-                        target=Entity.objects.get(pk=key),
-                        data={"revision": result.revision, "entry_revision": result.entry_revision},
-                    )
+                    record = Entity.objects.get(pk=key)
+                    data: dict[str, object] = {
+                        "revision": result.revision,
+                        "entry_revision": result.entry_revision,
+                    }
+                    if result.ok is None:
+                        unavailable += 1
+                        missing_types.add(record.type)
+                        data["reason"] = result.detail
+                        action = kinds.RECORD_VERIFICATION_UNAVAILABLE.key
+                    else:
+                        failed += 1
+                        action = kinds.RECORD_VERIFICATION_FAILED.key
+                    log.record(action, target=record, data=data)
+
+            alerts = {}
             if failed:
+                alerts[kinds.RECORD_VERIFICATION_FAILED] = (
+                    f"{failed} of {total} records failed verification."
+                )
+            if unavailable:
+                names = ", ".join(sorted(missing_types))
+                reason = (
+                    f"The record type {names} isn’t installed. Install it and run the check again."
+                    if len(missing_types) == 1
+                    else f"The record types {names} aren’t installed. "
+                    "Install them and run the check again."
+                )
+                alerts[kinds.RECORD_VERIFICATION_UNAVAILABLE] = (
+                    f"{unavailable} of {total} records couldn’t be checked. {reason}"
+                )
+            if alerts:
                 auditors = OrgRoleAssignment.objects.filter(role=OrgRole.AUDITOR).values("user")
                 with transaction.atomic():
-                    notify(
-                        User.objects.filter(pk__in=auditors),
-                        kinds.RECORD_VERIFICATION_FAILED,
-                        title="Record verification needs review",
-                        body=(
-                            f"{failed} of {checked} records need review. "
-                            "See the audit log for the records and revisions."
-                        ),
-                        path="/admin/audit/?action=entity.verification_failed",
-                    )
-                raise CommandError(f"{failed} of {checked} records failed verification.")
-        self.stdout.write(f"Verified {checked} records.")
+                    for kind, message in alerts.items():
+                        notify(
+                            User.objects.filter(pk__in=auditors),
+                            kind,
+                            title=kind.label,
+                            body=f"{message} See the audit log for the records and revisions.",
+                            path=f"/admin/audit/?action={kind.key}",
+                        )
+                raise CommandError(" ".join(alerts.values()))
+        self.stdout.write(f"Verified {total} records.")

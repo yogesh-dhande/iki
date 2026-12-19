@@ -17,7 +17,15 @@ from iki_spec.model import stored_in_list_table
 class CurrentCheck:
     revision: int
     entry_revision: int | None
-    ok: bool
+    ok: bool | None
+    detail: str | None = None
+
+
+def type_not_installed(name: str) -> str:
+    return (
+        f"The record type {name} isn’t installed. "
+        "Iki can’t check this record until the type is installed."
+    )
 
 
 def check_current(ids: Sequence[UUID]) -> dict[UUID, CurrentCheck]:
@@ -37,14 +45,21 @@ def check_current(ids: Sequence[UUID]) -> dict[UUID, CurrentCheck]:
             .annotate(last=Subquery(latest.values("number")[:1]))
             .values_list("pk", "revision", "last")
         }
-        readable = [e for e in records if e.type in registry.types()]
+        readable = []
+        results = {}
+        for entity in records:
+            if entity.type in registry.types():
+                readable.append(entity)
+            else:
+                results[entity.pk] = CurrentCheck(
+                    entity.revision, None, None, type_not_installed(entity.type)
+                )
         current = services.current_values_of(readable)
         wanted = [
             (e, e.revision, heads.get(e.entry_id, (0, False))[0] if e.entry_id else None)
             for e in readable
         ]
         kept = services.values_and_entries_at(wanted)
-        results = {e.pk: CurrentCheck(e.revision, None, False) for e in records}
         for (entity, number, entry), (history, _) in zip(wanted, kept, strict=True):
             ok = heads[entity.pk][1]
             if entity.entry_id:

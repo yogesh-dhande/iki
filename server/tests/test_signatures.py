@@ -444,12 +444,45 @@ def test_record_verification_includes_its_current_registry_entry(world: World) -
     made = protein(api, world.project)
     path = f"/entities/{made['id']}/signatures"
     current = api.get(path, verify="true").json()["current"]
-    assert current == {"revision": 1, "entry_revision": 1, "ok": True}
+    assert current == {"revision": 1, "entry_revision": 1, "ok": True, "detail": None}
     record = Entity.objects.get(pk=made["id"])
     entry = registry.entry_model(record.type)
     assert entry is not None
     assert entry._default_manager.filter(pk=record.entry_id).update(sequence="MKVAAA") == 1
     assert api.get(path, verify="true").json()["current"] == {**current, "ok": False}
+
+
+def test_uninstalled_record_type_cannot_be_verified(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = lot(lab)
+    signing = signed(lab, "editor", made["id"], "in_review")
+    api = api_as(lab, "viewer")
+    installed = {name: t for name, t in registry.types().items() if name != LOT}
+    monkeypatch.setattr(registry, "types", lambda: installed)
+    body = api.get(f"/entities/{made['id']}/signatures", verify="true").json()
+    current = body["current"]
+    assert current["ok"] is None
+    assert f"{LOT} isn’t installed" in current["detail"]
+    verification = api.get(f"/signatures/{signing.signature_id}/verification").json()
+    for result in (verification, body["signatures"][0]["verification"]):
+        assert result["current"] == current
+        assert result["valid"] is False
+        [record] = [check for check in result["checks"] if check["name"] == "record"]
+        assert record == {"name": "record", "ok": False, "detail": current["detail"]}
+
+    with pytest.raises(CommandError, match="couldn’t be checked") as error:
+        call_command("verify_records")
+    assert LOT in str(error.value)
+    assert "failed verification" not in str(error.value)
+    event = AuditEvent.objects.get(action="entity.verification_unavailable")
+    assert event.target_id == made["id"]
+    assert event.data["reason"] == current["detail"]
+    alert = Notification.objects.get(kind=event.action)
+    assert alert.recipient == lab.users["auditor"]
+    assert LOT in alert.body and event.action in alert.path
+    assert not AuditEvent.objects.filter(action="entity.verification_failed").exists()
+    assert not Notification.objects.filter(kind="entity.verification_failed").exists()
 
 
 def test_current_values_are_checked_separately_from_what_was_signed(lab: World) -> None:
@@ -463,7 +496,7 @@ def test_current_values_are_checked_separately_from_what_was_signed(lab: World) 
 
     registry.model(LOT)._default_manager.filter(pk=made["id"]).update(label="Owner edit")
     body = api.get(path, verify="true").json()
-    assert body["current"] == {"revision": 2, "entry_revision": None, "ok": False}
+    assert body["current"] == {"revision": 2, "entry_revision": None, "ok": False, "detail": None}
     verification = api.get(f"/signatures/{signing.signature_id}/verification").json()
     for result in (verification, body["signatures"][0]["verification"]):
         assert result["valid"] is True

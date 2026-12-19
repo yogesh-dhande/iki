@@ -9107,6 +9107,18 @@
       "CurrentCheckOut": {
         "description": "Whether current values match the latest revision, independently of signatures.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the record could not be checked.",
+            "title": "Detail"
+          },
           "entry_revision": {
             "anyOf": [
               {
@@ -9119,8 +9131,16 @@
             "title": "Entry Revision"
           },
           "ok": {
-            "title": "Ok",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True for a match, false for a mismatch, null when the type isn’t installed.",
+            "title": "Ok"
           },
           "revision": {
             "title": "Revision",
