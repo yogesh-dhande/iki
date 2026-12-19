@@ -163,7 +163,39 @@ describe("a project's time zone", () => {
       time_zone: "Asia/Kolkata",
     });
   });
+
+  it("is on a new project's form when it's first drawn, with every other field", async () => {
+    signedIn();
+    const team = project().team;
+    answer("GET /api/v1/teams", page([team]));
+    answer(
+      "GET /api/v1/registries",
+      page([registryOf("Main", 1, true), registryOf("Client X", 2, false)]),
+    );
+    await renderApp("/projects/new/");
+    // Not a moment later: a field arriving above Create project would move it as it's
+    // pressed.
+    expect(screen.getByRole("combobox", { name: "Time zone" })).toHaveValue(
+      zoneLabel("America/Los_Angeles"),
+    );
+    expect(screen.getByRole("combobox", { name: "Registry" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create project" })).toBeVisible();
+  });
 });
+
+function registryOf(name: string, n: number, isDefault: boolean): Schemas["RegistryOut"] {
+  return {
+    id: `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    name,
+    slug: name.toLowerCase().replace(/\W+/g, "-"),
+    description: "",
+    default: isDefault,
+    all_teams: true,
+    teams: [],
+    created_at: "2026-01-01T00:00:00Z",
+    can: { manage: false, curate: false, curate_lists: false },
+  };
+}
 
 describe("a project's stock", () => {
   it("says the project date and zone it was checked for", async () => {

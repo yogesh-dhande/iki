@@ -89,6 +89,10 @@ def picker(page: Page, title: str) -> Any:
 
 def choose_folder(dialog: Any, find: str, name: str) -> None:
     dialog.get_by_role("searchbox", name="Find a folder").fill(find)
+    # The folders found for what's typed: until they come, those found before stay, marked
+    # busy, and the list changes (and what's under it moves) when they come.
+    found = dialog.get_by_role("group", name="Folder", exact=True).get_by_role("list")
+    expect(found).not_to_have_attribute("aria-busy", "true")
     dialog.get_by_role("radio", name=name, exact=True).check()
 
 
