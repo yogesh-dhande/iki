@@ -360,7 +360,7 @@ _STANDBY_PROVIDER_STAGE_PATHS = {
 }
 
 
-def standby_paths(cloud: str, stage: str) -> tuple[str, ...]:
+def standby_paths(cloud: str, stage: str, *, major: int = 18) -> tuple[str, ...]:
     """Paths shared by the seed in every stage, plus the paths specific to each proof."""
     root = f"deploy/{cloud}"
     return (
@@ -375,6 +375,7 @@ def standby_paths(cloud: str, stage: str) -> tuple[str, ...]:
         f":(exclude,glob){root}/modules/network/tests/**",
         f":(exclude,glob){root}/recovery-standby/tests/**",
         *_STANDBY_STAGE_PATHS[stage],
+        *(("deploy/live/standby_apply_lag.py",) if (stage, major) == ("A", 18) else ()),
         *_STANDBY_PROVIDER_STAGE_PATHS.get((cloud, stage), ()),
     )
 
@@ -581,7 +582,13 @@ def clean_head(repo: Path = REPO) -> str | None:
 
 
 def changed(
-    tested: str, ref: str, cloud: str, repo: Path = REPO, *, stage: str | None = None
+    tested: str,
+    ref: str,
+    cloud: str,
+    repo: Path = REPO,
+    *,
+    stage: str | None = None,
+    major: int = 18,
 ) -> list[str] | None:
     """The relevant paths that differ between tested and ref, excluding documentation.
     Return None if tested isn't a commit this repository has."""
@@ -595,7 +602,7 @@ def changed(
         tested,
         ref,
         "--",
-        *(standby_paths(cloud, stage) if stage else RELEVANT[cloud]),
+        *(standby_paths(cloud, stage, major=major) if stage else RELEVANT[cloud]),
         ":(exclude,glob)**/*.md",
         ":(exclude,glob)**/docs/**",
         repo=repo,
@@ -708,7 +715,7 @@ def stage_verdict(
             continue
         if not is_ancestor(entry.commit, ref, repo):
             continue
-        paths = changed(entry.commit, ref, cloud, repo, stage=stage)
+        paths = changed(entry.commit, ref, cloud, repo, stage=stage, major=major)
         if paths is not None and (best.paths is None or len(paths) < len(best.paths)):
             best = StageVerdict(cloud, stage, major, entry, paths)
             if not paths:

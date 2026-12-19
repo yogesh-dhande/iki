@@ -300,6 +300,7 @@ def stage_entries(sha: str) -> list[live_runs.StageEntry]:
             ],
         ),
         ("server/src/iki_server/web/standby_conflict.py", None, ["gcp B", "aws B"]),
+        ("deploy/live/standby_apply_lag.py", None, ["gcp A PG18", "aws A PG18"]),
         ("deploy/helm/iki/tests/test_chart.py", None, []),
         ("deploy/aws/modules/database/tests/database.tftest.hcl", None, []),
         ("deploy/gcp/modules/database/tests/recovery.tftest.hcl", None, []),

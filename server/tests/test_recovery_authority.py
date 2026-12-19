@@ -2,13 +2,15 @@
 
 from datetime import timedelta
 from typing import Any, Literal, NoReturn
+from unittest.mock import MagicMock
 
 import pytest
 from django.utils import timezone
 
-from iki_server.core import read_only, recovery_authority, recovery_mode
-from iki_server.core.backup_health import status
+from iki_server.core import read_only, recovery_authority, recovery_mode, standby_metrics
+from iki_server.core.backup_health import Check, status
 from iki_server.core.management.commands.observe_recovery_standby import _failure
+from iki_server.core.recovery_standby import MIB, WalReserve
 
 pytestmark = pytest.mark.django_db
 
@@ -47,6 +49,76 @@ def test_apply_error_allows_reconnect_but_a_repeated_error_without_progress_rese
         update={"observed_at": now + timedelta(seconds=60), "apply_errors": 2}
     )
     assert _failure(authority, repeat) == "standby_apply_stalled"
+
+
+def test_sender_timeout_preserves_wal_reserve_and_reports_same_slot_recovery(
+    settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.IKI_BACKUP_HEALTH = {**CONFIG, "provider": "gcp"}
+    plan = WalReserve.plan(
+        busiest_72h_bytes=0,
+        planned_bytes_per_second=9395,
+        forecast_seed_and_retry=timedelta(hours=3),
+        burst_bytes=16 * MIB,
+        checkpoint_bytes=16 * MIB,
+        provider_min_mib=102_400,
+        provider_max_mib=10_485_760,
+    )
+    assert (plan.horizon, plan.slot_keep_mib, plan.source_headroom_bytes) == (
+        timedelta(hours=72),
+        102_400,
+        (102_400 + 16) * MIB,
+    )
+    reserve = plan.slot_keep_mib * MIB
+    publisher, subscriber = MagicMock(), MagicMock()
+    monkeypatch.setattr(
+        standby_metrics, "connections", {"publisher": publisher, "recovery": subscriber}
+    )
+    primary = publisher.cursor.return_value.__enter__.return_value
+    secondary = subscriber.cursor.return_value.__enter__.return_value
+    primary.fetchall.return_value = [("public", "receipt")]
+    secondary.fetchall.return_value = primary.fetchall.return_value
+    authority = recovery_authority.Authority(generation="source", deposed=set())
+    monkeypatch.setattr(recovery_authority, "_read", lambda _: authority)
+    start = timezone.now()
+
+    def observe(
+        second: int, applied_second: int, *, active: bool, retained: int, errors: int
+    ) -> tuple[recovery_authority.StandbyReading, dict[str, Check]]:
+        at = start + timedelta(seconds=second)
+        applied = start + timedelta(seconds=applied_second)
+        monkeypatch.setattr(timezone, "now", lambda: at)
+        monkeypatch.setattr(
+            standby_metrics, "_marker", lambda alias: at if alias == "publisher" else applied
+        )
+        primary.fetchone.return_value = (reserve, active, "reserved", retained, None)
+        secondary.fetchone.return_value = (7, True, ["receipt_publication"], errors)
+        reading = standby_metrics.sample("publisher", "recovery", "receipt_slot")
+        assert _failure(authority, reading) is None
+        assert reading.reserve_bytes == reserve
+        assert reading.retained_bytes == retained
+        authority.reading = reading
+        recovery_authority.poll(AUTHORITY)
+        return reading, {check.key: check for check in status().checks}
+
+    observe(0, 0, active=True, retained=reserve * 49 // 100, errors=0)
+    timed_out, checks = observe(90, 0, active=False, retained=reserve * 51 // 100, errors=1)
+    assert timed_out.slot == "disconnected"
+    assert timed_out.apply_retry_pending
+    assert checks["recovery_standby"].measured == 90
+    assert checks["recovery_standby"].alert == "standby_disconnected"
+    assert checks["standby_wal"].measured == 51
+    assert checks["standby_wal"].alert == "standby_wal_warning"
+
+    resumed, checks = observe(102, 101, active=True, retained=16 * MIB, errors=1)
+    assert resumed.slot == "streaming"
+    assert not resumed.apply_retry_pending
+    assert checks["recovery_standby"].measured == 1
+    assert checks["recovery_standby"].state == "good"
+    assert checks["standby_wal"].alert is None
+    for call in primary.execute.call_args_list[::2]:
+        assert "pg_replication_slots" in call.args[0]
+        assert call.args[1] == ["receipt_slot"]
 
 
 def _offline(_config: object) -> NoReturn:
