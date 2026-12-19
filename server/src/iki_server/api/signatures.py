@@ -28,6 +28,7 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import DateRuleOut, PersonRef
 from iki_server.entities import access, resolve
+from iki_server.entities.consistency import CurrentCheck, check_current
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
@@ -82,8 +83,17 @@ class SignatureCheckOut(Schema):
     detail: str
 
 
+class CurrentCheckOut(Schema):
+    """Whether current values match the latest revision, independently of signatures."""
+
+    revision: int
+    entry_revision: int | None
+    ok: bool
+
+
 class SignatureVerificationOut(Schema):
-    valid: bool = Field(description="Every check passed.")
+    current: CurrentCheckOut | None = None
+    valid: bool = Field(description="Every check of the historical signature passed.")
     checks: list[SignatureCheckOut]
     verified_at: datetime
 
@@ -166,6 +176,9 @@ class SignatureOut(Schema):
 
 
 class SignaturesOut(Schema):
+    current: CurrentCheckOut | None = Field(
+        None, description="With `verify=true`, checks current values even for an unsigned record."
+    )
     signatures: list[SignatureOut]
     missing: list[str] = Field(
         description="Signatures the record's states were set with that are gone from "
@@ -333,9 +346,11 @@ def certify(request: HttpRequest, payload: CertificationIn) -> dict[str, Any]:
 # --- Reading ------------------------------------------------------------------------------------
 
 
-def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> list[dict[str, Any]]:
+def _out(
+    user: User, signatures: list[Signature], *, current: CurrentCheck | None = None
+) -> list[dict[str, Any]]:
     standing = services.standing(signatures)
-    trusted = signing_keys.trusted() if verify else None
+    trusted = signing_keys.trusted() if current is not None else None
     documents = {s.pk: services.parsed(s) for s in signatures}
     entries: dict[UUID, UUID] = {}
     unavailable: set[UUID] = set()
@@ -419,7 +434,7 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
             "signature": proof.b64(bytes(s.signature)),
             "evidence": evidence,
             "date_rules": document.get("date_rules", []),
-            "verification": _verification(s, trusted) if trusted is not None else None,
+            "verification": _verification(s, current, trusted) if current is not None else None,
         }
         out.append(item)
     return out
@@ -445,11 +460,21 @@ def _signed_on(document: dict[str, Any], readable: set[UUID]) -> list[dict[str, 
     return out
 
 
-def _verification(signature: Signature, trusted: dict[str, str] | None = None) -> dict[str, Any]:
+def _current(key: UUID) -> CurrentCheck:
+    result = check_current([key]).get(key)
+    if result is None:  # Purged since resolving the record.
+        raise Problem(404)
+    return result
+
+
+def _verification(
+    signature: Signature, current: CurrentCheck, trusted: dict[str, str] | None = None
+) -> dict[str, Any]:
     from django.utils import timezone
 
     checks = services.verify(signature, trusted)
     return {
+        "current": current,
         "valid": all(c.ok for c in checks),
         "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in checks],
         "verified_at": timezone.now(),
@@ -482,8 +507,10 @@ def record_signatures(me: User, entity: Entity, *, verify: bool = False) -> dict
         .select_related("signer", "entity")
         .order_by("-signed_at")
     )
+    current = _current(entity.pk) if verify else None
     return {
-        "signatures": _out(me, found, verify=verify),
+        "current": current,
+        "signatures": _out(me, found, current=current),
         "missing": services.missing(entity),
     }
 
@@ -519,7 +546,8 @@ def verify_signature(request: HttpRequest, signature_id: UUID) -> dict[str, Any]
     the document, the signature's record, revision, signer and time are the document's,
     the content kept with it is what was signed, and the record's history still holds
     that content. Anything changed outside Iki, even in SQL, fails a check."""
-    return _verification(_signature(caller(request), signature_id))
+    signature = _signature(caller(request), signature_id)
+    return _verification(signature, _current(signature.entity_id))
 
 
 @router.post(

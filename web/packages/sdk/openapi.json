@@ -9104,6 +9104,37 @@
         "title": "CreatesOut",
         "type": "object"
       },
+      "CurrentCheckOut": {
+        "description": "Whether current values match the latest revision, independently of signatures.",
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Revision"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "entry_revision",
+          "ok"
+        ],
+        "title": "CurrentCheckOut",
+        "type": "object"
+      },
       "CustodyOut": {
         "properties": {
           "operation": {
@@ -52256,8 +52287,18 @@
             "title": "Checks",
             "type": "array"
           },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "valid": {
-            "description": "Every check passed.",
+            "description": "Every check of the historical signature passed.",
             "title": "Valid",
             "type": "boolean"
           },
@@ -52277,6 +52318,17 @@
       },
       "SignaturesOut": {
         "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `verify=true`, checks current values even for an unsigned record."
+          },
           "missing": {
             "description": "Signatures the record's states were set with that are gone from the database. Empty, unless something outside Iki deleted them.",
             "items": {

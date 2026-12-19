@@ -21,6 +21,9 @@ from django.db import connection
 from django.db.backends.utils import CursorWrapper
 from psycopg import sql
 
+LOCK_COLUMNS = ("locked_by", "has_been_locked")
+LOCK_TRANSITION = "public.iki_transition_record_lock(uuid, varchar[], varchar[], boolean)"
+
 #: Tables the app may only read, whatever is installed. The graph's edges are written only
 #: by their triggers, which are the migrator's (ADR 0123); what migrations did to kept
 #: history, only by migrations (ADR 0148).
@@ -64,7 +67,14 @@ def grant(app_role: str) -> list[str]:
     Runs as the migrator (the owner of every table). Returns the statements
     it ran, for the command's output.
     """
+    from iki_server.entities.models import Entity
+
     role = sql.Identifier(app_role)
+    writable = sql.SQL(", ").join(
+        sql.Identifier(field.column)
+        for field in Entity._meta.local_concrete_fields
+        if field.column is not None and field.column not in LOCK_COLUMNS
+    )
     statements: list[sql.Composable] = [
         sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
             sql.Identifier(connection.settings_dict["NAME"]), role
@@ -78,6 +88,12 @@ def grant(app_role: str) -> list[str]:
             "REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM {}"
         ).format(role),
         sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role),
+        sql.SQL("REVOKE UPDATE ON public.iki_entity FROM {}").format(role),
+        sql.SQL("REVOKE UPDATE (locked_by, has_been_locked) ON public.iki_entity FROM {}").format(
+            role
+        ),
+        sql.SQL("GRANT UPDATE ({}) ON public.iki_entity TO {}").format(writable, role),
+        sql.SQL("GRANT EXECUTE ON FUNCTION {} TO {}").format(sql.SQL(LOCK_TRANSITION), role),
         # Moves an HRID sequence forward past one an import kept, and nothing else.
         sql.SQL("GRANT EXECUTE ON FUNCTION iki_hrid_advance(text, bigint) TO {}").format(role),
         # Fills in a movement's link to a record an import found here later (ADR 0378), and
@@ -130,6 +146,19 @@ def problems() -> list[str]:
         )
         if cursor.fetchone()[0]:
             found.append("owns tables (or is a member of their owner)")
+        for column in LOCK_COLUMNS:
+            cursor.execute(
+                "SELECT has_column_privilege(current_user, 'public.iki_entity', %s, 'UPDATE')",
+                [column],
+            )
+            if cursor.fetchone()[0]:
+                found.append(f"can UPDATE iki_entity.{column}")
+        cursor.execute(
+            "SELECT has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE')",
+            [LOCK_TRANSITION],
+        )
+        if not cursor.fetchone()[0]:
+            found.append("cannot execute the record lock transition")
         for table in _existing(cursor, append_only_tables()):
             for privilege in ("UPDATE", "DELETE", "TRUNCATE"):
                 cursor.execute(

@@ -311,6 +311,20 @@ result = None
         "read through what was done to it since: `name` renamed `title`, `mass` converted "
         "from g to mg (× 1000), `temperature` converted from Cel to K (× 1 + 273.15)."
     )
+    current = django(
+        out,
+        database,
+        "-c",
+        """
+import django
+django.setup()
+from iki_server.entities.consistency import check_current
+from iki_server.entities.models import Entity
+key = Entity.objects.get(hrid="SMP-000001").pk
+assert check_current([key])[key].ok
+""",
+    )
+    assert current.returncode == 0, current.stdout + current.stderr
     after = verified(out, database)
     assert after["SMP-000001"] == (
         True,

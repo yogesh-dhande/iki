@@ -23,6 +23,7 @@ class Audience(StrEnum):
     EVERYONE = "everyone"
     #: Only Org Admins receive it, so only they see it in their preferences.
     ORG_ADMINS = "org_admins"
+    AUDITORS = "auditors"
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,15 @@ def declared() -> dict[str, Kind]:
     return out
 
 
+RECORD_VERIFICATION_FAILED = register(
+    Kind(
+        "entity.verification_failed",
+        "Record verification needs review",
+        "The record check found current values that need review against their history.",
+        group="Security",
+        audience=Audience.AUDITORS,
+    )
+)
 COMMENT_MENTION = register(
     Kind(
         "comment.mentioned",
