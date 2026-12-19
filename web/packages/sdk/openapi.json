@@ -122083,7 +122083,7 @@
         ]
       },
       "post": {
-        "description": "Records that the organization certified to the FDA that its electronic signatures\nare the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins\nonly; each is kept, and the latest is in force.",
+        "description": "Records that the organization certified to the FDA that its electronic signatures\nare the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins\nonly, signed in to Iki's web app. Each is kept, and the latest is in force.",
         "operationId": "iki_server_api_signatures_certify",
         "parameters": [],
         "requestBody": {

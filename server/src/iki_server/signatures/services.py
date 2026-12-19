@@ -1833,7 +1833,12 @@ def missing(entity: Entity) -> list[str]:
 def _by_a_person(by: User, what: str) -> None:
     """Refuses a token, an app or an AI agent: as only a person signs, only a person, in
     Iki's web app, does ``what``."""
-    if permissions.token_limits(by) is not None or log.current_agent_info() is not None:
+    if (
+        by.is_service_account
+        or not by.is_active
+        or permissions.token_limits(by) is not None
+        or log.current_agent_info() is not None
+    ):
         raise PermissionDenied(
             f"{what} is done by a person in Iki’s web app: no token, app or AI agent can."
         )
@@ -1841,6 +1846,7 @@ def _by_a_person(by: User, what: str) -> None:
 
 def certify(by: User, submitted_on: dt.date, reference: str) -> Certification:
     """An Org Admin records the organization's certification to the FDA (21 CFR 11.100(c))."""
+    _by_a_person(by, "Recording the organization’s certification")
     if not permissions.can(by, Action.ORG_MANAGE):
         raise PermissionDenied("Recording the organization’s certification needs an Org Admin.")
     reference = reference.strip()

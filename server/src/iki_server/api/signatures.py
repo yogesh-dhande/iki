@@ -320,11 +320,13 @@ def get_certification(request: HttpRequest) -> dict[str, Any]:
 def certify(request: HttpRequest, payload: CertificationIn) -> dict[str, Any]:
     """Records that the organization certified to the FDA that its electronic signatures
     are the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins
-    only; each is kept, and the latest is in force."""
+    only, signed in to Iki's web app. Each is kept, and the latest is in force."""
     me = caller(request)
     require(me, Action.ORG_MANAGE)
     try:
         services.certify(me, payload.submitted_on, payload.reference)
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _certification()

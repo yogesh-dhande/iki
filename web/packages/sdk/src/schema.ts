@@ -7446,7 +7446,7 @@ export interface paths {
          * Record the organization's certification
          * @description Records that the organization certified to the FDA that its electronic signatures
          *     are the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins
-         *     only; each is kept, and the latest is in force.
+         *     only, signed in to Iki's web app. Each is kept, and the latest is in force.
          */
         post: operations["iki_server_api_signatures_certify"];
         delete?: never;
