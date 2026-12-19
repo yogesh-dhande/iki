@@ -121,7 +121,7 @@ def grant(app_role: str) -> list[str]:
 
 
 def problems() -> list[str]:
-    """Why the current database role has more power than the app should. Empty if none."""
+    """Why the current role fails readiness. Empty if its privileges are appropriate."""
     found = []
     with connection.cursor() as cursor:
         cursor.execute(
@@ -153,11 +153,16 @@ def problems() -> list[str]:
             )
             if cursor.fetchone()[0]:
                 found.append(f"can UPDATE iki_entity.{column}")
+        # The cutover preview uses a SELECT-only role. Record writers can have
+        # column-level grants, so a table-level UPDATE check alone would miss them.
         cursor.execute(
-            "SELECT has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE')",
+            "SELECT has_any_column_privilege(current_user, 'public.iki_entity', 'INSERT, UPDATE') "
+            "OR has_table_privilege(current_user, 'public.iki_entity', 'DELETE'), "
+            "has_function_privilege(current_user, to_regprocedure(%s), 'EXECUTE')",
             [LOCK_TRANSITION],
         )
-        if not cursor.fetchone()[0]:
+        writes_records, can_transition = cursor.fetchone()
+        if writes_records and not can_transition:
             found.append("cannot execute the record lock transition")
         for table in _existing(cursor, append_only_tables()):
             for privilege in ("UPDATE", "DELETE", "TRUNCATE"):

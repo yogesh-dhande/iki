@@ -92,7 +92,9 @@ if any check fails.
     migrator-owned `iki_transition_record_lock` function. It checks the
     expected lock fields and remembers every lock. Opening a lock requires
     a revision by commit, and releasing it requires the corresponding state
-    transition. Readiness checks the column grants and function access.
+    transition. Readiness checks the column grants for every role and
+    requires function access for roles that write records. The database
+    cutover preview uses a read-only role without function access.
   - can draw from sequences but not set them. One function the migrator
     owns, `iki_hrid_advance`, moves an HRID sequence forward for it, past
     the HRIDs an import may keep (ADR 0096). It refuses any other sequence and

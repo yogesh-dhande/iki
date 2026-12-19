@@ -224,6 +224,15 @@ def test_readiness_checks_individual_record_lock_grants(as_app_role: Callable[[s
         assert db_roles.problems() == ["can UPDATE iki_entity.locked_by"]
 
 
+def test_readiness_requires_the_record_lock_transition_for_writers(
+    as_app_role: Callable[[str], None],
+) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"REVOKE EXECUTE ON FUNCTION {db_roles.LOCK_TRANSITION} FROM {APP_ROLE}")
+        cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        assert db_roles.problems() == ["cannot execute the record lock transition"]
+
+
 def test_a_powerful_role_is_named_and_never_ready(settings: object) -> None:
     found = db_roles.problems()  # the test suite connects as a superuser
     assert "is a superuser" in found
