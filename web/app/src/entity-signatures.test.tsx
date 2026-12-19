@@ -250,6 +250,11 @@ function checking(
   });
 }
 
+/** What Iki says of a record whose type isn't installed. */
+const UNCHECKED =
+  "The record type acme/lims.Lot isn’t installed. " +
+  "Iki can’t check this record until the type is installed.";
+
 /** How many times the page checked them again. */
 function checks(): number {
   return calls("GET", "/api/v1/entities/LOT-000001/signatures").filter(
@@ -669,6 +674,18 @@ describe("checking a record's current values", () => {
     expect(within(given).queryByRole("alert")).toBeNull();
   });
 
+  it("says when a record can't be checked, as neither a match nor a mismatch", async () => {
+    unsignedLot();
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    checking({ revision: 2, entry_revision: null, ok: null, detail: UNCHECKED });
+    await user.click(within(section).getByRole("button", { name: "Check record" }));
+    expect((await within(section).findByRole("status")).textContent).toBe(UNCHECKED);
+    expect(within(section).queryByRole("alert")).toBeNull();
+    expect(section).not.toHaveTextContent("Verified");
+    expect(section).not.toHaveTextContent("current values");
+  });
+
   it("says when the check fails, and shows no earlier result", async () => {
     unsignedLot();
     const { user } = await renderApp("/entities/LOT-000001/");
@@ -769,6 +786,31 @@ describe("how each signature was authenticated", () => {
         "Verified This record’s current values match revision 2.",
       ]);
     });
+  });
+
+  it("says on a signature's page when the record can't be checked", async () => {
+    onLot([ACR]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, ACR);
+    const { user } = await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    const check = await screen.findByRole("region", { name: "Check it" });
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      current: { revision: 3, entry_revision: null, ok: null, detail: UNCHECKED },
+      valid: true,
+      verified_at: "2026-11-18T15:00:00Z",
+      checks: [],
+    });
+    await user.click(within(check).getByRole("button", { name: "Check this signature" }));
+    await waitFor(() => {
+      expect(
+        within(check)
+          .getAllByRole("status")
+          .map((s) => s.textContent),
+      ).toEqual([
+        "Verified Its key, what it signed and the record’s history all check out.",
+        UNCHECKED,
+      ]);
+    });
+    expect(within(check).queryByRole("alert")).toBeNull();
   });
 
   it("checks a signature apart from the record's current values on its own page", async () => {

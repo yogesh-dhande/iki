@@ -242,9 +242,18 @@ function checkedRevisions(current: CurrentCheckOut): string {
 
 /**
  * Whether the record's current values match its latest revision (ADR 0025): a result of its
- * own, said once, apart from whether each signature still holds the revision it signed.
+ * own, said once, apart from whether each signature still holds the revision it signed. A
+ * record whose type isn't installed can't be checked: that's said as it is, neither a match
+ * nor a mismatch.
  */
 export function CurrentCheck({ current }: { current: CurrentCheckOut }) {
+  if (current.ok === null) {
+    return (
+      <div className="alert alert-warning" role="status">
+        <p>{current.detail ?? "Iki can’t check this record’s current values."}</p>
+      </div>
+    );
+  }
   const revisions = checkedRevisions(current);
   return current.ok ? (
     <p role="status">
