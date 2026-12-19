@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from org_world import World
+from playwright.sync_api import expect
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
     assert_clean,
@@ -85,6 +86,10 @@ def test_qa_reads_how_a_signature_was_authenticated_on_its_own_page(
     check = page.get_by_role("region", name="Check it")
     check.get_by_role("button", name="Check this signature").click()
     check.get_by_text("Its key, what it signed and the record’s history all check out.").wait_for()
+    # The record as it is now, checked apart from the revision the signature is on.
+    expect(check.get_by_role("status").filter(has_text="current values")).to_contain_text(
+        "This record’s current values match revision "
+    )
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)

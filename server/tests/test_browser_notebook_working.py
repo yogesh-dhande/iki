@@ -491,6 +491,8 @@ def test_a_result_table_asks_which_decimal_mark_its_numbers_have(
     open_as: Any, world: World
 ) -> None:
     """QC3-010: 0.811 reads one way; 1.214 reads two until the table says, in place."""
+    from test_browser_comments import dismiss_notices
+
     notebook(world)
     table = {
         "kind": "table",
@@ -535,4 +537,7 @@ def test_a_result_table_asks_which_decimal_mark_its_numbers_have(
     assert values["purity"] == pytest.approx(0.811)
     assert values["concentration"] == pytest.approx(0.001214)
     assert notebooks.draft(written)[1][0]["table"]["decimal"] == "point"
+    # The confirmations at the window's foot stay over the entry's toolbar beneath them:
+    # dismissed, so axe measures the toolbar's own targets.
+    dismiss_notices(page)
     assert_clean(page)
