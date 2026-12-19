@@ -19,6 +19,10 @@ Ship two Apache-2.0 npm packages with each Iki release. Scientific components an
 computations belong in `@ikisci/science`. Design tokens, Inter and shared interface
 components belong in `@ikisci/ui`. Inter retains its upstream font licence.
 
+All npm packages, including [`@ikisci/component`](0286-the-component-package-is-the-frame-protocols-one-source.md),
+use the same dist-tag for the dry run and publication. Prereleases use `next` so
+that an install without a version continues to get the stable release on `latest`.
+
 Each component registers a custom element from its own ES module, accepts ordinary
 data and reports user interaction with DOM events. An application owns its reads,
 writes and navigation. Calculations and file readers have separate function entries.

@@ -62,6 +62,55 @@ def workflow(name: str) -> dict[str, Any]:
     return definition(WORKFLOWS / name)
 
 
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ("0.0.0-dryrun.42", "next"),
+        ("1.2.3-rc.1", "next"),
+        ("1.2.3", "latest"),
+        ("1.2.3+build-7", "latest"),
+    ],
+)
+def test_release_npm_dist_tag(tmp_path: Path, version: str, expected: str) -> None:
+    steps = workflow("release.yml")["jobs"]["npm"]["steps"]
+    (select,) = [step for step in steps if step.get("name") == "Select the npm dist-tag"]
+    assert "if" not in select
+    assert select["env"]["VERSION"] == "${{ needs.version.outputs.version }}"
+    env_file = tmp_path / "env"
+    subprocess.run(  # noqa: S603 - run only the workflow's tag selection
+        ["/bin/bash", "-eu", "-c", select["run"]],
+        env={"VERSION": version, "GITHUB_ENV": str(env_file)},
+        check=True,
+    )
+    assert env_file.read_text().strip() == f"NPM_TAG={expected}"
+    dry_run, publish = [
+        step for step in steps[steps.index(select) + 1 :] if "npm publish" in step.get("run", "")
+    ]
+    assert "--dry-run" in dry_run["run"]
+    assert publish["if"] == "github.event_name == 'push' && needs.version.outputs.publish == 'true'"
+    for step in (dry_run, publish):
+        assert '--tag "$NPM_TAG"' in step["run"]
+
+
+def test_release_sets_up_uv_before_building_the_runtime() -> None:
+    # The science package's pnpm build runs build-wasm.sh, which also builds the wheel.
+    release = workflow("release.yml")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", release["env"]["UV_VERSION"])
+    jobs = release["jobs"]
+    assert "science" in jobs["npm"]["strategy"]["matrix"]["package"]
+    for job, command in (
+        ("npm", "pnpm build"),
+        ("plugin-runtime", "scripts/build-plugin-runtime.sh"),
+    ):
+        steps = jobs[job]["steps"]
+        build = next(i for i, step in enumerate(steps) if command in step.get("run", ""))
+        (setup,) = [s for s in steps[:build] if s.get("uses", "").startswith("astral-sh/setup-uv@")]
+        assert re.fullmatch(r"astral-sh/setup-uv@[a-f0-9]{40}", setup["uses"])
+        assert setup["with"]["version"] == "${{ env.UV_VERSION }}"
+        if "if" in setup:
+            assert job == "npm" and setup["if"] == "matrix.package == 'science'"
+
+
 def test_image_publish_wraps_cosign_and_attestation_verification() -> None:
     commands = [
         line.strip()
