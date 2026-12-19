@@ -248,7 +248,7 @@ def _consent(
         if action is not None
         for statement in sends.statements(action)
     ]
-    if not given or audit.current_via() in approvals.UNATTENDED:
+    if not given or not approvals.in_person(user):
         return None
     return sends.consent(user, project, of.qualified_name, given, agreed)
 
@@ -872,7 +872,7 @@ def why_not_decide(
     approval = (spec or spec_of(run)).steps[step.step].approval
     if approval is None or step.state != StepState.AWAITING_APPROVAL:
         return "It isn't waiting for approval."
-    if permissions.token_limits(user) is not None:
+    if not approvals.in_person(user):
         return "Steps are approved in the web app, not with a token."
     if user.pk == run.requested_by_id:
         return "Someone else approves it: whoever started a workflow can't approve its steps."

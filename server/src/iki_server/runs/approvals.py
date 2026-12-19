@@ -1,6 +1,6 @@
 """Runs agents ask for that wait for a person's approval (ADR 0013).
 
-An agent acting for someone through MCP may start runs on the self-hosted and
+An agent acting for someone may start runs on the self-hosted and
 backend tiers itself. On the container and VM tiers, which cost real money, its runs wait,
 with their jobs held where no worker leases them, until that person approves them in
 the web app. So do a trigger's runs on those tiers, for the Admin who turned it on
@@ -52,8 +52,6 @@ from iki_spec.model import Action, action_from_dict
 APPROVAL_TIERS = frozenset({"container", "vm"})
 #: How long a request waits for a decision.
 EXPIRES_AFTER = timedelta(days=7)
-#: Who asks for a run without a person deciding to start it there and then.
-UNATTENDED = frozenset({Via.MCP, Via.TRIGGER, Via.CALCULATION})
 
 #: The project's trigger launching runs, while it is.
 _trigger: ContextVar[ProjectTrigger | None] = ContextVar("iki_approval_trigger", default=None)
@@ -69,9 +67,24 @@ def for_trigger(trigger: ProjectTrigger) -> Iterator[None]:
         _trigger.reset(token)
 
 
-def needed(action: Action) -> bool:
+def in_person(user: User) -> bool:
+    """Only a signed-in person deciding in the web app can authorize a launch.
+
+    Later workflow steps restore the original launch context. An OAuth grant,
+    including the SDK's, authorizes requests, not an individual spend or transfer.
+    """
+    return (
+        audit.current_via() == Via.WEB
+        and audit.current_agent_info() is None
+        and permissions.token_limits(user) is None
+        and user.is_active
+        and not user.is_service_account
+    )
+
+
+def needed(user: User, action: Action) -> bool:
     """Whether a run of `action`, launched now, waits for approval."""
-    return audit.current_via() in UNATTENDED and (
+    return not in_person(user) and (
         action.tier in APPROVAL_TIERS or bool(action.apis) or outside.priced(action)
     )
 
@@ -79,7 +92,7 @@ def needed(action: Action) -> bool:
 def ask(user: User, action: Action, project: Project, *, runs: int = 1) -> RunApproval | None:
     """The approval a launch's runs wait for, if they need one. Call inside the launch's
     transaction, then :func:`announce` once its runs exist."""
-    if not needed(action):
+    if not needed(user, action):
         return None
     approval = RunApproval.objects.create(
         project=project,
@@ -130,7 +143,7 @@ def asker(approval: RunApproval) -> str:
 
 def _may_decide(user: User, approval: RunApproval) -> None:
     # Tokens can't, whatever their scopes: else an agent could approve its own request.
-    if permissions.token_limits(user) is not None:
+    if not in_person(user):
         raise PermissionDenied
     if decider(approval).pk != user.pk:
         raise PermissionDenied

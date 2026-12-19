@@ -43,7 +43,7 @@ from iki_server.api.schemas import (
 from iki_server.entities import schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
-from iki_server.runs import catalog, outside, services, workflows
+from iki_server.runs import approvals, catalog, outside, services, workflows
 from iki_server.runs.models import (
     ActionRun,
     RunStatus,
@@ -645,7 +645,7 @@ class DeclineStepIn(Schema):
 
 def _deciding(request: HttpRequest, ref: str) -> tuple[User, WorkflowRun]:
     me = caller(request)
-    if permissions.token_limits(me) is not None:
+    if not approvals.in_person(me):
         raise Problem(
             403,
             "Approve or decline workflow steps in Iki’s web app. Tokens can’t, so no agent "

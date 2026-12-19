@@ -1975,7 +1975,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
             sending[approval_id] = (
                 outside.statements(action_from_dict(spec)) if spec.get("apis") else []
             )
-    web = permissions.token_limits(me) is None
+    web = approvals.in_person(me)
     return {
         a.pk: {
             "id": a.pk,
@@ -2014,7 +2014,7 @@ def _approval(me: User, approval_id: UUID) -> RunApproval:
 
 
 def _decide(me: User, approval: RunApproval) -> None:
-    if permissions.token_limits(me) is not None:
+    if not approvals.in_person(me):
         raise Problem(
             403,
             "Approve or decline runs in Iki’s web app. Tokens can’t, so no agent can approve "

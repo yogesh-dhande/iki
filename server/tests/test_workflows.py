@@ -1049,16 +1049,19 @@ def test_only_a_failed_or_cancelled_run_is_rerun(world: World) -> None:
 # --- Agents ------------------------------------------------------------------------------------
 
 
-def test_later_steps_are_launched_as_the_workflow_was_started(world: World) -> None:
+@pytest.mark.parametrize("via", ["api", "mcp", "web"])
+def test_later_steps_are_launched_as_the_workflow_was_started(
+    world: World, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
     """By the agent that started it, through MCP: so a step on a tier that needs approval
     waits for it, as a run the agent launched would (ADR 0013)."""
     from iki_server.audit import log as audit
-    from iki_server.audit.models import Via
+    from iki_server.runs import approvals
 
     editor = api_as(world, "editor")
     kit, met = protein(editor, world.project, "kit"), protein(editor, world.project, "met")
     agent = audit.AgentInfo(client_id="notebook", client_name="Notebook", model="claude")
-    with audit.using(audit.Context(via=Via.MCP, oauth_client="Notebook", agent=agent)):
+    with audit.using(audit.Context(via=via, oauth_client="Notebook", agent=agent)):
         run = workflows.start(
             world.users["editor"],
             workflows.workflow(WEIGH_AND_ALIGN),  # type: ignore[arg-type]
@@ -1066,9 +1069,11 @@ def test_later_steps_are_launched_as_the_workflow_was_started(world: World) -> N
             {"query": [UUID(kit["id"])], "target": [UUID(met["id"])]},
             {},
         )
-    assert run.via == Via.MCP
+    assert run.via == via
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", {"backend"})
     assert run.agent is not None
     weigh(worker(world))
     run_tasks()  # as the system: not in the agent's request
     align = ActionRun.objects.get(workflow_step="align")
-    assert (align.via, align.client, align.agent_id) == (Via.MCP, "Notebook", run.agent.pk)
+    assert (align.via, align.client, align.agent_id) == (via, "Notebook", run.agent.pk)
+    assert align.status == RunStatus.AWAITING_APPROVAL and align.approval_id is not None

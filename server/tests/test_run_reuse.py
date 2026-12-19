@@ -269,6 +269,23 @@ def reproduce(world: World, run: dict[str, Any], principal: str = "editor") -> A
     return api_as(world, principal).post(f"/runs/{run['hrid']}/reproduce", {"reason": "Audit"})
 
 
+def test_a_costly_reproduction_needs_its_own_approval(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_oauth import bearer, signed_in_token
+
+    from iki_server.runs import approvals
+
+    first, _ = ran_import(world, stored(world))
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", {"backend"})
+    _, tokens = signed_in_token(world, scope="read write run")
+    made = bearer(
+        tokens["access_token"], "POST", f"/runs/{first['hrid']}/reproduce", {"reason": "Audit"}
+    )
+    assert made.status_code == 201, made.content
+    assert made.json()["status"] == "awaiting_approval"
+
+
 def test_a_reproduction_runs_it_again_exactly_and_writes_nothing(world: World) -> None:
     editor = api_as(world, "editor")
     abl = protein(editor, world.project)

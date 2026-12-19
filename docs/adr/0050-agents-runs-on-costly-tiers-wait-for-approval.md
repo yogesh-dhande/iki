@@ -14,9 +14,16 @@ labs also expect who allowed costly work, and when, to be on the record.
 
 ## Decision
 
-- **The rule is the tier.** A run launched through MCP on the container or
-  VM tier waits for approval. Runs on the client and backend tiers, and every
-  run a person starts themselves, queue at once. Iki can't estimate what a
+- **A person decides each costly launch.** An active person starting a run
+  in the web app with their own session makes that decision at launch.
+  Every other container or VM launch waits for approval. This includes
+  OAuth and agent tokens over REST, SDKs, MCP, triggers and calculations.
+  A client ID identifies software and says nothing about who decided.
+  Workflow steps keep the original launch context, even when started later.
+  Reproductions and reruns require a fresh decision. The same rule covers
+  priced calls and transfers to outside APIs on any tier (ADR 0130).
+  Only the person's decision gives consent. Other client and backend runs
+  queue at once. Iki can't estimate what a
   run will cost before it runs: its duration isn't known, and the price is
   a property of the machines on those tiers. So "above the user's cost
   threshold" (ADR 0013) is these tiers.

@@ -311,6 +311,40 @@ def test_an_agent_doesnt_consent_its_person_does_by_approving(world: World) -> N
     assert (run.consent.given_by, run.consent.client) == (editor, "Notebook (Claude)")
 
 
+@pytest.mark.django_db
+def test_workflow_token_waits_for_consent_even_when_it_names_the_api(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from test_workflows import WEIGH_AND_ALIGN
+
+    from iki_server.runs import workflows
+
+    approve(world)
+    query, target = [protein(api_as(world), world.project, name) for name in ("kit", "met")]
+    of = workflows.workflow(WEIGH_AND_ALIGN)
+    assert of is not None
+    steps = dict(of.steps)
+    steps["weigh"] = replace(steps["weigh"], action=ACTION)
+    monkeypatch.setattr(workflows, "workflow", lambda name: replace(of, steps=steps))
+    _, tokens = signed_in_token(world, scope="read write run")
+    answer = bearer(
+        tokens["access_token"],
+        "POST",
+        f"/workflows/{WEIGH_AND_ALIGN}/runs",
+        {
+            "project": str(world.project.pk),
+            "inputs": {"query": query["id"], "target": target["id"]},
+            "consent": [API],
+        },
+    )
+    assert answer.status_code == 201, answer.content
+    run = ActionRun.objects.get(workflow_step="weigh")
+    assert run.status == RunStatus.AWAITING_APPROVAL
+    assert run.consent_id is None and not ApiConsent.objects.exists()
+
+
 # --- Certificates and calls --------------------------------------------------------------------
 
 

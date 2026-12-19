@@ -114,13 +114,13 @@ your data to FoldCloud (api.foldcloud.example): each Protein's sequence and
 the model param. Predicts protein structures with FoldCloud's hosted
 models." The web app's launch form shows it with a box to tick, and launching
 needs it: `consent: ["acme/hosted_models.foldcloud"]` in the request, or 409
-`consent_required` with the statements. The SDKs take `consent=` and raise
-with the statements. Each launch's consent is kept, append-only, with the
+`consent_required` with the statements. Each launch's consent is kept, append-only, with the
 statement as shown, who gave it and how (including the agent, ADR 0072), and
 every run, batch and workflow points to it. A workflow's launch consents for
 its steps; reproducing a run consents again.
 
-**Agents don't consent for people.** Through MCP, and from triggers, a
+**Agents don't consent for people.** For every token, including SDK and MCP
+requests, and every trigger or calculation, a
 launch whose action sends data outside waits for the person's approval, as
 costly tiers do (ADR 0050). The approval page shows the statement, and
 approving is the person's consent, recorded as theirs with the agent beside

@@ -481,7 +481,7 @@ def _consent(
     raises :class:`outside.ConsentRequired`. A run that waits for its person's approval
     gets theirs when they approve it: an agent doesn't consent for them."""
     given = sends.statements(action)
-    if not given or approvals.needed(action):
+    if not given or approvals.needed(user, action):
         return None
     return sends.consent(
         user,
@@ -920,7 +920,7 @@ def reproduce(
             )
         budgets.check_launch(original.project, action)
         agreed = _consent(user, launched, original.project, consent, None)
-        approval = approvals.ask(user, action, original.project)
+        approval = approvals.ask(user, launched, original.project)
         reproduction = _queue(
             user,
             action,
