@@ -111,7 +111,11 @@ in `tests/test_aws_live.py`; what it shares with the Google Cloud one is in
 It doesn't run on every commit. Run it when `make live-due` says AWS is
 due: something it tests (`deploy/aws/`, the chart, the images, the server's
 AWS code, the harness; `live_runs.py` lists them) changed since its last
-passing run. A run that passes whole, of a clean tree, appends to
+passing run. A lockfile change counts when an image's
+shipped dependencies change or the comparison fails. The report explains
+which packages changed and which lockfiles it ignored.
+
+A run that passes whole, of a clean tree, appends to
 `deploy/live-runs.json`: commit it. A release tag needs one, of a commit it
 descends from with nothing it tests changed since
 ([the release gate](../../docs/supply-chain.md#before-a-release)).

@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import subprocess
+import tomllib
 from pathlib import Path
 
 import iki_live
@@ -444,3 +445,279 @@ def test_every_relevant_path_exists() -> None:
         for path in paths:
             assert (REPO / path).exists(), f"{cloud}: {path} doesn't exist"
     assert all(not p.startswith("deploy/live-runs") for p in live_runs.SHARED)
+
+
+# Keep the pairs usable in CI's shallow checkout. These are the actual locked
+# artifacts with unrelated packages and edges pruned (see the commit IDs).
+PAIRS = tomllib.loads(Path(__file__).with_name("lock_pairs.toml").read_text())
+MATRIX = {
+    ".github/workflows/publish.yml": "jobs: {build: {strategy: {matrix: {arch: [amd64, arm64]}}}}"
+}
+
+
+def python_build(bump: str = "") -> dict[str, str]:
+    lock = """version = 1
+revision = 5
+requires-python = ">=3.12"
+
+[[package]]
+name = "workspace"
+version = "1"
+source = { virtual = "." }
+
+[package.dev-dependencies]
+image = [{ name = "server", extra = ["api"] }]
+dev = [{ name = "django-stubs" }, { name = "pandas" }]
+
+[[package]]
+name = "server"
+version = "1"
+source = { editable = "server" }
+[package.optional-dependencies]
+api = [{ name = "httpx2" }, { name = "pandas", marker = "sys_platform == 'win32'" }]
+"""
+    for name in ("django-stubs", "pandas", "httpx2"):
+        p = PAIRS[name]["after" if name == bump else "before"]
+        lock += f"""
+[[package]]
+name = "{name}"
+version = "{p["version"]}"
+source = {{ registry = "https://pypi.org/simple" }}
+sdist = {{ url = "{p["url"]}", hash = "{p["hash"]}" }}
+"""
+    return {
+        **MATRIX,
+        "pyproject.toml": """[project]
+name = "workspace"
+version = "1"
+requires-python = ">=3.12"
+[dependency-groups]
+image = ["server[api]"]
+dev = ["django-stubs", "pandas"]
+""",
+        "server/Dockerfile": "ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:abc\n"
+        "RUN uv sync --locked --only-group image --no-editable\n",
+        "uv.lock": lock,
+    }
+
+
+def web_build(bump: str = "") -> dict[str, str]:
+    tool = PAIRS["prettier"]["after" if bump == "prettier" else "before"]
+    dep = PAIRS["@noble/hashes"]["after" if bump == "@noble/hashes" else "before"]
+    return {
+        **MATRIX,
+        "server/Dockerfile": "RUN pnpm --filter @example/app build:web\n",
+        "web/package.json": '{"name":"@example/app","dependencies":{"lib":"workspace:*"}}',
+        "lib/package.json": '{"name":"lib","dependencies":{"@noble/hashes":"^2"}}',
+        "pnpm-lock.yaml": f"""---
+lockfileVersion: '9.0'
+importers:
+  .: {{packageManagerDependencies: {{}}}}
+---
+lockfileVersion: '9.0'
+importers:
+  web:
+    dependencies:
+      lib: {{version: 'link:../lib'}}
+    devDependencies:
+      prettier: {{version: '{tool["version"]}'}}
+  lib:
+    dependencies:
+      '@noble/hashes': {{version: '{dep["version"]}'}}
+packages:
+  'prettier@{tool["version"]}':
+    resolution: {{integrity: {tool["integrity"]}}}
+  '@noble/hashes@{dep["version"]}':
+    resolution: {{integrity: {dep["integrity"]}}}
+snapshots:
+  'prettier@{tool["version"]}': {{}}
+  '@noble/hashes@{dep["version"]}': {{}}
+""",
+    }
+
+
+def cargo_build(home: Path, bump: str = "", group: str = "dev-dependencies") -> dict[str, str]:
+    # Use Cargo's real resolver offline. The local directory source needs only
+    # crate manifests, a target and a record of each original registry checksum.
+    vendor = home / "vendor"
+    vendor.mkdir(parents=True, exist_ok=True)
+    (home / "config.toml").write_text(
+        f'[source.crates-io]\nreplace-with = "fixture"\n[source.fixture]\ndirectory = "{vendor}"\n'
+    )
+    lock = """version = 4
+[[package]]
+name = "worker"
+version = "1.0.0"
+dependencies = ["sha2", "proptest"]
+"""
+    for name in ("sha2", "proptest"):
+        p = PAIRS[name]["after" if bump == name else "before"]
+        version = p["version"]
+        crate = vendor / f"{name}-{version}"
+        (crate / "src").mkdir(parents=True, exist_ok=True)
+        (crate / "src/lib.rs").touch()
+        (crate / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "{version}"')
+        (crate / ".cargo-checksum.json").write_text(
+            json.dumps({"package": p["checksum"], "files": {}})
+        )
+        lock += f"""
+[[package]]
+name = "{name}"
+version = "{version}"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "{p["checksum"]}"
+"""
+    return {
+        **MATRIX,
+        "worker/Cargo.lock": lock,
+        "worker/Cargo.toml": '[workspace]\nmembers = ["crates/worker"]\nresolver = "3"',
+        "worker/crates/worker/src/lib.rs": "",
+        "worker/crates/worker/Cargo.toml": f"""[package]
+name = "worker"
+version = "1.0.0"
+[dependencies]
+sha2 = "0.11"
+[{group}]
+proptest = "={version}"
+""",
+        "worker/rust-toolchain.toml": (REPO / "worker/rust-toolchain.toml").read_text(),
+        "worker/Dockerfile": 'RUN target="$(uname -m)-unknown-linux-musl" && '
+        'cargo build --locked --target "$target" -p worker',
+        "server/Dockerfile": "RUN /src/scripts/build-demo-wasm.sh\n",
+        "scripts/build-demo-wasm.sh": "cargo build -p worker --target wasm32-unknown-unknown",
+    }
+
+
+@pytest.mark.parametrize(
+    ("bump", "due"),
+    [
+        ("django-stubs", False),
+        ("pandas", False),
+        ("httpx2", True),
+        ("prettier", False),
+        ("@noble/hashes", True),
+        ("proptest", False),
+        ("sha2", True),
+    ],
+)
+def test_locked_builds_and_strict_gate(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bump: str,
+    due: bool,
+) -> None:
+    if bump in {"sha2", "proptest"}:
+        home = repo.with_name(repo.name + "-cargo")
+        monkeypatch.setenv("CARGO_HOME", str(home))
+        before, after = cargo_build(home), cargo_build(home, bump)
+    elif bump in {"prettier", "@noble/hashes"}:
+        before, after = web_build(), web_build(bump)
+    else:
+        before, after = python_build(), python_build(bump)
+    tested = commit(repo, before, "tested")
+    record = repo / "runs.json"
+    for cloud in live_runs.CLOUDS:
+        live_runs.append(entry(cloud, tested), record)
+    commit(repo, after, bump)
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    monkeypatch.setattr(live_runs, "RECORD", record)
+    assert live_runs.main(["due", "--strict"]) == int(due)
+    output = capsys.readouterr().out
+    pair = PAIRS[bump]
+    assert output.count(f"{bump} {pair['before']['version']} → {pair['after']['version']}") == 2, (
+        output
+    )
+    assert ("ignored" in output) == (not due)
+    assert live_runs.main(["gate", "HEAD"]) == int(due)
+    assert live_runs.main(["due"]) == 0
+
+
+def test_cargo_other_targets_and_wasm(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = repo.with_name(repo.name + "-cargo")
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    for target, due in (("windows", False), ('target_arch = "wasm32"', True)):
+        group = f"target.'cfg({target})'.dependencies"
+        tested = commit(repo, cargo_build(home, group=group), "before")
+        commit(repo, cargo_build(home, "proptest", group), "after")
+        verdict = live_runs.verdict("gcp", "HEAD", [entry("gcp", tested)], repo)
+        assert verdict.due == due, verdict.text()
+        assert "proptest 1.9.0 → 1.12.0" in verdict.text()
+
+
+@pytest.mark.parametrize("problem", ["invalid", "unknown", "group", "hash", "source"])
+def test_lock_failures_and_same_version_changes_are_due(
+    repo: Path, problem: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = python_build()
+    if problem == "group":
+        files["server/Dockerfile"] = files["server/Dockerfile"].replace(
+            "group image", "group missing"
+        )
+    tested = commit(repo, files, "tested")
+    lock = files["uv.lock"]
+    changes = {
+        "invalid": "not a lock",
+        "unknown": lock.replace("revision = 5", "revision = 99"),
+        "group": python_build("django-stubs")["uv.lock"],
+        "hash": lock.replace(PAIRS["httpx2"]["before"]["hash"], "sha256:" + "0" * 64),
+        "source": lock.replace("pypi.org", "example.org"),
+    }
+    record = repo / "runs.json"
+    for cloud in live_runs.CLOUDS:
+        live_runs.append(entry(cloud, tested), record)
+    commit(repo, {"uv.lock": changes[problem]}, problem)
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    monkeypatch.setattr(live_runs, "RECORD", record)
+    assert live_runs.main(["due", "--strict"]) == 1
+    output = capsys.readouterr().out
+    assert output.count("uv.lock (due)") == 2
+    if problem in {"hash", "source"}:
+        assert "httpx2" in output
+    else:
+        assert "could not resolve" in output
+
+
+def test_each_receipt_compares_only_its_build_inputs(repo: Path) -> None:
+    files = {**python_build(), **web_build()}
+    files["server/Dockerfile"] += python_build()["server/Dockerfile"]
+    tested = commit(repo, files, "tested")
+    commit(
+        repo,
+        {
+            "uv.lock": python_build("django-stubs")["uv.lock"],
+            "pnpm-lock.yaml": web_build("@noble/hashes")["pnpm-lock.yaml"],
+        },
+        "two bumps",
+    )
+    python_only = live_runs.changed(tested, "HEAD", ("uv.lock",), repo)
+    assert not python_only.paths
+    assert len(python_only.notes) == 1 and "django-stubs" in python_only.notes[0]
+    serving = live_runs.changed(tested, "HEAD", ("uv.lock", "pnpm-lock.yaml"), repo)
+    assert serving.paths == ["pnpm-lock.yaml"]
+    assert len(serving.notes) == 2
+    assert any("@noble/hashes" in note for note in serving.notes)
+
+
+def test_the_same_package_can_ship_from_another_group(repo: Path) -> None:
+    files = python_build()
+    files["server/Dockerfile"] = files["server/Dockerfile"].replace("group image", "group dev")
+    tested = commit(repo, files, "image selects dev")
+    bumped = commit(repo, {"uv.lock": python_build("pandas")["uv.lock"]}, "pandas")
+    commit(repo, {"uv.lock": files["uv.lock"]}, "reverted")
+    # The comparison must use the requested Git objects even after checkout moves on.
+    verdict = live_runs.verdict("aws", bumped, [entry("aws", tested)], repo)
+    assert verdict.due and "pandas 3.1.1 → 3.1.2" in verdict.text()
+    assert not live_runs.verdict("aws", "HEAD", [entry("aws", tested)], repo).due
+
+
+@pytest.mark.parametrize("platform", ["win_amd64", "manylinux_2_28_aarch64"])
+def test_wheel_hash_changes_only_count_for_image_targets(repo: Path, platform: str) -> None:
+    files = python_build()
+    wheel = f"https://example.org/httpx2-2.16.2-cp314-cp314-{platform}.whl"
+    lock = files["uv.lock"] + f'wheels = [{{ url = "{wheel}", hash = "sha256:{"1" * 64}" }}]\n'
+    tested = commit(repo, {**files, "uv.lock": lock}, "wheel")
+    commit(repo, {"uv.lock": lock.replace("1" * 64, "2" * 64)}, "changed wheel")
+    verdict = live_runs.verdict("gcp", "HEAD", [entry("gcp", tested)], repo)
+    assert verdict.due == platform.startswith("manylinux")
+    assert "could not resolve" not in verdict.text()

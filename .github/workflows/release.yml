@@ -67,6 +67,10 @@ jobs:
           persist-credentials: false
           # All of history: the gate asks git which tested commits this one descends from.
           fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+          version: "0.13.7"
       # CI never runs the live tests (they bill real clouds): it reads deploy/live-runs.json,
       # which each passing make check-<cloud>-live appends to. A tag needs every cloud's
       # passing run of a commit it descends from, with nothing they test changed since; any
@@ -76,9 +80,9 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
         run: |
           if [ "$REF_TYPE" = tag ]; then
-            python3 deploy/live/live_runs.py gate HEAD
+            uv run --script deploy/live/live_runs.py gate HEAD
           else
-            python3 deploy/live/live_runs.py gate HEAD --dry-run
+            uv run --script deploy/live/live_runs.py gate HEAD --dry-run
           fi
       - name: Nightly passed at the exact release commit
         if: github.ref_type == 'tag'

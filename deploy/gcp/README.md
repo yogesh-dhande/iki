@@ -136,7 +136,11 @@ prices (`make gcp-live-cost` does again). Its settings, including
 It doesn't run on every commit. Run it when `make live-due` says Google
 Cloud is due: something it tests (`deploy/gcp/`, the chart, the images,
 the server's Google Cloud code, the harness; `live_runs.py` lists them)
-changed since its last passing run. A run that passes whole, of a clean
+changed since its last passing run. A lockfile change counts when an image's
+shipped dependencies change or the comparison fails. The report explains
+which packages changed and which lockfiles it ignored.
+
+A run that passes whole, of a clean
 tree, appends to `deploy/live-runs.json`: commit it. A release tag needs
 one, of a commit it descends from with nothing it tests changed since
 ([the release gate](../../docs/supply-chain.md#before-a-release)).

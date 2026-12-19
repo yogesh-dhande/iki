@@ -44,6 +44,21 @@ says a cloud is due, because something its test covers changed since its
 last passing run (`deploy/live/live_runs.py` lists what each covers), and
 always on the commit you mean to tag.
 
+For a changed lockfile, the report and the release gate compare what the
+images ship at the tested commit and at the requested commit. They use
+the server Dockerfile's Python groups and extras, the web app's production
+dependencies through workspace links, and the worker and Wasm builds'
+Cargo packages and targets. A change to a shipped package's name, version,
+source or digest makes the test due. A test tool or a dependency used only
+on another platform can change without invalidating a passing run.
+
+Run `make live-due` with Git, uv and Cargo available. Cargo may fetch
+locked crates on the first comparison. The report explains each ignored
+lockfile and shows package changes. If it cannot resolve either build, it
+marks the test due and prints the error. Fix the error and check again
+before spending money on another run. With `STRICT=1`, the command fails
+if any test is due.
+
 Each passing run, of a clean tree, appends to `deploy/live-runs.json`: the
 cloud, the commit, when, how long, its cost at list prices, the suite's
 version and the checks that passed. Commit that. `release.yml` and
