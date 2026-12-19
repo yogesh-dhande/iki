@@ -460,7 +460,8 @@ export function FolderPicker({
                   ? `${all.length.toLocaleString()}${found.hasNextPage ? " or more" : ""} ${all.length === 1 ? "folder" : "folders"}`
                   : ""}
               </p>
-              <ul className="folder-choice-list">
+              {/* Busy while it shows the folders found for what was typed before. */}
+              <ul className="folder-choice-list" aria-busy={found.isPlaceholderData || undefined}>
                 {top ? (
                   <FolderChoice
                     name={`${ids}-folder`}
