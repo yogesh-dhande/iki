@@ -15,7 +15,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from api_client import Api, problem
-from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.utils import ProgrammingError
 from django.test.utils import CaptureQueriesContext
@@ -29,8 +28,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
-from iki_server.audit import log as audit
-from iki_server.audit.models import AuditEvent, Via
+from iki_server.audit.models import AuditEvent
 from iki_server.entities import services as entity_services
 from iki_server.entities import states
 from iki_server.entities.models import Entity, Revision
@@ -665,6 +663,11 @@ def test_no_token_can_sign(lab: World) -> None:
 
 
 def test_certification_requires_an_org_admin_in_person(world: World) -> None:
+    from django.core.exceptions import PermissionDenied
+
+    from iki_server.audit import log as audit
+    from iki_server.audit.models import Via
+
     _, tokens = signed_in_token(world, "org_admin", scope="read write admin")
     payload = {"submitted_on": "2026-11-02", "reference": "QA-DOC-7"}
     path = "/signatures/certification"
