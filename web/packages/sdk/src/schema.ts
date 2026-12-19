@@ -12883,6 +12883,26 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * CurrentCheckOut
+         * @description Whether current values match the latest revision, independently of signatures.
+         */
+        CurrentCheckOut: {
+            /**
+             * Detail
+             * @description Why the record could not be checked.
+             */
+            detail?: string | null;
+            /** Entry Revision */
+            entry_revision: number | null;
+            /**
+             * Ok
+             * @description True for a match, false for a mismatch, null when the type isn’t installed.
+             */
+            ok: boolean | null;
+            /** Revision */
+            revision: number;
+        };
         /** CustodyOut */
         CustodyOut: {
             /**
@@ -31204,9 +31224,10 @@ export interface components {
         SignatureVerificationOut: {
             /** Checks */
             checks: components["schemas"]["SignatureCheckOut"][];
+            current?: components["schemas"]["CurrentCheckOut"] | null;
             /**
              * Valid
-             * @description Every check passed.
+             * @description Every check of the historical signature passed.
              */
             valid: boolean;
             /**
@@ -31217,6 +31238,8 @@ export interface components {
         };
         /** SignaturesOut */
         SignaturesOut: {
+            /** @description With `verify=true`, checks current values even for an unsigned record. */
+            current?: components["schemas"]["CurrentCheckOut"] | null;
             /**
              * Missing
              * @description Signatures the record's states were set with that are gone from the database. Empty, unless something outside Iki deleted them.

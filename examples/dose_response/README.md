@@ -68,7 +68,7 @@ reviews, signatures, and inventory movements.
    independent reviewer reviews, then QA releases. Each person signs in to sign their own
    revision. The deployment's electronic-signature certification must be in place.
 5. Sign back in as the tutorial operator. In the requesting project, open **Requests → We sent**, select the request and open each
-   returned fit under **Results**. Check signatures and the released revision. After both results return, the Research
+   returned fit under **Results**. Check the record and its signatures, and read the released revision. After both results return, the Research
    reviewer or Regulated QC QA signer can open the request in the service project and set its
    status to **Delivered**.
 

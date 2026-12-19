@@ -2,7 +2,8 @@
  * One electronic signature on a record, on a page of its own (ADR 0126): what a QA
  * reviewer opens to check it. It shows the signature as people read it (§11.50), how its
  * signer was authenticated when they signed in again (ADR 0124), what it signed, and
- * checks it again on request (§11.70). Nothing on it can be changed.
+ * checks it again on request (§11.70), with whether the record's current values match its
+ * latest revision (ADR 0025), said apart. Nothing on it can be changed.
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
@@ -25,7 +26,7 @@ import {
 import { Badge, Button, buttonClass, Loading, PageTitle, ProblemAlert } from "../ui";
 import { useEntity } from "./entity-header";
 import { SIGNATURE_STATUS } from "../status-words";
-import { unseenText } from "./entity-signatures";
+import { CurrentCheck, unseenText } from "./entity-signatures";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 
@@ -237,7 +238,8 @@ function SignedOn({ each }: { each: Schemas["SignedOnOut"] }) {
   );
 }
 
-/** Checks it again, now, from the database: its key, what it signed and the history. */
+/** Checks it again, now, from the database: its key, what it signed and the history; and,
+ * as a result of its own, whether the record's current values match its latest revision. */
 function Check({ signature }: { signature: Signature }) {
   const ids = useId();
   const [asked, setAsked] = useState(false);
@@ -262,10 +264,10 @@ function Check({ signature }: { signature: Signature }) {
       <p className="muted">
         Signed on {signature.deployment} with its key <code>{signature.key}</code>. Checking it
         again reads it from the database now: anything changed outside Iki, even in SQL, fails a
-        check.
+        check. It also checks the record’s current values against its latest revision.
       </p>
       {checked.error ? <ProblemAlert problem={problemOf(checked.error)} /> : null}
-      {result ? (
+      {result && !checked.isError ? (
         result.valid ? (
           <p role="status">
             <Badge>Verified</Badge> Its key, what it signed and the record’s history all check out.
@@ -283,6 +285,7 @@ function Check({ signature }: { signature: Signature }) {
           </div>
         )
       ) : null}
+      {result?.current && !checked.isError ? <CurrentCheck current={result.current} /> : null}
       <div className="actions">
         <Button
           busy={asked && checked.isFetching}
