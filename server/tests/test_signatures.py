@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from api_client import Api, problem
+from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.utils import ProgrammingError
 from django.test.utils import CaptureQueriesContext
@@ -28,7 +29,8 @@ from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
-from iki_server.audit.models import AuditEvent
+from iki_server.audit import log as audit
+from iki_server.audit.models import AuditEvent, Via
 from iki_server.entities import services as entity_services
 from iki_server.entities import states
 from iki_server.entities.models import Entity, Revision
@@ -660,6 +662,23 @@ def test_no_token_can_sign(lab: World) -> None:
     )
     body = problem(answer, 403, "cannot_sign")
     assert "no token, app or AI agent" in body["detail"]
+
+
+def test_certification_requires_an_org_admin_in_person(world: World) -> None:
+    _, tokens = signed_in_token(world, "org_admin", scope="read write admin")
+    payload = {"submitted_on": "2026-11-02", "reference": "QA-DOC-7"}
+    path = "/signatures/certification"
+    answer = bearer(tokens["access_token"], "POST", path, payload)
+    assert "by a person" in problem(answer, 403, "forbidden")["detail"]
+
+    agent = audit.AgentInfo(client_id="notebook", client_name="Notebook")
+    with (
+        audit.using(audit.Context(via=Via.MCP, agent=agent)),
+        pytest.raises(PermissionDenied, match="by a person"),
+    ):
+        services.certify(world.users["org_admin"], dt.date(2026, 11, 2), "QA-DOC-7")
+    assert services.certified() is None
+    assert not AuditEvent.objects.filter(action="signature.certified").exists()
 
 
 def test_nobody_signs_before_the_organization_certifies(world: World) -> None:
