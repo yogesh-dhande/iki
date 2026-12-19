@@ -4485,7 +4485,7 @@ def test_creating_a_project(open_as: Any, world: World) -> None:
 
     page.get_by_role("button", name="Create project").click()
     name = page.get_by_role("textbox", name="Project name")
-    assert name.get_attribute("aria-invalid") == "true"
+    expect(name).to_have_attribute("aria-invalid", "true")
     page.wait_for_function("id => document.activeElement?.id === id", arg=name.get_attribute("id"))
     assert_clean(page)
 

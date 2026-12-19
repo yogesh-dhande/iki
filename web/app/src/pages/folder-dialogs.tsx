@@ -325,7 +325,8 @@ export function FolderPicker({
   confirmLabel: string;
   allowTopLevel?: boolean;
   excluded?: (folder: { id: string; path: FolderCrumb[] }, project: FilingProject) => boolean;
-  /** More to choose, under the folders: where a record is moved from, say. */
+  /** More to choose, above the folders: where a record is moved from, say. Above them,
+   * the folders found as people type never move it. */
   extra?: (project: FilingProject) => ReactNode;
   /** Files it; its message is said once it's done. */
   onConfirm: (project: FilingProject, destination: Destination) => Promise<string>;
@@ -425,6 +426,7 @@ export function FolderPicker({
                 </select>
               </div>
             ) : null}
+            {extra?.(project)}
             <div className="field">
               <label htmlFor={`${ids}-q`}>Find a folder</label>
               <input
@@ -518,7 +520,6 @@ export function FolderPicker({
                 </Button>
               ) : null}
             </fieldset>
-            {extra?.(project)}
             <div className="actions">
               <Button variant="primary" type="submit" busy={file.isPending} busyText="Working…">
                 {confirmLabel}

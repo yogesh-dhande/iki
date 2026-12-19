@@ -232,6 +232,31 @@ describe("the file picker", () => {
 });
 
 describe("a file field", () => {
+  it("says what it takes when it's first drawn, so the line above its buttons doesn't grow", async () => {
+    signedIn();
+    const structure: Schemas["EntityTypeOut"] = {
+      ...STRUCTURE,
+      fields: [field({ name: "structure", label: "Structure", type: "file", required: true })],
+      values_schema: {
+        properties: {
+          structure: {
+            type: "string",
+            "x-iki-media-types": ["chemical/x-pdb"],
+            "x-iki-max-size": 2048 * MiB,
+          },
+        },
+      },
+    };
+    answer("GET /api/v1/entity-types", page([PROTEIN, structure]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    await renderApp("/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure");
+    // The formats it's named by and the deployment's limit came with the form: not after
+    // it, when they'd move Upload a file and Or choose one already here as they're pressed.
+    expect(screen.getByRole("group", { name: "Structure" })).toHaveAccessibleDescription(
+      "It takes PDB (.pdb or .ent) files, up to 2.0 GiB. You can upload files up to 100 MiB.",
+    );
+  });
+
   it("says the lower of its own limit and the deployment's, and refuses a file over it", async () => {
     signedIn();
     const run: Schemas["EntityTypeOut"] = {

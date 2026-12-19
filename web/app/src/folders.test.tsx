@@ -364,6 +364,9 @@ describe("a record's folders", () => {
     const picker = await screen.findByRole("dialog", { name: "Move PRT-000001 to a folder" });
     expect(picker).toHaveTextContent("Filing never changes the record");
     const from = within(picker).getByRole("group", { name: "Move it from" });
+    // Above the folders: those found, as they come and as people type, never move it.
+    const find = within(picker).getByRole("searchbox", { name: "Find a folder" });
+    expect(from.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(within(from).getByRole("radio", { name: /Every folder it’s in/ }));
     await user.click(await within(picker).findByRole("radio", { name: "Cloning" }));
     await user.click(within(picker).getByRole("button", { name: "Move" }));
