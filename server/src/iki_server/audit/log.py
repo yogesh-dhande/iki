@@ -210,6 +210,7 @@ ACTIONS: dict[str, str] = {
     "workflow.step_declined": "Declined a workflow step",
     "workflow.approval_expired": "A workflow step's approval expired",
     "run.approval_requested": "Asked, through an app or a trigger, for runs that need approval",
+    "trigger.authority_imported": "Imported a trigger’s authorisation",
     "trigger.enabled": "Turned on a trigger",
     "trigger.disabled": "Turned off a trigger",
     "calculation.disabled": "Turned off a calculation",

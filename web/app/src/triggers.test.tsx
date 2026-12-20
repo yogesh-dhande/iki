@@ -86,6 +86,7 @@ const NIGHTLY: Schemas["ProjectTriggerOut"] = {
 };
 
 const FIRING: Schemas["FiringOut"] = {
+  enabled_by: null,
   id: "00000000-0000-7000-8000-0000000000f1",
   trigger: OFF.name,
   label: OFF.label,

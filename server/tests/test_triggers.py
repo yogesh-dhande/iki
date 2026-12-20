@@ -1071,3 +1071,39 @@ def test_an_accepted_missed_schedule_cannot_generate_a_duplicate(world: World) -
     assert not TriggerFiring.objects.exists()
     following = due(world).next_run_at
     assert following is not None and following > timezone.now()
+
+
+def test_each_scheduled_run_keeps_the_admin_who_authorised_its_launch(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", approvals.APPROVAL_TIERS | {"backend"})
+    account = robot(world)
+    scheduled_on(world, account)
+    second = world.users["editor"]
+    ProjectMembership.objects.filter(user=second, project=world.project).update(
+        role=ProjectRole.ADMIN
+    )
+    for who in ("admin", "editor"):
+        at = due(world).next_run_at
+        assert at is not None
+        triggers.tick(at)
+        run_tasks()
+        run = ActionRun.objects.latest("id")
+        if who == "admin":
+            triggers.disable(world.users["admin"], world.project, NIGHTLY, reason="Handover")
+            triggers.enable(second, world.project, NIGHTLY, run_as=account)
+            assert run.approval_id is not None
+            path = f"/run-approvals/{run.approval_id}/decline"
+            assert api_as(world, "editor").post(path, {"note": "No"}).status_code == 403
+            assert api_as(world, "admin").post(path, {"note": "No"}).status_code == 200
+    first, last = ActionRun.objects.order_by("id")
+    viewer = api_as(world, "viewer")
+    for run, who in ((first, "admin"), (last, "editor")):
+        assert run.requested_by == account
+        shown = viewer.get(f"/runs/{run.hrid}").json()
+        assert shown["trigger"]["enabled_by"]["name"] == world.users[who].name
+        assert shown["approval"]["decider"] == shown["trigger"]["enabled_by"]
+        event = AuditEvent.objects.get(action="run.launched", target_id=str(run.pk))
+        assert event.actor == account
+        assert event.data["trigger"] == NIGHTLY
+        assert AuditEvent.objects.get(pk=event.data["enablement"]).actor == world.users[who]

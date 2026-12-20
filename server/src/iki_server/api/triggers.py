@@ -362,6 +362,12 @@ class FiringErrorOut(Schema):
 
 
 class FiringOut(Schema):
+    enabled_by: PersonRef | None = Field(description="The Admin whose authority launched this run.")
+
+    @staticmethod
+    def resolve_enabled_by(firing: TriggerFiring) -> User | None:
+        return firing.enablement.actor if firing.enablement else None
+
     id: UUID
     trigger: str = Field(description="The trigger's qualified name.")
     label: str

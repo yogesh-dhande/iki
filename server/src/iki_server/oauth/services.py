@@ -22,7 +22,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.notifications import kinds as notification_kinds
 from iki_server.notifications.services import notify, org_admins
-from iki_server.oauth.models import Approval, Client, Consent
+from iki_server.oauth.models import Approval, Client, Consent, GrantRestriction
 from iki_server.oauth.scopes import SCOPES, ordered
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
@@ -124,6 +124,61 @@ class Grant:
     projects: list[Project]
 
 
+def _save_grant(
+    user: User, client: Client, choice: Grant, scopes: list[str], expires_at: datetime | None = None
+) -> Consent:
+    """Serialize a change with dispatch. A wider choice keeps existing runs authorised."""
+    values = {
+        "scopes": " ".join(scopes),
+        "all_projects": choice.all_projects,
+        "expires_at": expires_at,
+    }
+    consent, created = Consent.objects.select_for_update().get_or_create(
+        user=user, client=client, defaults=values
+    )
+    narrowed = False
+    if not created:
+        narrowed = (
+            not set(consent.scope_list).issubset(scopes)
+            or (
+                not choice.all_projects
+                and (
+                    consent.all_projects
+                    or consent.projects.exclude(pk__in=[p.pk for p in choice.projects]).exists()
+                )
+            )
+            or (
+                expires_at is not None
+                and (consent.expires_at is None or expires_at < consent.expires_at)
+            )
+            or consent.expired
+        )
+        consent.scopes = " ".join(scopes)
+        consent.all_projects = choice.all_projects
+        consent.expires_at = expires_at
+        consent.save()
+    consent.projects.set([] if choice.all_projects else choice.projects)
+    if not created:
+        _lapse(Consent.objects.filter(pk=consent.pk))
+    data: dict[str, Any] = {
+        "scopes": scopes,
+        "projects": "all" if choice.all_projects else sorted(str(p.pk) for p in choice.projects),
+        "changed": not created,
+        "grant": str(consent.grant),
+    }
+    if expires_at is not None and client.service_account is not None:
+        data.update(service_account=client.service_account.email, expires_at=expires_at.isoformat())
+    event = audit.record(
+        "oauth.delegation_granted" if expires_at else "oauth.consent_granted",
+        actor=user,
+        target=client,
+        data=data,
+    )
+    if narrowed:
+        GrantRestriction.objects.create(grant=consent.grant, event=event, narrowed=True)
+    return consent
+
+
 def grant(user: User, client: Client, choice: Grant) -> Consent:
     """Records what the person allows the client to do, replacing any earlier choice."""
     scopes = ordered(choice.scopes)
@@ -132,29 +187,7 @@ def grant(user: User, client: Client, choice: Grant) -> Consent:
     if not choice.all_projects and not choice.projects:
         raise Refused("Choose the projects it may use, or allow all your projects.")
     with transaction.atomic():
-        consent, created = Consent.objects.update_or_create(
-            user=user,
-            client=client,
-            defaults={"scopes": " ".join(scopes), "all_projects": choice.all_projects},
-        )
-        consent.projects.set([] if choice.all_projects else choice.projects)
-        if not created:
-            # A narrower choice: what the client added that it no longer could stops.
-            _lapse(Consent.objects.filter(pk=consent.pk))
-        audit.record(
-            "oauth.consent_granted",
-            actor=user,
-            target=client,
-            data={
-                "scopes": scopes,
-                "projects": "all"
-                if choice.all_projects
-                else sorted(str(p.pk) for p in choice.projects),
-                "changed": not created,
-                "grant": str(consent.grant),
-            },
-        )
-    return consent
+        return _save_grant(user, client, choice, scopes)
 
 
 def revoke_consent(consent: Consent, *, by: User) -> int:
@@ -168,7 +201,8 @@ def revoke_consent(consent: Consent, *, by: User) -> int:
         grant = consent.grant
         consent.delete()
         action = "oauth.delegation_revoked" if consent.is_delegation else "oauth.consent_revoked"
-        audit.record(action, actor=by, target=consent.client, data=data)
+        event = audit.record(action, actor=by, target=consent.client, data=data)
+        GrantRestriction.objects.create(grant=grant, event=event, narrowed=False)
         from iki_server.webhooks import services as webhooks
 
         webhooks.lapse(webhooks.of_grants([grant]))
@@ -224,34 +258,7 @@ def delegate(user: User, client: Client, choice: Grant, expires_at: datetime) ->
             field="until",
         )
     with transaction.atomic():
-        consent, created = Consent.objects.update_or_create(
-            user=user,
-            client=client,
-            defaults={
-                "scopes": " ".join(scopes),
-                "all_projects": choice.all_projects,
-                "expires_at": expires_at,
-            },
-        )
-        consent.projects.set([] if choice.all_projects else choice.projects)
-        if not created:
-            _lapse(Consent.objects.filter(pk=consent.pk))
-        audit.record(
-            "oauth.delegation_granted",
-            actor=user,
-            target=client,
-            data={
-                "service_account": client.service_account.email,
-                "scopes": scopes,
-                "projects": "all"
-                if choice.all_projects
-                else sorted(str(p.pk) for p in choice.projects),
-                "expires_at": expires_at.isoformat(),
-                "changed": not created,
-                "grant": str(consent.grant),
-            },
-        )
-    return consent
+        return _save_grant(user, client, choice, scopes, expires_at)
 
 
 def set_acts_for_people(client: Client, allowed: bool, *, by: User) -> None:
@@ -264,7 +271,7 @@ def set_acts_for_people(client: Client, allowed: bool, *, by: User) -> None:
         ended = 0
         if not allowed:
             _revoke({"application": client, "user__isnull": False})
-            delegations = Consent.objects.filter(client=client)
+            delegations = Consent.objects.select_for_update().filter(client=client)
             ended = delegations.count()
             grants = list(delegations.values_list("grant", flat=True))
             delegations.delete()
@@ -273,7 +280,7 @@ def set_acts_for_people(client: Client, allowed: bool, *, by: User) -> None:
             webhooks.lapse(webhooks.of_grants(grants))
         Client.objects.filter(pk=client.pk).update(acts_for_people=allowed)
         client.acts_for_people = allowed
-        audit.record(
+        event = audit.record(
             "oauth.credential_updated",
             actor=by,
             target=account,
@@ -283,6 +290,10 @@ def set_acts_for_people(client: Client, allowed: bool, *, by: User) -> None:
                 "delegations_ended": ended,
             },
         )
+        if not allowed:
+            GrantRestriction.objects.bulk_create(
+                GrantRestriction(grant=g, event=event, narrowed=False) for g in grants
+            )
 
 
 def consent_for(user: User, client: Client) -> Consent | None:
@@ -349,13 +360,16 @@ def revoke_credential(client: Client, *, by: User) -> None:
         revoked = _revoke({"application": client})
         client_id = client.client_id
         # Its delegations go with it, and what agents added through them stops.
-        grants = list(client.consents.values_list("grant", flat=True))
+        grants = list(client.consents.select_for_update().values_list("grant", flat=True))
         client.delete()
-        audit.record(
+        event = audit.record(
             "oauth.credential_revoked",
             actor=by,
             target=account,
             data={"client_id": client_id, "tokens_revoked": revoked},
+        )
+        GrantRestriction.objects.bulk_create(
+            GrantRestriction(grant=g, event=event, narrowed=False) for g in grants
         )
         from iki_server.webhooks import services as webhooks
 

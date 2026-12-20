@@ -231,10 +231,10 @@ def fire(firing_id: str) -> str:
     only one that's pending."""
     with transaction.atomic():
         firing = (
-            TriggerFiring.objects.select_for_update(of=("self",), skip_locked=True)
+            TriggerFiring.objects.select_for_update(of=("self", "trigger"), skip_locked=True)
             .select_related(
                 "trigger__project",
-                "trigger__enabled_by",
+                "trigger__enablement__actor",
                 "trigger__run_as",
                 "entity",
                 "source",
@@ -307,8 +307,8 @@ def _fire(firing: TriggerFiring) -> None:
             f"The {action.plugin} plugin is detached, so its action `{action.name}` doesn't run.",
         )
         return
-    authority = row.enabled_by
-    if authority is None:
+    authority = row.enablement.actor if row.enablement else None
+    if authority is None or authority.pk != row.enabled_by_id:
         _end(firing, FiringState.FAILED, "not_allowed", "Nobody turned the trigger on.")
         return
     project = row.project
@@ -414,6 +414,7 @@ def _fire(firing: TriggerFiring) -> None:
     except (Refused, services.OutsideProject) as error:
         _end(firing, FiringState.FAILED, "launch_failed", f"Its run couldn't start: {error}")
         return
+    firing.enablement = row.enablement
     firing.run = run
     _end(firing, FiringState.LAUNCHED)
 
@@ -483,7 +484,7 @@ def _end(firing: TriggerFiring, state: str, code: str = "", message: str = "") -
     firing.state = state
     firing.fired_at = timezone.now()
     firing.error = {"code": code, "message": message} if code else None
-    firing.save(update_fields=["state", "fired_at", "error", "run", "related"])
+    firing.save(update_fields=["state", "fired_at", "error", "run", "related", "enablement"])
 
 
 def _turn_off(row: ProjectTrigger, spec: Trigger, why: str) -> None:
@@ -684,7 +685,12 @@ def enable(
         row, made = ProjectTrigger.objects.select_for_update().get_or_create(
             project=project, trigger=name, defaults={"enabled_by": user, "enabled_at": now}
         )
-        unchanged = row.enabled and row.enabled_by_id == user.pk and row.run_as == run_as
+        unchanged = (
+            row.enablement_id is not None
+            and row.enabled
+            and row.enabled_by_id == user.pk
+            and row.run_as == run_as
+        )
         if not made and unchanged:
             return row
         row.enabled = True
@@ -694,7 +700,7 @@ def enable(
         row.next_run_at = next_run(spec, now) if scheduled else None
         row.disabled_reason = ""
         row.save()
-        audit.record(
+        row.enablement = audit.record(
             "trigger.enabled",
             actor=user,
             target=row,
@@ -707,6 +713,7 @@ def enable(
                 **({"schedule": spec.schedule} if scheduled else {}),
             },
         )
+        row.save(update_fields=["enablement"])
     return row
 
 
@@ -759,7 +766,7 @@ def firings(project: Project) -> QuerySet[TriggerFiring]:
     """The project's firings, newest first."""
     return (
         TriggerFiring.objects.filter(trigger__project=project)
-        .select_related("trigger", "entity", "source", "run", "file")
+        .select_related("trigger", "enablement__actor", "entity", "source", "run", "file")
         .order_by("-id")
     )
 

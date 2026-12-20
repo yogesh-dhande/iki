@@ -39,7 +39,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import lab_roles, permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, included, live, output_reviews, services
+from iki_server.runs import approvals, catalog, grants, included, live, output_reviews, services
 from iki_server.runs import outside as sends
 from iki_server.runs.models import (
     APPROVAL_EXPIRES_AFTER,
@@ -346,6 +346,7 @@ def rerun(
         **{i: p for i, p in _pinned(steps).items() if i not in before},
     }
     with transaction.atomic():
+        grants.require(original)
         agreed = _consent(user, of, project, steps, consent)
         run = _create(
             user,
@@ -719,6 +720,7 @@ def _launch(
         step.save(update_fields=["state", "started_at", "finished_at", "error"])
         return None
     try:
+        grants.require(run)
         if action is None:
             raise Refused(f"`{declared.action}` is no longer installed.")
         inputs = _inputs(run, spec, declared.inputs, action, runs)

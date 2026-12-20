@@ -44,6 +44,7 @@ from iki_server.runs import (
     budgets,
     catalog,
     endings,
+    grants,
     included,
     input_files,
     launch_checks,
@@ -272,6 +273,7 @@ def launch(
     )
     sends.check_approved(project, action)
     with transaction.atomic():
+        grants.check_launch(project, TIER_PERMISSIONS[action.tier])
         link_into_project(user, project, outside)
         made = _made(
             user,
@@ -375,6 +377,7 @@ def launch_each(
     sends.check_approved(project, action)
     chosen = entities.pop(each)
     with transaction.atomic():
+        grants.check_launch(project, TIER_PERMISSIONS[action.tier])
         link_into_project(user, project, outside)
         volumes = setups.pin_for(action)
         settings = plugin_settings(action)
@@ -665,6 +668,7 @@ def _queue(
         data={
             "action": action.qualified_name,
             "tier": action.tier,
+            **approvals.launch_evidence(),
             "inputs": sum(len(e) for e in entities.values()),
             **({"calendar": run.calendar} if run.calendar is not None else {}),
             **({"image": made.image} if made.image else {}),
@@ -909,6 +913,10 @@ def reproduce(
     launched = action_from_dict(original.spec)
     sends.check_approved(original.project, launched)
     with transaction.atomic():
+        grants.require(run)
+        if original != run:
+            grants.require(original)
+        grants.check_launch(original.project, TIER_PERMISSIONS[action.tier])
         # A reproduction needs a new pin on the original build, even when another build
         # has since become current. Hold it through queuing so retirement sees the pin.
         if original.volumes is None or (

@@ -36,7 +36,17 @@ from iki_server.notifications.services import notify
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
-from iki_server.runs import budgets, catalog, endings, live, output_reviews, outside, queue, quotas
+from iki_server.runs import (
+    budgets,
+    catalog,
+    endings,
+    grants,
+    live,
+    output_reviews,
+    outside,
+    queue,
+    quotas,
+)
 from iki_server.runs.models import (
     ActionRun,
     ApprovalState,
@@ -69,6 +79,13 @@ def for_trigger(trigger: ProjectTrigger) -> Iterator[None]:
         _trigger.reset(token)
 
 
+def launch_evidence() -> dict[str, str]:
+    trigger = _trigger.get()
+    if trigger is None:
+        return {}
+    return {"trigger": trigger.trigger, "enablement": str(trigger.enablement_id)}
+
+
 def needed(action: Action) -> bool:
     """Whether a run of `action`, launched now, waits for approval."""
     return audit.current_via() in UNATTENDED and (
@@ -81,12 +98,14 @@ def ask(user: User, action: Action, project: Project, *, runs: int = 1) -> RunAp
     transaction, then :func:`announce` once its runs exist."""
     if not needed(action):
         return None
+    trigger = _trigger.get()
     approval = RunApproval.objects.create(
         project=project,
         requested_by=user,
         client=audit.current_oauth_client(),
         agent=audit.current_agent(),
-        trigger=_trigger.get(),
+        trigger=trigger,
+        enablement=trigger.enablement if trigger else None,
         expires_at=timezone.now() + EXPIRES_AFTER,
     )
     audit.record(
@@ -139,13 +158,8 @@ def _may_decide(user: User, approval: RunApproval) -> None:
 def decider(approval: RunApproval) -> User:
     """Who decides: whom the runs are for, or, for a service account a scheduled trigger runs
     as, the Admin who turned the trigger on (ADR 0080)."""
-    trigger = approval.trigger
-    if (
-        trigger is not None
-        and trigger.enabled_by is not None
-        and trigger.run_as_id == approval.requested_by_id
-    ):
-        return trigger.enabled_by
+    if approval.enablement is not None and approval.enablement.actor is not None:
+        return approval.enablement.actor
     return approval.requested_by
 
 
@@ -191,6 +205,8 @@ def approve(user: User, approval: RunApproval) -> list[ActionRun]:
     with transaction.atomic():
         approval = _pending(approval)
         runs = _waiting(approval)
+        if runs:
+            grants.require(runs[0])
         for run in runs:
             if not permissions.can(user, TIER_PERMISSIONS[run.tier], run.project):
                 raise PermissionDenied
