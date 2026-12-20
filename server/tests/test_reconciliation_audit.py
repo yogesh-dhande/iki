@@ -28,6 +28,12 @@ def test_reconciliation_preserves_the_evidence_for_each_decision() -> None:
     )
     started = api.post(f"/storage/containers/{container['id']}/reconciliations")
     assert started.status_code == 201, started.content
+    api.post(f"/storage/containers/{container['id']}/reconciliations")
+    began = AuditEvent.objects.get(
+        action="storage.reconciliation_started", target_id=container["id"]
+    )
+    assert began.actor == world.users["editor"]
+    assert began.data["reconciliation"] == started.json()["id"]
     path = f"/reconciliations/{started.json()['id']}"
     scans = [
         {"position": "A1", "code": "SWAP-2"},

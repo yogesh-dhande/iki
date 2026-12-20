@@ -32,6 +32,18 @@ transaction as the change, so the event exists exactly when the change does.
   send one, and an unauthenticated caller must not be able to grow the
   audit log.
 
+**A run has one final outcome in the audit log.** The same transaction
+records the outcome and ends the run. An action run names its launcher,
+final attempt and worker where present, error code and reproduction verdict.
+A retry keeps the run open. Reuse can finish a run without an attempt.
+An imported outcome identifies its bundle. The log excludes worker messages
+and reproduction differences. Workflow runs record their own outcome.
+
+Automatic approval decisions, move retries and inventory reconciliation
+starts identify the work they concern. A setup role grant and its completion
+share the grant identifier. Purge completion preserves the requester and
+reason alongside the executing service.
+
 **Nobody can change or delete audit events.**
 
 - **Grants:** the app's database role may only INSERT and SELECT audit rows.

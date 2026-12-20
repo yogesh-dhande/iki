@@ -18,7 +18,7 @@ from api_client import problem
 from asgiref.sync import sync_to_async
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models.functions import Now
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -761,6 +761,11 @@ def test_a_failed_attempt_ends_the_run(world: World) -> None:
     job = pod.lease().json()
     failed = pod.report(job, "fail", reason="failed", message="ValueError: bad sequence")
     assert failed.json() == {"run_status": "failed"}
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert event.data["error_code"] == event.data["outcome"] == "failed"
+    assert event.data["job"] == job["job"]["id"]
+    assert event.data["worker"]
+    assert "bad sequence" not in str(event.data)
     body = api_as(world).get(f"/runs/{run['id']}").json()
     assert body["status"] == "failed"
     assert body["error"] == {
@@ -830,6 +835,24 @@ def test_interrupted_attempts_are_retried_then_give_up(world: World) -> None:
         status = pod.report(job, "fail", reason="interrupted").json()["run_status"]
         assert status == ("queued" if attempt < 3 else "failed")
     assert api_as(world).get(f"/runs/{run['id']}").json()["attempts"] == 3
+
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert (event.data["attempt"], event.data["error_code"]) == (3, "interrupted")
+
+
+def test_worker_cancellation_commits_one_disposition_with_the_run(world: World) -> None:
+    pod = worker(world)
+    run = queued(world)
+    job = pod.lease().json()
+    events = AuditEvent.objects.filter(action="run.ended", target_id=run["id"])
+    with transaction.atomic():
+        assert pod.report(job, "fail", reason="cancelled").json()["run_status"] == "cancelled"
+        assert events.get().data["outcome"] == "cancelled"
+        transaction.set_rollback(True)
+    assert not events.exists()
+    assert not ActionRun.objects.get(pk=run["id"]).finished
+    assert pod.report(job, "fail", reason="cancelled").json()["run_status"] == "cancelled"
+    assert events.get().data["error_code"] == "cancelled"
 
 
 def test_a_retry_waits_a_little(world: World) -> None:

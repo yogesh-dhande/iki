@@ -139,6 +139,8 @@ def test_reports_and_delivery_receipts_survive_a_database_rewind(
     delivery.refresh_from_db()
     assert job.state == JobState.REJECTED
     assert job.error and job.error["code"] == "recovery_replay_held"
+    event = AuditEvent.objects.get(action="run.ended", target_id=str(job.run_id))
+    assert event.data["error_code"] == "recovery_replay_held"
     assert delivery.status == DeliveryStatus.SUCCEEDED
     assert registered.lease().status_code == 204
     assert run_tasks() == 1

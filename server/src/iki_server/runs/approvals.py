@@ -304,8 +304,10 @@ def _end(
         project=approval.project,
         data=data,
     )
+    jobs = {job.run_id: job for job in Job.objects.filter(run__in=runs)}
     for run in runs:
-        endings.ended(run)
+        run.status, run.finished_at = RunStatus.DECLINED, now
+        endings.ended(run, jobs.get(run.pk))
         transaction.on_commit(partial(live.changed, run.pk, run.batch_id))
     return runs
 
@@ -322,6 +324,13 @@ def settle(approval: RunApproval, by: User | None) -> None:
     approval.decided_at = timezone.now()
     approval.note = "Its runs were cancelled."
     approval.save(update_fields=["state", "decided_by", "decided_at", "note"])
+    audit.record(
+        "run.declined",
+        actor=by,
+        target=approval,
+        project=approval.project,
+        data={"automatic": True, "reason": "runs_cancelled"},
+    )
 
 
 def expire() -> int:
