@@ -36,7 +36,11 @@ class FilterForm(forms.Form):
     action = forms.ChoiceField(
         label="What",
         required=False,
-        choices=[("", "Everything"), *sorted(ACTIONS.items(), key=lambda item: item[1])],
+        choices=[
+            ("", "Everything"),
+            ("Events", sorted(log.ACTIONS.items(), key=lambda item: item[1])),
+            ("Record revisions", sorted(activity.ACTIONS.items(), key=lambda item: item[1])),
+        ],
     )
     person = forms.CharField(
         label="Who",
@@ -254,6 +258,7 @@ def audit_log(request: HttpRequest) -> HttpResponse:
                     )
                     for event in page
                 ],
+                "revision_actions": activity.ACTIONS,
                 "export_query": export_query,
                 "older_query": query.urlencode() if more else "",
                 "filtered": any(
