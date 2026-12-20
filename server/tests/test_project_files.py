@@ -684,9 +684,11 @@ def test_whoever_adds_a_file_may_say_when_its_data_was_acquired(world: World, s3
         ("2026-02-30", "Give when it was acquired as a date"),
         ("2026-03-14T25:00", "Give when it was acquired as a date"),
         ("1850-01-01", "That's not a day"),
-        (
+        pytest.param(
             (dt.datetime.now(tz=dt.UTC).date() + dt.timedelta(days=3)).isoformat(),
             "That's not a day",
+            # A fixed id: CI's shards must collect the same names on any day.
+            id="three-days-ahead-That's not a day",
         ),
     ],
 )
