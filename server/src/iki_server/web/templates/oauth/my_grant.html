@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load recorded %}
 {% block title %}What {{ app }} did for you{% endblock %}
 {% block main_class %}page-wide{% endblock %}
 {% block crumbs %}<li><a href="{% url 'oauth:my_apps' %}">Authorized apps</a></li><li><span aria-current="page">{{ app }}</span></li>{% endblock %}
@@ -13,7 +14,7 @@
       <span class="row-meta">
         <time datetime="{{ event.occurred_at|date:'c' }}">{{ event.occurred_at|date:"j M Y, H:i:s T" }}</time>
         · {{ event.get_via_display }}
-        {% if event.project %}· {{ event.project.name }}{% endif %}
+        {% if event.project_name or event.project %}· {% renamed event.project_name event.project.name %}{% endif %}
         {% if event.agent.model %}· says it’s {{ event.agent.model }}{% endif %}
       </span>
     </div>

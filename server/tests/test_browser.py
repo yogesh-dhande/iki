@@ -4456,6 +4456,35 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
     assert sidebar() == in_the_app
 
 
+def test_a_records_audit_trail_names_people_as_they_were_then(open_as: Any, world: World) -> None:
+    """Someone renamed since editing a record: its audit trail and a field's history name
+    them as they were when they made each revision, with today's name marked current."""
+    from iki_server.entities import services as entities
+
+    editor = world.users["editor"]
+    then = editor.name
+    record = entities.create(
+        editor, "acme/protein.Protein", world.project, {"sequence": "MKVL", "name": "ABL2"}
+    ).entity
+    assert isinstance(record, Entity)
+    entities.update(editor, record, {"name": "ABL2 kinase"}, expected_revision=1)
+    editor.name = "Editor Renamed"
+    editor.save(update_fields=["name"])
+    named = f"{then} (current name: Editor Renamed)"
+
+    page = open_as("viewer", f"/entities/{record.hrid}/audit/")
+    expect(page.get_by_text(f"Revision 2: Edited by {named}", exact=True)).to_be_visible()
+    # The record's first revision and its registry entry's, made with it.
+    expect(page.get_by_text(f"Revision 1: Created by {named}", exact=True)).to_have_count(2)
+    assert_clean(page)
+
+    page.goto(f"/entities/{record.hrid}/")
+    page.get_by_role("button", name="History of Name").click()
+    history = page.get_by_role("dialog", name="History of Name")
+    expect(history).to_contain_text(f"Who{named}")
+    assert_clean(page)
+
+
 def test_org_admins_who_arent_members_see_how_to_join(open_as: Any) -> None:
     page = open_as("org_admin", "/projects/kinase-atlas/")
     page.get_by_text("You’re not a member of this project").wait_for()

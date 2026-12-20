@@ -28,6 +28,7 @@ import {
 import {
   apiRef,
   personName,
+  revisionAuthor,
   provenanceQuery,
   recordSearch,
   revisionQuery,
@@ -541,7 +542,7 @@ function ByField({
                 </td>
                 {r?.created_at ? (
                   <>
-                    <td>{personName(r.user)}</td>
+                    <td>{revisionAuthor(r)}</td>
                     <td>
                       <Via revision={r} />
                     </td>

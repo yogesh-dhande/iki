@@ -428,6 +428,50 @@ describe("a record's folders", () => {
     expect(section).toHaveTextContent("By Ada Lovelace · 30 Nov 2026");
   });
 
+  it("name each project as it was called then, beside today's name", async () => {
+    onFiledRecord();
+    answer("GET /api/v1/entities/PRT-000001/revisions", page([]));
+    answer("GET /api/v1/entities/PRT-000001/contributors", page([]));
+    const moved = {
+      occurred_at: "2026-11-30T10:00:00Z",
+      action: "folder.record_moved" as const,
+      actor_id: null,
+      actor_name: "Ada Lovelace",
+      actor_email: "ada@example.com",
+      via: "web",
+      before: PATHS[MAPS] ?? [],
+      after: PATHS[ROUND_2] ?? [],
+    };
+    answer(
+      "GET /api/v1/entities/PRT-000001/organization-events",
+      page([
+        {
+          ...moved,
+          id: "00000000-0000-7000-8000-0000000ee001",
+          project: { id: KINASE.id, name: KINASE.name, slug: KINASE.slug },
+          recorded_project_name: "ABL1 Atlas",
+        },
+        {
+          ...moved,
+          id: "00000000-0000-7000-8000-0000000ee002",
+          project: {
+            id: "00000000-0000-7000-8000-0000000000d9",
+            name: "Cloning Core",
+            slug: "core",
+          },
+          recorded_project_name: "Cloning Core",
+        },
+      ]),
+    );
+    await renderApp("/entities/PRT-000001/audit/");
+    const section = await screen.findByRole("region", { name: "Folder changes" });
+    const [renamed, same] = within(section).getAllByRole("listitem");
+    expect(renamed).toHaveTextContent(
+      `in the web app · in ABL1 Atlas (current name: ${KINASE.name})`,
+    );
+    expect(same).toHaveTextContent(/in the web app · in Cloning Core$/);
+  });
+
   it("are said in words for each kind of change", () => {
     const base = {
       id: "e",

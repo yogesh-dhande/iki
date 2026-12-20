@@ -158,7 +158,8 @@ def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: Worl
     content, _ = download(api, url)
     text = _text(content)
     assert "Use the primary instrument." in text
-    assert "Done with deviation · Editor" in text
+    # Who a step's outcome names is who they are now, which the copy says.
+    assert "Done with deviation · Editor (current name)" in text
     # The run's pin reads as the protocol version it names, at its revision, chosen as the
     # version in effect: never its keys.
     pin = run["protocol"]
@@ -668,3 +669,40 @@ def test_inspection_resolves_only_the_agents_in_its_evidence(world: World, tmp_p
     (link,) = [e for e in copy["audit"] if e["id"] == str(event.pk)]
     assert link["actor_id"] == person["id"] and link["actor_name"] == change["user_name"]
     assert link["agent_id"] == agent["id"] and link["via"] == "mcp"
+
+
+def test_a_copy_names_who_acted_as_they_were_named_then(world: World) -> None:
+    """An inspector reads each change by the name its author had then, the agent they
+    acted through, what that agent says it is, and the channel. Today's name is marked
+    current, the project is named as it was, and Iki's own work reads as System."""
+    from test_agents import create
+
+    from iki_server.entities.models import Revision
+
+    editor = world.users["editor"]
+    named_then, project_then = editor.name, world.project.name
+    client, tokens = signed_in_token(world, "editor")
+    made = create(world, tokens["access_token"], **{"Iki-Agent-Model": "claude-opus-5-5"})
+    record = Entity.objects.get(pk=made["id"])
+    revision = Revision.objects.get(entity=record)
+    with audit.resume(via="mcp", client=revision.client, agent=revision.agent):
+        audit.record("entity.linked", target=record, project=world.project, actor=editor)
+    # Iki's own work, outside any request.
+    audit.record("entity.linked", target=record, project=world.project)
+    editor.name = "Editor Renamed"
+    editor.save(update_fields=["name"])
+    world.project.name = "Kinase Atlas Renamed"
+    world.project.save(update_fields=["name"])
+
+    api, url = start(world, [{"record": str(record.pk)}], "copy")
+    content, _ = download(api, url)
+    text = _text(content)
+    who = f"{named_then} (current name: Editor Renamed), through {client.display_name()}"
+    agent = f"{who} (self-reported: model claude-opus-5-5)"
+    assert "Revision 1 · Created · " in text
+    assert f"By {agent} · Via API · Project {project_then}" in text
+    assert f"{audit.ACTIONS['entity.linked']} By {agent} · Via MCP · Project {project_then}" in (
+        text
+    )
+    assert f"{audit.ACTIONS['entity.linked']} System · Project {project_then}" in text
+    assert "Kinase Atlas Renamed" not in text

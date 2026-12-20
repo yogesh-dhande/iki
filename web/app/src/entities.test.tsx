@@ -1593,7 +1593,7 @@ describe("an entity's page", () => {
     await screen.findByText("Revision 1: Created by Rosalind Franklin");
     const first = screen.getByRole("list", { name: "Rule reviews at revision 1" });
     expect(within(first).getByRole("listitem")).toHaveTextContent(
-      /^Rule review: Purity in specification\. Purity must be at least 95%\. Saved anyway by Rosalind Franklin: “Kept: the measurement is valid\.” Reviewed by Grace Hopper .+: “SEC rerun within limits\.”$/,
+      /^Rule review: Purity in specification\. Purity must be at least 95%\. Saved anyway by Rosalind Franklin \(current name\): “Kept: the measurement is valid\.” Reviewed by Grace Hopper \(current name\) .+: “SEC rerun within limits\.”$/,
     );
     const second = screen.getByRole("list", { name: "Rule reviews at revision 2" });
     expect(within(second).getByRole("listitem")).toHaveTextContent("Retest purity is 84%.");

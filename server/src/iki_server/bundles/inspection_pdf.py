@@ -546,9 +546,20 @@ def _record(
     for step in record.history["revisions"]:
         if step["number"] > revision:
             break
-        user = _person(evidence, step["user"])
         kind = _choice(RevisionKind, step["kind"])
-        pdf.paragraph(f"Revision {step['number']} · {kind} · {user} · {_when(step['created_at'])}")
+        pdf.paragraph(f"Revision {step['number']} · {kind} · {_when(step['created_at'])}")
+        pdf.paragraph(
+            _attribution(
+                evidence,
+                person=step["user"],
+                name=step.get("user_name", ""),
+                email=step.get("user_email", ""),
+                agent=step["agent"],
+                client=step["client"],
+                via=step["via"],
+                project=step.get("project_name", ""),
+            )
+        )
         if state := step.get("state"):
             field = state["field"]
             pdf.paragraph(
@@ -562,21 +573,18 @@ def _record(
     pdf.section("Audit trail")
     for event in copy["audit"]:
         action = audit.ACTIONS.get(event["action"], event["action"])
-        pdf.paragraph(
-            f"{_when(event['at'])} · {action} · {event['actor'] or 'System'} · "
-            f"{_choice(Via, event['via'])}"
-        )
+        pdf.paragraph(f"{_when(event['at'])} · {action}")
+        pdf.paragraph(_event_attribution(evidence, event))
     if not copy["audit"]:
         pdf.paragraph("No record audit events in the export.")
     pdf.section("Comments")
     for comment in copy["comments"]:
         label = audit.ACTIONS[comment["action"]]
-        who = comment["actor"] or "System"
-        if agent := comment["agent"]:
-            who = f"{who}, through {agent['name']}"
+        pdf.paragraph(f"{_when(comment['at'])} · {label}")
+        who = _event_attribution(evidence, comment)
         if where := comment.get("imported_from"):
-            who = f"{who}, at {where} (imported)"
-        pdf.paragraph(f"{_when(comment['at'])} · {label} · {who}")
+            who = f"{who} · At {where} (imported)"
+        pdf.paragraph(who)
         pdf.paragraph(f"Thread {comment['thread']} · revision {comment['revision']}")
         if comment["action"] == "comment.opened" and comment["anchor"]:
             if comment["anchor"] == "record" or not comment["block"]:
@@ -684,10 +692,83 @@ def _choice(choices: type[RevisionKind] | type[Via], value: str) -> str:
 
 
 def _person(evidence: Evidence, pk: str | None) -> str:
+    """Someone the record's values or a signature's withdrawal names by ID: as the
+    directory names them now, which the copy says."""
     if pk is None:
         return "System"
-    person = evidence.people.get(pk, {})
-    return person.get("name") or person.get("email") or pk
+    current = _current(evidence, pk)
+    return f"{current} (current name)" if current else pk
+
+
+def _current(evidence: Evidence, pk: str | None) -> str:
+    person = evidence.people.get(pk, {}) if pk else {}
+    return str(person.get("name") or person.get("email") or "")
+
+
+def _who(evidence: Evidence, pk: str | None, name: str, email: str) -> str:
+    """Who acted, by the name recorded at the time, then the directory's name for them
+    now when it differs, marked current. A person with no recorded name is named only by
+    the current one, so the copy never passes today's name off as the one at the time."""
+    recorded = name or email
+    current = _current(evidence, pk)
+    if recorded:
+        return (
+            f"{recorded} (current name: {current})" if current not in ("", recorded) else recorded
+        )
+    if current:
+        return f"{current} (current name)"
+    return f"Person {pk} (no name recorded)" if pk else "System"
+
+
+def _agent(evidence: Evidence, pk: str | None, client: str) -> str:
+    """The agent a person acted through: its registered name, then what it says of
+    itself, marked as its own claim."""
+    agent = evidence.agents.get(pk or "")
+    if agent is None:
+        return client
+    shown = str(agent["client_name"] or agent["client_id"] or client)
+    claims = [str(agent["software"] or ""), f"model {agent['model']}" if agent["model"] else ""]
+    if said := ", ".join(claim for claim in claims if claim):
+        shown += f" (self-reported: {said})"
+    return shown
+
+
+def _attribution(
+    evidence: Evidence,
+    *,
+    person: str | None,
+    name: str,
+    email: str,
+    agent: str | None,
+    client: str,
+    via: str,
+    project: str,
+) -> str:
+    """By Ana Ruiz, through Lab Assistant · Via MCP · Project Kinase Atlas."""
+    who = _who(evidence, person, name, email)
+    if through := _agent(evidence, agent, client):
+        who = f"{who}, through {through}"
+    parts = [who if who == "System" else f"By {who}"]
+    if via != Via.SYSTEM or who != "System":
+        parts.append(f"Via {_choice(Via, via)}")
+    if project:
+        parts.append(f"Project {project}")
+    return " · ".join(parts)
+
+
+def _event_attribution(evidence: Evidence, event: dict[str, Any]) -> str:
+    """An audit or discussion event's :func:`_attribution`: its actor's email address at
+    the time is its recorded ``actor``."""
+    return _attribution(
+        evidence,
+        person=event.get("actor_id"),
+        name=event.get("actor_name") or "",
+        email=event.get("actor") or "",
+        agent=event.get("agent_id"),
+        client=event.get("client") or "",
+        via=event["via"],
+        project=event.get("project_name") or "",
+    )
 
 
 def _value(value: Any, labels: dict[str, str] | None = None) -> str:  # noqa: ANN401 - JSON

@@ -978,6 +978,43 @@ describe("an entry's page", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("names who changed it and through which project as recorded, and anonymises the rest", async () => {
+    onEntry();
+    answer(
+      `GET /api/v1/entries/${ENTRY_ID}/revisions`,
+      page([
+        revision({
+          number: 3,
+          kind: "curated",
+          entry: true,
+          changed_fields: ["uniprot"],
+          user: { ...ALICE, name: "Maurice Wilkins" },
+          recorded_user_name: "Maurice H. F. Wilkins",
+          recorded_project_name: "Structural Biology",
+          created_at: "2026-11-12T09:00:00Z",
+        }),
+        revision({
+          number: 2,
+          kind: "edited",
+          entry: true,
+          changed_fields: ["length"],
+          user: null,
+          via: "",
+          created_at: null,
+        }),
+      ]),
+    );
+    await renderApp("/entries/PRT-000001/");
+    const history = screen.getByRole("region", { name: "History" });
+    const rows = await within(history).findAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent(
+      "Revision 3: Facts changed by Maurice H. F. Wilkins (current name: Maurice Wilkins)",
+    );
+    expect(rows[0]).toHaveTextContent("in the web app · in Structural Biology · UniProt ID");
+    expect(rows[1]).toHaveTextContent("Revision 2: Set Length");
+    expect(rows[1]).not.toHaveTextContent(/current|Someone|web app|by | in /);
+  });
+
   it("adds it to another of the reader's projects in its registry", async () => {
     onEntry(entryOut({ add_to: [{ id: OTHER.id, name: OTHER.name, slug: OTHER.slug }] }));
     answer(
