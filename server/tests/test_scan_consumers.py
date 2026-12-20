@@ -20,6 +20,7 @@ from iki_server.files import services as files
 from iki_server.files.models import Blob, File, Upload, UploadKind, UploadState
 from iki_server.files.scan_state import record_result, release
 from iki_server.files.scanner import ScanResult
+from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.runs import checkpoints
 from iki_server.runs.models import Job, RunArtifact, RunCheckpoint
 from iki_server.spreadsheets import services as sheets
@@ -122,20 +123,33 @@ def test_an_in_flight_archive_waits_until_the_backfill_or_release_resumes_it(
     world: World, state: str, task: Callable[[str], str], infected: bool
 ) -> None:
     upload = received(world, UploadKind.BUNDLE)
+    admin = world.users["admin"]
     made = BundleImport.objects.create(
         project=world.project,
-        requested_by=world.users["admin"],
-        applied_by=world.users["admin"],
+        requested_by=admin,
         upload=upload,
-        state=state,
+        state=ImportState.PLANNED if state == ImportState.APPLYING else state,
+        plan={"applicable": True} if state == ImportState.APPLYING else {},
         size=upload.size,
         sha256=upload.sha256,
         planned_at=timezone.now() if state == ImportState.APPLYING else None,
     )
     args = [str(made.pk)]
+    original = None
     if made.planned_at is not None:
-        args.append(made.planned_at.isoformat())
+        planned_at = made.planned_at
+        OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
+        # The operator confirmed before scanning was enabled. Only the scan check
+        # was absent then. Keep the real confirmation and run its task below.
+        with patch.object(applying, "require_usable"):
+            made = applying.apply(admin, made, "Move the archive", planned_at=planned_at)
+        args.append(planned_at.isoformat())
+        original = TaskRecord.objects.get(args=args).pk
+        assert made.confirmation is not None and made.confirmation.actor == admin
+    confirmation = made.confirmation_id
     scheduled = TaskRecord.objects.filter(args=args)
+    if original is not None:
+        scheduled = scheduled.exclude(pk=original)
     assert task(str(made.pk)) == "scanning"
     assert not scheduled.exists()
     outcome = (
@@ -152,6 +166,7 @@ def test_an_in_flight_archive_waits_until_the_backfill_or_release_resumes_it(
         release(decision.decision_id, actor=world.users["quarantine_admin"], reason="Reviewed")
     made.refresh_from_db()
     assert made.state == state and made.error == ""
+    assert made.confirmation_id == confirmation
     resumed = scheduled.get()
     expected = imports.plan_import if state == ImportState.PLANNING else applying.apply_import
     assert resumed.task_path == expected.module_path
