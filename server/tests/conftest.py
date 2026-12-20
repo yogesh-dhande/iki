@@ -371,8 +371,16 @@ def allow_test_flush() -> None:
 
 
 @pytest.fixture(scope="session")
+def migrated_guards() -> set[tuple[str, int, str]]:
+    """Enabled guards as migrated, before allow_test_flush disables truncate triggers."""
+    return set()
+
+
+@pytest.fixture(scope="session")
 def django_db_setup(
-    django_db_setup: None, django_db_blocker: pytest_django.DjangoDbBlocker
+    django_db_setup: None,
+    django_db_blocker: pytest_django.DjangoDbBlocker,
+    migrated_guards: set[tuple[str, int, str]],
 ) -> Iterator[None]:
     """Ends stray connections before pytest-django drops the test database.
 
@@ -380,6 +388,21 @@ def django_db_setup(
     client keeps those connections open, which would block ``DROP DATABASE``.
     """
     with django_db_blocker.unblock():
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT c.relname, t.tgtype, p.proname
+                FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+                JOIN pg_proc p ON p.oid = t.tgfoid
+                WHERE c.relnamespace = current_schema()::regnamespace
+                  AND p.pronamespace = c.relnamespace
+                  AND t.tgenabled IN ('O', 'A') AND NOT t.tgisinternal
+                  AND t.tgqual IS NULL AND t.tgattr = ''::int2vector
+                """
+            )
+            migrated_guards.update(cursor.fetchall())
         allow_test_flush()
         from iki_server.plugins import sync
 
