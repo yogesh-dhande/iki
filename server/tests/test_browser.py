@@ -4432,7 +4432,10 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
     quota.get_by_text("Event ID", exact=True).wait_for()
     # A record's revision beside the events: what was done to which record, by whom, and
     # its ID as a revision's.
-    edit = page.locator("li", has_text=f"Edited a record: {record.hrid}, revision 2")
+    edit = page.get_by_role("list", name="Activity").locator(
+        "li", has_text=f"Edited a record: {record.hrid}, revision 2"
+    )
+    expect(edit).to_be_visible()
     assert editor.email in edit.locator(".row-meta").inner_text()
     edit.get_by_text("Details", exact=True).click()
     edit.get_by_text("Revision ID", exact=True).wait_for()

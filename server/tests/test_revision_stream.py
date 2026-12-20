@@ -155,6 +155,7 @@ def test_agent_and_grant_activity_page_and_export_include_revisions(
         event = page.context["events"][0][0]
         found.append(event.pk)
         older = page.context["older_query"]
+        assert ("Older activity" in page.content.decode()) == bool(older)
         url = f"/admin/audit/?{older}" if older else ""
         assert len(found) <= len(expected)
     assert set(found) == expected
