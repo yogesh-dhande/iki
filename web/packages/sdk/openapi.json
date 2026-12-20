@@ -46197,10 +46197,16 @@
             "type": "string"
           },
           "reason": {
-            "default": "",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Why the pre-authorisation could not cover this launch.",
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           },
           "requested_by": {
             "$ref": "#/components/schemas/PersonRef",
@@ -46848,6 +46854,18 @@
       },
       "RunCredentialOut": {
         "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The public OAuth client ID for a token or grant.",
+            "title": "Client Id"
+          },
           "credential": {
             "description": "A server-issued reference. Use it in the budget URL.",
             "title": "Credential",
@@ -46887,6 +46905,12 @@
               }
             ],
             "title": "Grant"
+          },
+          "issued_at": {
+            "description": "When the token, grant or trigger enablement began.",
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
           },
           "kind": {
             "enum": [
@@ -46928,6 +46952,8 @@
           "credential",
           "kind",
           "label",
+          "client_id",
+          "issued_at",
           "grant",
           "project",
           "expires_at",

@@ -54,9 +54,10 @@ spend automatically, and when a person must decide again.
   no worker leases. Waiting runs don't count against waiting-runs quotas.
 - **Only the person decides, only in the web app.** The person the app acted
   for approves or declines on the run's page. They're told by a notification
-  that links to it. Approving or declining is refused to every OAuth token
-  (`web_only`), whatever its scopes, so no agent, including one with the
-  `run` scope, can approve its own request.
+  that links to it. For a service account using its own token, a request
+  outside its budget goes to the person who set it. A trigger asks the
+  Admin who turned it on. Only a person in a web session can decide
+  (`web_only`).
 - **Approving checks again.** The person must still be allowed to run the
   tier in the project, the project must not be archived, and the
   waiting-runs quotas must have room. Then the jobs join the queue as if just

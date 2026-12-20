@@ -46,6 +46,8 @@ class RunCredentialOut(Schema):
     credential: str = Field(description="A server-issued reference. Use it in the budget URL.")
     kind: Literal["token", "grant", "trigger"]
     label: str
+    client_id: str | None = Field(description="The public OAuth client ID for a token or grant.")
+    issued_at: datetime = Field(description="When the token, grant or trigger enablement began.")
     grant: UUID | None
     project: UUID | None
     expires_at: datetime | None
@@ -93,6 +95,8 @@ def list_run_preauthorisations(request: HttpRequest, params: Query[PageParams]) 
                 "credential": c.key,
                 "kind": c.key.partition("-")[0],
                 "label": c.label,
+                "client_id": c.client_id,
+                "issued_at": c.issued_at,
                 "grant": c.grant,
                 "project": c.trigger.project_id if c.trigger else None,
                 "expires_at": c.expires_at,

@@ -209,6 +209,10 @@ def test_service_account_asks_the_person_who_set_its_budget(
         Authorization=basic(bot.client.client_id, bot.secret),
     )
     token = issued.json()["access_token"]
+    [credential] = browser.every(PATH)
+    assert credential["client_id"] == bot.client.client_id
+    assert credential["issued_at"] and credential["grant"] is None
+    assert token not in str(credential)
     budget(browser, "token")
     assert start(world, token, record)["status"] == "queued"
     approval = start(world, token, record)["approval"]

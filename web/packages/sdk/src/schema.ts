@@ -28611,9 +28611,8 @@ export interface components {
             /**
              * Reason
              * @description Why the pre-authorisation could not cover this launch.
-             * @default
              */
-            reason: string;
+            reason?: string | null;
             /** @description Whom the app or trigger asked for. */
             requested_by: components["schemas"]["PersonRef"];
             /**
@@ -28920,6 +28919,11 @@ export interface components {
         /** RunCredentialOut */
         RunCredentialOut: {
             /**
+             * Client Id
+             * @description The public OAuth client ID for a token or grant.
+             */
+            client_id: string | null;
+            /**
              * Credential
              * @description A server-issued reference. Use it in the budget URL.
              */
@@ -28930,6 +28934,12 @@ export interface components {
             expires_at: string | null;
             /** Grant */
             grant: string | null;
+            /**
+             * Issued At
+             * Format: date-time
+             * @description When the token, grant or trigger enablement began.
+             */
+            issued_at: string;
             /**
              * Kind
              * @enum {string}

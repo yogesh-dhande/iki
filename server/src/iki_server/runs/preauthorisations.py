@@ -37,6 +37,8 @@ class Credential:
     key: str
     label: str
     principal: User
+    issued_at: datetime
+    client_id: str | None = None
     expires_at: datetime | None = None
     grant: UUID | None = None
     trigger: ProjectTrigger | None = None
@@ -62,14 +64,22 @@ def _token(token: Any) -> Credential | None:  # noqa: ANN401 - swappable OAuth t
         f"token-{token.pk}",
         client.display_name(),
         current.user,
-        end,
-        current.consent.grant if current.consent else None,
+        issued_at=token.created,
+        client_id=client.client_id,
+        expires_at=end,
+        grant=current.consent.grant if current.consent else None,
     )
 
 
 def _trigger(row: ProjectTrigger) -> Credential:
     assert row.enabled_by is not None  # noqa: S101 - only enabled triggers with an owner
-    return Credential(trigger_key(row), row.trigger, row.run_as or row.enabled_by, trigger=row)
+    return Credential(
+        trigger_key(row),
+        row.trigger,
+        row.run_as or row.enabled_by,
+        issued_at=row.enabled_at,
+        trigger=row,
+    )
 
 
 def credentials(user: User) -> list[Credential]:
@@ -83,8 +93,10 @@ def credentials(user: User) -> list[Credential]:
             f"grant-{consent.grant}",
             consent.client.display_name(),
             person,
-            consent.expires_at,
-            consent.grant,
+            issued_at=consent.created_at,
+            client_id=consent.client.client_id,
+            expires_at=consent.expires_at,
+            grant=consent.grant,
         )
         for consent in Consent.objects.filter(user=user).select_related("client")
         if "run" in consent.scope_list and (person := access.under(consent))

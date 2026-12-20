@@ -605,7 +605,9 @@ class TriggerRefOut(Schema):
 
 
 class RunApprovalOut(Schema):
-    reason: str = Field("", description="Why the pre-authorisation could not cover this launch.")
+    reason: str | None = Field(
+        None, description="Why the pre-authorisation could not cover this launch."
+    )
     id: UUID
     state: Literal["pending", "approved", "declined", "expired"]
     client: str = Field(description="The app that asked, such as an AI agent's MCP client.")
@@ -1994,7 +1996,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
             "decided_by": a.decided_by,
             "decided_at": a.decided_at,
             "note": a.note,
-            "reason": a.reason,
+            "reason": a.reason or None,
             "runs": held.get(a.pk, []),
             "consent": sending.get(a.pk, []),
             "can": {

@@ -9657,7 +9657,7 @@ class RunApprovalOut(TypedDict):
     #: Why it was declined, if they said.
     note: str
     #: Why the pre-authorisation could not cover this launch.
-    reason: NotRequired[str]
+    reason: NotRequired[str | None]
     #: Whom the app or trigger asked for.
     requested_by: PersonRef
     #: The runs it holds, all decided together.
@@ -9799,11 +9799,15 @@ class RunCostOut(TypedDict):
 
 
 class RunCredentialOut(TypedDict):
+    #: The public OAuth client ID for a token or grant.
+    client_id: str | None
     #: A server-issued reference. Use it in the budget URL.
     credential: str
     currency: str | None
     expires_at: str | None
     grant: str | None
+    #: When the token, grant or trigger enablement began.
+    issued_at: str
     kind: Literal['token', 'grant', 'trigger']
     label: str
     preauthorisation: PreauthorisationOut | None
