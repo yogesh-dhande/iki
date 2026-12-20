@@ -11,7 +11,7 @@
         "iki_audit": "0007_deferred_attribution",
         "iki_bundles": "0015_deferred_attribution",
         "iki_core": "0011_backup_copy_health",
-        "iki_entities": "0058_record_lock_transition",
+        "iki_entities": "0059_revision_time",
         "iki_files": "0017_collection_imports",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0005_alter_notification_kind_and_more",

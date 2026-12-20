@@ -27,7 +27,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | --------- |
 | 4    | Sign-in through the organization's OIDC provider, hardened sessions and headers, setup wizard with a deployment time zone that defaults new projects’ calendars | done   | `92a8a37` |
 | 5    | Teams, projects, memberships and roles, decided by one permission service                                                                                       | done   | `957cdbd` |
-| 6    | Append-only audit log; the app runs as a database role that can't change the schema                                                                             | done   | `2b2bf09` |
+| 6    | Append-only audit log and stream with record revisions, and an app role that can't change the schema                                                            | done   | `2b2bf09` |
 | 7    | SAML, and SCIM 2.0 provisioning with groups mapped to teams                                                                                                     | done   | `5239ec8` |
 | 8    | REST API at `/api/v1` (errors, pagination, rate limits); service accounts                                                                                       | done   | `bc70566` |
 | 9    | OAuth 2.1 server: PKCE, app registration and approval, scopes, consent, device flow                                                                             | done   | `8eb6e42` |

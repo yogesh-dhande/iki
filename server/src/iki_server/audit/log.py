@@ -559,8 +559,13 @@ def record(
     )
     for listener in LISTENERS:
         listener(event, target)
-    transaction.on_commit(lambda: _emit(event))
+    on_commit(event)
     return event
+
+
+def on_commit(event: AuditEvent, *, using: str = "default") -> None:
+    """Stream an inserted event, including one written by a historical migration model."""
+    transaction.on_commit(lambda: _emit(event), using=using)
 
 
 #: Called with each event and its target as it's recorded, in the change's

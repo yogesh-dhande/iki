@@ -15,8 +15,11 @@ pod must not be able to rewrite history or change the database schema.
 
 ## Decision
 
-**Every change, sign-in and setup step writes an audit event** in the same
-transaction as the change, so the event exists exactly when the change does.
+**Every change, sign-in and setup step writes its audit history** in the
+same transaction. A record change writes its numbered revision (ADR 0035).
+An action such as signing or checking a date rule also has its own event.
+The log reads both sources and keeps each source's ID. A record edit needs
+just its revision.
 
 - An event records:
   - the action (a fixed list, such as `project.role_granted`);
@@ -40,8 +43,14 @@ transaction as the change, so the event exists exactly when the change does.
   recorded like any other change.
 - **Retention:** events are kept for as long as the installation exists.
 
-**Every event is also written to the `iki.audit` log stream** once its
-transaction commits. A SIEM fed from the logs keeps its own copy outside the
+**Events and revisions reach the `iki.audit` log stream on commit.**
+This includes plugin data migrations. A set-based SQL insert emits one
+summary with the count and SHA-256 of the inserted revision IDs in UUID
+order, each in its 16-byte binary representation. A run summary identifies
+the run, person, agent, project, type and whether it wrote registry entries.
+Rolling back a transaction or savepoint discards its pending messages.
+
+A SIEM fed from the logs keeps its own copy outside the
 database, which is what makes tampering by a database administrator
 detectable.
 

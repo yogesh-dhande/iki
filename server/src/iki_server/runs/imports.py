@@ -51,6 +51,7 @@ from django.utils import timezone
 
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
+from iki_server.audit import stream
 from iki_server.entities import (
     access,
     breaches,
@@ -1538,7 +1539,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         _place_along_entries(cursor, imported, table, identified)
         registered = 0
         for type_name in identified:
-            registered += _insert_entries(cursor, table, type_name, params)
+            registered += _insert_entries(run, cursor, table, type_name, params)
         new = f"FROM {table} s JOIN iki_import_resolved r USING (line) WHERE r.new"
         for type_name in types:
             entity_type = registry.types()[type_name]
@@ -1580,7 +1581,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             own = sorted(n for p in form.parts if not p.entry for n in p.fields)
             # A record of an entry whose identity it spells otherwise keeps what it gave
             # (ADR 0138), as a create's does.
-            cursor.execute(
+            stream.insert(
+                cursor,
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
                 " via, client, agent_id, reason, submitted, created_at, history_seen, date_rules)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
@@ -1591,6 +1593,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                 " LEFT JOIN iki_import_spelled p USING (line)"
                 " WHERE r.new AND s.type = %(type)s ORDER BY s.line",
                 {**params, "own": own, "type": type_name},
+                using=connection.alias,
+                **_summary(run, type_name, entry=False),
             )
         cursor.execute(
             "INSERT INTO iki_entity_project (id, entity_id, project_id, linked_by_id, linked_at)"
@@ -1834,7 +1838,26 @@ def _find_spelled(cursor: Any, table: str, type_name: str) -> None:  # noqa: ANN
     )
 
 
-def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, Any]) -> int:  # noqa: ANN401 - a cursor
+def _summary(run: ActionRun, type_name: str, *, entry: bool) -> dict[str, Any]:
+    return {
+        "run_id": str(run.pk),
+        "actor_id": str(run.requested_by_id),
+        "project_id": str(run.project_id),
+        "via": "run",
+        "oauth_client": run.client or None,
+        "agent": audit.agent_data(run.agent),
+        "record_type": type_name,
+        "entry": entry,
+    }
+
+
+def _insert_entries(
+    run: ActionRun,
+    cursor: Any,  # noqa: ANN401 - SQL cursor
+    table: str,
+    type_name: str,
+    params: dict[str, Any],
+) -> int:
     """The new registry entries of one type: each identity's first line makes it, with its
     identity, derived and fact values. Returns how many."""
     entity_type = registry.types()[type_name]
@@ -1866,7 +1889,8 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
         if part.entry:
             _insert_part(cursor, table, part, type_name, entry=True)
     names = sorted(n for p in form.parts if p.entry for n in p.fields)
-    cursor.execute(
+    stream.insert(
+        cursor,
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
         " via, client, agent_id, reason, project_id, created_at, history_seen)"
         " SELECT public.iki_uuidv7(), r.entry_id, 1, 'created',"
@@ -1876,6 +1900,8 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
         f" {making} AND s.type = %(type)s"
         " ORDER BY s.line",
         {**params, "names": names, "type": type_name},
+        using=connection.alias,
+        **_summary(run, type_name, entry=True),
     )
     return int(count)
 

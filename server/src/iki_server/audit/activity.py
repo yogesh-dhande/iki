@@ -1,0 +1,67 @@
+"""One ordered audit history over events and record revisions (ADR 0025)."""
+
+from collections.abc import Iterator
+from datetime import datetime
+from heapq import merge
+from itertools import islice
+from uuid import UUID
+
+from django.db.models import Q, QuerySet
+
+from iki_server.audit.models import AuditEvent
+from iki_server.entities.models import Revision, RevisionKind
+
+ACTIONS = {"revision." + kind.value: kind.label for kind in RevisionKind}
+
+
+def revisions() -> QuerySet[Revision]:
+    return Revision.objects.select_related("entity__owner_project", "project", "agent", "user")
+
+
+def project(row: Revision) -> AuditEvent:
+    """Read-only projection. Keep the revision's own key and never copy record values."""
+    return AuditEvent(
+        pk=row.pk,
+        occurred_at=row.created_at,
+        action="revision." + row.kind,
+        actor=row.user,
+        actor_label=row.user.email if row.user else "",
+        via=row.via,
+        target_type="entity",
+        target_id=str(row.entity_id),
+        target_label=row.entity.hrid,
+        project=row.project or row.entity.owner_project,
+        oauth_client=row.client,
+        agent=row.agent,
+        data={"revision": row.number, "changed_fields": row.changed_fields},
+    )
+
+
+def history(
+    events: QuerySet[AuditEvent],
+    changes: QuerySet[Revision],
+    *,
+    before: UUID | None = None,
+    limit: int | None = None,
+) -> Iterator[AuditEvent]:
+    """Keyset pagination across both sources. Bound both queries for pages and
+    stream both in chunks for CSV. Only a row in this view can serve as a cursor."""
+    if before:
+        at: datetime | None = events.filter(pk=before).values_list("occurred_at", flat=True).first()
+        if at is None:
+            at = changes.filter(pk=before).values_list("created_at", flat=True).first()
+        if at:
+            events = events.filter(Q(occurred_at__lt=at) | Q(occurred_at=at, pk__lt=before))
+            changes = changes.filter(Q(created_at__lt=at) | Q(created_at=at, pk__lt=before))
+    events = events.order_by("-occurred_at", "-pk")
+    changes = changes.order_by("-created_at", "-pk")
+    if limit is not None:
+        events = events[:limit]
+        changes = changes[:limit]
+    ordered = merge(
+        events.iterator(chunk_size=500),
+        map(project, changes.iterator(chunk_size=500)),
+        key=lambda e: (e.occurred_at, e.pk),
+        reverse=True,
+    )
+    yield from islice(ordered, limit)

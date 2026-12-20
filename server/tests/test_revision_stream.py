@@ -1,0 +1,163 @@
+"""The off-database audit copy and the activity views read committed revisions."""
+
+import csv
+import hashlib
+from io import StringIO
+from typing import Any
+
+import pytest
+import test_bulk_imports as bulk
+from django.apps import apps
+from django.db import connection, transaction
+from django.db.migrations.state import ProjectState
+from org_world import World
+from test_agents import create, describe
+from test_oauth import signed_in_token
+from test_runs import world
+from test_workers import keep_connection
+
+from iki_server.audit import views
+from iki_server.audit.models import AuditEvent
+from iki_server.entities import services
+from iki_server.entities.models import Entity, Revision
+from iki_server.oauth.models import Consent
+from iki_server.plugins.operations import MigrateValues, SyncStates
+
+__all__ = ["keep_connection", "world"]
+pytestmark = pytest.mark.django_db
+
+
+def messages(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    return [r.msg for r in caplog.records if r.name == "iki.audit"]
+
+
+@pytest.mark.parametrize("rollback", [True, False])
+@pytest.mark.parametrize("operation", ["edit", "migration", "states", "bulk"])
+def test_only_committed_revisions_reach_the_stream(
+    world: World,
+    s3: Any,
+    caplog: pytest.LogCaptureFixture,
+    django_capture_on_commit_callbacks: Any,
+    operation: str,
+    rollback: bool,
+) -> None:
+    user = world.users["editor"]
+    if operation == "bulk":
+        run, _ = bulk.started(
+            world,
+            lambda file: bulk.lines(
+                *(bulk.protein(seq, f"K{i}", file) for i, seq in enumerate(bulk.KINASES))
+            ),
+        )
+    elif operation == "states":
+        record = services.create(
+            user, "acme/protein.Lot", world.project, {"label": "Sample"}
+        ).entity
+    else:
+        record = services.create(
+            user, "acme/protein.Protein", world.project, {"sequence": "MKV", "name": "First"}
+        ).entity
+    caplog.clear()
+    with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
+        if operation == "edit":
+            assert isinstance(record, Entity)
+            services.update(user, record, {"name": "Second"}, expected_revision=1)
+            assert not AuditEvent.objects.filter(target_id=str(record.pk)).exists()
+        elif operation == "states":
+            state = ProjectState.from_apps(apps)
+            with connection.schema_editor(atomic=False) as editor:
+                SyncStates("Lot", "status", {"open": "in_review"}, [], []).database_forwards(
+                    "acme__protein", editor, state, state
+                )
+        elif operation == "migration":
+            state = ProjectState.from_apps(apps)
+            migration = MigrateValues(
+                "Protein",
+                lambda row: {"name": "Second"},
+                version="2.0",
+                migration="0002_name",
+                reason="Use the approved name",
+            )
+            with connection.schema_editor(atomic=False) as editor:
+                migration.database_forwards("acme__protein", editor, state, state)
+        else:
+            assert bulk.finished(world, run)["status"] == "succeeded"
+        assert not messages(caplog)
+        transaction.set_rollback(rollback)
+    logged = messages(caplog)
+    if rollback:
+        assert not logged
+    elif operation == "states":
+        event = AuditEvent.objects.get(action="entity.state_changed")
+        assert [m["audit_id"] for m in logged if "audit_id" in m] == [str(event.pk)]
+        assert [m["count"] for m in logged if m["event"] == "revision.inserted"] == [1]
+    elif operation == "bulk":
+        summaries = [m for m in logged if m["event"] == "revision.inserted"]
+        assert len(summaries) == 2
+        assert {m["entry"] for m in summaries} == {False, True}
+        for summary in summaries:
+            ids = (
+                Revision.objects.filter(via="run", entity__registry__isnull=not summary["entry"])
+                .order_by("pk")
+                .values_list("pk", flat=True)
+            )
+            assert summary["count"] == len(ids) == len(bulk.KINASES)
+            assert summary["run_id"] == run["id"]
+            assert (
+                summary["revision_ids_sha256"]
+                == hashlib.sha256(b"".join(i.bytes for i in ids)).hexdigest()
+            )
+    else:
+        assert isinstance(record, Entity)
+        change = Revision.objects.get(entity=record, number=2)
+        (line,) = [m for m in logged if "revision_id" in m]
+        assert line["event"] == "revision." + change.kind
+        assert line["revision_id"] == str(change.pk)
+        assert line["data"]["changed_fields"] == ["name"]
+        if operation == "migration":
+            event = AuditEvent.objects.get(action="entity.migrated")
+            assert [m.get("audit_id") for m in logged if m["event"] == event.action] == [
+                str(event.pk)
+            ]
+        else:
+            assert line["actor_id"] == str(user.pk)
+
+
+def test_agent_and_grant_activity_page_and_export_include_revisions(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin = world.users["admin"]
+    client, tokens = signed_in_token(world, "admin")
+    grant = Consent.objects.get(user=admin, client=client).grant
+    describe(world, tokens["access_token"], "Lab")
+    made = create(world, tokens["access_token"])
+    _, other = signed_in_token(world, "admin")
+    create(world, other["access_token"], "Other")
+    revisions = set(Revision.objects.filter(agent__grant=grant).values_list("pk", flat=True))
+    assert len(revisions) == 2
+    expected = revisions | {AuditEvent.objects.get(action="project.updated").pk}
+    auditor = world.browser("auditor")
+    for params in (
+        {"agent": client.client_id},
+        {"grant": str(grant)},
+        {"actor": str(admin.pk), "grant": str(grant)},
+    ):
+        exported = auditor.get("/admin/audit/export.csv", params)
+        assert {r["Event ID"] for r in csv.DictReader(StringIO(exported.getvalue().decode()))} == {
+            str(i) for i in expected
+        }
+    monkeypatch.setattr(views, "PAGE_SIZE", 1)
+    url = f"/admin/audit/?grant={grant}"
+    found = []
+    while url:
+        page = auditor.get(url)
+        event = page.context["events"][0][0]
+        found.append(event.pk)
+        older = page.context["older_query"]
+        url = f"/admin/audit/?{older}" if older else ""
+        assert len(found) <= len(expected)
+    assert set(found) == expected
+    page = world.browser("admin").get(f"/account/apps/grants/{grant}/")
+    assert {e.pk for e, _ in page.context["events"]} == expected
+    assert made["hrid"] in page.content.decode()
