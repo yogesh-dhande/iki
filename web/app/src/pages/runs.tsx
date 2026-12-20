@@ -15,7 +15,7 @@ import {
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { AgentRows, Through } from "../agent";
+import { AgentRows, GrantRestrictionNote, Through, underAgent } from "../agent";
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { calendarText } from "../calendar";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
@@ -745,6 +745,36 @@ function RunAgain({
   );
 }
 
+/** For a run whose agent's grant was revoked or narrowed after it was requested (ADR 0072):
+ * what it already recorded stays, and nothing more starts under that grant. */
+function RunGrantNote({
+  run,
+  restriction,
+}: {
+  run: Run;
+  restriction: NonNullable<Run["grant_restriction"]>;
+}) {
+  const done = finished(run.status);
+  const stays =
+    run.started_at === null && !run.reused
+      ? done
+        ? "It didn’t start"
+        : "It doesn’t start"
+      : done
+        ? `Its results stay as recorded, under ${underAgent(run.requested_by, run.agent)}`
+        : `It finishes and records its results under ${underAgent(run.requested_by, run.agent)}`;
+  return (
+    <GrantRestrictionNote
+      restriction={restriction}
+      agent={run.agent}
+      person={run.requested_by}
+      since="when this run was requested"
+    >
+      {stays}. It can’t be retried or reproduced under that grant. To run it again, start a new run.
+    </GrantRestrictionNote>
+  );
+}
+
 /** For a run that reused another's results: which, and a way to run it after all. */
 function ReusedNote({ run, statements }: { run: Run; statements: Statement[] }) {
   return (
@@ -1112,6 +1142,14 @@ function ofPlugin(run: Run, qualified: string, kind: "trigger" | "workflow"): st
   return plugin && plugin !== pluginOf(run.action) ? ` (a ${kind} of the ${plugin} plugin)` : "";
 }
 
+/** Whose authority a service account's run is on: the Admin who had turned its trigger on
+ * when it fired (ADR 0080), not whoever has it now. */
+function onAuthority(run: Run, trigger: NonNullable<Run["trigger"]>): string {
+  return trigger.enabled_by
+    ? `It runs as ${run.requested_by.name} on ${trigger.enabled_by.name}’s authority, who turned the trigger on.`
+    : `It runs as ${run.requested_by.name} on the authority of the Admin who turned the trigger on. Who that was isn’t recorded.`;
+}
+
 function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trigger"]> }) {
   const of = ofPlugin(run, trigger.name, "trigger");
   if (trigger.event === "schedule") {
@@ -1129,8 +1167,7 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
           ) : (
             "; its first"
           )}
-          . It runs as {run.requested_by.name} on {trigger.enabled_by?.name}’s authority, who turned
-          the trigger on.
+          . {onAuthority(run, trigger)}
         </dd>
       </>
     );
@@ -1194,7 +1231,7 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
         .{" "}
         {trigger.event === "received"
           ? // Nobody here sent it (ADR 0232): its run is a service account's.
-            `It runs as ${run.requested_by.name} on ${trigger.enabled_by?.name ?? "an Admin"}’s authority, who turned the trigger on.`
+            onAuthority(run, trigger)
           : `It runs as ${run.requested_by.name}, who turned the trigger on.`}
       </dd>
     </>
@@ -1813,6 +1850,9 @@ function RunDetails({
             ends it.
           </p>
         </div>
+      ) : null}
+      {run.grant_restriction ? (
+        <RunGrantNote run={run} restriction={run.grant_restriction} />
       ) : null}
       {run.approval?.state === "pending" ? (
         <ApprovalRequest run={run} approval={run.approval} />

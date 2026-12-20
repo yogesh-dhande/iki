@@ -672,6 +672,13 @@ function TriggerRow({
   );
 }
 
+/** Whose authority a firing launched its run on: the Admin who had turned its trigger on
+ * then (ADR 0080), never whoever has it now. */
+function authorityText(f: Firing): string {
+  if (f.enabled_by) return ` · on ${f.enabled_by.name}’s authority`;
+  return f.state === "launched" ? " · the Admin who authorised it isn’t recorded" : "";
+}
+
 function Firings({ project, triggers }: { project: Project; triggers: ProjectTrigger[] }) {
   const { trigger } = useSearch({ from: "/projects/$slug/automation/triggers" });
   const navigate = useNavigate();
@@ -776,6 +783,7 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
                     </>
                   ) : null}
                   {f.related ? ` · given ${givenText(f.related)}` : ""}
+                  {authorityText(f)}
                   {f.error ? ` · ${f.error.message}` : ""}
                 </span>
               </div>

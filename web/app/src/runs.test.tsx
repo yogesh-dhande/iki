@@ -1852,6 +1852,64 @@ describe("a run's page", () => {
       );
     });
 
+    const robot = { id: "00000000-0000-7000-8000-0000000000b7", name: "Nightly robot" };
+    const unrecorded = {
+      source: null,
+      source_revision: null,
+      by_reference: false,
+      enabled_by: null,
+    };
+    const unknown =
+      "It runs as Nightly robot on the authority of the Admin who turned the trigger on. Who that was isn’t recorded.";
+
+    it("says a scheduled run is on an Admin's authority when who isn't recorded", async () => {
+      const trigger = {
+        ...unrecorded,
+        name: "iki/protein.fetch_hemoglobin_nightly",
+        label: "Fetch hemoglobin nightly",
+        event: "schedule" as const,
+        entity: null,
+        revision: null,
+        scheduled_for: "2026-03-14T02:00:00Z",
+        since: null,
+      };
+      onRun(() => run({ via: "trigger", agent: null, requested_by: robot, trigger }), unstarted);
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const said = await screen.findByText(/Fetch hemoglobin nightly, on its schedule/);
+      expect(said).toHaveTextContent(`; its first. ${unknown}`);
+      expect(said).not.toHaveTextContent("’s authority");
+    });
+
+    it("says an arrival's run is on an Admin's authority when who isn't recorded", async () => {
+      const trigger = {
+        ...unrecorded,
+        name: "acme/request_priority.rank_arriving_requests",
+        label: "Rank requests as they arrive",
+        event: "received" as const,
+        entity: "00000000-0000-7000-8000-0000000000e1",
+        revision: 2,
+        scheduled_for: null,
+        since: null,
+      };
+      onRun(
+        () =>
+          run({
+            action: "acme/request_priority.rank_requests",
+            via: "trigger",
+            agent: null,
+            requested_by: robot,
+            trigger,
+          }),
+        unstarted,
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      expect(await screen.findByText(/Rank requests as they arrive, when/)).toHaveTextContent(
+        `arrived from the project that asked (revision 2). ${unknown}`,
+      );
+    });
+
     it("names the record whose change fired it, when its entity refers to it", async () => {
       // A trigger on `protein.lims_id` (ADR 0312): the sample's protein was relabelled.
       const trigger = {
@@ -1920,6 +1978,97 @@ describe("a run's page", () => {
       await renderApp("/runs/RUN-000001/");
       expect(screen.getByText("Expired: nobody approved it in time")).toBeInTheDocument();
       expect(screen.queryByRole("region", { name: /approval/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("whose agent's grant changed after it was requested", () => {
+    const revoked = { narrowed: false, at: "2026-03-14T09:30:00Z" };
+    const narrowed = { narrowed: true, at: "2026-03-14T09:30:00Z" };
+    const ended = {
+      status: "succeeded" as const,
+      finished_at: "2026-03-14T09:01:00Z",
+      via: "mcp",
+      client: "Claude (c-81f3)",
+      agent: AGENT,
+      // The server offers neither once the grant has changed.
+      can: { cancel: false, reproduce: false, run_again: false },
+    };
+
+    it("says the grant was revoked, that its results stay, and that nothing more starts", async () => {
+      onRun(
+        () => run({ ...ended, grant_restriction: revoked }),
+        () => [attempt({ state: "succeeded" })],
+      );
+      withLog(
+        () => "",
+        () => true,
+      );
+      await renderApp("/runs/RUN-000001/");
+      const note = (await screen.findByText("Grant revoked")).closest("[role=status]");
+      expect(note).toHaveTextContent(
+        `${ME.name}’s grant to Claude was revoked 14 Mar 2026. Its results stay as recorded, under ${ME.name} through Claude. It can’t be retried or reproduced under that grant. To run it again, start a new run.`,
+      );
+      expect(within(note as HTMLElement).getByText("14 Mar 2026")).toHaveAttribute(
+        "datetime",
+        revoked.at,
+      );
+      expect(screen.queryByRole("button", { name: "Reproduce exactly" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /again/ })).not.toBeInTheDocument();
+    });
+
+    it("says a running run finishes under the narrowed grant's person and agent", async () => {
+      onRun(
+        () =>
+          run({
+            ...ended,
+            status: "running",
+            finished_at: null,
+            can: { cancel: true, reproduce: false, run_again: false },
+            grant_restriction: narrowed,
+          }),
+        () => [attempt({ state: "running" })],
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const note = (await screen.findByText("Grant narrowed")).closest("[role=status]");
+      expect(note).toHaveTextContent(
+        `${ME.name}’s grant to Claude was narrowed 14 Mar 2026, so it allows less than when this run was requested. It finishes and records its results under ${ME.name} through Claude. It can’t be retried or reproduced under that grant.`,
+      );
+      expect(screen.queryByRole("button", { name: "Reproduce exactly" })).not.toBeInTheDocument();
+    });
+
+    it("says a queued run doesn't start", async () => {
+      onRun(
+        () =>
+          run({
+            ...ended,
+            status: "queued",
+            started_at: null,
+            finished_at: null,
+            grant_restriction: revoked,
+          }),
+        () => [attempt({ state: "queued", worker: null, started_at: null, log_size: 0 })],
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const note = (await screen.findByText("Grant revoked")).closest("[role=status]");
+      expect(note).toHaveTextContent(
+        "was revoked 14 Mar 2026. It doesn’t start. It can’t be retried or reproduced under that grant.",
+      );
+    });
+
+    it("says nothing of the kind when its grant hasn't changed", async () => {
+      onRun(
+        () => run({ ...ended, grant_restriction: null }),
+        () => [attempt({ state: "succeeded" })],
+      );
+      withLog(
+        () => "",
+        () => true,
+      );
+      await renderApp("/runs/RUN-000001/");
+      expect(await screen.findByRole("region", { name: "Details" })).toHaveTextContent("Claude");
+      expect(screen.queryByText(/^Grant (revoked|narrowed)$/)).not.toBeInTheDocument();
     });
   });
 

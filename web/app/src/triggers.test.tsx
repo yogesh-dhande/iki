@@ -370,6 +370,28 @@ describe("a project's triggers", () => {
     expect(skipped).toHaveTextContent("Its last run hadn't finished.");
   });
 
+  it("names the Admin each firing ran on, not whoever has the trigger now", async () => {
+    const alice = { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" };
+    const bruno = { id: "00000000-0000-7000-8000-00000000b20c", name: "Bruno Admin" };
+    onProject(
+      [{ ...ON, enabled_by: bruno }],
+      [
+        { ...FIRING, enabled_by: alice },
+        { ...FIRING, id: "f2", enabled_by: null },
+        { ...FIRING, id: "f3", enabled_by: null, state: "pending", run: null, fired_at: null },
+      ],
+    );
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    expect(await screen.findByText(/running as Bruno Admin/)).toBeInTheDocument();
+    const firings = await screen.findByRole("list", { name: "Firings" });
+    const [handedOver, unknown, pending] = within(firings).getAllByRole("listitem");
+    expect(handedOver).toHaveTextContent("RUN-000009 · on Alice Admin’s authority");
+    expect(handedOver).not.toHaveTextContent("Bruno");
+    expect(unknown).toHaveTextContent("RUN-000009 · the Admin who authorised it isn’t recorded");
+    expect(unknown).not.toHaveTextContent("Bruno");
+    expect(pending).not.toHaveTextContent(/authority|authorised/);
+  });
+
   it("lists what they fired, and narrows it to one trigger", async () => {
     onProject(
       [ON],

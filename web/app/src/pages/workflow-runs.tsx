@@ -8,7 +8,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { AgentRows, Through } from "../agent";
+import { AgentRows, GrantRestrictionNote, Through, underAgent } from "../agent";
 import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
 import { usePageTitle } from "../layout";
 import {
@@ -418,6 +418,19 @@ export function WorkflowRunPage() {
           <div className="alert alert-error" role="alert">
             <p>{run.error.message}</p>
           </div>
+        ) : null}
+        {run.grant_restriction ? (
+          <GrantRestrictionNote
+            restriction={run.grant_restriction}
+            agent={run.agent}
+            person={run.requested_by}
+            since="when this workflow was started"
+          >
+            Steps that ran keep their results, under {underAgent(run.requested_by, run.agent)}
+            {going ? ", and a step that’s running finishes and records its results" : ""}.{" "}
+            {going ? "No later step starts, and the workflow" : "The workflow"} can’t be re-run
+            under that grant. To run it again, start a new workflow run.
+          </GrantRestrictionNote>
         ) : null}
         <dl className="summary">
           <dt>Started</dt>
