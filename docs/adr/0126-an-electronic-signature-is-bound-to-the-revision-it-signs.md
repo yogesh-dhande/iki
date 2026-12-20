@@ -188,3 +188,9 @@ as a new version, and existing records keep their pins ([ADR 0302](0302-a-projec
   only by giving each signature a different role.
 - The content format and canonicalization are a contract: changing either
   means a new format name, and verifiers keeping the old one.
+
+## Amendment, 2026-12-19. Key rotation
+
+Reading the public keys is read-only. Rotating the signing key requires
+`iki-server signing_key --rotate --operator "$USER"`. The operator's name
+and the public key references commit with the rotation.

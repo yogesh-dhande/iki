@@ -58,7 +58,14 @@ def record_deployment(image: str = DEPLOYED) -> AuditEvent:
 def deploy(image: str = DEPLOYED, *args: str) -> str:
     output = StringIO()
     call_command(
-        "migrate_deployment", "--no-grant", "--deployment-image", image, *args, stdout=output
+        "migrate_deployment",
+        "--operator",
+        "Ada",
+        "--no-grant",
+        "--deployment-image",
+        image,
+        *args,
+        stdout=output,
     )
     return output.getvalue()
 
@@ -85,6 +92,8 @@ def test_redeploying_the_deployed_build_needs_no_recovery_point(
 
     # As a restored deployment runs it: no evidence, no override, no preflight, its digest
     # pulled from the recovery registry.
+    monkeypatch.setenv("IKI_MIGRATION_RELEASE", "lab/iki@2")
+    monkeypatch.setenv("IKI_MIGRATION_EXECUTION", "job-execution")
     log = deploy(MIRRORED)
 
     migrate.assert_called_once()
@@ -108,6 +117,10 @@ def test_redeploying_the_deployed_build_needs_no_recovery_point(
     assert record.data["key_versions"] == recovery.key_versions()
     finished = AuditEvent.objects.filter(action=recovery.FINISHED).first()
     assert finished is not None and finished.data["started"] == str(record.pk)
+    for event in (record, finished):
+        assert event.actor_label == "Ada"
+        assert event.data["release"] == "lab/iki@2"
+        assert event.data["execution"] == "job-execution"
     assert not AuditEvent.objects.filter(action__in=(recovery.STARTED, recovery.BYPASSED))
     assert recovery.check_evidence(evidence).pk == marker.pk
 
@@ -237,7 +250,7 @@ def test_it_cannot_be_declared_by_values_or_environment(
     migrate.assert_not_called()
     # And there's no option to say so.
     with pytest.raises(TypeError, match="Unknown option"):
-        call_command("migrate_deployment", "--no-grant", unchanged=True)
+        call_command("migrate_deployment", "--operator", "Ada", "--no-grant", unchanged=True)
     ours = {a.dest for a in Command().create_parser("iki-server", "migrate")._actions}
     ours -= {a.dest for a in BaseCommand().create_parser("iki-server", "migrate")._actions}
     assert not [o for o in ours if "unchanged" in o or "force" in o or "skip" in o], ours

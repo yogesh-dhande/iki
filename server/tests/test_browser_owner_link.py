@@ -113,12 +113,14 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
             ("collectstatic", "--noinput"),
             (
                 "operator_bootstrap",
+                "--operator",
+                "Ada",
                 "--config",
                 str(config),
                 "--invitation-out",
                 str(tmp_path / "a"),
             ),
-            ("owner_link", "--invitation-out", str(tmp_path / "first")),
+            ("owner_link", "--operator", "Ada", "--invitation-out", str(tmp_path / "first")),
         ):
             done = manage(*command, env=env)
             assert done.returncode == 0, done.stdout + done.stderr
@@ -152,7 +154,14 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
                 check_accessible(page)
                 shot(page, f"admin-sign-in-personal-{color_scheme}")
 
-                done = manage("owner_link", "--invitation-out", str(tmp_path / "again"), env=env)
+                done = manage(
+                    "owner_link",
+                    "--operator",
+                    "Ada",
+                    "--invitation-out",
+                    str(tmp_path / "again"),
+                    env=env,
+                )
                 assert done.returncode == 0, done.stdout + done.stderr
                 fresh = opened(other, origin, errors)
                 follow(fresh, origin, link(origin, tmp_path / "again"), "Replace your passkey")

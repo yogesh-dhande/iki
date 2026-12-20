@@ -48,6 +48,9 @@ ACTIONS: dict[str, str] = {
     "setup.sso_switched": "Switched from personal passkey sign-in to SSO",
     "setup.owner_reset_invited": "Invited the owner to replace their passkey",
     "setup.owner_passkey_replaced": "Replaced the owner’s passkey",
+    "deployment.privileges_granted": "Granted the application database privileges",
+    "deployment.plugins_synced": "Synchronized plugin guards and views",
+    "identity_provider.changed": "Saved identity provider settings",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",
     "user.signed_in": "Signed in",
@@ -475,9 +478,12 @@ def current_agent() -> Agent | None:
     return found
 
 
-def cli() -> contextlib.AbstractContextManager[None]:
+def cli(*, operator: str = "") -> contextlib.AbstractContextManager[None]:
     """Marks changes made by a management command."""
-    return using(Context(via=Via.CLI))
+    context = _context.get(_SYSTEM)
+    if not operator and context.actor_label:
+        return using(context)
+    return using(Context(via=Via.CLI, actor_label=operator))
 
 
 class _Unset:
@@ -517,7 +523,9 @@ def record(
         via=context.via,
         target_type=(target._meta.model_name or "") if target is not None else "",
         target_id=str(target.pk) if target is not None else "",
-        target_label=_label(target) if target is not None else "",
+        target_label=_label(target)
+        if target is not None and action != "identity_provider.changed"
+        else "",
         project=project,
         team=team,
         data=data or {},

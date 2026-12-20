@@ -882,7 +882,7 @@ def test_generated_models_store_entities(migrated: Path, database: str) -> None:
 
 
 def sync(build: Path, database: str, *args: str) -> str:
-    result = django(build, database, "-m", "django", "sync_plugins", *args)
+    result = django(build, database, "-m", "django", "sync_plugins", "--operator", "Ada", *args)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
 
@@ -1105,7 +1105,17 @@ def test_an_analyst_role_reads_only_the_views(migrated: Path, database: str) -> 
         with psycopg.connect(database, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
             connection.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
-    result = django(out, database, "-m", "django", "sync_plugins", "--analyst-role", "nobody")
+    result = django(
+        out,
+        database,
+        "-m",
+        "django",
+        "sync_plugins",
+        "--operator",
+        "Ada",
+        "--analyst-role",
+        "nobody",
+    )
     assert result.returncode == 1
     assert "Postgres has no role 'nobody'. Create it first." in result.stderr
 
@@ -2207,7 +2217,9 @@ def build_to(plugins: Path, name: str, *plugin_names: str, unchecked: bool = Fal
 
 def deploy(build: Path, database: str) -> subprocess.CompletedProcess[str]:
     """Deploys as the migrate Job does, with the database's one role (no grants)."""
-    return django(build, database, "-m", "django", "migrate_deployment", "--no-grant")
+    return django(
+        build, database, "-m", "django", "migrate_deployment", "--operator", "Ada", "--no-grant"
+    )
 
 
 def deployed(build: Path, database: str) -> str:

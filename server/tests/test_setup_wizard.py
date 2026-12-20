@@ -234,7 +234,7 @@ def test_setup_link_refuses_once_set_up_unless_recovering(
 ) -> None:
     complete_setup(client, fake_idp, ADMIN)
     with pytest.raises(CommandError, match="already set up"):
-        call_command("setup_link", "--url", "https://testserver")
+        call_command("setup_link", "--operator", "Ada", "--url", "https://testserver")
     assert "already set up" in Browser().get("/setup/").content.decode()
 
 
@@ -271,7 +271,7 @@ def test_recovery_with_a_new_oidc_issuer_uses_a_distinct_provider(
 
 def test_setup_link_needs_a_base_url(settings: object) -> None:
     with pytest.raises(CommandError, match="IKI_PUBLIC_URL"):
-        call_command("setup_link")
+        call_command("setup_link", "--operator", "Ada")
 
 
 def test_callback_without_state_fails_safely(client: Browser, fake_idp: FakeIdP) -> None:
@@ -332,3 +332,38 @@ def test_sign_in_uses_the_redirect_back_to_iki(client: Browser, fake_idp: FakeId
     start = other.submit("/login/", {"next": "https://evil.example/"}, action=action)
     callback = sign_in_at_idp(other, fake_idp, start, SCIENTIST)
     assert callback["Location"] == "/"
+
+
+def test_recovery_save_records_only_field_names_before_sign_in(
+    client: Browser, fake_idp: FakeIdP
+) -> None:
+    complete_setup(client, fake_idp, ADMIN)
+    recovery = Browser()
+    token = setup_link_token("--recover")
+    recovery.submit("/setup/", {"token": token})
+    response = recovery.submit(
+        "/setup/identity-provider/",
+        {
+            "display_name": "Replacement",
+            "issuer": fake_idp.issuer,
+            "client_id": "changed-client",
+            "client_secret": "changed-secret",
+        },
+    )
+    assert path_of(response) == "/setup/verify/"
+    provider = IdentityProvider.objects.get(is_enabled=True)
+    assert provider.client_secret == "changed-secret"
+    link = AuditEvent.objects.get(action="setup.link_created", data__recovery=True)
+    assert link.actor_label == "Ada"
+    event = AuditEvent.objects.get(
+        action="identity_provider.changed", data__setup_operation=link.data["setup_operation"]
+    )
+    assert event.target_id == str(provider.pk)
+    assert event.data == {
+        "fields": ["client_id", "client_secret", "display_name"],
+        "protocol": "oidc",
+        "enabled": True,
+        "setup_operation": link.data["setup_operation"],
+    }
+    assert not event.target_label
+    assert token not in str(event.data)

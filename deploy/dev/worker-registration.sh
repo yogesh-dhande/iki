@@ -13,6 +13,6 @@ fi
 ops="iki-registration-ops-$(openssl rand -hex 4)"
 trap 'kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
 "$(dirname "$0")/ops-pod.sh" "$ops"
-kc exec "pod/$ops" -c web -- iki-server create_registration_token --auto-approve \
+kc exec "pod/$ops" -c web -- iki-server create_registration_token --operator iki-dev --auto-approve \
     --tier backend --label "Dev backend pool" \
   | kc create secret generic iki-worker-registration --from-file=token=/dev/stdin

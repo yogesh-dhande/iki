@@ -8,14 +8,19 @@ verifies, and it signs nothing more. Rotating is in the audit log.
 
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandParser
+from django.core.management.base import CommandParser
+from django.db import transaction
 
 from iki_server.audit import log
+from iki_server.audit.commands import OperatorCommand
 from iki_server.signatures import services, signing_keys
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Print this deployment's signature keys, or retire the current one for a new one."
+
+    def changes_data(self, options: dict[str, Any]) -> bool:
+        return bool(options.get("rotate"))
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -24,6 +29,7 @@ class Command(BaseCommand):
             help="Retire the key that signs now, and make a new one.",
         )
 
+    @transaction.atomic
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         deployment = services.deployment()
         if options["rotate"]:

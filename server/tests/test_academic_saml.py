@@ -142,7 +142,9 @@ def test_operator_bootstrap_uses_the_scoped_subject_from_verified_metadata(
             }
         )
     )
-    call_command("operator_bootstrap", "--config", str(config), stdout=StringIO())
+    call_command(
+        "operator_bootstrap", "--operator", "Ada", "--config", str(config), stdout=StringIO()
+    )
     assert IdentityProvider.objects.get().saml_scopes == [SCOPE]
     wrong = {**ADA, EPPN: "ada@outside.example.edu"}
     assert saml_sign_in(Browser(), campus, "different-transient-id", wrong).status_code == 403

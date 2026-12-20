@@ -79,7 +79,7 @@ encryptionKeys:
   # database (such as the identity provider's client secret): comma-separated
   # Fernet keys, the first one encrypting. Generate a key with
   #   openssl rand -base64 32 | tr '+/' '-_'
-  # To rotate: prepend a new key, upgrade, run `iki-server rotate_encryption`,
+  # To rotate: prepend a new key, upgrade, run `iki-server rotate_encryption --operator "$USER"`,
   # then remove the old key.
   existingSecret: ""
   key: keys

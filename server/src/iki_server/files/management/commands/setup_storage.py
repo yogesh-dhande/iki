@@ -24,8 +24,9 @@ customer-managed key of its own, which, like versioning, it never changes.
 from typing import Any
 
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 
+from iki_server.audit.commands import ServiceCommand
 from iki_server.files import storage
 
 RULE_ID = "iki-uploads"
@@ -65,7 +66,8 @@ def lifecycle_rule() -> dict[str, Any]:
     }
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-setup-storage"
     help = "Check the file bucket and give it the CORS and lifecycle rules Iki needs."
 
     def add_arguments(self, parser: CommandParser) -> None:
