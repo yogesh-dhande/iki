@@ -517,7 +517,13 @@ def test_a_change_to_the_record_lapses_its_pending_signatures(lab: World) -> Non
     signed(lab, "admin", made["id"], "approved")
     api = api_as(lab, "editor")
     etag = api.get(f"/entities/{made['id']}")["ETag"]
-    assert patch(api, made["id"], {"values": {"yield_mg": 12.5}}, etag).status_code == 200
+    assert api.get(f"/entities/{made['id']}").json()["can"]["edit_reason_required"]
+    edit = {"values": {"yield_mg": 12.5}}
+    for change in (edit, {"archived": True}):
+        refused = problem(patch(api, made["id"], change, etag), 422, "validation_failed")
+        assert refused["errors"][0]["pointer"] == "#/reason"
+        assert "pending signature" in refused["errors"][0]["detail"]
+    assert patch(api, made["id"], {**edit, "reason": "Reweighed"}, etag).status_code == 200
     shown = {s["change"]["to"]: s for s in standing(lab, made["id"])}
     assert shown["approved"]["status"] == "lapsed"
     assert shown["approved"]["verification"]["valid"] is True  # still what it signed
@@ -566,7 +572,12 @@ def test_a_withdrawal_does_not_count_after_another_person_edits(lab: World) -> N
     reviewer = api_as(lab, "admin")
     seen = reviewer.get(f"/entities/{ref}")
     editor = api_as(lab, "editor")
-    assert patch(editor, ref, {"values": {"yield_mg": 12.5}}, seen["ETag"]).status_code == 200
+    assert (
+        patch(
+            editor, ref, {"values": {"yield_mg": 12.5}, "reason": "Reweighed"}, seen["ETag"]
+        ).status_code
+        == 200
+    )
     refused = problem(
         reviewer.post(f"/signatures/{signing.signature_id}/withdrawal", {"reason": "Wrong lot"}),
         409,

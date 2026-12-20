@@ -46,7 +46,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | 12   | The `iki/v1` spec (plugins, entity types, fields, UCUM units) and `iki plugin validate`                              | done   | `4ebf18e`                                         |
 | 13   | Plugins compiled to Django apps, with HRIDs, identity hashes, history and analyst views                              | done   | `5eb0558` `c59b53f`                               |
 | 14   | Plugins pinned in a lockfile and built into each deployment's image; GitOps rollbacks                                | done   | `5a63a68` `6c8f934`                               |
-| 15   | Entities: append-only revisions, current value checks, provenance, edit rules, duplicate checks and a typed REST API | done   | `f6c3c97` `dbb77ac`                               |
+| 15   | Entities: append-only revisions, checked values, provenance, duplicates and reasons for regulated changes in the API | done   | `f6c3c97` `dbb77ac`                               |
 | 16   | Files: uploads checked by SHA-256 and stored once, file fields, files registered in place                            | done   | `1d30741` `3b8c2d0` `91a282c`                     |
 | 17   | Entities in the web app: type browser, grids, entity pages, forms, uploads                                           | done   | `3b594dd` `679e723` `670abf8`                     |
 | 18   | Search by typed conditions, saved searches, collections, and indexed HRID prefix lookup                              | done   | `2bd4b87` `d733af2` `adaad69` `a46c72f` `2adf25b` |

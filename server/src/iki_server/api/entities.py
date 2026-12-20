@@ -1123,7 +1123,17 @@ class EntityCan(BaseModel):
     edit_reason_required: bool | None = Field(
         None,
         exclude_if=lambda value: value is None,
-        description="Present and true when a value edit needs a reason after an unlock.",
+        description="A value edit needs a reason after an unlock or to lapse a pending signature.",
+    )
+    correction_reason_required: bool | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="Changing or clearing a saved non-empty value needs a reason.",
+    )
+    archive_reason_required: bool | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="Archiving or restoring the record needs a reason.",
     )
     correct: bool = Field(
         False,
@@ -1704,9 +1714,9 @@ class EntityPatch(Schema):
     reason: str = Field(
         "",
         max_length=2000,
-        description="Why the values changed. Required for an edit that returns a state "
-        "field to its declared `on_edit` destination or clears a true Boolean with "
-        "`reason_on_clear`.",
+        description="Why the record changed. See can.edit_reason_required, "
+        "can.correction_reason_required and can.archive_reason_required. Also required "
+        "for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.",
     )
     hold_reason: str | None = Field(
         None,
@@ -2561,6 +2571,8 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     frozen = {t for t in {e.type for e in entities} if services.frozen(shape(t)) is not None}
     named, stale, take = _people_of(user, entities, values)
     readers = {p.pk for p in access.readable_projects(user).filter(pk__in=projects)}
+    from iki_server.reviews import pins
+
     signing = _Signing(user, entities)
     signed_history = signed_entries.for_records(entities)
     belongs = _projects_of(user, entities)
@@ -2614,6 +2626,13 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
             projects.get(entity.owner_project_id) if entity.owner_project_id is not None else None
         )
         editable_record = entity.pk in editable_records
+        saved = values[entity.pk]
+        regulated = bool(
+            saved.get("review_procedure")
+            and saved.get("review_flow")
+            and pins.Pin(saved["review_procedure"], saved["review_flow"]).regulated
+        )
+        pending = any(s.signer.is_active for s in signing.given(entity))
         edit_amount = (
             editable_record and entity.archived_at is None and amounts.spec(entity.type) is not None
         )
@@ -2673,8 +2692,10 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "can": {
                     "edit": editable_record and not entity.locked,
                     "edit_reason_required": True
-                    if entity.has_been_locked and not entity.locked_by
+                    if pending or (entity.has_been_locked and not entity.locked_by)
                     else None,
+                    "correction_reason_required": regulated or None,
+                    "archive_reason_required": regulated or pending or None,
                     "correct": editable_record
                     and _can_correct(entity, values[entity.pk], transitions),
                     "edit_amount": edit_amount,

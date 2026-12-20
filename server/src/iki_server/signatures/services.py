@@ -237,6 +237,25 @@ def _signed_on(
     return evidence.pinned(evidence.find(user, entity, state, evaluation=evaluation))
 
 
+def would_lapse(entities: Sequence[Entity]) -> bool:
+    """Whether revising a record or its shared entry would lapse a pending signature.
+    Compare both revisions in the database while the writer holds the record or entry
+    lock used by signing. A signature carried by a transition is on an earlier revision.
+    """
+    affected = Q(entity_id__in=[e.pk for e in entities if e.registry_id is None])
+    entries = [e.pk for e in entities if e.registry_id is not None]
+    if entries:
+        affected |= Q(entity__entry_id__in=entries)
+    return Signature.objects.filter(
+        affected,
+        Q(entry_revision=F("entity__entry__revision"))
+        | Q(entry_revision__isnull=True, entity__entry_id__isnull=True),
+        revision=F("entity__revision"),
+        withdrawal__isnull=True,
+        signer__is_active=True,
+    ).exists()
+
+
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:
     """The signatures given on each record's current revision, not withdrawn: one query.
     A record of a registry entry needs them on the entry's current revision too."""

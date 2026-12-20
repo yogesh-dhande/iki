@@ -82,6 +82,10 @@ class Pin:
     procedure: str
     flow: str
 
+    @property
+    def regulated(self) -> bool:
+        return procedures.regulated(installed(self.procedure), self.flow)
+
 
 def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
     """The type in ``type_name``'s lineage that declares its review, and the review."""

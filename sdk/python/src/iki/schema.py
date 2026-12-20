@@ -2196,8 +2196,12 @@ class EntityAppOut(TypedDict):
 
 
 class EntityCan(TypedDict):
+    #: Archiving or restoring the record needs a reason.
+    archive_reason_required: NotRequired[bool | None]
     #: You may attempt a reasoned correction. Each locking field declares an `on_edit` destination you have permission to enter, and the first return's guards allow it. Later guards see each preceding return in the same save (ADR 0179).
     correct: NotRequired[bool]
+    #: Changing or clearing a saved non-empty value needs a reason.
+    correction_reason_required: NotRequired[bool | None]
     #: Draw from its amount: Editor in its project, or in the project whose storage keeps it (ADR 0180). Transfers, splits and adjustments need `edit_amount`.
     draw: NotRequired[bool]
     #: The purposes you may draw for. State holds and draw guards still apply.
@@ -2206,7 +2210,7 @@ class EntityCan(TypedDict):
     edit: bool
     #: Change its amount, including while a state locks the record's values.
     edit_amount: bool
-    #: Present and true when a value edit needs a reason after an unlock.
+    #: A value edit needs a reason after an unlock or to lapse a pending signature.
     edit_reason_required: NotRequired[bool | None]
     #: For a type that can be held (ADR 0321): whether you may put it on hold with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/lift`. Null for a type that isn't held.
     hold: NotRequired[HoldCan | None]
@@ -2320,7 +2324,7 @@ class EntityPatch(TypedDict):
     archived: NotRequired[bool | None]
     #: As for creating one: why to save values that break rules that ask for review.
     hold_reason: NotRequired[str | None]
-    #: Why the values changed. Required for an edit that returns a state field to its declared `on_edit` destination or clears a true Boolean with `reason_on_clear`.
+    #: Why the record changed. See can.edit_reason_required, can.correction_reason_required and can.archive_reason_required. Also required for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.
     reason: NotRequired[str]
     #: Only the fields to change.
     values: NotRequired[dict[str, Any] | None]

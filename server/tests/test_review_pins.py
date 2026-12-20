@@ -561,3 +561,119 @@ def test_an_edit_from_before_the_send_is_refused_naming_the_send(world: World) -
     )
     assert saved.status_code == 200, saved.content
     assert saved["ETag"] == '"3"'
+
+
+def test_saved_values_and_archive_follow_the_records_own_flow(world: World) -> None:
+    from test_api_entities import patch
+
+    chosen(world, "regulated_qc")
+    record = made(world, purity=0)
+    ref = record["id"]
+    assert record["can"]["correction_reason_required"]
+    assert record["can"]["archive_reason_required"]
+    chosen(world, "research")
+    research = made(world)
+    api = api_as(world, "editor")
+    path = f"/entities/{ref}"
+    for values in ({"purity": 0}, {"run_on": "2026-01-16"}):
+        saved = patch(api, ref, {"values": values}, api.get(path)["ETag"])
+        assert saved.status_code == 200, saved.content
+    for change in (
+        {"values": {"purity": 89}},
+        {"values": {"purity": None}},
+        {"archived": True},
+        {"archived": False},
+    ):
+        before = api.get(path)["ETag"]
+        refused = patch(api, ref, {**change, "reason": "  "}, before)
+        assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+        assert api.get(path)["ETag"] == before
+        saved = patch(api, ref, {**change, "reason": " Repeat measurement "}, before)
+        assert saved.status_code == 200, saved.content
+        assert (
+            Revision.objects.filter(entity_id=ref).latest("number").reason == "Repeat measurement"
+        )
+        other = research["id"]
+        unregulated = patch(api, other, change, api.get(f"/entities/{other}")["ETag"])
+        assert unregulated.status_code == 200, unregulated.content
+
+
+def test_bulk_edits_check_every_record_before_writing(world: World) -> None:
+    from iki_server.entities import pipeline
+
+    chosen(world, "research")
+    first = made(world)
+    chosen(world, "regulated_qc")
+    second = made(world)
+    records = [
+        Entity.objects.select_for_update(no_key=True).get(pk=r["id"]) for r in (first, second)
+    ]
+    with pytest.raises(states.CorrectionReason, match="saved value"):
+        pipeline.commit_alike(
+            records,
+            {"purity": 92.0},
+            user=world.users["editor"],
+            reason=" ",
+            changed={r.pk: ["purity"] for r in records},
+        )
+    assert not Revision.objects.filter(entity__in=records, number__gt=1).exists()
+
+
+def test_an_unsigned_lock_is_personal_on_a_regulated_record(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_oauth import bearer, signed_in_token
+    from test_states import offered as options
+    from test_states import sample, set_
+
+    roles(world, admin=(REVIEWER,))
+    _, credentials = signed_in_token(world, "admin", scope="read write")
+    token = credentials["access_token"]
+    # The sample fixture has an unsigned review lock. Give it each procedure pin.
+    for flow in ("research", "regulated_qc"):
+        record = sample(world, flow)
+        path = f"/entities/{record['id']}"
+        with monkeypatch.context() as context:
+            context.setattr(pins, "pin_of", lambda entity, name=flow: pins.Pin(CORE, name))
+            context.setattr(
+                pins, "pins_of", lambda records: {e.pk: pins.pin_of(e) for e in records}
+            )
+            seen = bearer(token, "GET", path)
+            why = options(seen.json())["reviewed"]
+            response = bearer(
+                token,
+                "POST",
+                path + "/states/status",
+                {"state": "reviewed"},
+                {"If-Match": seen["ETag"]},
+            )
+            if flow == "research":
+                assert why is None
+                assert response.status_code == 200, response.content
+            else:
+                assert why and "person" in why
+                assert problem(response, 403, "forbidden")["detail"] == why
+                assert set_(world, "admin", record["id"], "status", "reviewed")["locked"]
+
+
+def test_a_regulated_hold_needs_a_person_even_with_the_qa_role(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import holding
+    from iki_server.org import permissions
+    from iki_spec.model import HoldsSpec
+
+    chosen(world, "regulated_qc")
+    roles(world, admin=(QA,))
+    record = Entity.objects.get(pk=made(world)["id"])
+    user = world.users["admin"]
+    # Add a QA hold to the regulated purity fixture.
+    values = {"on_hold": True, "held_as": QA}
+    monkeypatch.setattr(holding, "spec_of", lambda name: HoldsSpec((QA,), {QA: (QA,)}))
+    monkeypatch.setattr(holding, "_values", lambda e: values)
+    assert holding.lift_refusal(user, record, values) is None
+    permissions.limit_to(user, permissions.TokenLimits(frozenset({"read", "write"})))
+    why = holding.lift_refusal(user, record, values)
+    assert why and "person" in why
+    with pytest.raises(PermissionDenied, match="person"):
+        holding.lift(user, record, "Reviewed", expected_revision=record.revision)

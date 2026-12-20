@@ -13372,11 +13372,21 @@ export interface components {
         /** EntityCan */
         EntityCan: {
             /**
+             * Archive Reason Required
+             * @description Archiving or restoring the record needs a reason.
+             */
+            archive_reason_required?: boolean | null;
+            /**
              * Correct
              * @description You may attempt a reasoned correction. Each locking field declares an `on_edit` destination you have permission to enter, and the first return's guards allow it. Later guards see each preceding return in the same save (ADR 0179).
              * @default false
              */
             correct: boolean;
+            /**
+             * Correction Reason Required
+             * @description Changing or clearing a saved non-empty value needs a reason.
+             */
+            correction_reason_required?: boolean | null;
             /**
              * Draw
              * @description Draw from its amount: Editor in its project, or in the project whose storage keeps it (ADR 0180). Transfers, splits and adjustments need `edit_amount`.
@@ -13400,7 +13410,7 @@ export interface components {
             edit_amount: boolean;
             /**
              * Edit Reason Required
-             * @description Present and true when a value edit needs a reason after an unlock.
+             * @description A value edit needs a reason after an unlock or to lapse a pending signature.
              */
             edit_reason_required?: boolean | null;
             /** @description For a type that can be held (ADR 0321): whether you may put it on hold with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/lift`. Null for a type that isn't held. */
@@ -13658,7 +13668,7 @@ export interface components {
             hold_reason?: string | null;
             /**
              * Reason
-             * @description Why the values changed. Required for an edit that returns a state field to its declared `on_edit` destination or clears a true Boolean with `reason_on_clear`.
+             * @description Why the record changed. See can.edit_reason_required, can.correction_reason_required and can.archive_reason_required. Also required for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.
              * @default
              */
             reason: string;
