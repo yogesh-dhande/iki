@@ -20,10 +20,9 @@ The launcher's access is checked again: a run doesn't outlive the role that star
 
 from __future__ import annotations
 
-import contextlib
 import datetime as dt
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
@@ -34,6 +33,7 @@ from django.db import transaction
 
 from iki_server.amounts import services as amounts
 from iki_server.api.problems import Problem
+from iki_server.audit import log as audit
 from iki_server.entities import access, assignments, holding, holds, registry, unique
 from iki_server.entities import services as entities
 from iki_server.entities.identity import hash_of, identity_of
@@ -211,6 +211,7 @@ def write(
     # Each person a run assigns records to is told once, of them all (ADR 0122).
     with (
         transaction.atomic(),
+        audit.resume(via="run", client=check.run.client, agent=check.run.agent),
         triggers.writing(check.run),
         assignments.batch(check.run.requested_by),
     ):
@@ -419,37 +420,6 @@ def _write_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
     it. One already on hold keeps its own."""
     if not held:
         return []
-    with _as_run(check.run):
-        return _set_holds(check, held)
-
-
-@contextlib.contextmanager
-def _as_run(run: ActionRun) -> Iterator[None]:
-    """Changes made inside are the run's: by its person, through its client and agent, as
-    the record's history says of what an agent did for its person (ADR 0072)."""
-    from iki_server.audit import log as audit
-
-    agent = run.agent
-    info = (
-        audit.AgentInfo(
-            client_id=agent.client_id,
-            client_name=agent.client_name,
-            grant=agent.grant,
-            session=agent.session,
-            software=agent.software,
-            model=agent.model,
-        )
-        if agent is not None
-        else None
-    )
-    context = audit.Context(via="run", oauth_client=run.client, agent=info)
-    if info is not None and agent is not None:
-        context.stored[info.key()] = agent
-    with audit.using(context):
-        yield
-
-
-def _set_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
     effects = []
     user = check.run.requested_by
     sources: dict[str, Entity] = {}

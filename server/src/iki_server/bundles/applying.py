@@ -155,10 +155,17 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
             raise Refused("Resolve what keeps it from being applied first, then import it again.")
         require_usable(locked.upload)
         locked.state = ImportState.APPLYING
+        locked.confirmation = audit.record(
+            "bundle.import_confirmed",
+            actor=by,
+            target=locked,
+            project=locked.project,
+            data={"planned_at": planned_at.isoformat(), "reason": reason},
+        )
         locked.applied_by = by
         locked.reason = reason
         locked.error = ""
-        locked.save(update_fields=["state", "applied_by", "reason", "error"])
+        locked.save(update_fields=["state", "confirmation", "applied_by", "reason", "error"])
         apply_import.enqueue(str(locked.pk), planned_at.isoformat())
     return locked
 
@@ -172,9 +179,10 @@ def apply_import(import_id: str, planned_at: str | None = None) -> str:
         planned_at is not None and dt.datetime.fromisoformat(planned_at) != made.planned_at
     ):
         return made.state
-    if hold := archive_hold(made):
-        return hold
-    apply_together([made])
+    with audit.confirmed(made.confirmation, made.applied_by_id):
+        if hold := archive_hold(made):
+            return hold
+        apply_together([made])
     return BundleImport.objects.values_list("state", flat=True).get(pk=made.pk)
 
 
@@ -301,7 +309,10 @@ def _replan(group: list[BundleImport], changed: _Changed) -> str:
         for made in group:
             mine = made.pk == changed.made.pk
             updated = BundleImport.objects.filter(
-                pk=made.pk, state=ImportState.APPLYING, planned_at=made.planned_at
+                pk=made.pk,
+                state=ImportState.APPLYING,
+                planned_at=made.planned_at,
+                confirmation_id=made.confirmation_id,
             ).update(
                 state=ImportState.PLANNING,
                 error=why
@@ -406,7 +417,10 @@ def _said(error: Exception) -> str:
 def _failed(made: BundleImport, message: str) -> str:
     with transaction.atomic():
         changed = BundleImport.objects.filter(
-            pk=made.pk, state=ImportState.APPLYING, planned_at=made.planned_at
+            pk=made.pk,
+            state=ImportState.APPLYING,
+            planned_at=made.planned_at,
+            confirmation_id=made.confirmation_id,
         ).update(state=ImportState.FAILED, error=message)
         if not changed:
             return BundleImport.objects.get(pk=made.pk).state
@@ -490,7 +504,11 @@ def _lock(made: BundleImport, bundle: reading.Bundle) -> BundleImport | None:
         .select_for_update(of=("self", "project"))
         .get(pk=made.pk)
     )
-    if found.state != ImportState.APPLYING or found.planned_at != made.planned_at:
+    if (
+        found.state != ImportState.APPLYING
+        or found.planned_at != made.planned_at
+        or found.confirmation_id != made.confirmation_id
+    ):
         return None
     for type_name in sorted({t for p in bundle.manifest["plugins"] for t in p["types"]}):
         entity_type = registry.types().get(type_name)
@@ -558,6 +576,7 @@ def _written(locked: BundleImport, written: dict[str, Any]) -> None:
             **data,
             "project": events.project_data(locked.project),
             "actor": events.actor_data(locked.applied_by),
+            "agent": audit.agent_data(audit.current_agent()),
         },
         project=locked.project,
     )

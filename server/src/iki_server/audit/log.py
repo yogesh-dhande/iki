@@ -146,6 +146,7 @@ ACTIONS: dict[str, str] = {
     "bundle.import_refused": "Refused a bundle from another deployment",
     "bundle.import_people_mapped": "Said who a bundle's people are here, in an email mapping",
     "bundle.import_discarded": "Discarded a bundle from another deployment, unimported",
+    "bundle.import_confirmed": "Confirmed a bundle import",
     "bundle.imported": "Imported a bundle's entities, with their history, from another deployment",
     "bundle.import_failed": "Tried to import a bundle from another deployment, and nothing changed",
     "bundle.signing_key_trusted": "Trusted another deployment's signing key that a bundle brought",
@@ -158,6 +159,7 @@ ACTIONS: dict[str, str] = {
     "move.people_mapped": "Said who a move's people are here, in one email mapping",
     "move.project_applied": "Applied a project of a move from another deployment",
     "move.project_failed": "Tried to apply a project of a move, and nothing of it changed",
+    "move.confirmed": "Confirmed a move",
     "move.completed": "Applied every project of a move from another deployment",
     "move.import_abandoned": "Stopped importing a move, discarding what wasn't applied",
     "collection.rule_configured": "Configured an instrument collection rule",
@@ -174,6 +176,7 @@ ACTIONS: dict[str, str] = {
     "file.not_scanned": "Recorded an incomplete malware inspection and its policy decision",
     "file.scan_rechecked": "Recorded a clean scan after rechecking a file's size decision",
     "file.quarantine_released": "Released a quarantined malware finding",
+    "spreadsheet.confirmed": "Confirmed a spreadsheet import",
     "spreadsheet.imported": "Imported a spreadsheet's rows as records",
     "records.sheet_saved": "Changed and added records in a sheet, all at once, with a reason",
     "spreadsheet_mapping.saved": "Saved a mapping of a spreadsheet's columns",
@@ -424,6 +427,34 @@ def via(how: str) -> Iterator[None]:
     context = _context.get(_SYSTEM)
     with using(dataclasses.replace(context, via=how)):
         yield
+
+
+def resume(
+    *, via: str, client: str, agent: Agent | None
+) -> contextlib.AbstractContextManager[None]:
+    """Restore the stored identity of deferred work, independent of its executor (ADR 0072).
+    Reuse the original agent even when its stored display fields were truncated."""
+    context = Context(via=via, oauth_client=client)
+    if agent is not None:
+        info = AgentInfo(
+            client_id=agent.client_id,
+            client_name=agent.client_name,
+            grant=agent.grant,
+            session=agent.session,
+            software=agent.software,
+            model=agent.model,
+        )
+        context = dataclasses.replace(context, agent=info, stored={info.key(): agent})
+    return using(context)
+
+
+def confirmed(
+    event: AuditEvent | None, person_id: UUID | None
+) -> contextlib.AbstractContextManager[None]:
+    """A retry or a scan can enqueue the work again. The confirmation stays with the plan."""
+    if event is None or person_id is None or event.actor_id != person_id:
+        raise ValueError("The plan needs its confirmation before it can be applied.")
+    return resume(via=event.via, client=event.oauth_client, agent=event.agent)
 
 
 def current_via() -> str:
