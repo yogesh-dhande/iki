@@ -10,7 +10,7 @@ import iki_server.core.ids
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_runs", "0070_versioned_run_specs"),
+        ("iki_runs", "0071_append_only"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

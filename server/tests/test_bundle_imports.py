@@ -1254,10 +1254,13 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
         run.jobs.update(volumes=reference)
         # How it was made (ADR 0106): Iki's record, and its source's word.
         origin = ExternalOrigin.objects.create(
-            run=run, entity_id=made.pk, revision=1, source="AlphaFold DB", identifier="AF-1"
+            run=run,
+            entity_id=made.pk,
+            revision=1,
+            source="AlphaFold DB",
+            identifier="AF-1",
+            made=said,
         )
-        origin.made = said
-        origin.save(update_fields=["made"])
         from iki_server.runs import makings
         from iki_spec.model import Software
 
