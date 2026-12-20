@@ -190,7 +190,7 @@ class ConsentStatementOut(Schema):
 class ActionApiOut(ConsentStatementOut):
     priced: bool = Field(
         description="This deployment prices its calls, so runs are costly: budgets hold "
-        "them, and an agent's wait for approval (ADR 0130)."
+        "them, and automatic launches need a covering pre-authorisation (ADR 0130)."
     )
     parks: bool = Field(
         description="It runs jobs a run can wait on without holding a worker (`jobs`)."
@@ -225,8 +225,7 @@ class ActionOut(Schema):
     secrets: list[ActionSecretOut] = Field(description="The secrets its runs get, by name.")
     apis: list[ActionApiOut] = Field(
         description="The outside APIs its runs send data to (ADR 0130), with what each sends. "
-        "Launching needs each approved in the project by an Org Admin, and `consent` naming "
-        "each."
+        "Each needs project approval and a person’s agreement in Iki."
     )
     timeout: int = Field(description="Seconds each attempt may run.")
     batchable: int = Field(
@@ -435,7 +434,7 @@ class RunIn(RunCheckIn):
     consent: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="For an action that sends data to outside APIs: each API, by qualified "
+        description="For a person in the web app only. Each outside API, by qualified "
         "name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the "
         "launch is refused with 409 `consent_required`, which gives the statements.",
     )
@@ -580,7 +579,7 @@ class ReproduceIn(Schema):
     consent: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="For a run that sent data to outside APIs: each API, agreeing to send it "
+        description="In the web app only. Each outside API, agreeing to send the data "
         "again (ADR 0130).",
     )
 
@@ -606,6 +605,7 @@ class TriggerRefOut(Schema):
 
 
 class RunApprovalOut(Schema):
+    reason: str = Field("", description="Why the pre-authorisation could not cover this launch.")
     id: UUID
     state: Literal["pending", "approved", "declined", "expired"]
     client: str = Field(description="The app that asked, such as an AI agent's MCP client.")
@@ -818,6 +818,9 @@ class RunScanWaitOut(Schema):
 
 
 class RunOut(Schema):
+    preauthorisation: UUID | None = Field(
+        None, description="The monthly pre-authorisation that covered this run."
+    )
     id: UUID
     hrid: str
     action: str
@@ -1350,6 +1353,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "agent": agent_out(run.agent),
             "project_id": run.project_id,
             "requested_by": run.requested_by,
+            "preauthorisation": run.preauthorisation_id,
             "approval": held.get(run.approval_id) if run.approval_id else None,
             "batch": batches.get(run.batch_id) if run.batch_id else None,
             "workflow_run": {
@@ -1693,7 +1697,7 @@ class RunBatchIn(Schema):
     consent: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="For an action that sends data to outside APIs: each API, by qualified "
+        description="For a person in the web app only. Each outside API, by qualified "
         "name, agreeing to what its `statement` says every run sends (ADR 0130).",
     )
     step: NotebookStepIn | None = Field(
@@ -1961,7 +1965,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
     if not ids:
         return {}
     found = RunApproval.objects.filter(pk__in=ids).select_related(
-        "requested_by", "decided_by", "agent", "trigger__enabled_by"
+        "requested_by", "decided_by", "agent", "trigger__enabled_by", "refer_to"
     )
     held: dict[Any, list[dict[str, Any]]] = {}
     sending: dict[Any, list[dict[str, Any]]] = {}
@@ -1990,6 +1994,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
             "decided_by": a.decided_by,
             "decided_at": a.decided_at,
             "note": a.note,
+            "reason": a.reason,
             "runs": held.get(a.pk, []),
             "consent": sending.get(a.pk, []),
             "can": {

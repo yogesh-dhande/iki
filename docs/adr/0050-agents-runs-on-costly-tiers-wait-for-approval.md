@@ -1,4 +1,4 @@
-# 0050. An agent's runs on costly tiers wait for the person's approval
+# 0050. A person authorises costly runs across launch channels
 
 - Status: Accepted
 - Date: 2026-11-11
@@ -6,31 +6,50 @@
 
 ## Context
 
-ADR 0013 lets agents run cheap actions on their own, and holds runs on the
-container and VM tiers for a person's approval. This record says how the
-hold works. A runaway or misled agent on those tiers could spend a lot of
-money, and an agent must never be able to approve its own request. Regulated
-labs also expect who allowed costly work, and when, to be on the record.
+Labs need a record of who authorised costly work, how much an agent may
+spend automatically, and when a person must decide again.
 
 ## Decision
 
-- **A person decides each costly launch.** An active person starting a run
-  in the web app with their own session makes that decision at launch.
-  Every other container or VM launch waits for approval. This includes
-  OAuth and agent tokens over REST, SDKs, MCP, triggers and calculations.
-  A client ID identifies software and says nothing about who decided.
-  Workflow steps keep the original launch context, even when started later.
-  Reproductions and reruns require a fresh decision. The same rule covers
-  priced calls and transfers to outside APIs on any tier (ADR 0130).
-  Only the person's decision gives consent. Other client and backend runs
-  queue at once. Iki can't estimate what a
-  run will cost before it runs: its duration isn't known, and the price is
-  a property of the machines on those tiers. So "above the user's cost
-  threshold" (ADR 0013) is these tiers.
-- **One request per launch.** A launch's runs share one `RunApproval`. A
+- **A person authorises costly runs.** An active person launching from
+  their own signed-in web session decides at launch. For every other
+  container or VM run, or a call to a priced outside API on any tier,
+  Iki checks the credential's live pre-authorisation. Other transfers
+  to outside APIs require a person's agreement (ADR 0130). Work on the
+  remaining tiers without transfers queues immediately.
+- **One rule for all launchers.** REST, MCP, the SDK, the CLI, triggers,
+  calculations, workflow steps and reproductions all use this decision.
+  Each step checks its original credential again when it starts.
+  A reproduction uses the credential asking for the new run.
+- **One monthly budget per credential.** A signed-in person may set,
+  change or revoke a pre-authorisation for a token, an OAuth grant
+  (including a delegation) or a trigger enablement in the web app.
+  A token-specific choice takes precedence over the grant, including
+  when its budget is spent. The amount covers all projects together,
+  in the deployment's currency. The person must be able to launch
+  the kinds they select. Each launch checks both the person's and the
+  credential's current authority in its project. All applicable kinds
+  must be covered. The expiry is optional and bounded by the credential.
+  Revocation, expiry and ending the credential stop automatic launches.
+  Turning on a trigger again creates a new enablement.
+- **Reserve the estimate in the launch transaction.** Iki locks the
+  pre-authorisation until the runs and their reservations commit. The
+  estimate covers all the batch's new runs. Reused results cost nothing.
+  Iki uses recent typical cost or the template price for the timeout
+  (ADR 0070), with call prices for outside APIs. It compares that estimate
+  with the balance for the UTC calendar month (ADR 0071). Each unfinished
+  run reserves the part of its estimate above its recorded and ongoing
+  costs. Finishing releases that reservation. Actual cost can exceed an
+  estimate. A missing estimate or insufficient balance sends the request
+  to the person with an explanation. Project, team and organisation
+  budgets still apply.
+- **Attribution.** Each covered run names its pre-authorisation. The
+  audit log names the person who set, changed or revoked it and the
+  terms they chose.
+- **One request per launch.** A launch that needs a decision shares one `RunApproval`. A
   batch is approved or declined together, so the person makes one decision.
   The request records who it acts for and the OAuth app that asked.
-- **Held, not queued.** The runs are `awaiting_approval`, and their jobs are
+- **Waiting for a decision.** The runs are `awaiting_approval`, and their jobs are
   pinned to the plugin code they were launched with (ADR 0047), in a state
   no worker leases. Waiting runs don't count against waiting-runs quotas.
 - **Only the person decides, only in the web app.** The person the app acted
@@ -58,16 +77,15 @@ labs also expect who allowed costly work, and when, to be on the record.
 - Positive: costly work started by an agent always has a person's decision
   on the record, made where an agent can't act.
 - Positive: approving later still runs exactly the code that was asked for.
-- Negative: an agent's container and VM runs wait on a person, by design.
-  Agents can tell the person where to look, but can't speed it up.
-- Negative: a person can't approve from the command line or the API. That's
-  deliberate: those use tokens, which agents also hold.
+- Negative: pending reservations can delay another launch until an
+  earlier run finishes and its actual cost is known.
+- Negative: approving a request takes a visit to the web app.
 
 ## Alternatives considered
 
 - **Approving with a scope:** a scope an agent could be granted would let it
   approve its own runs.
-- **A per-person cost threshold:** needs a cost estimate Iki can't make
-  before a run, and the tiers already separate cheap from costly.
+- **A budget per person** would let one integration consume what the
+  person meant to reserve for another.
 - **One request per run:** a batch of a hundred would need a hundred
   decisions.

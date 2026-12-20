@@ -467,3 +467,25 @@ def test_turning_a_calculation_back_on_batches_the_records_that_waited(
         404,
         "not_found",
     )
+
+
+def test_calculation_spends_under_the_writers_grant(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from preauthorisation_fixtures import budget, on_container
+    from test_oauth import bearer, signed_in_token
+
+    _weighing(monkeypatch)
+    on_container(monkeypatch, COMPUTE)
+    _, tokens = signed_in_token(world, "runner", scope="read write run")
+    budget(api_as(world, "runner"), "grant", kinds=("container",))
+    for sequence, expected in (("MKVAAA", "queued"), ("MKVCCC", "awaiting_approval")):
+        made = bearer(
+            tokens["access_token"],
+            "POST",
+            "/entities",
+            {"type": PROTEIN, "project": str(world.project.pk), "values": {"sequence": sequence}},
+        )
+        assert made.status_code == 201, made.content
+        [run] = runs_of(made.json())
+        assert run.status == expected

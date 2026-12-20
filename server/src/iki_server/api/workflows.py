@@ -129,8 +129,8 @@ class WorkflowOut(Schema):
     available: bool = Field(description="Whether every step's action can run on this deployment.")
     unavailable_reason: str | None
     apis: list[ConsentStatementOut] = Field(
-        description="What its steps send to outside APIs, by step (ADR 0130). Starting it "
-        "needs `consent` naming each API, for all of them."
+        description="What its steps send to outside APIs, by step (ADR 0130). Each needs "
+        "project approval and a person’s agreement in Iki."
     )
 
 
@@ -255,7 +255,7 @@ class WorkflowRunIn(Schema):
     consent: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="For a workflow whose steps send data to outside APIs: each API, by "
+        description="For a person in the web app only. Each outside API, by "
         "qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is "
         "refused with 409 `consent_required`, which gives the statements.",
     )
@@ -708,7 +708,7 @@ class RerunIn(Schema):
     consent: list[str] = Field(
         default_factory=list,
         max_length=20,
-        description="For a workflow whose steps send data to outside APIs: each API, by "
+        description="For a person in the web app only. Each outside API, by "
         "qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is "
         "refused with 409 `consent_required`, which gives the statements.",
     )

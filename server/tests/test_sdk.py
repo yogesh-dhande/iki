@@ -189,9 +189,11 @@ def test_a_notebook_editor_needs_the_sampling_role_to_draw_a_qa_sample(
 def test_a_costly_sdk_run_waits_for_web_approval(
     world: World, server: Server, sdk: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from test_runs import PREDICT, bind_vm
+    from preauthorisation_fixtures import budget, priced_vm
+    from test_api_entities import api_as
+    from test_runs import PREDICT
 
-    bind_vm(monkeypatch, tmp_path)
+    priced_vm(monkeypatch, tmp_path)
     port = str(free_port())
     env = {
         **server.env,
@@ -208,6 +210,10 @@ def test_a_costly_sdk_run_waits_for_web_approval(
         run = iki.run(PREDICT, project=project, inputs={"protein": abl["hrid"]})
         assert run["status"] == "awaiting_approval"
         assert run["approval"] and not run["approval"]["can"]["decide"]
+        budget(api_as(world, "runner"), "grant")
+        for expected in ("queued", "awaiting_approval"):
+            launched = iki.run(PREDICT, project=project, inputs={"protein": abl["hrid"]})
+            assert launched["status"] == expected
 
 
 def test_a_notebook_runs_an_action_and_waits_for_it(

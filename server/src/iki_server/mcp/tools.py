@@ -229,7 +229,9 @@ def waiting(runs: list[dict[str, Any]], *, page: str = "") -> str:
     )
     expires = (first.get("approval") or {}).get("expires_at", "")
     sends = first.get("apis") or []
-    if sends:
+    if reason := (first.get("approval") or {}).get("reason"):
+        why = reason.removesuffix(".")
+    elif sends:
         places = ", ".join(f"{a.get('label')} ({a.get('host')})" for a in sends)
         why = f"it sends data outside Iki, to {places}, which an agent can't agree to for them"
     else:

@@ -258,6 +258,31 @@ class ProjectTrigger(models.Model):
         return self.trigger
 
 
+class RunPreauthorisation(models.Model):
+    """One person's monthly allowance for a credential (ADR 0050).
+
+    The key identifies an issuance, grant or enablement, never a bearer secret.
+    Keep it and the run links after that credential ends.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    credential = models.CharField(max_length=128, unique=True)
+    authorised_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    kinds = ArrayField(models.CharField(max_length=16))
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_run_preauthorisation"
+
+    def __str__(self) -> str:
+        return self.credential
+
+
 class RunApproval(models.Model):
     """Runs an agent asked for, through MCP, that wait for the person it acts for to
     approve them in the web app (ADR 0013), or that a trigger started on the container or
@@ -289,6 +314,12 @@ class RunApproval(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+    #: The person to ask about a service account's pre-authorisation.
+    refer_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    #: Why the launch needs a person's decision, as the budget stood at launch.
+    reason = models.TextField(blank=True, default="")
     #: Why it was declined, if the person said.
     note = models.TextField(blank=True, default="")
 
@@ -395,6 +426,7 @@ class WorkflowRun(models.Model):
         "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     reason = models.TextField(blank=True, default="")
+    credential = models.CharField(max_length=128, blank=True, default="")
     #: The consent its launch gave for what its steps send to outside APIs (ADR 0130).
     consent = models.ForeignKey(
         "ApiConsent", null=True, blank=True, on_delete=models.PROTECT, related_name="workflows"
@@ -598,6 +630,11 @@ class ActionRun(models.Model):
     agent = models.ForeignKey(
         "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    credential = models.CharField(max_length=128, blank=True, default="")
+    preauthorisation = models.ForeignKey(
+        RunPreauthorisation, null=True, blank=True, on_delete=models.PROTECT, related_name="runs"
+    )
+    reserved_cost = models.DecimalField(max_digits=24, decimal_places=9, null=True, blank=True)
     #: The approval it waits for, or waited for, if an agent asked for it (ADR 0013).
     approval = models.ForeignKey(
         RunApproval, null=True, blank=True, on_delete=models.PROTECT, related_name="runs"

@@ -209,6 +209,9 @@ ACTIONS: dict[str, str] = {
     "workflow.step_approved": "Approved a workflow step",
     "workflow.step_declined": "Declined a workflow step",
     "workflow.approval_expired": "A workflow step's approval expired",
+    "run.preauthorisation_set": "Set a monthly budget for automatic runs",
+    "run.preauthorisation_changed": "Changed a monthly budget for automatic runs",
+    "run.preauthorisation_revoked": "Revoked a monthly budget for automatic runs",
     "run.approval_requested": "Asked, through an app or a trigger, for runs that need approval",
     "trigger.enabled": "Turned on a trigger",
     "trigger.disabled": "Turned off a trigger",
@@ -400,6 +403,8 @@ class Context:
     oauth_client: str = ""
     #: The agent acting for the request's person, if one is.
     agent: AgentInfo | None = None
+    #: Server-side reference to the credential for later workflow steps and calculations.
+    credential: str = ""
     #: The stored agent, once a change needed it: a batch's thousand runs look it up once.
     stored: dict[str, Agent] = dataclasses.field(default_factory=dict, compare=False)
 
@@ -436,12 +441,20 @@ def current_oauth_client() -> str:
     return _context.get(_SYSTEM).oauth_client
 
 
-def note_agent(agent: AgentInfo) -> None:
+def current_credential() -> str:
+    return _context.get(_SYSTEM).credential
+
+
+def note_agent(agent: AgentInfo, *, credential: str) -> None:
     """Marks the rest of this request as made by an agent: through an OAuth client, for
     the token's person."""
     _context.set(
         dataclasses.replace(
-            _context.get(_SYSTEM), oauth_client=agent.label(), agent=agent, stored={}
+            _context.get(_SYSTEM),
+            oauth_client=agent.label(),
+            agent=agent,
+            credential=credential,
+            stored={},
         )
     )
 

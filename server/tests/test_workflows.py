@@ -1077,3 +1077,42 @@ def test_later_steps_are_launched_as_the_workflow_was_started(
     align = ActionRun.objects.get(workflow_step="align")
     assert (align.via, align.client, align.agent_id) == (via, "Notebook", run.agent.pk)
     assert align.status == RunStatus.AWAITING_APPROVAL and align.approval_id is not None
+
+
+@pytest.mark.parametrize("end", ["covered", "spent", "revoked", "expired_token"])
+def test_a_later_step_checks_live_launch_authority(
+    world: World, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    from preauthorisation_fixtures import PATH, budget, on_container
+    from test_oauth import bearer, signed_in_token
+
+    of = workflows.workflow(WEIGH_AND_ALIGN)
+    assert of is not None
+    on_container(monkeypatch, of.steps["align"].action)
+    runner = api_as(world, "runner")
+    kit, met = protein(runner, world.project, "kit"), protein(runner, world.project, "met")
+    _, tokens = signed_in_token(world, "runner", scope="read write run")
+    given = budget(runner, "grant", "0.50" if end == "spent" else "1", kinds=("container",))
+    launched = bearer(
+        tokens["access_token"],
+        "POST",
+        f"/workflows/{WEIGH_AND_ALIGN}/runs",
+        {"project": str(world.project.pk), "inputs": {"query": kit["id"], "target": met["id"]}},
+    )
+    assert launched.status_code == 201, launched.content
+    if end == "expired_token":
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from iki_server.oauth.services import AccessToken
+
+        AccessToken.objects.filter(user=world.users["runner"]).update(
+            expires=timezone.now() - timedelta(seconds=1)
+        )
+    if end == "revoked":
+        assert runner.delete(f"{PATH}/{given['credential']}").status_code == 204
+    weigh(worker(world))
+    run_tasks()
+    align = ActionRun.objects.get(workflow_step="align")
+    assert align.status == ("queued" if end == "covered" else "awaiting_approval")

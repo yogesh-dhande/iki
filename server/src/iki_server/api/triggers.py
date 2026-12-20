@@ -79,8 +79,8 @@ class TriggerOut(EventSelectorOut):
     format: str = ""
     file_param: str = ""
     tier: Tier | None = Field(
-        description="Where its runs run; on the container and VM tiers each waits for the "
-        "approval of the Admin who turned it on. Null once its action isn't installed."
+        description="Its tier. Costly launches need the enabling Admin’s approval or "
+        "pre-authorisation. Null once its action isn’t installed."
     )
 
 
