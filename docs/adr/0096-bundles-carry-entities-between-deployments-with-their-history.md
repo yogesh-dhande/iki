@@ -141,6 +141,12 @@ example, a different entity might now need a new HRID, or a source author
 might now match a different person. The admin reviews the new plan and
 confirms it with its own `planned_at`.
 
+Every revision added by an import links to that import. When a newer
+bundle extends a record, earlier revisions keep their own provenance.
+The revision API and trail CSV name the source deployment wherever the
+revision's author is disclosed. Readers with import permission also get
+the import ID.
+
 Imported entities keep their IDs, and revisions keep their authors, times,
 means and reasons.
 Files' bytes are stored once by SHA-256. Before the task plans again, it

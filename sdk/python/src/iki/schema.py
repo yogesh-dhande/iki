@@ -7992,6 +7992,8 @@ class ProjectCan(TypedDict):
 class ProjectChangeOut(TypedDict):
     #: The agent that made it, acting for user, if one did (ADR 0072).
     agent: AgentOut | None
+    #: The import that brought this revision here, for readers who can inspect it.
+    bundle_import: NotRequired[str | None]
     changed_fields: list[str]
     #: The OAuth app it came through, such as an AI agent's MCP client, if any.
     client: str
@@ -8003,6 +8005,8 @@ class ProjectChangeOut(TypedDict):
     entry: NotRequired[bool]
     #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
+    #: The project of the import, when its link is visible.
+    import_project_slug: NotRequired[str | None]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
     reason: str
@@ -8010,6 +8014,8 @@ class ProjectChangeOut(TypedDict):
     run: NotRequired[RunRefOut | None]
     #: A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.
     run_withheld: NotRequired[bool]
+    #: The deployment whose bundle brought this revision here.
+    source_deployment: NotRequired[str | None]
     #: For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`.
     state: RevisionStateOut | None
     #: A record's first revision, of a registry entry its identity found (ADR 0138): its identity's values as they were given, where they're spelled other than the entry's, such as a plasmid from another origin or on its other strand. Features given along it were placed along the entry's.
@@ -9463,6 +9469,8 @@ class ReviewedCountLine(TypedDict):
 class RevisionDetailOut(TypedDict):
     #: The agent that made it, acting for user, if one did (ADR 0072).
     agent: AgentOut | None
+    #: The import that brought this revision here, for readers who can inspect it.
+    bundle_import: NotRequired[str | None]
     changed_fields: list[str]
     #: What this revision changed, as you can read it.
     changes: dict[str, ChangeOut]
@@ -9476,6 +9484,8 @@ class RevisionDetailOut(TypedDict):
     files: dict[str, FileRef]
     #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
+    #: The project of the import, when its link is visible.
+    import_project_slug: NotRequired[str | None]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
     #: The people its values and changes name, by ID (ADR 0122).
@@ -9489,6 +9499,8 @@ class RevisionDetailOut(TypedDict):
     run: NotRequired[RunRefOut | None]
     #: A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.
     run_withheld: NotRequired[bool]
+    #: The deployment whose bundle brought this revision here.
+    source_deployment: NotRequired[str | None]
     #: For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`.
     state: RevisionStateOut | None
     #: A record's first revision, of a registry entry its identity found (ADR 0138): its identity's values as they were given, where they're spelled other than the entry's, such as a plasmid from another origin or on its other strand. Features given along it were placed along the entry's.
@@ -9506,6 +9518,8 @@ class RevisionDetailOut(TypedDict):
 class RevisionOut(TypedDict):
     #: The agent that made it, acting for user, if one did (ADR 0072).
     agent: AgentOut | None
+    #: The import that brought this revision here, for readers who can inspect it.
+    bundle_import: NotRequired[str | None]
     changed_fields: list[str]
     #: The OAuth app it came through, such as an AI agent's MCP client, if any.
     client: str
@@ -9515,6 +9529,8 @@ class RevisionOut(TypedDict):
     entry: NotRequired[bool]
     #: The rule reviews this revision opened or added to (ADR 0127), by breaking a rule that asks for review, each with its review once it's reviewed. Kept after the review.
     holds: NotRequired[list[HeldOut]]
+    #: The project of the import, when its link is visible.
+    import_project_slug: NotRequired[str | None]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
     reason: str
@@ -9522,6 +9538,8 @@ class RevisionOut(TypedDict):
     run: NotRequired[RunRefOut | None]
     #: A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.
     run_withheld: NotRequired[bool]
+    #: The deployment whose bundle brought this revision here.
+    source_deployment: NotRequired[str | None]
     #: For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`.
     state: RevisionStateOut | None
     #: A record's first revision, of a registry entry its identity found (ADR 0138): its identity's values as they were given, where they're spelled other than the entry's, such as a plasmid from another origin or on its other strand. Features given along it were placed along the entry's.

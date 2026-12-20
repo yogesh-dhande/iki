@@ -26,7 +26,14 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.common import caller
-from iki_server.api.entities import _holds_opened, _people_out, _runs_of, _type_out, refs_in
+from iki_server.api.entities import (
+    _holds_opened,
+    _imports_of,
+    _people_out,
+    _runs_of,
+    _type_out,
+    refs_in,
+)
 from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
@@ -94,6 +101,7 @@ COLUMNS = [
     # Added after the rest, so a reader of the earlier file finds each column where it was.
     "Source deployment",
     "Source event",
+    "Bundle import",
 ]
 
 #: What the trail calls an event an import brought (ADR 0378).
@@ -326,7 +334,8 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     readable projects, with a blank revision number, and discussion events, each with the
     revision its thread is pinned to and, in After, the thread, anchor and message text of
     that version (ADR 0362). Source deployment and Source event are blank for what happened
-    here.
+    here. Imported revisions name the source deployment and, for readers with access,
+    the bundle import ID.
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -357,14 +366,14 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
 
     def table() -> Iterator[list[Any]]:
         yield COLUMNS
-        yield from here(revisions())
+        yield from revisions()
         yield from _imported(record, exported.occurred_at)
         yield from here(events())
 
     def here(found: Iterable[list[Any]]) -> Iterator[list[Any]]:
         """This deployment's rows: nothing in the source's columns."""
         for row in found:
-            yield [*row, "", ""]
+            yield [*row, "", "", ""]
 
     def revisions() -> Iterator[list[Any]]:
         mine = Revision.objects.filter(entity=record, number__lte=upto)
@@ -473,6 +482,7 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
             "",
             deployment(e),
             str(e.event_id),
+            "",
         ]
 
 
@@ -540,6 +550,7 @@ class _Trail:
         pinned: Mapping[Any, pins.Pin | None],
     ) -> Iterator[list[Any]]:
         runs = _runs_of(self.user, revisions)
+        imports = _imports_of(self.user, revisions)
         holds = (
             _holds_opened(self.user, self.record, revisions) if entity.pk == self.record.pk else {}
         )
@@ -564,9 +575,17 @@ class _Trail:
             else:
                 head += ["", KIND.get(revision.kind, revision.kind), UNDISCLOSED]
                 head += [""] * 5
+            source = (
+                imports[revision.bundle_import_id]
+                if disclosed and revision.bundle_import_id
+                else {}
+            )
             tail = [
                 " ".join(signed.get(revision.pk, [])) if disclosed else "",
                 " ".join(_hold_text(h) for h in holds.get(revision.number, [])),
+                source.get("source_deployment", ""),
+                "",
+                str(source.get("bundle_import") or ""),
             ]
             changes = self._changes(entity, revision, fields)
             if not changes:

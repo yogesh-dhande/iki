@@ -2450,7 +2450,8 @@ export interface paths {
          *     readable projects, with a blank revision number, and discussion events, each with the
          *     revision its thread is pinned to and, in After, the thread, anchor and message text of
          *     that version (ADR 0362). Source deployment and Source event are blank for what happened
-         *     here.
+         *     here. Imported revisions name the source deployment and, for readers with access,
+         *     the bundle import ID.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -25054,6 +25055,11 @@ export interface components {
         ProjectChangeOut: {
             /** @description The agent that made it, acting for user, if one did (ADR 0072). */
             agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that brought this revision here, for readers who can inspect it.
+             */
+            bundle_import?: string | null;
             /** Changed Fields */
             changed_fields: string[];
             /**
@@ -25079,6 +25085,11 @@ export interface components {
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
+             * Import Project Slug
+             * @description The project of the import, when its link is visible.
+             */
+            import_project_slug?: string | null;
+            /**
              * Kind
              * @enum {string}
              */
@@ -25095,6 +25106,11 @@ export interface components {
              * @default false
              */
             run_withheld: boolean;
+            /**
+             * Source Deployment
+             * @description The deployment whose bundle brought this revision here.
+             */
+            source_deployment?: string | null;
             /** @description For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`. */
             state: components["schemas"]["RevisionStateOut"] | null;
             /**
@@ -28137,6 +28153,11 @@ export interface components {
         RevisionDetailOut: {
             /** @description The agent that made it, acting for user, if one did (ADR 0072). */
             agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that brought this revision here, for readers who can inspect it.
+             */
+            bundle_import?: string | null;
             /** Changed Fields */
             changed_fields: string[];
             /**
@@ -28174,6 +28195,11 @@ export interface components {
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
+             * Import Project Slug
+             * @description The project of the import, when its link is visible.
+             */
+            import_project_slug?: string | null;
+            /**
              * Kind
              * @enum {string}
              */
@@ -28209,6 +28235,11 @@ export interface components {
              * @default false
              */
             run_withheld: boolean;
+            /**
+             * Source Deployment
+             * @description The deployment whose bundle brought this revision here.
+             */
+            source_deployment?: string | null;
             /** @description For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`. */
             state: components["schemas"]["RevisionStateOut"] | null;
             /**
@@ -28242,6 +28273,11 @@ export interface components {
         RevisionOut: {
             /** @description The agent that made it, acting for user, if one did (ADR 0072). */
             agent: components["schemas"]["AgentOut"] | null;
+            /**
+             * Bundle Import
+             * @description The import that brought this revision here, for readers who can inspect it.
+             */
+            bundle_import?: string | null;
             /** Changed Fields */
             changed_fields: string[];
             /**
@@ -28265,6 +28301,11 @@ export interface components {
              */
             holds?: components["schemas"]["HeldOut"][];
             /**
+             * Import Project Slug
+             * @description The project of the import, when its link is visible.
+             */
+            import_project_slug?: string | null;
+            /**
              * Kind
              * @enum {string}
              */
@@ -28281,6 +28322,11 @@ export interface components {
              * @default false
              */
             run_withheld: boolean;
+            /**
+             * Source Deployment
+             * @description The deployment whose bundle brought this revision here.
+             */
+            source_deployment?: string | null;
             /** @description For a state change (ADR 0125): which state field, and the states it went from and to. One a plugin's migration made, moving records out of a state it removed, is by no one, via `system`. */
             state: components["schemas"]["RevisionStateOut"] | null;
             /**

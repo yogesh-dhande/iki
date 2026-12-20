@@ -502,7 +502,7 @@ def signed_at_lab_a(world: World) -> Any:
     return make
 
 
-@pytest.mark.parametrize("how", ["external_id", "mapping"])
+@pytest.mark.parametrize("how", ["external_id", "mapping", "occupied"])
 def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_claims_it(
     world: World, tmp_path: Path, how: str
 ) -> None:
@@ -520,7 +520,9 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
     address = "e.lindqvist@institute.example.org"
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
-    if how == "mapping":
+    if how == "occupied":
+        other = User.objects.create_user(address, "Another scientist", email_verified_by=keycloak)
+    if how in {"mapping", "occupied"}:
         made = mapped(api, made, f"source,target\n{editor.email},{address}\n")
         assert person(api, made, editor.email)["claimable_by"] == address
     done = applied(api, made)
@@ -532,6 +534,11 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
     for signature in signatures:
         assert all(check.ok for check in signature_services.verify(signature)), signature
 
+    if how == "occupied":
+        assert not Signature.objects.filter(signer=other).exists()
+        assert placeholder.is_placeholder and placeholder.email != address
+        assert placeholder.imported_identity["claimable_by"] == address
+        other.delete()
     token = tokens.create(by=world.users["org_admin"])
     extra = {"externalId": f"uid-{editor.email.partition('@')[0]}"} if how == "external_id" else {}
     claimed = scim_provision(token, address, "Elin Lindqvist", **extra)

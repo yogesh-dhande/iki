@@ -14,7 +14,7 @@ ladder :mod:`iki_server.accounts.linking` signs people in by, strongest first:
 4. ``email``: the source's provider verified their address, and it's the address of an
    active person here whose provider verified it too (or a placeholder's that a verified
    address or an admin's mapping claims);
-5. ``mapping``: the reviewed email mapping names who they are here, or the address whose
+5. ``mapping``: the reviewed mapping confirms a matching address, or names the address whose
    verified owner takes over their placeholder when they first sign in;
 6. otherwise a placeholder. Someone here with their address, whom no rule matched (the
    address wasn't verified on both sides), is suggested: the admin confirms it by naming
@@ -520,7 +520,11 @@ class People:
                         f"{said} maps {person.email} to {target}, but an earlier import made "
                         f"them {self._who(row.user)} here."
                     )
-                elif row.user.is_placeholder and user is not None:
+                elif (
+                    row.user.is_placeholder
+                    and user is not None
+                    and row.claimable_by.lower() != target.lower()
+                ):
                     self.problems.append(
                         f"{said} maps {person.email} to {target}, but their records from an "
                         "earlier import are under a placeholder, and Iki doesn't merge "
@@ -539,10 +543,17 @@ class People:
                 continue  # the mapping agrees with the rule that matched them
             row.suggested = None
             row.matched_by = "mapping"
-            if user is not None:
+            if user is not None and user.email.lower() == person.email.lower():
                 row.user = user
                 row.claimable_by = ""
-                row.why = f"The mapping says they're {self._who(user)}."
+                row.why = f"The mapping confirms their address here, {user.email}."
+            elif user is not None:
+                row.claimable_by = target
+                row.why = (
+                    f"The mapped address {target} belongs to an existing account and differs "
+                    f"from {person.email}. A placeholder keeps their records separate. "
+                    "Iki can claim it by a verified address when that address is available."
+                )
             else:
                 row.claimable_by = target
                 row.why = (

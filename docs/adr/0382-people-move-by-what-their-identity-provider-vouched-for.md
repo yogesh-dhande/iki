@@ -189,10 +189,12 @@ applied, so the admin's review stays explicit:
 - the line contradicts a stronger rule. If a person's provider ID says
   they're Ana here, the mapping can't make them Ben.
 
-A target that has no account here yet is not a problem. The person's
-placeholder is claimed by that address instead (see claiming below). This
-serves deployments without SCIM, where people get accounts at their first
-sign-in.
+A reviewed mapping can confirm an existing account when its address
+matches the source person's address. For a different address or a new
+account, the import keeps the person's records and signatures under a
+placeholder. The mapping names its claim address. While another account
+holds that address the two accounts stay separate. Claiming still requires
+the evidence below.
 
 The plan says what each line did. The mapping is kept with the import:
 its entries, who gave it, when, and the file's name. Uploading it is audited
