@@ -327,6 +327,7 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     import re
 
     from iki_server.audit import views
+    from iki_server.entities.models import Revision
 
     monkeypatch.setattr(views, "PAGE_SIZE", 2)
     auditor = world.browser("auditor")
@@ -341,8 +342,12 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
         seen += ids
         older = re.search(r'href="(\?[^"]*before=[^"]+)"', page)
         url = f"/admin/audit/{html.unescape(older.group(1))}" if older else ""
-    every = [str(pk) for pk in AuditEvent.objects.values_list("pk", flat=True)]
-    assert seen == every  # newest first, each exactly once
+    # Include the revisions of the records installed with the plugins.
+    every = [
+        *AuditEvent.objects.values_list("occurred_at", "pk"),
+        *Revision.objects.values_list("created_at", "pk"),
+    ]
+    assert seen == [str(pk) for _, pk in sorted(every, reverse=True)]
     assert auditor.get("/admin/audit/?before=not-a-uuid").status_code == 200
 
 
@@ -426,7 +431,8 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     result = auditor.get(path, {"record_type": record.type, "actor": world.users["editor"].email})
     rows = list(csv.DictReader(StringIO(result.getvalue().decode())))
     assert str(target.pk) in {r["Event ID"] for r in rows}
-    assert all(r["Target ID"] == str(record.pk) for r in rows)
+    assert {r["Target ID"] for r in rows} == {str(record.pk), str(record.entry_id)}
+    assert {r["Action"] for r in rows} == {"entity.linked", "revision.created"}
     every = auditor.get(path)
     export_event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
     ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.getvalue().decode()))}
