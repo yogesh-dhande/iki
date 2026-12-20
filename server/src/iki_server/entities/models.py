@@ -758,6 +758,10 @@ class Revision(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+"
     )
+    #: Display labels at the change. An empty label carries no historical claim.
+    user_name = models.CharField(max_length=200, blank=True, default="", db_default="")
+    user_email = models.CharField(max_length=254, blank=True, default="", db_default="")
+    project_name = models.CharField(max_length=100, blank=True, default="", db_default="")
     #: How the change was made: web, api, mcp, cli or system (as in the audit log), or run
     #: for a run's results (its RunEffect names the run).
     via = models.CharField(max_length=16)

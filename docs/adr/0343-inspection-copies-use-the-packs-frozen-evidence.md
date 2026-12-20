@@ -48,6 +48,15 @@ is frozen by comment event identity in the same snapshot as the record pins.
 The audit trail, manifest and PDF use those same events. A request made before
 discussion freezing was available lists that gap.
 
+The copy names the person at the time of the change, the agent they
+acted through and the channel used. The pack carries the original name,
+address and project on the history row, with the person's ID resolving to
+their current directory entry. An unknown historical label stays empty.
+The agent index includes only agents referenced by the disclosed evidence.
+The audit section and the record CSV select events under the same project
+access rules, with the record decision and date checks separated from
+request metadata.
+
 FPDF2 writes deterministic PDF bytes from ordered evidence, with the frozen
 time as creation metadata and an embedded, pinned Noto Sans font. It takes
 literal text, with no HTML, script or remote asset loading. A character

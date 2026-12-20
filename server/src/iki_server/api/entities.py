@@ -1801,7 +1801,16 @@ class RevisionOut(Schema):
         "and for a registrar's change, to every holder: for others they're empty.",
     )
     changed_fields: list[str]
-    user: UserOut | None = Field(description="Who, or for a run, who launched it.")
+    user: UserOut | None = Field(description="The person’s stable ID and current profile.")
+    recorded_user_name: str | None = Field(
+        None, description="Their name at the change, if recorded."
+    )
+    recorded_user_email: str | None = Field(
+        None, description="Their email at the change, if recorded."
+    )
+    recorded_project_name: str | None = Field(
+        None, description="The project name at the change, if recorded."
+    )
     via: str = Field(description="How: web, api, mcp, run, …")
     client: str = Field(
         description="The OAuth app it came through, such as an AI agent's MCP client, if any."
@@ -4672,6 +4681,9 @@ def _revision(
         "entry": of_entry,
         "changed_fields": names.changed(revision),
         "user": revision.user,
+        "recorded_user_name": revision.user_name or None,
+        "recorded_user_email": revision.user_email or None,
+        "recorded_project_name": revision.project_name or None,
         "via": revision.via,
         "client": revision.client,
         "agent": agent_out(revision.agent),

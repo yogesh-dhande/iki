@@ -85,6 +85,9 @@ class AuditEvent(models.Model):
         related_name="+",
         db_index=True,
     )
+    actor_name = models.CharField(max_length=200, blank=True, default="", db_default="")
+    project_name = models.CharField(max_length=100, blank=True, default="", db_default="")
+    team_name = models.CharField(max_length=100, blank=True, default="", db_default="")
     #: The actor's email address at the time, kept even if it changes later.
     actor_label = models.CharField(max_length=254, blank=True)
     via = models.CharField(max_length=16, choices=Via.choices)

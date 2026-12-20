@@ -633,3 +633,38 @@ def test_any_record_type_has_a_readable_copy_with_its_selection_and_contents(wor
     assert len(PdfReader(io.BytesIO(content)).pages) >= 1
     listed = api.every(f"/projects/{world.project.pk}/inspection-exports")
     assert [row["selected"][0]["hrid"] for row in listed] == [lot.hrid]
+
+
+def test_inspection_resolves_only_the_agents_in_its_evidence(world: World, tmp_path: Path) -> None:
+    from test_agents import create
+
+    from iki_server.entities.models import Revision
+
+    client, tokens = signed_in_token(world, "editor")
+    made = create(world, tokens["access_token"])
+    record = Entity.objects.get(pk=made["id"])
+    revision = Revision.objects.get(entity=record)
+    assert revision.agent is not None
+    with audit.resume(via="mcp", client=revision.client, agent=revision.agent):
+        event = audit.record(
+            "entity.linked", target=record, project=world.project, actor=world.users["editor"]
+        )
+    _, other = signed_in_token(world, "editor")
+    create(world, other["access_token"], "Unrelated")
+    api, url = start(world, [{"record": str(record.pk)}])
+    data, _ = download(api, url)
+    archive = tmp_path / "agents.iki-bundle.tar.gz"
+    archive.write_bytes(data)
+    bundle = reading.read(archive, TRUSTED, limit=1024**3)
+    (agent,) = bundle.lines("agents.ndjson")
+    assert agent["client_id"] == client.client_id and agent["client_name"] == client.display_name()
+    (history,) = bundle.lines("entities.ndjson")
+    (change,) = history["revisions"]
+    assert change["agent"] == agent["id"] and change["via"] == "api"
+    assert change["user_name"] == world.users["editor"].name
+    (person,) = [p for p in bundle.lines("people.ndjson") if p["id"] == change["user"]]
+    assert person["current"] is True
+    (copy,) = bundle.lines("inspection.ndjson")
+    (link,) = [e for e in copy["audit"] if e["id"] == str(event.pk)]
+    assert link["actor_id"] == person["id"] and link["actor_name"] == change["user_name"]
+    assert link["agent_id"] == agent["id"] and link["via"] == "mcp"

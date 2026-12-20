@@ -31,6 +31,7 @@ from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
+from iki_server.audit import records
 from iki_server.entities import access, comments, folders, registry, resolve, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.search_exports import text
@@ -94,6 +95,12 @@ COLUMNS = [
     # Added after the rest, so a reader of the earlier file finds each column where it was.
     "Source deployment",
     "Source event",
+    "Person ID",
+    "Current name",
+    "Current email",
+    "Current project",
+    "Event ID",
+    "Action",
 ]
 
 #: What the trail calls an event an import brought (ADR 0378).
@@ -163,6 +170,7 @@ class OrganizationEventOut(Schema):
     actor_id: UUID | None
     actor_name: str
     actor_email: str
+    recorded_project_name: str | None = None
     via: str
     before: list[FolderCrumb]
     after: list[FolderCrumb]
@@ -194,7 +202,8 @@ def list_organization_events(
                 "action": e.action,
                 "project": e.project,
                 "actor_id": e.actor_id,
-                "actor_name": e.actor.name if e.actor else "",
+                "actor_name": e.actor_name,
+                "recorded_project_name": e.project_name or None,
                 "actor_email": e.actor_label,
                 "via": e.via,
                 "before": e.data["before"],
@@ -228,6 +237,8 @@ class ImportedEventOut(Schema):
         description="What the action did, as this deployment's audit log says it: the action "
         "itself for one this deployment doesn't record."
     )
+    recorded_actor_name: str | None = None
+    recorded_project_name: str | None = None
     actor_label: str = Field(description="The actor's email address there, when they acted.")
     actor: PersonRef | None = Field(
         description="Who the actor is here, as the import matched them: someone with their "
@@ -291,6 +302,8 @@ def list_imported_history(
                 "action": e.action,
                 "action_label": audit.ACTIONS.get(e.action, e.action),
                 "actor_label": e.actor_label,
+                "recorded_actor_name": e.actor_name or None,
+                "recorded_project_name": e.project_name or None,
                 "actor": e.actor,
                 "agent": agent_out(e.agent),
                 "via": e.via,
@@ -321,12 +334,14 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     oldest first: the source deployment's audit events about it and its registry entry, as
     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
     the deployment that recorded it in Source deployment, its ID there in Source event, the
-    actor's email address there in Email and who that is here in Who, and the details it
+    actor’s recorded name and email in Who and Email, and the details it
     recorded, as recorded, in After. Then what happened here: organization events in
     readable projects, with a blank revision number, and discussion events, each with the
     revision its thread is pinned to and, in After, the thread, anchor and message text of
     that version (ADR 0362). Source deployment and Source event are blank for what happened
-    here.
+    here. The record’s other audit events follow, including signature decisions and date
+    checks. Person ID identifies the person here. Who, Email and Project are recorded
+    labels, blank when unknown. Current columns give today’s labels.
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -357,14 +372,9 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
 
     def table() -> Iterator[list[Any]]:
         yield COLUMNS
-        yield from here(revisions())
+        yield from revisions()
         yield from _imported(record, exported.occurred_at)
-        yield from here(events())
-
-    def here(found: Iterable[list[Any]]) -> Iterator[list[Any]]:
-        """This deployment's rows: nothing in the source's columns."""
-        for row in found:
-            yield [*row, "", ""]
+        yield from events()
 
     def revisions() -> Iterator[list[Any]]:
         mine = Revision.objects.filter(entity=record, number__lte=upto)
@@ -379,53 +389,66 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
 
     def events() -> Iterator[list[Any]]:
         organization = folders.events(me, record).filter(occurred_at__lte=exported.occurred_at)
-        for event in organization.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
-            yield [
-                record.hrid,
-                event.project.name if event.project else "",
-                "Organization",
-                "",
-                _utc(event.occurred_at),
-                audit.ACTIONS[event.action],
-                event.actor.name if event.actor else "",
-                event.actor_label,
-                VIA.get(event.via, event.via),
-                "",
-                event.oauth_client,
-                "",
-                "Folder",
-                json.dumps(event.data["before"], ensure_ascii=False),
-                json.dumps(event.data["after"], ensure_ascii=False),
-                "",
-                "",
-            ]
-
         discussion = comments.audit_details(
             comments.audit_events(me, [record.pk]).filter(occurred_at__lte=exported.occurred_at)
         )
-        for event in discussion.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
-            change = comments.event_out(event)
-            yield [
-                record.hrid,
-                place.name if place is not None else "",
-                "Discussion",
-                change["revision"],
-                _utc(event.occurred_at),
-                audit.ACTIONS[event.action],
-                event.actor.name if event.actor else "",
-                event.actor_label,
-                VIA.get(event.via, event.via),
-                "",
-                event.agent.client_name if event.agent else event.oauth_client,
-                "",
-                "Comment",
-                "",
-                json.dumps(change, ensure_ascii=False),
-                "",
-                "",
-            ]
+        other = (
+            records.events(me, record, exported.occurred_at)
+            .exclude(action__in=folders.ORGANIZATION_ACTIONS)
+            .exclude(pk=exported.pk)
+        )
+        for category, events in (
+            ("Organization", organization),
+            ("Discussion", discussion),
+            ("Audit", other),
+        ):
+            found = events.select_related("actor", "agent", "project").order_by("occurred_at", "id")
+            for event in found.iterator(chunk_size=_Trail.BATCH):
+                details = records.details(event)
+                number = details.get("revision")
+                if isinstance(number, int) and number > upto:
+                    continue
+                field, before = "", ""
+                if category == "Organization":
+                    field = "Folder"
+                    before = json.dumps(event.data["before"], ensure_ascii=False)
+                    after = event.data["after"]
+                elif category == "Discussion":
+                    field = "Comment"
+                    after = comments.event_out(event)
+                else:
+                    field = details.get("field", "")
+                    after = details
+                yield [
+                    record.hrid,
+                    event.project_name,
+                    category,
+                    number or "",
+                    _utc(event.occurred_at),
+                    audit.ACTIONS.get(event.action, event.action),
+                    event.actor_name,
+                    event.actor_label,
+                    VIA.get(event.via, event.via),
+                    "",
+                    event.agent.client_name if event.agent else event.oauth_client,
+                    details.get("reason", ""),
+                    field,
+                    before,
+                    json.dumps(after, ensure_ascii=False),
+                    "",
+                    "",
+                    "",
+                    "",
+                    *_identity(event.actor, event.project.name if event.project else ""),
+                    str(event.pk),
+                    event.action,
+                ]
 
     return csvs.streamed(request, csvs.chunks(table()), name)
+
+
+def _identity(person: User | None, project: str) -> list[str]:
+    return [str(person.pk), person.name, person.email, project] if person else ["", "", "", project]
 
 
 def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
@@ -447,20 +470,15 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
         what = audit.ACTIONS.get(e.action, e.action)
         if record.entry_id is not None and e.target_id == str(record.entry_id):
             what += ", on its registry entry"
-        # The project it happened in there, as its import names it: unknown for an event
-        # the source had itself imported from a third deployment.
-        there = (
-            "" if e.origin else str((e.bundle_import.source.get("project") or {}).get("name", ""))
-        )
         reason = e.data.get("reason") if isinstance(e.data, dict) else None
         yield [
             record.hrid,
-            there,
+            e.project_name,
             BEFORE,
             "",
             _utc(e.occurred_at),
             what,
-            e.actor.name if e.actor else "",
+            e.actor_name,
             e.actor_label,
             VIA.get(e.via, e.via),
             "",
@@ -473,6 +491,9 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
             "",
             deployment(e),
             str(e.event_id),
+            *_identity(e.actor, ""),
+            "",
+            e.action,
         ]
 
 
@@ -519,7 +540,7 @@ class _Trail:
         pinned = pins.pins_of([entity])
         batch: list[Revision] = []
         for revision in (
-            revisions.select_related("user", "agent")
+            revisions.select_related("user", "agent", "project")
             .order_by("number")
             .iterator(chunk_size=self.BATCH)
         ):
@@ -546,14 +567,19 @@ class _Trail:
         signed = _signatures(revisions)
         for revision in revisions:
             disclosed = told is None or services.discloses(revision, told)
-            head = [self.record.hrid, self.project, of, revision.number]
+            head = [
+                self.record.hrid,
+                revision.project_name if disclosed else "",
+                of,
+                revision.number,
+            ]
             if disclosed:
                 run = runs.get((revision.entity_id, revision.number))
                 head += [
                     _when(revision),
                     _what(entity, revision, pinned),
-                    revision.user.name if revision.user else "",
-                    revision.user.email if revision.user else "",
+                    revision.user_name,
+                    revision.user_email,
                     VIA.get(revision.via, revision.via),
                     run["hrid"]
                     if run
@@ -567,6 +593,22 @@ class _Trail:
             tail = [
                 " ".join(signed.get(revision.pk, [])) if disclosed else "",
                 " ".join(_hold_text(h) for h in holds.get(revision.number, [])),
+                "",
+                "",
+                *(
+                    _identity(
+                        revision.user,
+                        revision.project.name
+                        if revision.project
+                        else self.project
+                        if of == "Record"
+                        else "",
+                    )
+                    if disclosed
+                    else [""] * 4
+                ),
+                "",
+                "",
             ]
             changes = self._changes(entity, revision, fields)
             if not changes:
@@ -613,7 +655,10 @@ def _cell(f: Mapping[str, Any] | None, value: Any, row: Mapping[str, Any]) -> st
     if f is None:
         # A field since removed from its type: its value as stored.
         return text({"type": "json"}, value, row)
-    return text(f, value, row)
+    result = text(f, value, row)
+    if f["type"] == "person" and str(value) in row["people"]:
+        return f"{result} (current name, {value})"
+    return result
 
 
 def _utc(when: dt.datetime) -> str:
@@ -664,7 +709,7 @@ def _hold_text(hold: Mapping[str, Any]) -> str:
     if hold["reviewer"] is not None and hold["reviewed_at"] is not None:
         who = hold["reviewer"].name or hold["reviewer"].email
         when = _utc(hold["reviewed_at"])
-        said += f" Reviewed by {who} on {when} UTC: “{hold['review_reason']}”."
+        said += f" Reviewed by {who} (current name) on {when} UTC: “{hold['review_reason']}”."
     else:
         said += " Not reviewed yet."
     return said

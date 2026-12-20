@@ -316,6 +316,8 @@ class ImportedEvent(models.Model):
     origin = models.CharField(max_length=100, blank=True)
     #: That deployment's ID (ADR 0380), when the line gave it.
     origin_id = models.CharField(max_length=36, blank=True, default="")
+    actor_name = models.CharField(max_length=200, blank=True, default="", db_default="")
+    project_name = models.CharField(max_length=100, blank=True, default="", db_default="")
     #: The actor's email address there, when they acted.
     actor_label = models.CharField(max_length=254, blank=True)
     #: Who the actor is here, as the import matched them (or their placeholder).

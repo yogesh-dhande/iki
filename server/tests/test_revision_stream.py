@@ -89,6 +89,8 @@ def test_only_committed_revisions_reach_the_stream(
         assert not logged
     elif operation == "states":
         event = AuditEvent.objects.get(action="entity.state_changed")
+        assert event.project_name == world.project.name
+        assert Revision.objects.get(number=2).project_name == world.project.name
         assert [m["audit_id"] for m in logged if "audit_id" in m] == [str(event.pk)]
         assert [m["count"] for m in logged if m["event"] == "revision.inserted"] == [1]
     elif operation == "bulk":
@@ -100,6 +102,13 @@ def test_only_committed_revisions_reach_the_stream(
                 Revision.objects.filter(via="run", entity__registry__isnull=not summary["entry"])
                 .order_by("pk")
                 .values_list("pk", flat=True)
+            )
+            assert (
+                not Revision.objects.filter(pk__in=ids)
+                .exclude(
+                    project_name=world.project.name, user_email=user.email, user_name=user.name
+                )
+                .exists()
             )
             assert summary["count"] == len(ids) == len(bulk.KINASES)
             assert summary["run_id"] == run["id"]
@@ -116,6 +125,7 @@ def test_only_committed_revisions_reach_the_stream(
         assert line["data"]["changed_fields"] == ["name"]
         if operation == "migration":
             event = AuditEvent.objects.get(action="entity.migrated")
+            assert change.project_name == event.project_name == world.project.name
             assert [m.get("audit_id") for m in logged if m["event"] == event.action] == [
                 str(event.pk)
             ]

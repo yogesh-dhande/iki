@@ -123,6 +123,8 @@ def _says(row: ImportedEvent, text: bytes) -> bool:
             row.request_id,
             row.origin,
             row.actor_label,
+            row.actor_name,
+            row.project_name,
         ) == (
             line["id"],
             dt.datetime.fromisoformat(line["occurred_at"]),
@@ -135,6 +137,8 @@ def _says(row: ImportedEvent, text: bytes) -> bool:
             line["request_id"],
             line.get("deployment", ""),
             line["actor_label"],
+            line.get("actor_name", ""),
+            line.get("project_name", ""),
         )
     except (ValueError, KeyError, TypeError):
         return False

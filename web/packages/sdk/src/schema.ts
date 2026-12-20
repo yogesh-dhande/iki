@@ -2445,12 +2445,14 @@ export interface paths {
          *     oldest first: the source deployment's audit events about it and its registry entry, as
          *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
          *     the deployment that recorded it in Source deployment, its ID there in Source event, the
-         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     actor’s recorded name and email in Who and Email, and the details it
          *     recorded, as recorded, in After. Then what happened here: organization events in
          *     readable projects, with a blank revision number, and discussion events, each with the
          *     revision its thread is pinned to and, in After, the thread, anchor and message text of
          *     that version (ADR 0362). Source deployment and Source event are blank for what happened
-         *     here.
+         *     here. The record’s other audit events follow, including signature decisions and date
+         *     checks. Person ID identifies the person here. Who, Email and Project are recorded
+         *     labels, blank when unknown. Current columns give today’s labels.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -17471,6 +17473,10 @@ export interface components {
              * @description When it happened there.
              */
             occurred_at: string;
+            /** Recorded Actor Name */
+            recorded_actor_name?: string | null;
+            /** Recorded Project Name */
+            recorded_project_name?: string | null;
             target: components["schemas"]["ImportedTarget"];
             /** Via */
             via: string;
@@ -21985,6 +21991,8 @@ export interface components {
              */
             occurred_at: string;
             project: components["schemas"]["ProjectRef"];
+            /** Recorded Project Name */
+            recorded_project_name?: string | null;
             /** Via */
             via: string;
         };
@@ -25087,6 +25095,21 @@ export interface components {
             number: number;
             /** Reason */
             reason: string;
+            /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
             /** @description The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record. */
             run?: components["schemas"]["RunRefOut"] | null;
             /**
@@ -25104,7 +25127,7 @@ export interface components {
             submitted?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Via
@@ -28195,6 +28218,21 @@ export interface components {
             /** Reason */
             reason: string;
             /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
+            /**
              * Refs
              * @description The entities its values and changes refer to that you can read, by ID.
              */
@@ -28223,7 +28261,7 @@ export interface components {
              * @description What it was called at this revision: its type's display title then, or its HRID.
              */
             title: string;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Values
@@ -28273,6 +28311,21 @@ export interface components {
             number: number;
             /** Reason */
             reason: string;
+            /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
             /** @description The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record. */
             run?: components["schemas"]["RunRefOut"] | null;
             /**
@@ -28290,7 +28343,7 @@ export interface components {
             submitted?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Via

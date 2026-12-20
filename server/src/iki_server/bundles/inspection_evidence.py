@@ -12,13 +12,13 @@ from typing import Any
 from uuid import UUID
 
 from django.conf import settings
-from django.db.models import Q
 
 from iki_server.accounts.models import User
-from iki_server.audit.models import AuditEvent
+from iki_server.audit import records as record_audit
+from iki_server.audit.models import Agent, AuditEvent
 from iki_server.bundles import export, keys
 from iki_server.bundles.inspection import Pin, signed_pins
-from iki_server.bundles.models import BundleExport
+from iki_server.bundles.models import BundleExport, ImportedEvent
 from iki_server.entities import access, comments, notebook_references
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import ids_in, shape
@@ -56,6 +56,7 @@ class Evidence:
     references: set[UUID] = field(default_factory=set)
     files: dict[UUID, File] = field(default_factory=dict)
     people: dict[str, dict[str, Any]] = field(default_factory=dict)
+    agents: dict[str, dict[str, Any]] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     included_blobs: set[UUID] = field(default_factory=set)
     notes: dict[str, int] = field(default_factory=dict)
@@ -120,6 +121,7 @@ class Evidence:
             "entities.ndjson": (record.history for record in self.records),
             "signatures.ndjson": iter(signature_lines),
             "people.ndjson": iter(self.people.values()),
+            "agents.ndjson": iter(self.agents.values()),
             "files.ndjson": (export._file(f) for f in self.files.values()),
             "inspection.ndjson": iter(copies),
         }.items():
@@ -207,10 +209,14 @@ def collect(
         # here (ADR 0378), each with the deployment it happened at.
         brought = comments.imported_events(user, records).filter(event_id__in=comment_ids)
         found = [
-            (event.occurred_at, event.target_id, comments.event_out(event))
+            (event.occurred_at, event.target_id, {**comments.event_out(event), **_identity(event)})
             for event in comments.audit_details(events)
         ] + [
-            (event.occurred_at, event.target_id, comments.imported_out(event))
+            (
+                event.occurred_at,
+                event.target_id,
+                {**comments.imported_out(event), **_identity(event)},
+            )
             for event in comments.imported_details(brought)
         ]
         for _, target, out in sorted(found, key=lambda event: (event[0], event[2]["id"])):
@@ -245,7 +251,18 @@ def collect(
         .in_bulk()
     )
     evidence.people = {
-        str(u.pk): export._person(u) for u in User.objects.filter(pk__in=people).order_by("pk")
+        str(u.pk): {**export._person(u), "current": True}
+        for u in User.objects.filter(pk__in=people).order_by("pk")
+    }
+    # Resolve only references in the final, disclosed copies, after omissions and pinning.
+    agents = {str(f.agent_id) for f in evidence.files.values() if f.agent_id}
+    for record in evidence.records:
+        agents.update(r["agent"] for r in record.history["revisions"] if r["agent"])
+        for copy in record.copies:
+            for section in ("audit", "comments"):
+                agents.update(e["agent_id"] for e in copy[section] if e["agent_id"])
+    evidence.agents = {
+        str(a.pk): export._agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")
     }
     evidence.labels.update(
         (str(pk), hrid)
@@ -401,6 +418,12 @@ def _record(
                 "id": event["id"],
                 "at": event["at"],
                 "actor": event["actor"],
+                "actor_id": event["actor_id"],
+                "actor_name": event["actor_name"],
+                "agent_id": event["agent_id"],
+                "client": event["client"],
+                "project_name": event["project_name"],
+                "details": {},
                 "action": event["action"],
                 "via": event["via"],
                 "project": None,
@@ -408,6 +431,9 @@ def _record(
             }
             for event in exchanges
             if "imported_from" not in event
+        )
+        dependencies["person"].update(
+            event["actor_id"] for event in [*trail, *exchanges] if event["actor_id"]
         )
         trail.sort(key=lambda event: (event["at"], event["id"]))
         copies.append(
@@ -466,20 +492,24 @@ def _archived_at(revisions: list[Revision]) -> str | None:
     return None
 
 
+def _identity(event: AuditEvent | ImportedEvent) -> dict[str, Any]:
+    return {
+        "actor_id": str(event.actor_id) if event.actor_id else None,
+        "actor_name": event.actor_name,
+        "agent_id": str(event.agent_id) if event.agent_id else None,
+        "client": event.oauth_client if isinstance(event, AuditEvent) else "",
+        "project_name": event.project_name,
+    }
+
+
 def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, Any]]:
-    """Include the events a reader can associate with this record, without unrelated payloads."""
-    rows = (
-        AuditEvent.objects.filter(target_id=str(entity.pk), occurred_at__lte=at)
-        .exclude(action__startswith="comment.")
-        .filter(
-            Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
-        )
-    )
     return [
         {
             "id": str(row.pk),
             "at": row.occurred_at.isoformat(),
             "actor": row.actor_label,
+            **_identity(row),
+            "details": record_audit.details(row),
             "action": row.action,
             "via": row.via,
             "project": str(row.project_id) if row.project_id else None,
@@ -487,7 +517,7 @@ def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, An
             if isinstance(row.data.get("revision"), int)
             else None,
         }
-        for row in rows.order_by("occurred_at", "pk")
+        for row in record_audit.events(user, entity, at)
     ]
 
 

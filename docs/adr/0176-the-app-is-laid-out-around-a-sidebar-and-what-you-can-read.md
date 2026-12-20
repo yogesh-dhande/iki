@@ -367,7 +367,13 @@ No page loads fonts or scripts from outside the deployment.
 - **The export is the whole trail.** `GET /entities/{ref}/revisions.csv`
   writes one row per changed field, the record's revisions and then its
   entry's, with who, how, when (UTC), the reason, the signatures and any
-  holds. It follows ADR 0175's CSV rules, including its guard against
+  holds. The file includes each readable audit event about the record
+  through the download cutoff, including requests to sign, unsuccessful
+  attempts, signatures, withdrawals and checks of date rules. Folder and
+  discussion rows keep their own detail. A stable person ID ties events
+  and revisions together across a rename. Who, Email and Project are the
+  recorded labels. Current names and addresses have separate columns.
+  It follows ADR 0175's CSV rules, including its guard against
   formulas, whatever the tab is filtered to, and each download is in the
   audit log with the record's and its entry's revisions, read together: the
   file holds those and the ones before, never one made while it streams

@@ -637,11 +637,13 @@ Alternatives considered:
   came here", oldest first.
   - They come after the record's and its entry's revisions, and before what
     happened here: the source's events, then the target's.
-  - Each is marked "Before it came here" in Of. Two columns are added at the
-    end, so the earlier ones keep their places: Source deployment, where it
-    happened, and Source event, its ID there.
-  - The actor's email address there is in Email, and who that is here is in
-    Who. The details it recorded, as recorded, are in After.
+  - Each is marked "Before it came here" in Of. Source deployment and
+    Source event identify where it happened and the event there.
+  - Who, Email and Project are the labels recorded there. Person ID and
+    the current name and email identify the person the import matched
+    here. After contains the source's recorded details. A bundle carries
+    the original labels with each revision and audit event, including
+    when a record moves again.
   - A download holds the imports applied when its `entity.trail_exported`
     event was recorded.
 - **Entry history is checked offline as an import checks it.** One check,
