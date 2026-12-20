@@ -224,6 +224,19 @@ class Entity(models.Model):
         """A new entity of a plugin type gets its type and HRID here, and a new registry
         entry its identity hash. A record of an entry has the entry's HRID."""
         model = type(self)
+        # A concrete record's save also updates its Entity parent. State transitions
+        # alone maintain its lock columns, even on a full save of an existing row.
+        if not self._state.adding and kwargs.get("update_fields") is None:
+            from iki_server.core.db_roles import LOCK_COLUMNS
+
+            kwargs["update_fields"] = [
+                f.name
+                for f in model._meta.concrete_fields
+                if not f.primary_key
+                and not f.generated
+                and f.name not in LOCK_COLUMNS
+                and f.attname in self.__dict__
+            ]
         iki_type = getattr(model, "IKI_TYPE", None)
         if self._state.adding and iki_type is not None:
             entering = getattr(model, "IKI_ENTRY", False)

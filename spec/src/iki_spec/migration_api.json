@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0014_moves",
         "iki_core": "0011_backup_copy_health",
-        "iki_entities": "0057_imported_step_work",
+        "iki_entities": "0058_record_lock_transition",
         "iki_files": "0017_collection_imports",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0005_alter_notification_kind_and_more",

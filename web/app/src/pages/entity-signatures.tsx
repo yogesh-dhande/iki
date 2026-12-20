@@ -1,7 +1,8 @@
 /**
  * A record's electronic signatures under 21 CFR Part 11 (ADR 0126): the states that need
  * them, each signature given or whether this person may give it, and every signature as
- * people read it (§11.50), checked again on request (§11.70).
+ * people read it (§11.50), checked again on request (§11.70). The same check says whether the
+ * record's current values match its latest revision (ADR 0025), signed or not.
  *
  * Signing sends the person to their identity provider to sign in again, both components
  * of their sign-in (§11.200); it answers to the server, which sends them back here with
@@ -43,6 +44,7 @@ import {
 import { SIGNATURE_STATUS } from "../status-words";
 import { StageEditor } from "./entity-reviewers";
 
+type CurrentCheckOut = Schemas["CurrentCheckOut"];
 type SignCan = Schemas["SignCan"];
 type Slot = Schemas["SignatureCan"];
 type Signature = Schemas["SignatureOut"];
@@ -123,7 +125,10 @@ export function EntitySignatures({
   const ref = apiRef(entity);
   const [verify, setVerify] = useState(false);
   const listed = useQuery({ ...signaturesQuery(ref, true), enabled: verify });
-  const { signatures, missing } = (verify ? listed.data : undefined) ?? summary;
+  // A check that failed shows no earlier result, for the record or any signature.
+  const checked = verify && !listed.isError ? listed.data : undefined;
+  const { signatures, missing } = checked ?? summary;
+  const current = checked?.current;
   // Read again as the record changes (a result table's records submitted, say), above the
   // entry's document: as it was while a press is on (steady.ts).
   const wanted = useSteady(entity.can.sign);
@@ -134,7 +139,7 @@ export function EntitySignatures({
     : undefined;
   const chosenSlot = chosenChange?.signatures.find((slot) => slot.index === chosen?.index);
   if (chosen && (!chosenChange || !chosenSlot)) setChosen(null);
-  if (!signing && !wanted.length && !signatures.length && !missing.length) return null;
+  const unsigned = !wanted.length && !signatures.length && !missing.length;
   return (
     <section className="card" id="signatures" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`} ref={heading} tabIndex={-1}>
@@ -166,6 +171,9 @@ export function EntitySignatures({
           </p>
         </div>
       ) : null}
+      {unsigned ? <p className="muted">No signatures on this record.</p> : null}
+      {verify && listed.error ? <ProblemAlert problem={problemOf(listed.error)} /> : null}
+      {current ? <CurrentCheck current={current} /> : null}
       {signatures.length ? (
         <>
           <h3 className="section-title">Given</h3>
@@ -181,20 +189,20 @@ export function EntitySignatures({
               />
             ))}
           </ul>
-          <div className="actions">
-            <Button
-              busy={verify && listed.isFetching}
-              busyText="Checking…"
-              onClick={() => {
-                if (verify) void listed.refetch();
-                else setVerify(true);
-              }}
-            >
-              Check signatures
-            </Button>
-          </div>
         </>
       ) : null}
+      <div className="actions">
+        <Button
+          busy={verify && listed.isFetching}
+          busyText="Checking…"
+          onClick={() => {
+            if (verify) void listed.refetch();
+            else setVerify(true);
+          }}
+        >
+          {signatures.length ? "Check record and signatures" : "Check record"}
+        </Button>
+      </div>
       {chosen && chosenChange && chosenSlot ? (
         <SignDialog
           entity={entity}
@@ -220,6 +228,41 @@ export function EntitySignatures({
         />
       ) : null}
     </section>
+  );
+}
+
+/** The revisions a check of current values compared them with: the record's, and its
+ * registry entry's when it has one. */
+function checkedRevisions(current: CurrentCheckOut): string {
+  const record = `revision ${String(current.revision)}`;
+  return current.entry_revision === null
+    ? record
+    : `${record} and registry entry revision ${String(current.entry_revision)}`;
+}
+
+/**
+ * Whether the record's current values match its latest revision (ADR 0025): a result of its
+ * own, said once, apart from whether each signature still holds the revision it signed. A
+ * record whose type isn't installed can't be checked: that's said as it is, neither a match
+ * nor a mismatch.
+ */
+export function CurrentCheck({ current }: { current: CurrentCheckOut }) {
+  if (current.ok === null) {
+    return (
+      <div className="alert alert-warning" role="status">
+        <p>{current.detail ?? "Iki can’t check this record’s current values."}</p>
+      </div>
+    );
+  }
+  const revisions = checkedRevisions(current);
+  return current.ok ? (
+    <p role="status">
+      <Badge>Verified</Badge> This record’s current values match {revisions}.
+    </p>
+  ) : (
+    <div className="alert alert-error" role="alert">
+      <p>This record’s current values don’t match {revisions}. Ask an Auditor to review it.</p>
+    </div>
   );
 }
 

@@ -188,6 +188,8 @@ def test_the_app_role_reads_and_writes_rows(as_app_role: Callable[[str], None]) 
 @pytest.mark.parametrize(
     "statement",
     [
+        "UPDATE iki_entity SET locked_by = locked_by",
+        "UPDATE iki_entity SET has_been_locked = true",
         "UPDATE iki_audit_event SET action = 'x'",
         "DELETE FROM iki_audit_event",
         "TRUNCATE iki_audit_event",
@@ -213,6 +215,22 @@ def test_a_least_privileged_role_passes_the_readiness_check(
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
         assert db_roles.problems() == []
+
+
+def test_readiness_checks_individual_record_lock_grants(as_app_role: Callable[[str], None]) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"GRANT UPDATE (locked_by) ON iki_entity TO {APP_ROLE}")
+        cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        assert db_roles.problems() == ["can UPDATE iki_entity.locked_by"]
+
+
+def test_readiness_requires_the_record_lock_transition_for_writers(
+    as_app_role: Callable[[str], None],
+) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"REVOKE EXECUTE ON FUNCTION {db_roles.LOCK_TRANSITION} FROM {APP_ROLE}")
+        cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        assert db_roles.problems() == ["cannot execute the record lock transition"]
 
 
 def test_a_powerful_role_is_named_and_never_ready(settings: object) -> None:

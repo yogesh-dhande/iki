@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from psycopg import sql
 
 from iki_server.accounts.models import User
@@ -752,6 +752,17 @@ def plan(
     )
 
 
+def transition_lock(
+    record: UUID, before: Sequence[str], after: Sequence[str], *, remember: bool = False
+) -> None:
+    """Move the lock from its known state under the record's row lock (ADR 0025)."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT public.iki_transition_record_lock(%s, %s::varchar[], %s::varchar[], %s)",
+            [record, list(before), list(after), remember],
+        )
+
+
 def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
     """Writes a state change (:func:`plan`) once it's been checked: by :func:`set_state`,
     or for a signed state by its last signature, whose revision carries them all. Whoever
@@ -769,7 +780,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
     # The field changes while the record is unlocked, under its row's lock: the
     # database's guard refuses every change to a locked record, this one too.
     if locked.locked_by:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=[])
+        transition_lock(locked.pk, locked.locked_by, [])
     # Its rows as they are now, unlocked, so saving them doesn't write the lock back.
     from iki_server.entities import services
 
@@ -780,7 +791,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
     assert revision is not None  # noqa: S101 - a state change's
     after = locking(fields, {**values, f.name: state})
     if after:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=after)
+        transition_lock(locked.pk, [], after)
     # A result released goes back to the project that asked for it (ADR 0132).
     requests.released(user, locked, f.name, state, revision)
     notebook_amendments.released(user, locked, revision)

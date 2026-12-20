@@ -571,7 +571,7 @@ def _write(
     """Writes the hold's fields as a revision of its own, checked as any change is, under
     the row's lock. A state that locks the record doesn't stop it: the fields change
     while it's unlocked, as a state's do."""
-    from iki_server.entities import services
+    from iki_server.entities import services, states
     from iki_server.entities.values import shape
 
     before = list(locked.locked_by)
@@ -591,12 +591,12 @@ def _write(
     )
     checked = pipeline.evaluate(plan)
     if before:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=[])
+        states.transition_lock(locked.pk, before, [])
         plan.rows = services.Rows.of(services.specific(locked))
     revision = pipeline.commit(plan, checked).revision
     assert revision is not None  # noqa: S101 - a hold's revision
     if before:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=before)
+        states.transition_lock(locked.pk, [], before)
     held = kind == RevisionKind.HELD
     # Beside its history: the audit log is where QA reviews who held and lifted what.
     log.record(

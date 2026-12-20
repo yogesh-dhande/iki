@@ -61,6 +61,25 @@ Admins included, can't see it unless they also hold the Auditor role.
   and after, under the labels people set them with, then its other facts.
   The data exactly as recorded is a click away.
 
+**Current values are checked against the latest committed revision.**
+The record verification view, signature verification and the
+`iki-server verify_records` maintenance command use one comparison.
+A consistent snapshot covers the current fields and the latest history
+of each part of the record, including its registry entry at the entry's
+own head. Both sides use the installed schema and units. The result names
+the revisions checked. The validity of a signature over a historical
+revision is a separate result.
+
+Run `iki-server verify_records` as the app role to check every record and
+registry entry with retained values, including archived records. It reads
+bounded batches, logs each failed record and revision without copying
+field values, alerts Auditors with a link to the log and exits nonzero
+if any check fails or cannot run. Detached plugins keep their types
+available for verification. For a type that is no longer installed,
+the API returns `ok: null` and names the type. The command counts those
+records separately and sends Auditors a separate alert with a link to
+the affected records in the audit log.
+
 **Two database roles.**
 
 - **Migrator:** owns every table. Only the Helm migrate Job connects as it.
@@ -73,6 +92,13 @@ Admins included, can't see it unless they also hold the Auditor role.
   - can't truncate;
   - can only read Django's migration history;
   - can only insert into append-only tables.
+  - updates `iki_entity.locked_by` and `has_been_locked` only through the
+    migrator-owned `iki_transition_record_lock` function. It checks the
+    expected lock fields and remembers every lock. Opening a lock requires
+    a revision by commit, and releasing it requires the corresponding state
+    transition. Readiness checks the column grants for every role and
+    requires function access for roles that write records. The database
+    cutover preview uses a read-only role without function access.
   - can draw from sequences but not set them. One function the migrator
     owns, `iki_hrid_advance`, moves an HRID sequence forward for it, past
     the HRIDs an import may keep (ADR 0096). It refuses any other sequence and
