@@ -99,6 +99,14 @@ def test_key_rotation_is_recorded_as_a_command() -> None:
     assert (event.action, event.via, event.data) == ("encryption.rotated", "cli", {"secrets": 0})
 
 
+def test_audit_event_uses_the_database_clock() -> None:
+    from iki_server.core.postgresql import clock
+
+    before = clock.now()
+    event = audit.record("setup.completed")
+    assert before <= event.occurred_at <= clock.now()
+
+
 def test_unknown_actions_are_programming_errors() -> None:
     with pytest.raises(ValueError, match="unknown audit action"):
         audit.record("project.teleported")

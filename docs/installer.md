@@ -57,6 +57,18 @@ See the [release evidence](supply-chain.md).
 
 ## Check the machine and see the plan
 
+Synchronize every server, worker and database host to trusted time using
+NTP or the platform's time service. Monitor synchronization and check the
+identity provider's time service too. For managed services, confirm the
+provider handles time synchronization.
+
+If `/healthz/ready` reports `"clock": "warn"`, check the server log and
+compare the host clocks. Iki warns when it cannot read the database clock
+or when two samples differ from application time by more than one second
+even allowing for the round trip. The warning keeps healthy pods in service.
+Check the time source and restore synchronization before relying on times
+across hosts. Matching clocks alone cannot establish accurate UTC.
+
 Use your own HTTPS names and the address that clients should resolve. Repeat
 `--address` for each expected IPv4 and IPv6 address. For bundled object storage,
 give it a separate hostname with the same addresses as Iki. This example uses

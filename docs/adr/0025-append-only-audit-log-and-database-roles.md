@@ -32,6 +32,12 @@ transaction as the change, so the event exists exactly when the change does.
   send one, and an unauthenticated caller must not be able to grow the
   audit log.
 
+**PostgreSQL supplies event and signature times.** New audit events and
+ordinary revisions use statement time. Signing reads database wall time once
+for the document and its signature row. Revision numbers establish sequence.
+Readiness warns about clock skew without interrupting service. Operators
+[synchronize and monitor the clocks](../installer.md#check-the-machine-and-see-the-plan).
+
 **Nobody can change or delete audit events.**
 
 - **Grants:** the app's database role may only INSERT and SELECT audit rows.

@@ -190,7 +190,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             checks = health.readiness()
         finally:
             close_old_connections()
-        healthy = all(result == "ok" for result in checks.values())
+        healthy = health.ready(checks)
         self._answer(
             200 if healthy else 503, {"status": "ok" if healthy else "fail", "checks": checks}
         )

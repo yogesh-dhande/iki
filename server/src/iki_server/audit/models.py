@@ -11,6 +11,7 @@ from typing import ClassVar
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Now
 from django.utils import timezone
 
 from iki_server.core.ids import uuid7
@@ -72,7 +73,7 @@ class AuditEvent(models.Model):
     APPEND_ONLY = True
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
-    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+    occurred_at = models.DateTimeField(db_default=Now(), db_index=True)
     #: Dotted name, e.g. ``project.member_added``. See ``iki_server.audit.ACTIONS``.
     action = models.CharField(max_length=64, db_index=True)
     #: Who did it. Empty for the system and for unauthenticated requests.
