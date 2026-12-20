@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_UP, Decimal
 from typing import Any
 from uuid import UUID
@@ -226,6 +226,22 @@ def usage(row: RunPreauthorisation, now: datetime) -> tuple[Decimal, Decimal]:
     for key, estimate in pending:
         reserved += max(Decimal(0), (estimate or Decimal(0)) - charged[key])
     return sum(charged.values(), Decimal(0)), reserved
+
+
+@dataclass(frozen=True)
+class Balance:
+    """This UTC month's spending against a pre-authorisation."""
+
+    month: date
+    spent: Decimal
+    reserved: Decimal
+    remaining: Decimal
+
+
+def balance(row: RunPreauthorisation, now: datetime) -> Balance:
+    spent, reserved = usage(row, now)
+    remaining = max(Decimal(0), row.amount - spent - reserved)
+    return Balance(budgets.month_of(now)[0], spent, reserved, remaining)
 
 
 def estimate(action: Action, currency: str) -> Decimal | None:

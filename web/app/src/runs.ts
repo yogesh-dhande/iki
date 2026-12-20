@@ -29,6 +29,9 @@ export type StepState = WorkflowRun["steps"][number]["state"];
 export type ProjectTrigger = Schemas["ProjectTriggerOut"];
 export type Firing = Schemas["FiringOut"];
 export type ProjectCalculation = Schemas["ProjectCalculationOut"];
+export type RunCredential = Schemas["RunCredentialOut"];
+export type RunBudget = Schemas["PreauthorisationOut"];
+export type RunBudgetKind = RunBudget["kinds"][number];
 
 export const RUNS = ["runs"] as const;
 
@@ -296,6 +299,18 @@ export function projectTriggersQuery(projectId: string) {
       ),
   });
 }
+
+/**
+ * The tokens, grants and trigger enablements the reader may give a monthly run budget, each
+ * with the one they gave it, if any (ADR 0050). Only in the reader's own web session.
+ */
+export const runCredentialsQuery = queryOptions({
+  queryKey: [...RUNS, "preauthorisations"],
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/run-preauthorisations", { params: { query: page }, signal })),
+    ),
+});
 
 /** What a project's triggers fired, newest first, a page at a time. */
 /** A project's calculations (ADR 0310): whether each is on there, and how many of its

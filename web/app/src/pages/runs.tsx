@@ -936,6 +936,9 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
   const why = consent.length
     ? `${count > 1 ? "They send" : "It sends"} data outside Iki, to ${destinations(consent)}, which ${who} can’t agree to for anyone`
     : `${count > 1 ? "They run" : "It runs"} on the ${run.tier} tier, which ${who} can’t start by itself`;
+  const waitsFor = approval.can.decide
+    ? "you"
+    : `${approval.decider.name} to approve ${count > 1 ? "them" : "it"} in Iki`;
   return (
     <section className="alert alert-warning" aria-labelledby="approval-title">
       <h2 className="alert-title" id="approval-title">
@@ -943,12 +946,19 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
       </h2>
       <p>
         {asker(approval)} asked to start {these} for {approval.requested_by.name}{" "}
-        <RelativeTime value={approval.created_at} />. {why}, so{" "}
-        {approval.can.decide
-          ? `${count > 1 ? "they wait" : "it waits"} for you.`
-          : `${count > 1 ? "they wait" : "it waits"} for ${approval.decider.name} to approve ${count > 1 ? "them" : "it"} in Iki.`}{" "}
+        <RelativeTime value={approval.created_at} />.{" "}
+        {/* Why its run budget didn't cover it, as the budget stood at launch (ADR 0050). */}
+        {approval.reason
+          ? `${approval.reason} ${count > 1 ? "They wait" : "It waits"} for ${waitsFor}.`
+          : `${why}, so ${count > 1 ? "they wait" : "it waits"} for ${waitsFor}.`}{" "}
         If nobody decides, the request expires <RelativeTime value={approval.expires_at} />.
       </p>
+      {approval.reason ? (
+        <p>
+          Approving covers {count > 1 ? "this batch" : "this launch"} only. The monthly run budget
+          stays as it is.
+        </p>
+      ) : null}
       {others > 0 ? (
         <p>
           It’s one of {count} runs asked for together, and they’re decided together:{" "}
@@ -2122,6 +2132,13 @@ function RunDetails({
             <>
               <dt>Approval</dt>
               <dd>{approvalText(run.approval)}</dd>
+            </>
+          ) : run.preauthorisation ? (
+            <>
+              <dt>Approval</dt>
+              <dd>
+                Within a monthly run budget a person set in advance, so it started without asking
+              </dd>
             </>
           ) : null}
           {run.imported ? <ImportedRows imported={run.imported} /> : null}

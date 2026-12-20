@@ -56,8 +56,7 @@ class RunCredentialOut(Schema):
 
 
 def _out(row: RunPreauthorisation) -> dict[str, Any]:
-    now = timezone.now()
-    spent, reserved = preauthorisations.usage(row, now)
+    shown = preauthorisations.balance(row, timezone.now())
     return {
         "id": row.pk,
         "authorised_by": row.authorised_by,
@@ -65,10 +64,10 @@ def _out(row: RunPreauthorisation) -> dict[str, Any]:
         "currency": row.currency,
         "kinds": row.kinds,
         "expires_at": row.expires_at,
-        "month": budgets.month_of(now)[0],
-        "spent": float(spent),
-        "reserved": float(reserved),
-        "remaining": float(max(Decimal(0), row.amount - spent - reserved)),
+        "month": shown.month,
+        "spent": float(shown.spent),
+        "reserved": float(shown.reserved),
+        "remaining": float(shown.remaining),
     }
 
 
