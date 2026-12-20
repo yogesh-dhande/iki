@@ -6,7 +6,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { entity, field, PROTEIN, PROTEIN_ID, renderApp, withTypes } from "./entity-fixtures";
-import { answer, calls, page, stale, type Sent } from "./test-server";
+import { answer, calls, page, problem, stale, type Sent } from "./test-server";
 
 const DNA: Schemas["EntityTypeOut"] = {
   ...PROTEIN,
@@ -79,6 +79,43 @@ function onSequence(record = dna()) {
     answer("GET /api/v1/entities/DNA-000001", saved);
     return saved;
   });
+}
+
+const MISSING_LAPSE = "Give a reason for this change. A pending signature will lapse.";
+
+/** A signed state whose first signature is given on the record's revision: pending. */
+function signedFor(to: string, signer: string): Schemas["SignCan"] {
+  const slot = (index: number, given: boolean): Schemas["SignatureCan"] => ({
+    index,
+    meaning: index ? "approval" : "review",
+    meaning_label: index ? "Approval" : "Review",
+    label: index ? "QA approval" : "Review",
+    statement: index ? "I approve this record." : "I reviewed this record.",
+    roles: [],
+    role_labels: index ? ["QA"] : ["Reviewer"],
+    given: given
+      ? {
+          id: "00000000-0000-7000-8000-00000000e001",
+          signer: { id: "00000000-0000-7000-8000-00000000a201", name: signer },
+          signed_at: "2026-12-18T15:20:00Z",
+          manifestation: `${signer}, 2026-12-18 15:20 UTC, Review`,
+        }
+      : null,
+    allowed: !given,
+    why_not: null,
+    lapsed: null,
+  });
+  return {
+    field: "status",
+    field_label: "Status",
+    to: to.toLowerCase(),
+    to_label: to,
+    reason: null,
+    allowed: true,
+    why_not: null,
+    signatures: [slot(0, true), slot(1, false)],
+    evidence: [],
+  };
 }
 
 function sentFeatures(call: Sent | undefined): unknown {
@@ -295,14 +332,133 @@ describe("on the sequence viewer", () => {
     expect(calls("PATCH")).toHaveLength(1);
   });
 
-  it("asks for a reason where its record needs one", async () => {
+  it("asks for a reason where its record was reopened", async () => {
     onSequence(dna({ can: { ...dna().can, edit_reason_required: true } }));
     const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
     await user.click(await screen.findByRole("button", { name: "Edit tet" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit tet" });
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByText("Give a reason for this change.")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Give a reason for this correction."),
+    ).toBeInTheDocument();
     expect(calls("PATCH")).toHaveLength(0);
+  });
+
+  it("asks for a reason to change a regulated record's saved features, and sends it", async () => {
+    onSequence(dna({ can: { ...dna().can, correction_reason_required: true } }));
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    await user.click(await screen.findByRole("button", { name: "Edit tet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit tet" });
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    expect(reason).toBeRequired();
+    expect(reason).toHaveAccessibleDescription(
+      "Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for changing a saved value. Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+    );
+    expect(calls("PATCH")).toHaveLength(0);
+    await user.type(reason, "tetA ends at 130, as resequenced");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved tet. Saved revision 3 of DNA-000001.");
+    expect(calls("PATCH")[0]?.body).toMatchObject({ reason: "tetA ends at 130, as resequenced" });
+  });
+
+  it("adds the first feature to a regulated record without asking why", async () => {
+    onSequence(dna({ can: { ...dna().can, correction_reason_required: true } }, []));
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    const rows = await screen.findByRole("application", { name: "Bases of pTest" });
+    rows.focus();
+    await user.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
+    await screen.findByText(/^Bases 1–3/);
+    await user.click(firstAdd());
+    const dialog = await screen.findByRole("dialog", { name: "Add a feature to pTest" });
+    expect(
+      within(dialog).getByRole("textbox", { name: /^Reason\s*\(optional\)$/ }),
+    ).not.toBeRequired();
+    await user.type(within(dialog).getByRole("combobox", { name: "Type" }), "promoter");
+    await user.type(within(dialog).getByRole("textbox", { name: /^Name/ }), "P0");
+    await user.click(within(dialog).getByRole("button", { name: "Add feature" }));
+    await screen.findByText("Added P0. Saved revision 3 of DNA-000001.");
+    expect(calls("PATCH")[0]?.body).toMatchObject({ reason: "" });
+  });
+
+  it("says a change lapses the signature given on its revision", async () => {
+    const pending = dna({
+      can: {
+        ...dna().can,
+        edit_reason_required: true,
+        sign: [signedFor("Approved", "Dana Okafor")],
+      },
+    });
+    onSequence(pending);
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    await user.click(await screen.findByRole("button", { name: "Show tet" }));
+    const shown = screen.getByRole("group", { name: "Shown feature: tet" });
+    await user.click(within(shown).getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove tet?" });
+    expect(within(dialog).getByText(/^Saving lapses/)).toHaveTextContent(
+      "Saving lapses Dana Okafor’s signature for Approved. It was given on this revision, so it must be given again. Say why you’re making this change.",
+    );
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByText(MISSING_LAPSE)).toBeInTheDocument();
+    expect(calls("PATCH")).toHaveLength(0);
+    await user.type(reason, "Not in this clone");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await screen.findByText("Removed tet. Saved revision 3 of DNA-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({
+      values: { features: [JOINED] },
+      reason: "Not in this clone",
+    });
+  });
+
+  it("asks for a regulated record's reason on removing a feature", async () => {
+    onSequence(dna({ can: { ...dna().can, correction_reason_required: true } }));
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    await user.click(await screen.findByRole("button", { name: "Show tet" }));
+    const shown = screen.getByRole("group", { name: "Shown feature: tet" });
+    await user.click(within(shown).getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove tet?" });
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(
+      await within(dialog).findByText("Give a reason for changing a saved value."),
+    ).toBeInTheDocument();
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(calls("PATCH")).toHaveLength(0);
+  });
+
+  it("says Iki's refusal for want of a reason on the Reason field", async () => {
+    // Someone signed after the dialog opened: Iki asks for the reason as it saves.
+    onSequence();
+    answer(
+      `PATCH /api/v1/entities/${PROTEIN_ID}`,
+      problem(422, "validation_failed", "Check the highlighted fields.", [
+        { pointer: "#/reason", detail: MISSING_LAPSE },
+      ]),
+    );
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    await user.click(await screen.findByRole("button", { name: "Edit tet" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit tet" });
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toHaveAccessibleDescription(
+      `${MISSING_LAPSE} Why, for the record. It’s kept in its history.`,
+    );
   });
 
   it.each([

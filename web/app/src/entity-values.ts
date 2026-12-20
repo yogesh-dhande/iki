@@ -43,8 +43,13 @@ export interface Picked {
   project?: string;
   /** In a project's form, a record outside the project: a run's input it would add there. */
   elsewhere?: boolean;
-  /** Editing this reopened record requires the operator’s reason. */
+  /** Editing it needs the operator’s reason: after an unlock, or to lapse a pending
+   * signature (ADR 0392). */
   editReasonRequired?: boolean;
+  /** A signature is given on its revision: a run's change lapses it. */
+  lapsesSignature?: boolean;
+  /** Under a regulated flow, its fields holding saved values: changing one needs a reason. */
+  savedFields?: string[];
   /** A file still uploading: the form waits for it. */
   uploading?: boolean;
   /** A file chosen from this computer with others, which its input starts uploading. */

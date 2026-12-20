@@ -26,9 +26,11 @@ import {
   itemField,
   pickedIn,
   type Draft,
+  type Picked,
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
+import { reasonFlags, reasonFor, type ChangeReason } from "../change-reasons";
 import { fileQuery } from "../files";
 import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
@@ -423,6 +425,30 @@ function ReviewUnready({
   );
 }
 
+/** Why the run's changes need a reason, record by record: “Changing LOT-000012 lapses its
+ * pending signature.” */
+function runReasonText(needing: ReadonlyMap<ChangeReason, string[]>): string {
+  const said: string[] = [];
+  const lapsing = needing.get("lapse");
+  if (lapsing) {
+    const one = lapsing.length === 1;
+    said.push(
+      `Changing ${listed(lapsing)} lapses ${one ? "its pending signature" : "their pending signatures"}.`,
+    );
+  }
+  const corrected = needing.get("correction");
+  if (corrected) {
+    said.push(
+      `This run changes saved values on ${listed(corrected)}, which ${corrected.length === 1 ? "is" : "are"} regulated.`,
+    );
+  }
+  const reopened = needing.get("reopened");
+  if (reopened) {
+    said.push(`Changes to ${listed(reopened)} need a reason.`);
+  }
+  return said.join(" ");
+}
+
 function RunForm({
   project,
   action,
@@ -463,17 +489,25 @@ function RunForm({
       }),
     ),
   }));
-  const needsChangeReason = action.updates.some(({ input }) => {
-    if (input === each?.name) return entities.some((e) => !e.locked && e.can.edit_reason_required);
-    const selected = drafts[`inputs/${input}`];
-    return (Array.isArray(selected) ? selected : [selected]).some(
-      (record) =>
-        record &&
-        typeof record === "object" &&
-        "editReasonRequired" in record &&
-        record.editReasonRequired,
-    );
-  });
+  // The records the run changes whose changes need the operator's reason (ADR 0392), by
+  // why: a pending signature lapses, a regulated record's saved value changes, or the
+  // record was reopened after a lock.
+  const needing = new Map<ChangeReason, string[]>();
+  for (const { input, fields } of action.updates) {
+    const chosen: Picked[] =
+      input === each?.name
+        ? entities
+            .filter((e) => !e.locked)
+            .map((e) => ({ id: e.id, hrid: e.hrid, title: e.title, ...reasonFlags(e) }))
+        : pickedIn([drafts[`inputs/${input}`] ?? null]);
+    for (const record of chosen) {
+      const why = reasonFor(record, fields);
+      if (!why) continue;
+      const named = needing.get(why) ?? [];
+      if (!named.includes(record.hrid)) needing.set(why, [...named, record.hrid]);
+    }
+  }
+  const needsChangeReason = needing.size > 0;
   const [reason, setReason] = useState("");
   const [labels, setLabels] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -590,7 +624,7 @@ function RunForm({
       else errors[key] = encoded.error;
     }
     if (needsChangeReason && !reason.trim()) {
-      errors["reason"] = "Give a reason for changing a record after its lock was lifted.";
+      errors["reason"] = "Give a reason for this run’s changes.";
     }
     if (tooMany) errors[`inputs/${each.name}`] = `This input takes at most ${String(each.max)}.`;
     if (action.apis.length && !agreed) {
@@ -875,7 +909,7 @@ function RunForm({
         multiline
         help={
           needsChangeReason
-            ? "Explain why you are changing the reopened record. Your reason is kept on its revision."
+            ? `${runReasonText(needing)} Your reason is kept on each revision the run makes.`
             : "Why, for the record. It’s kept with the run, and with what it changes."
         }
       />

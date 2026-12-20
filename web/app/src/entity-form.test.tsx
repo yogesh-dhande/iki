@@ -99,6 +99,40 @@ function sample(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityO
   });
 }
 
+/** Approved, with its review signature given on the record's revision: pending. */
+function pendingApproval(signer: string): Schemas["SignCan"] {
+  return {
+    field: "status",
+    field_label: "Status",
+    to: "approved",
+    to_label: "Approved",
+    reason: null,
+    allowed: true,
+    why_not: null,
+    evidence: [],
+    signatures: [
+      {
+        index: 0,
+        meaning: "review",
+        meaning_label: "Review",
+        label: "Review",
+        statement: "I reviewed this sample.",
+        roles: [],
+        role_labels: ["Reviewer"],
+        given: {
+          id: "00000000-0000-7000-8000-00000000e001",
+          signer: { id: "00000000-0000-7000-8000-00000000a201", name: signer },
+          signed_at: "2026-12-18T15:20:00Z",
+          manifestation: `${signer}, 2026-12-18 15:20 UTC, Review`,
+        },
+        allowed: false,
+        why_not: null,
+        lapsed: null,
+      },
+    ],
+  };
+}
+
 function onLab(): void {
   signedIn();
   answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
@@ -715,6 +749,124 @@ describe("editing an entity", () => {
     });
   });
 
+  describe("of a regulated record (ADR 0392)", () => {
+    const regulated = (values: Record<string, unknown> = sample().values) =>
+      sample({ values, can: { ...sample().can, correction_reason_required: true } });
+
+    it("asks why a saved value changes, on the Reason field, and sends it", async () => {
+      onSample(regulated());
+      answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      const reason = screen.getByRole("textbox", { name: /^Reason/ });
+      // Optional until a saved value changes.
+      expect(reason).not.toBeRequired();
+      const count = screen.getByRole("textbox", { name: /^Count/ });
+      await user.clear(count);
+      await user.type(count, "4");
+      expect(reason).toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+      );
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(reason).toHaveFocus();
+      });
+      expect(reason).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Give a reason for changing a saved value.")).toBeInTheDocument();
+      expect(calls("PATCH")).toEqual([]);
+      await user.type(reason, "Recounted: one vial was empty");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Saved revision 3 of SMP-000001.");
+      expect(calls("PATCH")[0]?.body).toEqual({
+        values: { count: 4 },
+        reason: "Recounted: one vial was empty",
+      });
+    });
+
+    it("counts zero as a saved value, and asks why it's cleared", async () => {
+      onSample(regulated({ ...sample().values, count: 0 }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      await user.clear(screen.getByRole("textbox", { name: /^Count/ }));
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).toBeRequired();
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      expect(
+        await screen.findByText("Give a reason for changing a saved value."),
+      ).toBeInTheDocument();
+      expect(calls("PATCH")).toEqual([]);
+    });
+
+    it("fills an empty field without asking why", async () => {
+      onSample(regulated({ ...sample().values, volume: null }));
+      answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      await user.type(screen.getByRole("textbox", { name: /^Volume/ }), "1.5");
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).not.toBeRequired();
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Saved revision 3 of SMP-000001.");
+      expect(calls("PATCH")[0]?.body).toMatchObject({ reason: "" });
+    });
+  });
+
+  it("says a change lapses the signature given on its revision, and asks why", async () => {
+    onSample(
+      sample({
+        can: {
+          ...sample().can,
+          edit_reason_required: true,
+          sign: [pendingApproval("Dana Okafor")],
+        },
+      }),
+    );
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+    const { user } = await renderApp("/entities/SMP-000001/edit/");
+    // Said once something changes, not before.
+    expect(screen.queryByText(/lapses/)).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Name" }), " (thawed)");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saving lapses Dana Okafor’s signature for Approved. It was given on this revision, so it must be given again. Say why you’re making this change.",
+    );
+    const reason = screen.getByRole("textbox", { name: /^Reason/ });
+    expect(reason).toBeRequired();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for this change. A pending signature will lapse. Why, for the record. It’s kept in the entity’s history.",
+    );
+    expect(calls("PATCH")).toEqual([]);
+    await user.type(reason, "Thawed for the plate run");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved revision 3 of SMP-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({
+      values: { name: "Plasma A (thawed)" },
+      reason: "Thawed for the plate run",
+    });
+  });
+
+  it("says Iki's refusal for want of a reason on the Reason field", async () => {
+    // Someone signed after the form opened: Iki asks for the reason as it saves.
+    onSample();
+    answer(
+      "PATCH /api/v1/entities/" + SAMPLE_ID,
+      problem(422, "validation_failed", "Check the highlighted fields.", [
+        {
+          pointer: "#/reason",
+          detail: "Give a reason for this change. A pending signature will lapse.",
+        },
+      ]),
+    );
+    const { user } = await renderApp("/entities/SMP-000001/edit/");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), " B");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const reason = await screen.findByRole("textbox", { name: "Reason" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toBeRequired();
+  });
+
   it("says so when nothing changed, without saving", async () => {
     onSample();
     const { user } = await renderApp("/entities/SMP-000001/edit/");
@@ -886,6 +1038,116 @@ describe("archiving and restoring", () => {
     expect(screen.queryByRole("link", { name: "Edit" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "More actions for SMP-000001" }));
     expect(await screen.findByRole("menuitem", { name: "Restore…" })).toBeInTheDocument();
+  });
+
+  it("asks why a regulated record is archived, then restored", async () => {
+    const can = { ...sample().can, archive_reason_required: true };
+    onLab();
+    answer("GET /api/v1/entities/SMP-000001", sample({ can }));
+    answer("GET /api/v1/entities/SMP-000001/provenance", {});
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
+    const archived = sample({
+      revision: 3,
+      archived: true,
+      archived_at: "2026-03-16T09:00:00Z",
+      can,
+    });
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, () => {
+      answer("GET /api/v1/entities/SMP-000001", archived);
+      return archived;
+    });
+    const { user } = await renderApp("/entities/SMP-000001/");
+    await moreAction(user, "SMP-000001", "Archive…");
+    let dialog = await screen.findByRole("alertdialog", { name: "Archive SMP-000001?" });
+    let reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    expect(reason).toBeRequired();
+    expect(reason).toHaveAccessibleDescription(
+      "Archiving a regulated record needs a reason. It’s kept in its history.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByText("Give a reason for archiving it.")).toBeInTheDocument();
+    expect(calls("PATCH")).toEqual([]);
+    await user.type(reason, "Lot recalled: RC-2026-014");
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    await screen.findByText("Archived SMP-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({
+      archived: true,
+      reason: "Lot recalled: RC-2026-014",
+    });
+
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 4, can }));
+    await moreAction(user, "SMP-000001", "Restore…");
+    dialog = await screen.findByRole("alertdialog", { name: "Restore SMP-000001?" });
+    reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
+    expect(await within(dialog).findByText("Give a reason for restoring it.")).toBeInTheDocument();
+    expect(calls("PATCH")).toHaveLength(1);
+    await user.type(reason, "Recall closed: lot cleared");
+    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await screen.findByText("Restored SMP-000001.");
+    expect(calls("PATCH")[1]?.body).toEqual({
+      archived: false,
+      reason: "Recall closed: lot cleared",
+    });
+  });
+
+  it("says archiving lapses the signature given on its revision", async () => {
+    onLab();
+    answer(
+      "GET /api/v1/entities/SMP-000001",
+      sample({
+        can: {
+          ...sample().can,
+          edit_reason_required: true,
+          archive_reason_required: true,
+          sign: [pendingApproval("Dana Okafor")],
+        },
+      }),
+    );
+    answer("GET /api/v1/entities/SMP-000001/provenance", {});
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
+    const { user } = await renderApp("/entities/SMP-000001/");
+    await moreAction(user, "SMP-000001", "Archive…");
+    const dialog = await screen.findByRole("alertdialog", { name: "Archive SMP-000001?" });
+    expect(dialog).toHaveTextContent(
+      "Archiving it lapses Dana Okafor’s signature for Approved. It was given on this revision, so it must be given again.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    expect(
+      await within(dialog).findByText(
+        "Give a reason for archiving it. A pending signature will lapse.",
+      ),
+    ).toBeInTheDocument();
+    expect(calls("PATCH")).toEqual([]);
+  });
+
+  it("says Iki's refusal for want of a reason on the Reason field", async () => {
+    onLab();
+    answer("GET /api/v1/entities/SMP-000001", sample());
+    answer("GET /api/v1/entities/SMP-000001/provenance", {});
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
+    answer(
+      "PATCH /api/v1/entities/" + SAMPLE_ID,
+      problem(422, "validation_failed", "Check the highlighted fields.", [
+        { pointer: "#/reason", detail: "Give a reason for archiving or restoring this record." },
+      ]),
+    );
+    const { user } = await renderApp("/entities/SMP-000001/");
+    await moreAction(user, "SMP-000001", "Archive…");
+    const dialog = await screen.findByRole("alertdialog", { name: "Archive SMP-000001?" });
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(dialog).getByText("Give a reason for archiving or restoring this record."),
+    ).toBeInTheDocument();
   });
 
   it("says when someone else changed it first, reads it again, and tries with its new revision", async () => {

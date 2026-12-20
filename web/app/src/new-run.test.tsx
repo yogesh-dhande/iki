@@ -210,7 +210,126 @@ describe("starting a run", () => {
     expect(reason).toBeRequired();
     await user.click(screen.getByRole("button", { name: "Start run" }));
     expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)).toHaveLength(0);
-    expect(reason).toHaveAccessibleDescription(/reopened record|lock was lifted/);
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for this run’s changes. Changes to PRT-000001 need a reason. Your reason is kept on each revision the run makes.",
+    );
+  });
+
+  describe("on a target whose change needs a reason (ADR 0392)", () => {
+    function onTarget(can: Partial<Schemas["EntityCan"]>, values?: Record<string, unknown>) {
+      onProject();
+      answer(
+        "POST /api/v1/entities/search",
+        page([entity({ ...(values ? { values } : {}), can: { ...entity().can, ...can } })]),
+      );
+      answer(`POST /api/v1/actions/${ACTION.name}/runs`, () => run());
+      answer("GET /api/v1/runs/RUN-000001", run());
+      answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
+      return renderApp(
+        "/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=" + ACTION.name,
+      );
+    }
+
+    it("asks why a run changes a regulated record's saved value, and sends it", async () => {
+      const { user } = await onTarget({ correction_reason_required: true });
+      const reason = await screen.findByRole("textbox", { name: "Reason" });
+      expect(reason).toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "This run changes saved values on PRT-000001, which is regulated. Your reason is kept on each revision the run makes.",
+      );
+      await user.click(screen.getByRole("button", { name: "Start run" }));
+      await waitFor(() => {
+        expect(reason).toHaveFocus();
+      });
+      expect(reason).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Give a reason for this run’s changes.")).toBeInTheDocument();
+      expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)).toHaveLength(0);
+      await user.type(reason, "Recomputed after the sequence correction");
+      await user.click(screen.getByRole("button", { name: "Start run" }));
+      await waitFor(() => {
+        expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)).toHaveLength(1);
+      });
+      expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)[0]?.body).toMatchObject({
+        reason: "Recomputed after the sequence correction",
+      });
+    });
+
+    it("fills a regulated record's empty field without asking why", async () => {
+      await onTarget(
+        { correction_reason_required: true },
+        { name: "ABL1 kinase", sequence: "MLEICLKLVG", molecular_weight: null },
+      );
+      const reason = await screen.findByRole("textbox", { name: /^Reason/ });
+      expect(reason).not.toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "Why, for the record. It’s kept with the run, and with what it changes.",
+      );
+    });
+
+    it("says the run lapses a signature given on its target's revision", async () => {
+      const signed: Schemas["SignCan"] = {
+        field: "status",
+        field_label: "Status",
+        to: "approved",
+        to_label: "Approved",
+        reason: null,
+        allowed: true,
+        why_not: null,
+        evidence: [],
+        signatures: [
+          {
+            index: 0,
+            meaning: "review",
+            meaning_label: "Review",
+            label: "Review",
+            statement: "I reviewed this protein.",
+            roles: [],
+            role_labels: ["Reviewer"],
+            given: {
+              id: "00000000-0000-7000-8000-00000000e001",
+              signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
+              signed_at: "2026-12-18T15:20:00Z",
+              manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
+            },
+            allowed: false,
+            why_not: null,
+            lapsed: null,
+          },
+        ],
+      };
+      await onTarget({ edit_reason_required: true, sign: [signed] });
+      const reason = await screen.findByRole("textbox", { name: "Reason" });
+      expect(reason).toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "Changing PRT-000001 lapses its pending signature. Your reason is kept on each revision the run makes.",
+      );
+    });
+
+    it("asks why for a chosen input the run changes", async () => {
+      onVerification({ updates: [{ input: "alignment", fields: ["verdict"] }] });
+      answer(
+        "GET /api/v1/entities",
+        page([
+          entity({
+            id: SECOND_ID,
+            hrid: "ALN-000001",
+            type: "iki/core.Alignment",
+            values: { name: "Synthetic alignment", verdict: "differs" },
+            can: { ...entity().can, correction_reason_required: true },
+          }),
+        ]),
+      );
+      const { user } = await renderApp(
+        "/projects/kinase-atlas/runs/new/?entities=PREP-000001&action=" + VERIFY,
+      );
+      const reason = await screen.findByRole("textbox", { name: /^Reason\s*\(optional\)$/ });
+      expect(reason).not.toBeRequired();
+      await user.type(await screen.findByRole("combobox", { name: /^Alignment/ }), "synthetic");
+      await user.click(await screen.findByRole("option", { name: /Synthetic alignment/ }));
+      expect(screen.getByRole("textbox", { name: "Reason" })).toHaveAccessibleDescription(
+        "This run changes saved values on ALN-000001, which is regulated. Your reason is kept on each revision the run makes.",
+      );
+    });
   });
 
   it("offers the actions that take it, then starts one run with its params", async () => {
