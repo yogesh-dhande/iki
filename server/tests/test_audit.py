@@ -159,6 +159,25 @@ def test_no_role_can_truncate_events(event: AuditEvent) -> None:
         cursor.execute("TRUNCATE iki_audit_event CASCADE")
 
 
+def test_every_append_only_table_refuses_changes(
+    migrated_guards: set[tuple[str, int, str]],
+) -> None:
+    # pg_trigger.tgtype bits: row, before, delete, update, truncate.
+    before_change = 1 | 2 | 8 | 16
+    before_truncate = 2 | 32
+    required = set()
+    for table in db_roles.append_only_tables():
+        refuse = (
+            "iki_refuse_audit_change"
+            if table in {"iki_audit_event", "iki_audit_agent"}
+            else "iki_refuse_history_change"
+        )
+        row = "iki_amount_movement_only_links_arrive" if table == "iki_amount_movement" else refuse
+        required.add((table, before_change, row))
+        required.add((table, before_truncate, refuse))
+    assert not required - migrated_guards
+
+
 def test_django_cant_delete_events_either(event: AuditEvent) -> None:
     with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
         event.delete()
