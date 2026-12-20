@@ -337,7 +337,7 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     url = "/admin/audit/"
     while url:
         page = auditor.get(url).content.decode()
-        ids = re.findall(r"<dt>Event ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
+        ids = re.findall(r"<dt>(?:Event|Revision) ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
         assert 1 <= len(ids) <= 2
         seen += ids
         older = re.search(r'href="(\?[^"]*before=[^"]+)"', page)

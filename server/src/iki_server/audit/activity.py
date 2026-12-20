@@ -11,7 +11,23 @@ from django.db.models import Q, QuerySet
 from iki_server.audit.models import AuditEvent
 from iki_server.entities.models import Revision, RevisionKind
 
-ACTIONS = {"revision." + kind.value: kind.label for kind in RevisionKind}
+#: What each kind of revision did, as the audit log and a grant's history name it. Every
+#: kind needs one: a kind added without one fails here, on import.
+LABELS = {
+    RevisionKind.CREATED: "Created a record",
+    RevisionKind.EDITED: "Edited a record",
+    RevisionKind.MIGRATED: "Migrated a record’s values",
+    RevisionKind.ARCHIVED: "Archived a record",
+    RevisionKind.RESTORED: "Restored a record",
+    RevisionKind.STATE_CHANGED: "Set a record’s state",
+    RevisionKind.CURATED: "Curated a registry entry",
+    RevisionKind.SUPERSEDED: "Superseded a registry entry",
+    RevisionKind.MOVED: "Moved a record to the entry that superseded its own",
+    RevisionKind.HELD: "Put a record on hold",
+    RevisionKind.HOLD_LIFTED: "Lifted a record’s hold",
+    RevisionKind.SENT: "Sent a request to a service",
+}
+ACTIONS = {"revision." + kind.value: LABELS[kind] for kind in RevisionKind}
 
 
 def revisions() -> QuerySet[Revision]:

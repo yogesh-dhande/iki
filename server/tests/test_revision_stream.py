@@ -12,7 +12,7 @@ from django.db import connection, transaction
 from django.db.migrations.state import ProjectState
 from org_world import World
 from test_agents import create, describe
-from test_oauth import signed_in_token
+from test_oauth import bearer, signed_in_token
 from test_runs import world
 from test_workers import keep_connection
 
@@ -161,3 +161,47 @@ def test_agent_and_grant_activity_page_and_export_include_revisions(
     page = world.browser("admin").get(f"/account/apps/grants/{grant}/")
     assert {e.pk for e, _ in page.context["events"]} == expected
     assert made["hrid"] in page.content.decode()
+
+
+def test_a_revision_reads_as_what_was_done_to_which_record_beside_an_event(world: World) -> None:
+    """The audit log and a person's grant history name a revision's action, its record
+    and its number, and its ID as a revision's. An event beside it keeps its own."""
+    admin = world.users["admin"]
+    client, tokens = signed_in_token(world, "admin")
+    token = tokens["access_token"]
+    grant = Consent.objects.get(user=admin, client=client).grant
+    made = create(world, token, **{"Iki-Agent-Model": "claude-opus-5-5"})
+    edited = bearer(
+        token,
+        "PATCH",
+        f"/entities/{made['id']}",
+        {"values": {"name": "ABL1 kinase"}},
+        {"If-Match": '"1"', "Iki-Agent-Model": "claude-opus-5-5"},
+    )
+    assert edited.status_code == 200, edited.content
+    describe(world, token, "Kinases", **{"Iki-Agent-Model": "claude-opus-5-5"})
+    revision = Revision.objects.get(entity_id=made["id"], number=2)
+    event = AuditEvent.objects.get(action="project.updated", agent__grant=grant)
+    edit = f"Edited a record: {made['hrid']}, revision 2"
+    changed = "Changed a project: Kinase Atlas<"
+
+    log = world.browser("auditor").get("/admin/audit/", {"grant": str(grant)}).content.decode()
+    assert edit in log
+    assert f"Created a record: {made['hrid']}, revision 1" in log
+    assert changed in log
+    assert f"<dt>Revision ID</dt><dd><code>{revision.pk}</code></dd>" in log
+    assert f"<dt>Event ID</dt><dd><code>{event.pk}</code></dd>" in log
+    # Who, through what, the same for both.
+    through = f"{admin.email}, through {client.display_name()}"
+    assert log.count(through) == Revision.objects.filter(agent__grant=grant).count() + 1
+    # Its own kind is one to filter by, apart from events.
+    only = world.browser("auditor").get(
+        "/admin/audit/", {"grant": str(grant), "action": "revision.edited"}
+    )
+    assert [e.pk for e, *_ in only.context["events"]] == [revision.pk]
+    assert '<optgroup label="Record revisions">' in only.content.decode()
+
+    mine = world.browser("admin").get(f"/account/apps/grants/{grant}/").content.decode()
+    assert edit in mine
+    assert changed in mine
+    assert mine.count("says it’s claude-opus-5-5") == log.count(through)

@@ -4368,7 +4368,14 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
 
     from iki_server.audit import log as audit
     from iki_server.audit.models import AuditEvent
+    from iki_server.entities import services as entities
 
+    editor = world.users["editor"]
+    record = entities.create(
+        editor, "acme/protein.Protein", world.project, {"sequence": "MKV", "name": "ABL1"}
+    ).entity
+    assert isinstance(record, Entity)
+    entities.update(editor, record, {"name": "ABL1 kinase"}, expected_revision=1)
     AuditEvent.objects.create(
         occurred_at=datetime(2026, 11, 21, 3, 10, tzinfo=UTC),  # 19:10 on the 20th there
         action="project.created",
@@ -4422,6 +4429,14 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
     quota.get_by_text("Details", exact=True).click()
     quota.get_by_role("row", name="Jobs running at once 1 2").wait_for()
     quota.get_by_role("row", name="Runs waiting 4 5").wait_for()
+    quota.get_by_text("Event ID", exact=True).wait_for()
+    # A record's revision beside the events: what was done to which record, by whom, and
+    # its ID as a revision's.
+    edit = page.locator("li", has_text=f"Edited a record: {record.hrid}, revision 2")
+    assert editor.email in edit.locator(".row-meta").inner_text()
+    edit.get_by_text("Details", exact=True).click()
+    edit.get_by_text("Revision ID", exact=True).wait_for()
+    assert edit.get_by_text("Event ID", exact=True).count() == 0
     assert_clean(page)
 
     page.get_by_text("Filter", exact=True).click()

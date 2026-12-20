@@ -252,6 +252,7 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
                     (e, ACTIONS.get(e.action, activity.ACTIONS.get(e.action, e.action)))
                     for e in shown
                 ],
+                "revision_actions": activity.ACTIONS,
                 "older": older,
             },
         )

@@ -9,7 +9,7 @@
   {% for event, label in events %}
   <li class="row">
     <div class="row-main">
-      <span class="row-title">{{ label }}{% if event.target_label %}: {{ event.target_label }}{% endif %}</span>
+      <span class="row-title">{{ label }}{% if event.target_label %}: {{ event.target_label }}{% endif %}{% if event.action in revision_actions %}, revision {{ event.data.revision }}{% endif %}</span>
       <span class="row-meta">
         <time datetime="{{ event.occurred_at|date:'c' }}">{{ event.occurred_at|date:"j M Y, H:i:s T" }}</time>
         · {{ event.get_via_display }}
