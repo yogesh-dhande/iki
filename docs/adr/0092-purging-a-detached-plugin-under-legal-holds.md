@@ -25,11 +25,21 @@ for compliance, and the people it covers aren't told.
 **An Org Admin puts a project on legal hold, for a matter.** The hold
 names the matter, such as a case, an inspection or a request, and can
 carry a note. A project can be under several holds, one per matter. While
-any is on, nothing in the project is deleted:
+any is on, Iki preserves the following material:
 
-- run artifacts stay past their retention;
-- no plugin can be purged while any of its data is owned by the project
-  or shared into it.
+- project records and files, including discarded draft files;
+- run artifacts past their retention;
+- record and bundle exports for the project, including inspection copies;
+- uploaded bundle archives, even after the unapplied plan is discarded.
+  Maintenance revisits discarded archives after the last hold is released.
+
+Checkpoints, spreadsheet previews and unfinished transfer staging are temporary.
+The uploaded workbook stays. A multi-project export follows the hold on
+the project for which it was made.
+
+A hold also protects against deletion through plugin removal.
+No plugin can be purged while any of its data is owned by the project
+or shared into it.
 
 People keep working in the project as usual. Archiving still works,
 since an archived project keeps everything.
@@ -44,6 +54,11 @@ Org Admin asks for one on the Plugins page. First, a dry run lists what
 would go:
 
 - each type's entity count;
+- the counts of distinct signed records and currently locked records.
+  A record can count in both groups. Signatures stay, but removing their
+  record history prevents verification. If either count is positive the
+  Org Admin must acknowledge this effect. Iki keeps that decision with
+  the report and allows the purge;
 - the projects they're in, and any of those on hold;
 - what still refers to them: other plugins' entities, collections, saved
   views, apps and runs.
@@ -93,8 +108,7 @@ deleted and when.
 
 - Positive: a lab can retire a plugin's data for good, through one
   reviewed, audited, delayed, reversible-until-late path.
-- Positive: legal holds protect what a matter covers from every deletion
-  Iki does, not just purge.
+- Positive: legal holds preserve evidence across routine cleanup and purge.
 - Positive: tombstones keep lineage, HRIDs and proof of what existed.
 - Negative: purging takes at least a week and a deploy, by design.
 - Negative: a hold on a busy project keeps every artifact in it, so

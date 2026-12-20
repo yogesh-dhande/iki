@@ -1,9 +1,8 @@
-"""Legal holds (ADR 0092): a project kept whole for a legal or regulatory matter.
-
-While a project has a hold on, nothing in it is deleted. Run artifacts stay past their
-retention, and a plugin's purge refuses to start. Everything else carries on as usual:
-people still work in it, and archiving still works, since an archived project keeps
-everything. Org Admins place and release holds; Auditors can read them.
+"""Legal holds (ADR 0092) preserve a project's records and files, including discarded
+draft files, run artifacts, exports made for the project and uploaded bundle archives.
+A hold prevents a plugin purge affecting records owned by or shared into the project.
+Checkpoints, spreadsheet previews and unfinished transfer staging remain temporary.
+People can still work and archive. Org Admins place and release holds. Auditors can read them.
 """
 
 from django.db import IntegrityError, transaction
@@ -27,7 +26,7 @@ def on() -> QuerySet[LegalHold]:
 
 
 def held_projects() -> QuerySet[Project]:
-    """Projects with a hold on: nothing in them is deleted."""
+    """Projects covered by at least one active hold."""
     return Project.objects.filter(pk__in=on().values("project"))
 
 

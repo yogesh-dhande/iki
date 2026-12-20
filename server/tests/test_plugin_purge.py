@@ -8,6 +8,7 @@ import pytest
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 from org_world import World, build_world, post
+from test_signatures import lab, lot, signed
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import registry, services
@@ -18,6 +19,8 @@ from iki_server.plugins import purge
 from iki_server.plugins.models import PluginPurge, PluginState
 
 pytestmark = pytest.mark.django_db
+
+__all__ = ["lab"]
 
 PLUGINS = ("acme/dna", "acme/protein", "acme/prediction")
 
@@ -73,6 +76,28 @@ def test_the_dry_run_says_what_would_go_and_what_refers_to_it(
     ]
     assert [(p["name"], p["held"]) for p in found["projects"]] == [(world.project.name, False)]
     assert [r["count"] for r in found["references"]] == [1]  # the collection's member
+
+
+def test_purge_acknowledges_signed_and_locked_records_once_each(
+    lab: World, deployed: Callable[..., None]
+) -> None:
+    ref = lot(lab)["id"]
+    signed(lab, "editor", ref, "in_review")
+    signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    plugin = "acme/protein"
+    deployed(plugin)
+    admin = lab.users["org_admin"]
+    impact = purge.report(plugin)
+    assert (impact["signed_records"], impact["locked_records"]) == (1, 1)
+    with pytest.raises(Refused, match="Acknowledge"):
+        purge.request(admin, plugin, "Retention over", plugin)
+    assert purge.pending(plugin) is None
+    scheduled = purge.request(admin, plugin, "Retention over", plugin, acknowledge=True)
+    assert scheduled.report["acknowledged"] is True
+    event = AuditEvent.objects.get(action="plugin.purge_requested")
+    assert event.data["signed_records"] == event.data["locked_records"] == 1
+    assert event.data["acknowledged"] is True
 
 
 def test_only_a_detached_plugin_not_on_hold_can_be_purged(

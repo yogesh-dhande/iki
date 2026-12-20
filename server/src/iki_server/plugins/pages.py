@@ -18,6 +18,7 @@ from iki_server.plugins.models import PluginPurge, PluginState
 
 
 class PurgeForm(forms.Form):
+    acknowledge = forms.BooleanField(required=False)
     reason = forms.CharField(
         label="Why",
         max_length=purge.MAX_REASON,
@@ -112,7 +113,11 @@ def plugin(request: HttpRequest, name: str) -> HttpResponse:
     if action == "purge" and form.is_valid():
         try:
             scheduled = purge.request(
-                me, name, form.cleaned_data["reason"], form.cleaned_data["confirm"]
+                me,
+                name,
+                form.cleaned_data["reason"],
+                form.cleaned_data["confirm"],
+                acknowledge=form.cleaned_data["acknowledge"],
             )
         except Refused as refusal:
             form.add_error(refusal.field, str(refusal))

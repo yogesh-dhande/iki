@@ -131,6 +131,8 @@ class BundleImport(models.Model):
     state = models.CharField(
         max_length=16, choices=ImportState.choices, default=ImportState.UPLOADING
     )
+    #: A discard commits before storage cleanup. Maintenance retries after a hold or outage.
+    archive_pending_deletion = models.BooleanField(default=False)
     #: Why it was refused or failed, said to the person importing it.
     error = models.TextField(blank=True, default="")
     sha256 = models.CharField(max_length=64, db_comment="The archive's, as uploaded.")

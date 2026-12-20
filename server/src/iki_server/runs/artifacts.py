@@ -117,15 +117,23 @@ def delete_expired(limit: int = 10 * _BATCH) -> int:
     while deleted < limit:
         with transaction.atomic():
             due = list(
-                RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
+                RunArtifact.objects.select_for_update(skip_locked=True, of=("self", "run__project"))
                 .select_related("upload", "run__project")
                 .filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
-                # A legal hold keeps everything in its project, past retention (ADR 0092).
+                # A hold keeps artifacts past retention (ADR 0092).
                 .exclude(run__project__in=holds.held_projects())
-                .order_by("expires_at")[:_BATCH]
+                .order_by("expires_at")[: min(_BATCH, limit - deleted)]
             )
             if not due:
                 break
+            # As for file drafts, a new hold conflicts with the project lock.
+            # A hold could have committed after the candidate query took its snapshot.
+            held_projects = set(
+                holds.on()
+                .filter(project_id__in={a.run.project_id for a in due})
+                .values_list("project_id", flat=True)
+            )
+            due = [a for a in due if a.run.project_id not in held_projects]
             now = timezone.now()
             per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
             for artifact in due:

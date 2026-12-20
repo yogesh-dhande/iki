@@ -32,6 +32,7 @@ from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.models import File
+from iki_server.org import holds
 from iki_server.org.models import (
     OrgRole,
     OrgRoleAssignment,
@@ -318,6 +319,33 @@ def test_a_discarded_import_keeps_its_record_and_not_its_archive(
     assert AuditEvent.objects.filter(action="bundle.import_discarded").exists()
     other = Api(world.browser("editor"))
     problem(other.get(f"/imports/{made['id']}"), 404, "not_found")
+
+
+@pytest.mark.parametrize("scanning", [False, True])
+def test_discard_keeps_the_archive_until_the_last_hold_ends(
+    world: World, tmp_path: Path, django_capture_on_commit_callbacks: Any, scanning: bool
+) -> None:
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    if scanning:
+        kept.upload.state = "scanning"
+        kept.upload.save(update_fields=["state"])
+    key = storage.imported_key(kept.upload_id)
+    admin = world.users["admin"]
+    with django_capture_on_commit_callbacks(execute=True):
+        assert api.delete(f"/imports/{made['id']}").status_code == 204
+        first = holds.place(admin, world.project, "Case A")
+    assert storage.exists(key)
+    second = holds.place(admin, world.project, "Case B")
+    holds.release(admin, first, reason="Closed")
+    assert imports.delete_discarded() == 0 and storage.exists(key)
+    holds.release(admin, second, reason="Closed")
+    assert imports.delete_discarded() == 1
+    assert not storage.exists(key)
+    assert imports.delete_discarded() == 0
+    assert AuditEvent.objects.filter(action="bundle.import_discarded").count() == 1
 
 
 @pytest.mark.parametrize("outcome", ["planned", "discarded", "applied"])

@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 import requests
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from org_world import World
 from test_api_entities import api_as
@@ -220,7 +222,10 @@ def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: 
         expires_at=timezone.now() - timedelta(seconds=1)
     )
 
-    assert artifacts.delete_expired() == 1
+    with CaptureQueriesContext(connection) as queries:
+        assert artifacts.delete_expired() == 1
+    locks = [q["sql"] for q in queries if "FOR UPDATE OF" in q["sql"]]
+    assert any('"iki_project"' in sql.split("FOR UPDATE OF")[1] for sql in locks)
     assert artifacts.delete_expired() == 0
 
     assert (
@@ -259,3 +264,24 @@ def test_a_legal_hold_keeps_them_past_their_retention(world: World) -> None:
     assert RunArtifact.objects.get().deleted_at is None
     holds.release(world.users["org_admin"], hold, reason="Matter resolved")
     assert artifacts.delete_expired() == 1
+
+
+def test_artifact_expiry_rechecks_holds_after_locking(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pod, _, job = aligning(world)
+    key = storage.artifact_key(kept(pod, job, "alignment.txt"))
+    done(pod, job, output(metrics={"score": 1.0}))
+    RunArtifact.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+    # The candidate statement sees the snapshot just before hold placement.
+    original = holds.held_projects
+
+    def before_hold() -> Any:
+        monkeypatch.setattr(holds, "held_projects", original)
+        holds.place(world.users["org_admin"], world.project, "Inspection")
+        return original().exclude(pk=world.project.pk)
+
+    monkeypatch.setattr(holds, "held_projects", before_hold)
+    assert artifacts.delete_expired() == 0
+    assert storage.exists(key)
+    assert not AuditEvent.objects.filter(action="run.artifacts_deleted").exists()

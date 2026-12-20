@@ -64,6 +64,8 @@ def report(plugin: str) -> dict[str, Any]:
     return {
         "plugin": plugin,
         "entities": sum(counts.values()),
+        "signed_records": records.filter(signatures__isnull=False).distinct().count(),
+        "locked_records": records.exclude(locked_by=[]).count(),
         "entries": entities.filter(registry__isnull=False).count(),
         "types": [
             {
@@ -138,7 +140,9 @@ def why_not(plugin: str) -> str | None:
     return None
 
 
-def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
+def request(
+    by: User, plugin: str, reason: str, confirm: str, *, acknowledge: bool = False
+) -> PluginPurge:
     """Schedules the purge, once ``by`` has given a reason and typed the plugin's name."""
     permissions.require(by, Action.ORG_MANAGE)
     why = why_not(plugin)
@@ -152,6 +156,13 @@ def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
     if confirm.strip() != plugin:
         raise Refused(f"Type {plugin} to confirm.", field="confirm")
     snapshot = report(plugin)
+    if (snapshot["signed_records"] or snapshot["locked_records"]) and not acknowledge:
+        raise Refused(
+            "Acknowledge that purging removes the contents of signed or locked records "
+            "and prevents verification of their signatures.",
+            field="acknowledge",
+        )
+    snapshot["acknowledged"] = acknowledge
     try:
         with transaction.atomic():
             purge = PluginPurge.objects.create(
@@ -169,6 +180,9 @@ def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
                     "plugin": plugin,
                     "reason": reason,
                     "entities": snapshot["entities"],
+                    "signed_records": snapshot["signed_records"],
+                    "locked_records": snapshot["locked_records"],
+                    "acknowledged": acknowledge,
                     "run_after": purge.run_after.isoformat(),
                 },
             )

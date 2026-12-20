@@ -55,6 +55,7 @@ from iki_server.entities.values import Shape, reference_ids, shape
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
 from iki_server.files.models import Blob, File, Upload, UploadKind
+from iki_server.org import holds
 from iki_server.org.models import Project, registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -154,22 +155,16 @@ def state_of(made: BundleImport) -> tuple[str, str]:
 
 
 def discard(by: User, made: BundleImport) -> BundleImport:
-    """Drops an import that hasn't been applied, and deletes its archive."""
+    """Discard an unapplied plan. Its archive is removed after commit when eligible."""
     with transaction.atomic():
-        # Its upload too: whether the archive is deleted now depends on its state.
-        locked = (
-            BundleImport.objects.select_for_update(of=("self", "upload"))
-            .select_related("upload")
-            .get(pk=made.pk)
-        )
+        locked = BundleImport.objects.select_for_update().get(pk=made.pk)
         if locked.state in (ImportState.APPLYING, ImportState.APPLIED):
             raise Refused("It was applied: what it imported stays, as the record of it.")
         if locked.state == ImportState.DISCARDED:
             return locked
-        if locked.upload.state in ("pending", "checking", "scanning"):
-            files.cancel(locked.upload)
         locked.state = ImportState.DISCARDED
-        locked.save(update_fields=["state"])
+        locked.archive_pending_deletion = True
+        locked.save(update_fields=["state", "archive_pending_deletion"])
         ImportEntity.objects.filter(bundle_import=locked).delete()
         ImportPerson.objects.filter(bundle_import=locked).delete()
         audit.record(
@@ -179,10 +174,37 @@ def discard(by: User, made: BundleImport) -> BundleImport:
             project=locked.project,
             data={"import": str(locked.pk), "sha256": locked.sha256},
         )
-        transaction.on_commit(
-            lambda: storage.delete_for_good(storage.imported_key(locked.upload_id))
-        )
+        transaction.on_commit(lambda: _delete_archive(locked.pk))
     return locked
+
+
+def delete_discarded() -> int:
+    """Revisit deferred discards after release of the last project hold."""
+    due = BundleImport.objects.filter(archive_pending_deletion=True).exclude(
+        project__in=holds.held_projects()
+    )
+    return sum(_delete_archive(pk) for pk in due.order_by("pk").values_list("pk", flat=True)[:100])
+
+
+@transaction.atomic
+def _delete_archive(pk: uuid.UUID) -> bool:
+    # Hold placement needs a foreign-key lock on the project. Recheck after locking,
+    # including for a discard that committed before the hold was placed.
+    made = (
+        BundleImport.objects.select_related("project", "upload")
+        .select_for_update(skip_locked=True)
+        .filter(pk=pk, state=ImportState.DISCARDED, archive_pending_deletion=True)
+        .first()
+    )
+    if made is None or holds.is_held(made.project):
+        return False
+    if made.upload.state in ("pending", "checking", "scanning"):
+        files.cancel(made.upload)
+    else:
+        storage.delete_for_good(storage.imported_key(made.upload_id))
+    made.archive_pending_deletion = False
+    made.save(update_fields=["archive_pending_deletion"])
+    return True
 
 
 # --- Planning -------------------------------------------------------------------------------

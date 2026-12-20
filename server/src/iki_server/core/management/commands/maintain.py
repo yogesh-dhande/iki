@@ -31,6 +31,7 @@ from django.utils import timezone
 from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.bundles import exports as bundle_exports
+from iki_server.bundles import imports as bundle_imports
 from iki_server.core import read_only, recovery_mode
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
@@ -68,6 +69,7 @@ class Command(BaseCommand):
         checkpoints_deleted = checkpoints.delete_stale()
         draft_files = drafts.prune()
         bundles = bundle_exports.expire()
+        discarded_archives = bundle_imports.delete_discarded()
         record_files = record_exports.expire()
         interrupted_exports = record_exports.interrupted()
         with read_only.background_window() as why:
@@ -103,6 +105,7 @@ class Command(BaseCommand):
             removed_draft_files=draft_files,
             expired_app_drafts=app_drafts_deleted,
             expired_bundles=bundles,
+            discarded_archives=discarded_archives,
             expired_record_exports=record_files,
             interrupted_record_exports=interrupted_exports,
             ended_detached_runs=detached,
