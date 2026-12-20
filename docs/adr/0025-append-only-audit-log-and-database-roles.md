@@ -40,6 +40,10 @@ transaction as the change, so the event exists exactly when the change does.
   recorded like any other change.
 - **Retention:** events are kept for as long as the installation exists.
 
+Every table declared `APPEND_ONLY` has both row and truncate triggers.
+Amount movements allow one specific update under ADR 0378. An import can
+fill an empty link once when its target arrives. All other values stay fixed.
+
 **Every event is also written to the `iki.audit` log stream** once its
 transaction commits. A SIEM fed from the logs keeps its own copy outside the
 database, which is what makes tampering by a database administrator
