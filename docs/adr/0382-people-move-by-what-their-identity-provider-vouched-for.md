@@ -112,7 +112,7 @@ one account. The ladder mirrors `accounts/linking.py`:
    verified it there, and it belongs to an active person here whose own
    address a provider here vouched for. It can also match a placeholder
    whose address is claimable, as described under claiming below.
-5. **`mapping`**: the reviewed email mapping says who they are.
+5. **`mapping`**: the reviewed mapping confirms a matching address or names a claim address for a placeholder.
 6. Otherwise the person becomes a **placeholder**.
 
 **An unverified address never matches on its own.** A personal install's
