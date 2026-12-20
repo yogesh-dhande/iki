@@ -139,7 +139,7 @@ def start(request: HttpRequest) -> HttpResponse:
             form.add_error(
                 "token",
                 "This setup link is invalid, expired or already used. "
-                "Create a new one with iki-server setup_link.",
+                'Create a new one with iki-server setup_link --operator "$USER".',
             )
     template = (
         "setup/already_set_up.html"

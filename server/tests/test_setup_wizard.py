@@ -1,5 +1,6 @@
 """The first-run wizard, end to end against a fake OpenID Connect provider."""
 
+import html
 from datetime import timedelta
 
 import pytest
@@ -30,6 +31,20 @@ def test_fresh_install_sends_everyone_to_setup(client: Browser) -> None:
     login = client.get("/login/")
     assert login.status_code == 503
     assert "isn’t set up yet" in login.content.decode()
+
+
+def test_the_setup_commands_iki_shows_name_who_runs_them(
+    client: Browser, fake_idp: FakeIdP
+) -> None:
+    """Setup changes are attributed to a person, so every command a page offers names one."""
+    command = 'setup_link --operator "$USER"'
+    assert command in client.get("/login/").content.decode()
+    assert command in client.get("/setup/").content.decode()
+    rejected = client.submit("/setup/", {"token": "not-a-real-link"})
+    assert command in html.unescape(rejected.content.decode())
+    complete_setup(client, fake_idp, ADMIN)
+    signed_out = Browser()
+    assert 'setup_link --recover --operator "$USER"' in signed_out.get("/setup/").content.decode()
 
 
 def test_wizard_configures_sso_and_makes_the_first_person_to_sign_in_admin(
