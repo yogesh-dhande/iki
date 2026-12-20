@@ -6,7 +6,9 @@ Under Regulated QC, an analyst fills in a purity check's empty Run on date witho
 asked why. Changing its recorded purity asks for a reason, on the Reason field, which takes
 focus when it's missing, and saves it on the revision. Archiving and restoring it each ask
 too. On a lot whose approval has one of its two signatures given, any edit says that saving
-lapses that signature and asks why. Each page and dialog passes axe."""
+lapses that signature and asks why. A Regulated QC notebook entry says up front that changing
+its writing needs a reason, keeps what's typed until it's given, and saves each autosave and
+its checkpoint with it. Each page and dialog passes axe."""
 
 import re
 from typing import Any
@@ -23,12 +25,13 @@ from test_browser import (  # noqa: F401 - fixtures
     server,
     world,
 )
+from test_browser_notebook import document, entry, notebook, section, text, values
 from test_browser_review_eligibility import grant
 from test_signatures import ready, second_factor_provider, signed
 from test_states import ANALYST, QA, REVIEWER
 
 from iki_server.entities import services as entities
-from iki_server.entities.models import Entity, Revision
+from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.reviews import choices
 from iki_server.signatures import services as signatures
 
@@ -166,4 +169,58 @@ def test_an_edit_that_lapses_a_pending_signature_says_so(open_as: Any, world: Wo
     lot.refresh_from_db()
     assert latest_reason(lot) == "Reweighed after the second filtration"
     assert lot.pk not in signatures.pending_targets([lot])
+    assert_clean(page)
+
+
+def test_a_regulated_notebook_entry_asks_once_why_its_writing_changes(
+    open_as: Any, world: World
+) -> None:
+    notebook(world, "regulated_qc")
+    made = entry(world, "IL-6 ELISA, plate 4", [section("Plate 4"), text("Read 1.92 at 450 nm.")])
+    before = made.revision
+
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc = document(page, made.title)
+    # Up front, before any change.
+    panel = doc.get_by_role("region", name="Changes need a reason")
+    expect(panel).to_have_accessible_description(
+        re.compile(
+            "^This entry is reviewed under a regulated flow, so changing what’s saved in it "
+            "needs a reason\\."
+        )
+    )
+    status = doc.get_by_role("status")
+    expect(status).to_have_text("All saved.")
+    assert_clean(page)
+
+    # A change waits for the reason, kept in the browser meanwhile.
+    reading = doc.get_by_role("textbox", name="Text").filter(has_text="Read 1.92 at 450 nm.")
+    reading.click()
+    page.keyboard.press("End")
+    page.keyboard.type(" Blank-corrected.")
+    expect(status).to_have_text("Not saved: give a reason for your changes")
+    panel.get_by_role("button", name="Save with this reason").click()
+    reason = panel.get_by_role("textbox", name="Your reason for these changes")
+    missing(page, reason, "Give a reason for changing a saved value.")
+    assert not NotebookEdit.objects.filter(entity=made, kind="autosave").exists()
+
+    why = "Blank correction was left out of the first reading"
+    reason.fill(why)
+    panel.get_by_role("button", name="Save with this reason").click()
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    expect(doc.get_by_role("group", name="Correction")).to_contain_text(
+        f"Your changes are saved with your reason: “{why}”."
+    )
+    assert_clean(page)
+
+    # The checkpoint carries it, without asking again.
+    reading.click()
+    page.keyboard.press("ControlOrMeta+s")
+    page.get_by_text(re.compile(r"^Saved revision \d+\.$")).wait_for()
+    made.refresh_from_db()
+    assert made.revision > before
+    assert latest_reason(made) == why
+    autosaves = NotebookEdit.objects.filter(entity=made, kind="autosave")
+    assert set(autosaves.values_list("reason", flat=True)) == {why}
+    assert values(made)["body"][-1]["prose"] == [{"text": "Read 1.92 at 450 nm. Blank-corrected."}]
     assert_clean(page)

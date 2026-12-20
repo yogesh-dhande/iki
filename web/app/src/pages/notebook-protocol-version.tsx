@@ -4,17 +4,31 @@
  * publish it; this says what that takes under the project's review: in a research project
  * its author signs and publishes it alone, under Regulated QC an independent approver
  * signs it first and a Protocol publisher publishes it.
+ *
+ * Saving asks for a reason when the version needs one (ADR 0392): to change a written method
+ * under a regulated flow (writing the first doesn't), after its lock was lifted, or when it
+ * lapses a signature given on its revision.
  */
 
 import { ifMatch, unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-import { iki, problemOf, useApiMutation } from "../api";
+import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import {
+  CORRECTION_HELP,
+  hasSavedValue,
+  lapseText,
+  MISSING_REASON,
+  pendingSignatures,
+  reasonFlags,
+  valueReason,
+} from "../change-reasons";
 import { ENTITIES, entityQuery, formatDate, type Entity } from "../entities";
 import { protocolQuery, protocolVersionQuery, type ProtocolVersion } from "../notebook-library";
 import { Button, Loading, ProblemAlert, TextField, useMessages } from "../ui";
+import { useReasonFocus } from "./notebook-correction";
 import { NotebookDocument } from "./notebook-document";
 import {
   blockProblem,
@@ -107,8 +121,10 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
   const [blocks, setBlocks] = useState<FormBlock[]>(() => toForm(version.body));
   const [tried, setTried] = useState(false);
   const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const needsReason = Boolean(entity.can.edit_reason_required);
+  const asked = dirty ? valueReason(reasonFlags(entity), hasSavedValue(version.body)) : null;
+  const pending = asked === "lapse" ? pendingSignatures(entity) : [];
   const save = useApiMutation(async () =>
     unwrap(
       await iki.PATCH("/api/v1/notebook-protocol-versions/{ref}", {
@@ -118,6 +134,11 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
     ),
   );
   const problems = blocks.some((b) => blockProblem(b) !== null);
+  const problem = save.error ? problemOf(save.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const field = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(field, refused);
+  const why = asked ?? (refused ? "reopened" : null);
   return (
     <div className="nb-method-editor">
       <UnsavedGuard unsaved={dirty && !save.isPending} what="method" />
@@ -131,30 +152,49 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
           setDirty(true);
         }}
       />
-      {needsReason ? (
-        <TextField
-          label="Your reason for this change"
-          value={reason}
-          onChange={setReason}
-          maxLength={2000}
-          multiline
-          help="It was returned for changes, so each change needs a reason."
-        />
+      {why === "lapse" ? (
+        <div className="alert alert-warning" role="alert">
+          <p>{lapseText(pending)}</p>
+        </div>
       ) : null}
-      <ProblemAlert
-        problem={save.error ? problemOf(save.error) : undefined}
-        pending={save.isPending}
-      />
+      {why ? (
+        <div ref={field}>
+          <TextField
+            label="Your reason for this change"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            maxLength={2000}
+            multiline
+            error={missing ? MISSING_REASON[why] : refused}
+            help={
+              why === "correction"
+                ? CORRECTION_HELP
+                : why === "reopened"
+                  ? "It was returned for changes, so each change needs a reason."
+                  : "Why, for the record. It’s kept in its history."
+            }
+          />
+        </div>
+      ) : null}
+      <ProblemAlert problem={refused ? undefined : problem} pending={save.isPending} />
       <div className="actions">
         <Button
           variant="primary"
           busy={save.isPending}
           busyText="Saving…"
-          disabled={!dirty || (needsReason && !reason.trim())}
+          disabled={!dirty}
           onClick={() => {
             setTried(true);
             if (problems) {
               say("Some blocks need something written in them first.");
+              return;
+            }
+            if (why && !reason.trim()) {
+              setMissing(true);
+              ask();
               return;
             }
             save.mutate(undefined, {

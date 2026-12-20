@@ -12,6 +12,7 @@ import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useState 
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
+import { pendingSignatures } from "../change-reasons";
 import {
   apiRef,
   ENTITIES,
@@ -260,6 +261,7 @@ function WritableEntry({
     () => ({ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }),
     [entity.id, entity.owner_project],
   );
+  const pending = useMemo(() => pendingSignatures(entity), [entity]);
   const shown = draft.loaded || Boolean(draft.loadProblem);
   useLayoutEffect(() => {
     if (shown) onShown();
@@ -280,9 +282,15 @@ function WritableEntry({
   return (
     <>
       {pinned?.run.protocol ? (
-        <ProtocolRunPanel entity={entity} run={pinned.run} names={pinned.names} writing={writing} />
+        <ProtocolRunPanel
+          entity={entity}
+          run={pinned.run}
+          names={pinned.names}
+          writing={writing}
+          pending={pending}
+        />
       ) : showsMethod(entity) ? (
-        <MethodCard entity={entity} writing={writing} />
+        <MethodCard entity={entity} writing={writing} pending={pending} />
       ) : null}
       <StepWorkProvider
         entity={entity}
@@ -298,6 +306,7 @@ function WritableEntry({
           title={entity.title}
           actions={actions}
           types={types}
+          pending={pending}
           {...(pinned ? { outcomes: pinned.outcomes } : {})}
           stepActions={(blockId) => {
             const step = steps.get(blockId);
@@ -308,6 +317,7 @@ function WritableEntry({
                 instruction={instruction.get(blockId) ?? ""}
                 draft={draft}
                 controller={controller}
+                pending={pending}
               />
             ) : null;
           }}

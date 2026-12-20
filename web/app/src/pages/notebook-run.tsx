@@ -11,19 +11,34 @@
  * An entry not run from the library says what method it followed instead: an outside
  * controlled protocol, by its ID and revision, or why there's no established method yet,
  * whose method is then the one written in the entry.
+ *
+ * Each of these changes asks for the person's reason when the entry needs one (ADR 0120,
+ * 0392): after its lock was lifted, under a regulated flow, or when it lapses a pending
+ * signature. The reason given once goes with the entry's other changes on its page.
  */
 
 import { ifMatch, isStale, unwrap } from "@ikisci/sdk";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import {
+  ENTRY_MISSING_REASON,
+  ENTRY_REASON_HELP,
+  entryFlags,
+  hasSavedValue,
+  lapseText,
+  valueReason,
+  type ChangeReason,
+  type Pending,
+} from "../change-reasons";
 import { formatDate, type Entity } from "../entities";
 import { blockLabel, protocolRunQuery, type ProtocolRun, type StepOutcome } from "../notebook";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { Button, ConfirmDialog, RadioField, TextField, useMessages } from "../ui";
+import { useReasonFocus } from "./notebook-correction";
 import type { Outcome } from "./notebook-document";
 
 type Status = "done" | "done_with_deviation" | "skipped";
@@ -62,6 +77,17 @@ export function outcomesOf(run: ProtocolRun, names: Names): Map<string, Outcome>
   return shown;
 }
 
+/** Whether Iki refused a change for want of its reason. */
+function reasonRefused(error: unknown): string | undefined {
+  return error ? fieldErrors(problemOf(error))["reason"] : undefined;
+}
+
+/** Why recording a step's outcome needs a reason, or null: an entry's steps are a saved
+ * value from the moment it's run from a protocol, so a regulated entry asks for each. */
+function stepReason(draft: DraftSnapshot): ChangeReason | null {
+  return valueReason(entryFlags(draft.can, draft.correction !== null), true);
+}
+
 /** Records outcomes on the entry the person is writing: over its draft's revision, then
  * reading the draft again, as each outcome makes a revision of the entry. */
 function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftController) {
@@ -78,16 +104,22 @@ function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftContr
         await controller.refresh();
         return run;
       } catch (error) {
+        // Refused for its reason, as when someone signed meanwhile: what the entry needs
+        // now is read again, for the person to say why.
+        if (reasonRefused(error)) await controller.refresh();
         // Someone saved or recorded meanwhile: once more, over what they made.
         if (!isStale(error) || tries >= 1) throw error;
         await controller.refresh();
       }
     }
   };
+  const why = stepReason(draft);
   return {
-    /** The reason this round of corrections needs, if the entry's lock was lifted. */
-    reason: draft.correction ? draft.reason : "",
-    needsReason: draft.correction !== null && !draft.reason.trim(),
+    /** Why an outcome needs a reason, or null. */
+    why,
+    /** The reason the person gave for their changes, sent with each outcome that needs one. */
+    reason: why ? draft.reason : "",
+    needsReason: why !== null && !draft.reason.trim(),
     step: (step: StepOutcome, status: Status, reason: string, performed: string) =>
       send(async (revision) =>
         unwrap(
@@ -115,14 +147,16 @@ function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftContr
 type Recorder = ReturnType<typeof useRecord>;
 
 /** Saying how a step went, other than done as written: what was done instead and why, or
- * why it was skipped. In a round of corrections, done as written asks for the round's
- * reason, if none is given yet. */
+ * why it was skipped. Done as written asks for the reason the entry's changes need, if none
+ * is given yet, or when Iki refused one (`refused`). */
 function OutcomeDialog({
   status,
   instruction,
   step,
   recorder,
   controller,
+  pending,
+  refused: refusedBefore,
   onClose,
 }: {
   status: Status;
@@ -130,6 +164,8 @@ function OutcomeDialog({
   step: StepOutcome;
   recorder: Recorder;
   controller: DraftController;
+  pending: readonly Pending[];
+  refused?: string | undefined;
   onClose: () => void;
 }) {
   const { say } = useMessages();
@@ -137,8 +173,9 @@ function OutcomeDialog({
   const [reason, setReason] = useState(
     status === step.status ? (step.reason ?? "") : status === "done" ? recorder.reason : "",
   );
+  const [missing, setMissing] = useState(false);
   const record = useApiMutation(async () => {
-    if (status === "done" && recorder.needsReason) controller.giveReason(reason);
+    if (status === "done" && (recorder.why || refusedBefore)) controller.giveReason(reason);
     return recorder.step(
       step,
       status,
@@ -148,15 +185,19 @@ function OutcomeDialog({
   });
   const problem = record.error ? problemOf(record.error) : undefined;
   const errors = fieldErrors(problem);
+  const refused = errors["reason"] ?? (record.error ? undefined : refusedBefore);
+  const field = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(field, refused);
+  const why = recorder.why ?? (refused ? "reopened" : null);
   const title =
     status === "skipped"
       ? "Skip this step"
       : status === "done_with_deviation"
         ? "Done with a deviation"
         : "Mark this step done";
+  // A deviation or a skip says why, and that reason goes with it.
   const ready =
-    (status !== "done_with_deviation" || performed.trim()) &&
-    (status === "done" ? reason.trim() || !recorder.needsReason : reason.trim());
+    (status !== "done_with_deviation" || performed.trim()) && (status === "done" || reason.trim());
   return (
     <ConfirmDialog
       isOpen
@@ -168,6 +209,11 @@ function OutcomeDialog({
       problem={problem && !Object.keys(errors).length ? problem : undefined}
       onCancel={onClose}
       onConfirm={() => {
+        if (status === "done" && why && !reason.trim()) {
+          setMissing(true);
+          ask();
+          return;
+        }
         record.mutate(undefined, {
           onSuccess: () => {
             onClose();
@@ -188,16 +234,23 @@ function OutcomeDialog({
           help="Such as “Counted with the hemocytometer”."
         />
       ) : null}
+      {why === "lapse" ? <p>{lapseText(pending, "Recording this outcome")}</p> : null}
       {status === "done" ? (
-        <TextField
-          label="Your reason for these changes"
-          value={reason}
-          onChange={setReason}
-          maxLength={2000}
-          multiline
-          error={errors["reason"]}
-          help="The entry was returned for correction, so each change needs a reason. It goes with your other changes in this round."
-        />
+        <div ref={field}>
+          <TextField
+            label="Your reason for these changes"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            maxLength={2000}
+            multiline
+            optional={!why}
+            error={missing && why ? ENTRY_MISSING_REASON[why] : refused}
+            help={why ? ENTRY_REASON_HELP[why] : "Why, for the record. It’s kept in its history."}
+          />
+        </div>
       ) : (
         <TextField
           label={status === "skipped" ? "Why you skipped it" : "Why you deviated"}
@@ -219,18 +272,24 @@ export function StepActions({
   instruction,
   draft,
   controller,
+  pending = [],
 }: {
   entryId: string;
   step: StepOutcome;
   instruction: string;
   draft: DraftSnapshot;
   controller: DraftController;
+  /** The signatures given on the entry's revision, which an outcome lapses. */
+  pending?: readonly Pending[];
 }) {
   const { say } = useMessages();
   const recorder = useRecord(entryId, draft, controller);
   const [asking, setAsking] = useState<Status | null>(null);
+  // Iki refused a press of Done for want of a reason: the dialog asks for one, saying why.
+  const [refused, setRefused] = useState<string>();
   const done = useApiMutation(() => recorder.step(step, "done", recorder.reason, ""));
   const pressDone = () => {
+    setRefused(undefined);
     if (recorder.needsReason) {
       setAsking("done");
       return;
@@ -238,6 +297,13 @@ export function StepActions({
     done.mutate(undefined, {
       onSuccess: () => {
         say("Recorded: done.");
+      },
+      onError: (error) => {
+        const why = reasonRefused(error);
+        if (why) {
+          setRefused(why);
+          setAsking("done");
+        }
       },
     });
   };
@@ -304,7 +370,7 @@ export function StepActions({
           </Popover>
         </MenuTrigger>
       )}
-      {done.error ? (
+      {done.error && !reasonRefused(done.error) ? (
         <p className="nb-block-note" role="alert">
           {problemOf(done.error).detail}
         </p>
@@ -316,8 +382,12 @@ export function StepActions({
           step={step}
           recorder={recorder}
           controller={controller}
+          pending={pending}
+          refused={asking === "done" ? refused : undefined}
           onClose={() => {
             setAsking(null);
+            setRefused(undefined);
+            done.reset();
           }}
         />
       ) : null}
@@ -419,12 +489,15 @@ export function ProtocolRunPanel({
   run,
   names,
   writing,
+  pending = [],
 }: {
   entity: Entity;
   run: ProtocolRun;
   names: Names;
   /** While the person writes the entry: its draft, to record over. */
   writing?: { draft: DraftSnapshot; controller: DraftController } | undefined;
+  /** The signatures given on the entry's revision, which recording outcomes lapses. */
+  pending?: readonly Pending[];
 }) {
   const id = useId();
   const protocol = run.protocol;
@@ -473,6 +546,7 @@ export function ProtocolRunPanel({
           entity={entity}
           count={left.length}
           writing={writing}
+          pending={pending}
           onClose={() => {
             setFinishing(false);
           }}
@@ -482,24 +556,33 @@ export function ProtocolRunPanel({
   );
 }
 
+/** Marking every required step left done as written, under one name, with the reason the
+ * entry's changes need, if they need one. */
 function FinishDialog({
   entity,
   count,
   writing,
+  pending,
   onClose,
 }: {
   entity: Entity;
   count: number;
   writing: { draft: DraftSnapshot; controller: DraftController };
+  pending: readonly Pending[];
   onClose: () => void;
 }) {
   const { say } = useMessages();
   const recorder = useRecord(entity.id, writing.draft, writing.controller);
   const [reason, setReason] = useState(recorder.reason);
-  const finish = useApiMutation(async () => {
-    if (writing.draft.correction) writing.controller.giveReason(reason);
-    return recorder.finish(writing.draft.correction ? reason.trim() : "");
+  const [missing, setMissing] = useState(false);
+  const finish = useApiMutation(async (asks: boolean) => {
+    if (asks) writing.controller.giveReason(reason);
+    return recorder.finish(asks ? reason.trim() : "");
   });
+  const refused = reasonRefused(finish.error);
+  const field = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(field, refused);
+  const why = recorder.why ?? (refused ? "reopened" : null);
   const steps = count === 1 ? "step" : `${String(count)} steps`;
   return (
     <ConfirmDialog
@@ -507,12 +590,16 @@ function FinishDialog({
       title={`Mark the remaining ${steps} done?`}
       confirmLabel="Mark done"
       confirmVariant="primary"
-      confirmDisabled={Boolean(writing.draft.correction) && !reason.trim()}
       busy={finish.isPending}
-      problem={finish.error ? problemOf(finish.error) : undefined}
+      problem={finish.error && !refused ? problemOf(finish.error) : undefined}
       onCancel={onClose}
       onConfirm={() => {
-        finish.mutate(undefined, {
+        if (why && !reason.trim()) {
+          setMissing(true);
+          ask();
+          return;
+        }
+        finish.mutate(why !== null, {
           onSuccess: () => {
             onClose();
             say(`Marked the remaining ${steps} done.`);
@@ -524,15 +611,22 @@ function FinishDialog({
         Each is recorded as done as written, by you, now. Record a deviation or a skip on its step
         instead.
       </p>
-      {writing.draft.correction ? (
-        <TextField
-          label="Your reason for these changes"
-          value={reason}
-          onChange={setReason}
-          maxLength={2000}
-          multiline
-          help="The entry was returned for correction, so each change needs a reason."
-        />
+      {why === "lapse" ? <p>{lapseText(pending, "Marking them done")}</p> : null}
+      {why ? (
+        <div ref={field}>
+          <TextField
+            label="Your reason for these changes"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            maxLength={2000}
+            multiline
+            error={missing ? ENTRY_MISSING_REASON[why] : refused}
+            help={ENTRY_REASON_HELP[why]}
+          />
+        </div>
       ) : null}
     </ConfirmDialog>
   );
@@ -550,9 +644,12 @@ type MethodChoice = "outside" | "none";
 export function MethodCard({
   entity,
   writing,
+  pending = [],
 }: {
   entity: Entity;
   writing?: { draft: DraftSnapshot; controller: DraftController } | undefined;
+  /** The signatures given on the entry's revision, which changing its method lapses. */
+  pending?: readonly Pending[];
 }) {
   const id = useId();
   const values = entity.values as Record<string, unknown>;
@@ -603,6 +700,7 @@ export function MethodCard({
         <MethodDialog
           entity={entity}
           writing={writing}
+          pending={pending}
           initial={{
             choice: noMethod ? "none" : "outside",
             outsideId,
@@ -618,14 +716,36 @@ export function MethodCard({
   );
 }
 
+/** What the method's fields would hold, as the dialog saves them. */
+function methodValues(
+  choice: MethodChoice,
+  outsideId: string,
+  outsideRevision: string,
+  noMethod: string,
+): Record<string, string | null> {
+  return choice === "none"
+    ? {
+        no_established_method_reason: noMethod.trim(),
+        protocol_id: null,
+        protocol_revision: null,
+      }
+    : {
+        protocol_id: outsideId.trim(),
+        protocol_revision: outsideRevision.trim() || null,
+        no_established_method_reason: null,
+      };
+}
+
 function MethodDialog({
   entity,
   writing,
+  pending,
   initial,
   onClose,
 }: {
   entity: Entity;
   writing: { draft: DraftSnapshot; controller: DraftController };
+  pending: readonly Pending[];
   initial: { choice: MethodChoice; outsideId: string; outsideRevision: string; noMethod: string };
   onClose: () => void;
 }) {
@@ -634,22 +754,24 @@ function MethodDialog({
   const [outsideId, setOutsideId] = useState(initial.outsideId);
   const [outsideRevision, setOutsideRevision] = useState(initial.outsideRevision);
   const [noMethod, setNoMethod] = useState(initial.noMethod);
-  const correcting = writing.draft.correction !== null;
   const [reason, setReason] = useState(writing.draft.reason);
-  const save = useApiMutation(async () => {
-    if (correcting) writing.controller.giveReason(reason);
-    const values =
-      choice === "none"
-        ? {
-            no_established_method_reason: noMethod.trim(),
-            protocol_id: null,
-            protocol_revision: null,
-          }
-        : {
-            protocol_id: outsideId.trim(),
-            protocol_revision: outsideRevision.trim() || null,
-            no_established_method_reason: null,
-          };
+  const [missing, setMissing] = useState(false);
+  const values = methodValues(choice, outsideId, outsideRevision, noMethod);
+  // Filling in a method not recorded yet needs no reason under a regulated flow; changing
+  // or clearing one that is does (ADR 0392).
+  const saved = entity.values as Record<string, unknown>;
+  const changed = Object.keys(values).filter((name) => {
+    const was = saved[name];
+    return (values[name] ?? null) !== (typeof was === "string" && was ? was : null);
+  });
+  const asked = changed.length
+    ? valueReason(
+        entryFlags(writing.draft.can, writing.draft.correction !== null),
+        changed.some((name) => hasSavedValue(saved[name])),
+      )
+    : null;
+  const save = useApiMutation(async (asks: boolean) => {
+    if (asks) writing.controller.giveReason(reason);
     for (let tries = 0; ; tries++) {
       try {
         const saved = unwrap(
@@ -658,7 +780,7 @@ function MethodDialog({
               path: { ref: entity.id },
               header: ifMatch(writing.controller.getSnapshot().revision),
             },
-            body: { values, reason: correcting ? reason.trim() : "" },
+            body: { values, reason: asks ? reason.trim() : "" },
           }),
         );
         await writing.controller.refresh();
@@ -671,8 +793,11 @@ function MethodDialog({
   });
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = fieldErrors(problem);
-  const ready =
-    (choice === "none" ? noMethod.trim() : outsideId.trim()) && (!correcting || reason.trim());
+  const refused = errors["reason"];
+  const field = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(field, refused);
+  const why = asked ?? (refused ? "reopened" : null);
+  const ready = choice === "none" ? noMethod.trim() : outsideId.trim();
   return (
     <ConfirmDialog
       isOpen
@@ -684,7 +809,12 @@ function MethodDialog({
       problem={problem && !Object.keys(errors).length ? problem : undefined}
       onCancel={onClose}
       onConfirm={() => {
-        save.mutate(undefined, {
+        if (why && !reason.trim()) {
+          setMissing(true);
+          ask();
+          return;
+        }
+        save.mutate(why !== null, {
           onSuccess: () => {
             onClose();
             say("Saved the method.");
@@ -735,15 +865,22 @@ function MethodDialog({
           help="Such as “First run of a new assay; the SOP is being written from this work”."
         />
       )}
-      {correcting ? (
-        <TextField
-          label="Your reason for these changes"
-          value={reason}
-          onChange={setReason}
-          maxLength={2000}
-          multiline
-          error={errors["reason"]}
-        />
+      {why === "lapse" ? <p>{lapseText(pending, "Saving the method")}</p> : null}
+      {why ? (
+        <div ref={field}>
+          <TextField
+            label="Your reason for these changes"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            maxLength={2000}
+            multiline
+            error={missing ? ENTRY_MISSING_REASON[why] : refused}
+            help={ENTRY_REASON_HELP[why]}
+          />
+        </div>
       ) : null}
     </ConfirmDialog>
   );

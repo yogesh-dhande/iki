@@ -21,17 +21,26 @@
  *   signing, the saved draft becomes a numbered revision of the entry. Signing needs a
  *   signing checkpoint, which pins record blocks: Iki says when one is still needed, even
  *   with nothing new to save.
- * - **A lifted lock** (ADR 0120): once an entry has been locked, as by submitting it, every
- *   save after its lock is lifted, as when review returns it, needs a reason. The person
- *   gives one once for this round of corrections, before anything is saved; it's sent with
- *   each autosave and checkpoint until the entry locks again. A save Iki refuses for its
- *   reason waits for a new one: it's never sent again as it was.
+ * - **A reason for its changes** (ADR 0120, 0392): every save needs one once the entry's
+ *   lock was lifted, as when review returns it; under a regulated flow, once it holds saved
+ *   writing (a first fill doesn't); and in any flow, while a signature given on its revision
+ *   would lapse. Iki says which with the draft (`can`). The person gives one once, before
+ *   anything is saved; it's sent with each autosave and checkpoint while the entry still
+ *   needs one. A save Iki refuses for its reason waits for a new one: it's never sent again
+ *   as it was, and what's typed stays.
  */
 
 import { ifMatch, isStale, unwrap, type Problem } from "@ikisci/sdk";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { iki, problemOf } from "./api";
+import {
+  entryFlags,
+  hasSavedValue,
+  valueReason,
+  type ChangeReason,
+  type ChangeReasons,
+} from "./change-reasons";
 import { registerDraft } from "./notebook-live";
 import {
   blockKindLabel,
@@ -111,8 +120,13 @@ export interface DraftSnapshot {
   notice: string | null;
   /** Set once the entry's lock was lifted: each save needs a reason. */
   correction: Correction | null;
-  /** The person's reason for this round of corrections, sent with each save; empty until
-   * they give one. */
+  /** What Iki says the entry's changes need, as of the draft it last read or saved. */
+  can: ChangeReasons;
+  /** Why a save needs a reason now (ADR 0392), or null: its lock was lifted, it changes a
+   * regulated entry's saved writing, or it lapses a pending signature. */
+  reasonNeeded: ChangeReason | null;
+  /** The person's reason for these changes, sent with each save; empty until they give one,
+   * and once none is needed. */
   reason: string;
   /** Changes are typed, kept in this browser until the person gives that reason. */
   awaitingReason: boolean;
@@ -189,6 +203,8 @@ const INITIAL: DraftSnapshot = {
   conflict: null,
   notice: null,
   correction: null,
+  can: {},
+  reasonNeeded: null,
   reason: "",
   awaitingReason: false,
   checkpointProblem: null,
@@ -327,22 +343,30 @@ export class DraftController {
   }
 
   private adopt(draft: Draft): void {
+    const can = draft.can ?? {};
     const changed =
       this.state.loaded &&
       (draft.revision !== this.state.revision ||
         draft.pending !== this.state.pending ||
-        draft.needs_signing_checkpoint !== this.state.signingCheckpoint);
+        draft.needs_signing_checkpoint !== this.state.signingCheckpoint ||
+        JSON.stringify(can) !== JSON.stringify(this.state.can));
     this.base = draft.body;
     const correction = draft.correction;
+    // While Iki's refusal for a reason stands, it still needs one, whatever the draft says.
+    const reasonNeeded =
+      valueReason(entryFlags(can, correction !== null), hasSavedValue(draft.body)) ??
+      (this.state.error?.kind === "reason" ? (this.state.reasonNeeded ?? "reopened") : null);
     this.set({
       revision: draft.revision,
       edit: draft.edit,
       pending: draft.pending,
       signingCheckpoint: draft.needs_signing_checkpoint,
       correction,
-      // A reason given in an earlier visit, for this round, carries on; none is needed once
-      // the entry no longer asks for one.
-      reason: correction ? this.state.reason || correction.reason : "",
+      can,
+      reasonNeeded,
+      // The reason typed carries on, as does one given in an earlier visit for this round of
+      // corrections; none is kept once the entry no longer asks for one.
+      reason: reasonNeeded ? this.state.reason || (correction?.reason ?? "") : "",
     });
     if (changed) this.onChanged();
   }
@@ -401,11 +425,11 @@ export class DraftController {
 
   /** Whether a save waits for the person's reason. */
   private waitsForReason(): boolean {
-    return this.state.correction !== null && !this.state.reason.trim();
+    return this.state.reasonNeeded !== null && !this.state.reason.trim();
   }
 
-  /** The person's reason for editing the entry after its lock was lifted: saves what's
-   * typed with it, and each save and checkpoint after. */
+  /** The person's reason for their changes to the entry: saves what's typed with it, and
+   * each save and checkpoint after. */
   giveReason(reason: string): void {
     const trimmed = reason.trim();
     if (!trimmed) return;
@@ -639,12 +663,14 @@ export class DraftController {
   private refused(problem: Problem, keys: readonly string[] = []): void {
     const why = problem.errors?.find((e) => e.pointer === "#/reason");
     if (why) {
-      // The lock was lifted since this page read the entry, or the reason won't do. The
-      // reason typed stays, for the person to fix.
+      // The lock was lifted, or someone signed, since this page read the entry, or the reason
+      // won't do. What's typed and the reason stay, for the person to fix; the draft is read
+      // again to say why it needs one.
       this.set({
-        correction: this.state.correction ?? { lifted: null, reason: "" },
+        reasonNeeded: this.state.reasonNeeded ?? "reopened",
         error: { kind: "reason", message: why.detail },
       });
+      void this.reread();
       return;
     }
     this.set({
@@ -730,6 +756,17 @@ export class DraftController {
     }
     if (current.edit === this.state.edit) this.adopt(current);
     else await this.reconcile(current);
+  }
+
+  /** Reads what the entry needs again, after Iki refused a save for its reason: the draft
+   * itself is settled at the next save, as any is. */
+  private async reread(): Promise<void> {
+    try {
+      const current = await this.read();
+      if (current.edit === this.state.edit && !this.disposed) this.adopt(current);
+    } catch {
+      // What the page says already stands.
+    }
   }
 
   /** Tries again after Iki refused a save, once whatever stopped it has changed. A refused

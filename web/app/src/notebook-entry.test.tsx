@@ -1071,6 +1071,165 @@ describe("a notebook entry's page", () => {
     });
   });
 
+  it("asks once why a regulated entry's saved writing changes, and keeps typing till it's given", async () => {
+    const can = { correction_reason_required: true, archive_reason_required: true };
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ can }));
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) => ({ ...(save(call) as object), can }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    // Up front, before any change.
+    const panel = within(doc).getByRole("region", { name: "Changes need a reason" });
+    expect(panel).toHaveAccessibleDescription(
+      /^This entry is reviewed under a regulated flow, so changing what’s saved in it needs a reason\./,
+    );
+    await user.type(
+      last(within(doc).getAllByRole("textbox", { name: "Text" })),
+      "Viability 94% by trypan blue.",
+    );
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(
+        "Not saved: give a reason for your changes",
+      );
+    });
+    expect(calls("PUT", DRAFT)).toHaveLength(0);
+
+    // Without a reason: said on the field, which takes focus.
+    await user.click(within(panel).getByRole("button", { name: "Save with this reason" }));
+    const field = within(panel).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveAccessibleDescription(/^Give a reason for changing a saved value\./);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveFocus();
+    await user.type(field, "Viability was left out of the first record");
+    await user.click(within(panel).getByRole("button", { name: "Save with this reason" }));
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(/^Saved at/);
+    });
+    const sent = calls("PUT", DRAFT)[0]?.body as { reason: string; body: ServerBlock[] };
+    expect(sent.reason).toBe("Viability was left out of the first record");
+    expect(JSON.stringify(sent.body)).toContain("Viability 94% by trypan blue.");
+    expect(within(doc).getByRole("group", { name: "Correction" })).toHaveTextContent(
+      "This entry is reviewed under a regulated flow. Your changes are saved with your reason: “Viability was left out of the first record”.",
+    );
+  });
+
+  it("saves a regulated entry's first writing without asking why, then asks to change it", async () => {
+    const can = { correction_reason_required: true, archive_reason_required: true };
+    onEntry({ values: { title: "HEK293 transfection, pIKI-12", body: [] } });
+    answer(`GET ${DRAFT}`, draft({ body: [], can }));
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) => ({ ...(save(call) as object), can }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    expect(within(doc).queryByRole("region", { name: /reason/ })).not.toBeInTheDocument();
+    await user.type(last(within(doc).getAllByRole("textbox", { name: "Text" })), "Seeded");
+    await waitFor(() => {
+      expect(calls("PUT", DRAFT)).toHaveLength(1);
+    });
+    expect(calls("PUT", DRAFT)[0]?.body).toMatchObject({ reason: "" });
+    // Saved, it's a correction from now on.
+    expect(
+      await within(doc).findByRole("region", { name: "Changes need a reason" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names whose pending signature a change lapses, apart from a returned entry", async () => {
+    const can = { edit_reason_required: true, archive_reason_required: true };
+    onEntry({
+      can: {
+        edit: true,
+        correct: false,
+        edit_amount: false,
+        draw: false,
+        states: {},
+        edit_reason_required: true,
+        sign: [
+          {
+            field: "review",
+            field_label: "Review",
+            to: "approved",
+            to_label: "Approved",
+            reason: null,
+            allowed: true,
+            why_not: null,
+            evidence: [],
+            signatures: [
+              {
+                index: 0,
+                meaning: "review",
+                meaning_label: "Review",
+                label: "Review",
+                statement: "I reviewed this entry.",
+                roles: [],
+                role_labels: ["Reviewer"],
+                given: {
+                  id: "00000000-0000-7000-8000-00000000e301",
+                  signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
+                  signed_at: "2026-12-18T15:20:00Z",
+                  manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
+                },
+                allowed: false,
+                why_not: null,
+                lapsed: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    answer(`GET ${DRAFT}`, draft({ can }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const panel = within(doc).getByRole("region", { name: "Changes lapse a pending signature" });
+    expect(panel).toHaveAccessibleDescription(
+      "Changing this entry lapses Dana Okafor’s signature for Approved. It was given on this revision, so it must be given again. Say why you’re making this change. Your reason goes with every save you make here.",
+    );
+    expect(within(doc).queryByRole("region", { name: /^Returned/ })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Use this reason" }));
+    expect(
+      within(panel).getByRole("textbox", { name: "Your reason for these changes" }),
+    ).toHaveAccessibleDescription(
+      /^Give a reason for this change\. A pending signature will lapse\./,
+    );
+  });
+
+  it("keeps what's typed when Iki refuses it for want of a reason, and says why on the field", async () => {
+    const message = "Give a reason for changing a saved value on this record.";
+    onEntry();
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) =>
+      (call.body as { reason: string }).reason
+        ? save(call)
+        : problem(422, "validation_failed", "Some values are invalid.", [
+            { pointer: "#/reason", detail: message },
+          ]),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const text = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.type(text, "Lysed in RIPA.");
+    const panel = await within(doc).findByRole("region", { name: "Changes need a reason" });
+    const field = within(panel).getByRole("textbox", { name: "Your reason for these changes" });
+    await waitFor(() => {
+      expect(field).toHaveAccessibleDescription(new RegExp(`^${message}`));
+    });
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    // Saying so takes no one's cursor: they were writing.
+    expect(field).not.toHaveFocus();
+    expect(within(doc).getByRole("status")).toHaveTextContent("Not saved: check your reason");
+    expect(doc).toHaveTextContent("Lysed in RIPA.");
+
+    await user.type(field, "Lysis buffer was left out");
+    await user.click(within(panel).getByRole("button", { name: "Save with this reason" }));
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(/^Saved at/);
+    });
+    const sent = last(calls("PUT", DRAFT)).body as { reason: string; body: ServerBlock[] };
+    expect(sent.reason).toBe("Lysis buffer was left out");
+    expect(JSON.stringify(sent.body)).toContain("Lysed in RIPA.");
+  });
+
   it("lists its keyboard shortcuts", async () => {
     onEntry();
     const { user } = await renderApp("/entities/NBK-000001/");

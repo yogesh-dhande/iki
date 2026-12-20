@@ -38,6 +38,7 @@ import {
   Separator,
 } from "react-aria-components";
 
+import type { Pending } from "../change-reasons";
 import { fileQuery } from "../files";
 import {
   blockLabel,
@@ -313,6 +314,7 @@ export function NotebookEditor({
   outcomes,
   types = NO_TYPES,
   stepActions,
+  pending,
 }: {
   draft: DraftSnapshot;
   controller: DraftController;
@@ -327,6 +329,8 @@ export function NotebookEditor({
   types?: readonly EntityType[];
   /** Where a protocol step's outcome is recorded, by the step's block ID. */
   stepActions?: (blockId: string) => ReactNode;
+  /** The signatures given on the entry's revision, which a change to it lapses. */
+  pending?: readonly Pending[];
 }) {
   const id = useId();
   const { say } = useMessages();
@@ -983,7 +987,11 @@ export function NotebookEditor({
                   {actions}
                 </div>
               </div>
-              <CorrectionPanel draft={draft} controller={controller} />
+              <CorrectionPanel
+                draft={draft}
+                controller={controller}
+                {...(pending ? { pending } : {})}
+              />
               <CheckpointNote draft={draft} />
               {notice ? (
                 <div className="alert alert-info nb-notice" role="status">

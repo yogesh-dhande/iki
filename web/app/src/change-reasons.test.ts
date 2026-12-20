@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { hasSavedValue, lapseText, reasonFor } from "./change-reasons";
+import { entryFlags, hasSavedValue, lapseText, reasonFor, valueReason } from "./change-reasons";
 
 describe("a change's reason", () => {
   it("counts zero and false as saved values, and nothing, blanks and empties as none", () => {
@@ -51,5 +51,15 @@ describe("a change's reason", () => {
     ).toBe(
       "Archiving it lapses the 2 signatures given for Approved. They were given on this revision, so each must be given again. Say why you’re making this change.",
     );
+  });
+
+  it("reads a notebook entry's needs from Iki's flags, a returned entry apart from a lapse", () => {
+    const regulated = entryFlags({ correction_reason_required: true }, false);
+    expect(valueReason(regulated, true)).toBe("correction");
+    expect(valueReason(regulated, false)).toBeNull();
+    expect(valueReason(entryFlags({ edit_reason_required: true }, false), false)).toBe("lapse");
+    expect(valueReason(entryFlags({ edit_reason_required: true }, true), false)).toBe("reopened");
+    expect(valueReason(entryFlags({}, true), false)).toBe("reopened");
+    expect(valueReason(entryFlags(undefined, false), true)).toBeNull();
   });
 });

@@ -6,6 +6,8 @@
  * lock was lifted. The server checks again when it saves, since someone can sign meanwhile.
  */
 
+import type { Schemas } from "@ikisci/sdk";
+
 import { type Entity } from "./entities";
 import { listed } from "./requests";
 
@@ -76,6 +78,31 @@ export function changeReason(entity: Entity, fields: readonly string[]): ChangeR
   return reasonFor(reasonFlags(entity), fields);
 }
 
+/** What Iki says a notebook entry's changes need, with its draft and its protocol run. */
+export type ChangeReasons = Schemas["ChangeReasons"];
+
+/** What a notebook entry's changes need, from what Iki says with its draft or protocol run,
+ * and whether its lock was lifted, as review returning it does. A value edit that needs a
+ * reason on an entry still locked lapses a pending signature. */
+export function entryFlags(can: ChangeReasons | undefined, returned: boolean): ReasonFlags {
+  const flags: ReasonFlags = {};
+  if (returned || can?.edit_reason_required) flags.editReasonRequired = true;
+  if (can?.edit_reason_required && !returned) flags.lapsesSignature = true;
+  if (can?.correction_reason_required) flags.savedFields = [];
+  return flags;
+}
+
+/** Why changing one value needs a reason, or null, for a value the record's own values
+ * don't show as it's saved, such as an entry's document or its protocol's steps: `saved`
+ * when it holds one. */
+export function valueReason(flags: ReasonFlags, saved: boolean): ChangeReason | null {
+  const field = ["value"];
+  return reasonFor(
+    flags.savedFields ? { ...flags, savedFields: saved ? field : [] } : flags,
+    field,
+  );
+}
+
 /** What a form says when the reason it needs is missing. */
 export const MISSING_REASON: Record<ChangeReason, string> = {
   lapse: "Give a reason for this change. A pending signature will lapse.",
@@ -86,6 +113,23 @@ export const MISSING_REASON: Record<ChangeReason, string> = {
 /** The Reason field's help for a regulated record's correction. */
 export const CORRECTION_HELP =
   "Changing a saved value on a regulated record needs a reason. It’s kept in its history.";
+
+/** What a notebook entry's change says it needs, given once for the changes made on its page:
+ * the reason goes with each save, checkpoint and step outcome after. */
+export const ENTRY_MISSING_REASON: Record<ChangeReason, string> = {
+  ...MISSING_REASON,
+  reopened: "Give a reason for these changes.",
+};
+
+/** The help for a notebook entry's Reason field, for why it's asked. A lapse says what lapses
+ * above it (see `lapseText`). */
+export const ENTRY_REASON_HELP: Record<ChangeReason, string> = {
+  reopened:
+    "The entry was returned for correction, so each change needs a reason. It goes with your other changes in this round.",
+  correction:
+    "Changing what’s saved in a regulated entry needs a reason. It goes with your other changes here, and is kept in its history.",
+  lapse: "It goes with your other changes here, and is kept in its history.",
+};
 
 /** What saving does to the record's pending signatures, said before it's saved: “Saving
  * lapses Dana Okafor’s signature for Approved…”. `doing` is what lapses them. */

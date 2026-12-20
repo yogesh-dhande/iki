@@ -679,7 +679,7 @@ describe("after the entry's lock was lifted", () => {
     await vi.waitFor(() => {
       expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
     });
-    expect(controller.getSnapshot().correction).not.toBeNull();
+    expect(controller.getSnapshot().reasonNeeded).not.toBeNull();
     controller.retry();
     typed(controller, "Corrected the dilution to 1:1000 in PBS");
     await new Promise((r) => setTimeout(r, 30));
@@ -709,5 +709,143 @@ describe("after the entry's lock was lifted", () => {
     typed(controller, "Lane 4: duplicate read 1.89");
     expect(await controller.checkpoint()).toBe(false);
     expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+  });
+});
+
+describe("reasons a regulated entry or a pending signature needs (ADR 0392)", () => {
+  const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
+  const REGULATED = { correction_reason_required: true, archive_reason_required: true };
+  const SIGNED = { edit_reason_required: true, archive_reason_required: true };
+  const reasonsSent = () => calls("PUT", DRAFT).map((c) => (c.body as { reason: string }).reason);
+  const sentText = (n: number) =>
+    (nth(calls("PUT", DRAFT), n).body as { body: ServerBlock[] }).body.flatMap((b) =>
+      b.kind === "prose" ? b.prose.map((t) => t.text) : [],
+    );
+
+  it("holds a change to a regulated entry's saved writing until the person says why, then sends it with each save and checkpoint", async () => {
+    answer(`GET ${DRAFT}`, draft({ can: REGULATED }));
+    answer(`PUT ${DRAFT}`, saves({ can: REGULATED }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 3, can: REGULATED }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(controller.getSnapshot().reasonNeeded).toBe("correction");
+    typed(controller, "Seeded 2.5e5 HEK293");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().awaitingReason).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls("PUT", DRAFT)).toHaveLength(0);
+    expect(controller.getSnapshot()).toMatchObject({ dirty: true, error: null });
+
+    controller.giveReason(" Cell count was misread from the hemocytometer ");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    // The reason stays through a save, a reading of the entry again, and a checkpoint.
+    await controller.refresh();
+    typed(controller, "Seeded 2.5e5 HEK293 per well");
+    await vi.waitFor(() => {
+      expect(calls("PUT", DRAFT)).toHaveLength(2);
+    });
+    expect(reasonsSent()).toEqual([
+      "Cell count was misread from the hemocytometer",
+      "Cell count was misread from the hemocytometer",
+    ]);
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(await controller.checkpoint()).toBe(true);
+    expect(made(nth(calls("POST", CHECKPOINTS), 0))).toMatchObject({
+      reason: "Cell count was misread from the hemocytometer",
+    });
+    expect(controller.getSnapshot()).toMatchObject({
+      reasonNeeded: "correction",
+      reason: "Cell count was misread from the hemocytometer",
+    });
+  });
+
+  it("saves a regulated entry's first writing without asking, then asks to change it", async () => {
+    answer(`GET ${DRAFT}`, draft({ body: [], can: REGULATED }));
+    answer(`PUT ${DRAFT}`, saves({ can: REGULATED }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(controller.getSnapshot().reasonNeeded).toBeNull();
+    controller.change([
+      { key: "k1", kind: "prose", prose: [{ text: "Seeded 2e5 HEK293" }], method: false },
+    ]);
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(reasonsSent()).toEqual([""]);
+    // Saved now: changing it is a correction.
+    expect(controller.getSnapshot().reasonNeeded).toBe("correction");
+    typed(controller, "Seeded 3e5 HEK293");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().awaitingReason).toBe(true);
+    });
+    expect(calls("PUT", DRAFT)).toHaveLength(1);
+  });
+
+  it("asks why for a change that lapses a pending signature, and stops asking once it has lapsed", async () => {
+    answer(`GET ${DRAFT}`, draft({ can: SIGNED }));
+    answer(`PUT ${DRAFT}`, saves({ can: SIGNED }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 2, can: {} }));
+    const changed = vi.fn();
+    const controller = new DraftController(ID, ME, changed);
+    await started(controller);
+    expect(controller.getSnapshot().reasonNeeded).toBe("lapse");
+    typed(controller, "Seeded 2e5 HEK293, passage 12");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().awaitingReason).toBe(true);
+    });
+    controller.giveReason("Added the passage number the signer asked for");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(reasonsSent()).toEqual(["Added the passage number the signer asked for"]);
+    expect(await controller.checkpoint()).toBe(true);
+    expect(made(nth(calls("POST", CHECKPOINTS), 0))).toMatchObject({
+      reason: "Added the passage number the signer asked for",
+    });
+    // The signature lapsed with that revision: nothing more to explain.
+    expect(controller.getSnapshot()).toMatchObject({ reasonNeeded: null, reason: "" });
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it("keeps what's typed when Iki refuses a save for its reason, and sends it with the reason given", async () => {
+    const message = "Give a reason for this change. A pending signature will lapse.";
+    // Someone signed after this page read the entry.
+    let signed = false;
+    answer(`GET ${DRAFT}`, () => draft(signed ? { can: SIGNED } : {}));
+    const saved = saves({ can: SIGNED });
+    answer(`PUT ${DRAFT}`, (call: Sent) =>
+      (call.body as { reason: string }).reason
+        ? saved(call)
+        : problem(422, "validation_failed", "Some values are invalid.", [
+            { pointer: "#/reason", detail: message },
+          ]),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    signed = true;
+    typed(controller, "Seeded 2e5 HEK293 at 37 °C");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+    });
+    // Read again: it's the signature that needs the reason.
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().reasonNeeded).toBe("lapse");
+    });
+    expect(controller.getSnapshot()).toMatchObject({ dirty: true });
+    const [shown] = controller.getSnapshot().blocks;
+    expect(shown?.kind === "prose" && shown.prose[0]?.text).toBe("Seeded 2e5 HEK293 at 37 °C");
+
+    controller.giveReason("Recorded the incubation temperature");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(reasonsSent()).toEqual(["", "Recorded the incubation temperature"]);
+    expect(sentText(1)).toEqual(["Seeded 2e5 HEK293 at 37 °C"]);
+    expect(controller.getSnapshot().error).toBeNull();
   });
 });
