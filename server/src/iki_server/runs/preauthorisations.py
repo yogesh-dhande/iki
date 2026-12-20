@@ -27,6 +27,20 @@ from iki_spec.model import Action
 KINDS = (*costs.PRICED_TIERS, "outside_api")
 
 
+class RunKindDenied(PermissionDenied):
+    """The person and credential need a shared project where both may start this kind."""
+
+    detail = "Choose only kinds of run that both you and it may start in a project."
+
+
+class BudgetOwnerRequired(PermissionDenied):
+    """The person who set a budget keeps control of it."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
 def trigger_key(row: ProjectTrigger) -> str:
     """An enablement ends even if the same Admin turns the same trigger back on."""
     return f"trigger-{row.pk}-{row.enabled_at.timestamp():.6f}"
@@ -148,7 +162,7 @@ def set_budget(
     for kind in kinds:
         tier = "backend" if kind == "outside_api" else kind
         if not any(item.allows(tier, p) for p in projects[tier]):
-            raise PermissionDenied
+            raise RunKindDenied(RunKindDenied.detail)
     code = budgets.currency()
     if not code:
         raise Refused("Set prices for this deployment before setting a run budget.")
@@ -165,7 +179,7 @@ def set_budget(
     before = None
     if not created:
         if row.authorised_by_id != user.pk:
-            raise PermissionDenied
+            raise BudgetOwnerRequired("Only the person who set this budget can change it.")
         if row.currency != code:
             raise Refused(
                 "The deployment’s currency has changed. Check the prices before continuing."
@@ -197,7 +211,7 @@ def revoke(user: User, key: str) -> None:
         .first()
     )
     if row is None:
-        raise PermissionDenied
+        raise BudgetOwnerRequired("Only the person who set this budget can revoke it.")
     row.revoked_at = timezone.now()
     row.save(update_fields=["revoked_at"])
     audit.record("run.preauthorisation_revoked", actor=user, target=row, data=_terms(row))
@@ -353,7 +367,7 @@ def cover(user: User, project: Project, action: Action, runs: int) -> Coverage:
     if action.apis:
         required.add("outside_api")
     if not required or not required.issubset(row.kinds):
-        return wait("This kind of run needs your approval.")
+        return wait("This kind of run needs a person's approval.")
     cost = estimate(action, row.currency)
     if cost is None:
         return wait("Iki can’t estimate this run in the budget’s currency.")

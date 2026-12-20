@@ -1940,7 +1940,7 @@ describe("a run's page", () => {
             requested_by: { id: "someone", name: "Ada Lovelace" },
             approval: approval({
               runs,
-              reason: "This kind of run needs your approval.",
+              reason: "This kind of run needs a person's approval.",
               decider: { id: "someone", name: "Ada Lovelace" },
               can: { decide: false },
             }),
@@ -1951,7 +1951,7 @@ describe("a run's page", () => {
       await renderApp("/runs/RUN-000001/");
       const request = screen.getByRole("region", { name: "Waiting for approval" });
       expect(request).toHaveTextContent(
-        "This kind of run needs your approval. They wait for Ada Lovelace to approve them in Iki.",
+        "This kind of run needs a person's approval. They wait for Ada Lovelace to approve them in Iki.",
       );
       expect(request).toHaveTextContent(
         "Approving covers this batch only. The monthly run budget stays as it is.",

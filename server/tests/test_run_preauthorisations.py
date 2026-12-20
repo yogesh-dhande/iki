@@ -162,7 +162,14 @@ def test_an_excluded_kind_and_an_expired_budget_wait_for_a_person(
     _, tokens = signed_in_token(world, "runner", scope="read write run")
     token = tokens["access_token"]
     budget(runner, "grant", kinds=("container",))
-    assert "kind" in start(world, token, record)["approval"]["reason"]
+    held = start(world, token, record)
+    approval = api_as(world, "admin").get(f"/run-approvals/{held['approval']['id']}").json()
+    assert not approval["can"]["decide"]
+    assert (
+        approval["reason"]
+        == held["approval"]["reason"]
+        == "This kind of run needs a person's approval."
+    )
     budget(runner, "grant")
     RunPreauthorisation.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
     assert "ended" in start(world, token, record)["approval"]["reason"]

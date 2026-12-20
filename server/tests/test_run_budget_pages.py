@@ -6,18 +6,24 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from api_client import Api, problem
 from django.utils import timezone
 from org_world import World, post
-from preauthorisation_fixtures import priced_vm
+from preauthorisation_fixtures import PATH, priced_vm
 from test_oauth import signed_in_token
 from test_run_approvals import world
 
+from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.oauth.models import Consent
+from iki_server.org.models import OrgRole, OrgRoleAssignment, ProjectMembership, ProjectRole
 from iki_server.runs.models import RunPreauthorisation
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
+
+KIND_DENIED = "Choose only kinds of run that both you and it may start in a project."
+OWNER_REQUIRED = "Only the person who set this budget can change it."
 
 
 def text(response: object) -> str:
@@ -136,14 +142,22 @@ def test_a_refused_budget_says_why_beside_its_form(
     assert not RunPreauthorisation.objects.exists()
 
 
-def test_a_person_can_cover_only_what_they_may_start(
-    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("restricted", ["person", "credential"])
+def test_a_budget_requires_both_the_person_and_the_credential_to_have_launch_rights(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, restricted: str
 ) -> None:
     priced_vm(monkeypatch, tmp_path)
-    # An Editor may not start VM runs, so their app's budget can't cover them.
-    path, prefix = grant_page(world, "editor")
+    if restricted == "person":
+        path, prefix = grant_page(world, "editor")
+        browser = world.browser("editor")
+    else:
+        path, prefix = service_token_page(world, role="editor")
+        browser = world.browser("org_admin")
+    key = prefix.removeprefix("budget-")
+    refused = Api(browser).put(f"{PATH}/{key}", {"amount": 40, "kinds": ["vm"]})
+    assert problem(refused, 403, "forbidden")["detail"] == KIND_DENIED
     answer = post(
-        world.browser("editor"),
+        browser,
         path,
         {
             "action": "set_budget",
@@ -153,7 +167,8 @@ def test_a_person_can_cover_only_what_they_may_start(
         },
     )
     assert answer.status_code == 200
-    assert "Choose only kinds of run that both you and it may start" in text(answer)
+    assert KIND_DENIED in text(answer)
+    assert OWNER_REQUIRED not in text(answer)
     assert not RunPreauthorisation.objects.exists()
 
 
@@ -236,16 +251,11 @@ def test_nobody_sets_a_budget_for_someone_elses_app(
     assert not RunPreauthorisation.objects.exists()
 
 
-def test_an_org_admin_sets_a_service_account_tokens_budget(
-    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def service_token_page(world: World, role: str = "runner") -> tuple[str, str]:
     from test_delegation import Bot
     from test_oauth import basic, form_post
 
-    from iki_server.org.models import ProjectMembership, ProjectRole
-
-    priced_vm(monkeypatch, tmp_path)
-    bot = Bot(world, role="runner", acts_for_people=False)
+    bot = Bot(world, role=role, acts_for_people=False)
     ProjectMembership.objects.create(
         project=world.project, user=world.users["org_admin"], role=ProjectRole.RUNNER
     )
@@ -260,7 +270,16 @@ def test_an_org_admin_sets_a_service_account_tokens_budget(
     shown = browser.get(path)
     assert "Run budgets" in text(shown) and "Token issued" in text(shown)
     [token] = re.findall(r'name="credential" value="(token-\d+)"', shown.content.decode())
-    prefix = f"budget-{token}"
+    return path, f"budget-{token}"
+
+
+def test_an_org_admin_sets_a_service_account_tokens_budget(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    priced_vm(monkeypatch, tmp_path)
+    path, prefix = service_token_page(world)
+    browser = world.browser("org_admin")
+    token = prefix.removeprefix("budget-")
     fields = {"credential": token, f"{prefix}-amount": "25", f"{prefix}-kinds": ["vm"]}
     made = post(browser, path, {"action": "set_budget", **fields})
     assert made.status_code == 302 and made["Location"] == f"{path}#{prefix}"
@@ -268,3 +287,67 @@ def test_an_org_admin_sets_a_service_account_tokens_budget(
     assert "Set a run budget of $25.00 a month for this token of Triage server" in page
     assert "Remaining $25.00" in page
     assert RunPreauthorisation.objects.get().authorised_by == world.users["org_admin"]
+
+
+def test_only_the_person_who_set_a_shared_tokens_budget_can_change_or_revoke_it(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    priced_vm(monkeypatch, tmp_path)
+    path, prefix = service_token_page(world)
+    key = prefix.removeprefix("budget-")
+    endpoint = f"{PATH}/{key}"
+    owner = Api(world.browser("org_admin"))
+    assert owner.put(endpoint, {"amount": 10, "kinds": ["vm"]}).status_code == 200
+    # Another Org Admin who can also launch VM runs in this project.
+    OrgRoleAssignment.objects.create(user=world.users["runner"], role=OrgRole.ORG_ADMIN)
+    browser = world.browser("runner")
+    api = Api(browser)
+    refused = api.put(endpoint, {"amount": 50, "kinds": ["vm"]})
+    assert problem(refused, 403, "forbidden")["detail"] == OWNER_REQUIRED
+    fields = {"credential": key, f"{prefix}-amount": "50", f"{prefix}-kinds": ["vm"]}
+    assert post(browser, path, {"action": "set_budget", **fields}).status_code == 302
+    page = text(browser.get(path))
+    assert OWNER_REQUIRED in page and KIND_DENIED not in page
+    why = "Only the person who set this budget can revoke it."
+    assert problem(api.delete(endpoint), 403, "forbidden")["detail"] == why
+    assert post(browser, path, {"action": "revoke_budget", "credential": key}).status_code == 302
+    assert why in text(browser.get(path))
+    row = RunPreauthorisation.objects.get()
+    assert row.amount == 10 and row.revoked_at is None
+    assert row.authorised_by == world.users["org_admin"]
+
+
+@pytest.mark.parametrize("page", ["grant", "service"])
+def test_budget_posts_require_csrf_and_a_person_in_the_web_app(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page: str
+) -> None:
+    priced_vm(monkeypatch, tmp_path)
+    if page == "grant":
+        path, prefix = grant_page(world)
+        browser = world.browser("runner")
+    else:
+        path, prefix = service_token_page(world)
+        browser = world.browser("org_admin")
+    key = prefix.removeprefix("budget-")
+    fields = {"credential": key, f"{prefix}-amount": "10", f"{prefix}-kinds": ["vm"]}
+    change = {"action": "set_budget", **fields}
+    revoke = {"action": "revoke_budget", "credential": key}
+    assert browser.get(path).status_code == 200
+    assert browser.post(path, change).status_code == 403
+    assert not RunPreauthorisation.objects.exists()
+    assert post(browser, path, change).status_code == 302
+    assert browser.post(path, revoke).status_code == 403
+    # Even a valid session and CSRF token cannot authorise an agent's request.
+    with monkeypatch.context() as patch:
+        agent = audit.AgentInfo(client_id="client", client_name="Notebook")
+        patch.setattr(audit, "current_agent_info", lambda: agent)
+        assert post(browser, path, {**change, f"{prefix}-amount": "20"}).status_code == 403
+        assert post(browser, path, revoke).status_code == 403
+        api = Api(browser)
+        assert api.put(f"{PATH}/{key}", {"amount": 20, "kinds": ["vm"]}).status_code == 403
+        assert api.delete(f"{PATH}/{key}").status_code == 403
+    row = RunPreauthorisation.objects.get()
+    assert row.amount == 10 and row.revoked_at is None
+    assert post(browser, path, revoke).status_code == 302
+    row.refresh_from_db()
+    assert row.revoked_at is not None

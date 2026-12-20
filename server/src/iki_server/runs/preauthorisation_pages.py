@@ -161,6 +161,8 @@ class RunBudgets:
         action = self.request.POST.get("action")
         if action not in ("set_budget", "revoke_budget"):
             return None
+        if not approvals.in_person(self.me):
+            raise PermissionDenied
         key = self.request.POST.get("credential", "")
         item = next((c for c in self.items if c.key == key), None)
         if item is None:
@@ -170,8 +172,8 @@ class RunBudgets:
         if action == "revoke_budget":
             try:
                 preauthorisations.revoke(self.me, key)
-            except PermissionDenied:
-                messages.error(self.request, "Only the person who set this budget can revoke it.")
+            except preauthorisations.BudgetOwnerRequired as refusal:
+                messages.error(self.request, refusal.detail)
             else:
                 messages.success(
                     self.request,
@@ -192,12 +194,12 @@ class RunBudgets:
                     messages.error(self.request, str(refusal))
                     return done
                 form.add_error(None, str(refusal))
-            except PermissionDenied:
-                form.add_error(
-                    None,
-                    "Choose only kinds of run that both you and it may start in a project. "
-                    "Only the person who set a budget can change it.",
-                )
+            except preauthorisations.RunKindDenied as denial:
+                form.add_error(None, denial.detail)
+            except preauthorisations.BudgetOwnerRequired as denial:
+                # The page shows the owner instead of an editable form.
+                messages.error(self.request, denial.detail)
+                return done
             else:
                 amount = budgets.money(row.amount, row.currency)
                 messages.success(
