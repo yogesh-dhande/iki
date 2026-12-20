@@ -183,7 +183,7 @@ def reconcile(*, operator: str, explanation: str) -> None:
         key = (receipt.kind, receipt.object_id)
         if receipt.result == "done" or key not in receipts:
             receipts[key] = receipt
-    with recovery_mode.change():
+    with recovery_mode.change(data["operator"]):
         if _active_restore().pk != session.pk:
             raise ValueError("The active recovery session changed. Run reconciliation again.")
         for receipt in receipts.values():
@@ -225,7 +225,7 @@ def settle(
     evidence = evidence.strip()
     if not evidence or len(evidence) > 254:
         raise ValueError("Supply an evidence reference of at most 254 characters.")
-    with recovery_mode.change():
+    with recovery_mode.change(data["operator"]):
         item = _active_restore().items.filter(pk=item_id).first()
         if item is None:
             raise ValueError(f"No recovery item {item_id}.")

@@ -270,3 +270,20 @@ def test_a_proved_run_that_changes_migrations_is_stopped(
         deploy(DEPLOYED)
     assert AuditEvent.objects.filter(action=recovery.UNCHANGED).count() == 1
     assert AuditEvent.objects.filter(action=recovery.FINISHED).count() == 1
+
+
+def test_schema_setup_keeps_the_first_pinned_deployment_at_the_recovery_gate(
+    migrate: Mock, monkeypatch: pytest.MonkeyPatch, settings: Any
+) -> None:
+    settings.IKI_ENVIRONMENT = "dev"
+    monkeypatch.setattr(f"{COMMAND}.upgrade_preflight.guard_apply", GUARD)
+    monkeypatch.setenv("IKI_MIGRATION_RELEASE", "lab/iki@1")
+    monkeypatch.setenv("IKI_MIGRATION_EXECUTION", "pod-1")
+    deploy("")
+    event = AuditEvent.objects.get(action=recovery.SCHEMA_MIGRATED)
+    assert event.actor_label == "Ada"
+    assert (event.data["release"], event.data["execution"]) == ("lab/iki@1", "pod-1")
+    assert not AuditEvent.objects.filter(action=recovery.FINISHED).exists()
+    with pytest.raises(CommandError, match="No verified recovery point was supplied"):
+        deploy(DEPLOYED)
+    migrate.assert_called_once()

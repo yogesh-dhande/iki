@@ -86,7 +86,7 @@ async def async_window() -> AsyncIterator[str]:
 
 
 @contextmanager
-def change(operator: str = "") -> Iterator[None]:
+def change(operator: str) -> Iterator[None]:
     with audit.cli(operator=operator), transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])

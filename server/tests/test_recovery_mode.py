@@ -130,6 +130,8 @@ def test_reports_and_delivery_receipts_survive_a_database_rewind(
     assert delivery.status == DeliveryStatus.PENDING
     session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
     recovery_reconcile.reconcile(operator="Operator", explanation="Read durable receipts")
+    checked = AuditEvent.objects.get(action="deployment.recovery_evidence_checked")
+    assert checked.actor_label == "Operator"
     assert set(session.items.values_list("kind", "outcome")) == {
         (RecoveryKind.JOB, RecoveryOutcome.DONE),
         (RecoveryKind.WEBHOOK, RecoveryOutcome.DONE),
@@ -172,6 +174,10 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
         explanation="Worker never received the job",
         evidence="worker allocation report 42",
     )
+    decision = AuditEvent.objects.get(
+        action="deployment.recovery_item_settled", data__object=str(first.pk)
+    )
+    assert decision.actor_label == "Operator"
     second_item = session.items.get(object_id=second.pk)
     with pytest.raises(ValueError, match="explicitly accepted"):
         recovery_mode.disable(operator="Operator", explanation="Resume", accept={first_item.pk})

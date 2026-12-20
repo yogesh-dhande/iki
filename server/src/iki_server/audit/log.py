@@ -120,6 +120,7 @@ ACTIONS: dict[str, str] = {
     "backup_health.cleared": "Told Org Admins that backup health conditions ended",
     "deployment.migration_started": "Began deployment migrations from a verified recovery point",
     "deployment.recovery_overridden": "Overrode the recovery point requirement for a deployment",
+    "deployment.schema_migrated": "Migrated the database schema without a deployment image",
     "deployment.migration_finished": "Finished deployment migrations",
     "deployment.unchanged": "Redeployed the deployed build, with nothing to migrate or recover",
     "deployment.rollback_verified": "Verified a database restored to an upgrade's recovery point",

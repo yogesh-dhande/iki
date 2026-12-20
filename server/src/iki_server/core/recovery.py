@@ -38,6 +38,7 @@ DRILL_FAILED = "recovery.drill_failed"
 STARTED = "deployment.migration_started"
 BYPASSED = "deployment.recovery_overridden"
 FINISHED = "deployment.migration_finished"
+SCHEMA_MIGRATED = "deployment.schema_migrated"
 UNCHANGED = "deployment.unchanged"
 
 
@@ -482,7 +483,8 @@ def finish(
         )
     with audit.cli():
         audit.record(
-            FINISHED,
+            # Only a deployment with a candidate is a source for upgrade preflight.
+            FINISHED if start is not None or image else SCHEMA_MIGRATED,
             data={
                 **_references(),
                 "started": str(start.pk) if start else None,
