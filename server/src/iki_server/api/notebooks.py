@@ -25,7 +25,14 @@ from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, NamedOut, _created, _invalid, _searching
+from iki_server.api.entities import (
+    ChangeReasons,
+    CreatedOut,
+    NamedOut,
+    _created,
+    _invalid,
+    _searching,
+)
 from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -445,6 +452,10 @@ class NotebookCorrectionOut(Schema):
 
 
 class _NotebookDraftState(Schema):
+    can: ChangeReasons = Field(
+        default_factory=lambda: ChangeReasons.model_validate({}),
+        description="The reasons this entry requires when saving or archiving it.",
+    )
     id: UUID
     revision: int = Field(
         description="The current entity revision. Its ETag is the write precondition."
@@ -788,6 +799,8 @@ def _lift(entity: Entity, revision: Revision) -> dict[str, Any]:
 
 
 def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict[str, Any]:
+    from iki_server.entities import corrections
+
     # Resolve the revision and its editable document under the same row lock.
     locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     edit, body, pending = notebooks.draft(locked)
@@ -798,6 +811,7 @@ def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict
         "id": locked.pk,
         "revision": locked.revision,
         "edit": edit,
+        "can": corrections.rules([locked])[locked.pk].flags(),
         "body": _blocks(body),
         "pending": pending,
         "needs_signing_checkpoint": pending

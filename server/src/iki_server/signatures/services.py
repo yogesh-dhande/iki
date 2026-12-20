@@ -237,23 +237,21 @@ def _signed_on(
     return evidence.pinned(evidence.find(user, entity, state, evaluation=evaluation))
 
 
-def would_lapse(entities: Sequence[Entity]) -> bool:
-    """Whether revising a record or its shared entry would lapse a pending signature.
-    Compare both revisions in the database while the writer holds the record or entry
-    lock used by signing. A signature carried by a transition is on an earlier revision.
+def pending_targets(records: Sequence[Entity]) -> set[UUID]:
+    """IDs of records and shared entries whose next revision would lapse a signature.
+    A signature carried by a transition is already on an earlier revision. A holder's
+    signature covers its entry too, even when another project fills that entry.
     """
-    affected = Q(entity_id__in=[e.pk for e in entities if e.registry_id is None])
-    entries = [e.pk for e in entities if e.registry_id is not None]
-    if entries:
-        affected |= Q(entity__entry_id__in=entries)
-    return Signature.objects.filter(
-        affected,
+    ids = {e.pk for e in records} | {e.entry_id for e in records if e.entry_id is not None}
+    pending = Signature.objects.filter(
+        Q(entity_id__in=ids) | Q(entity__entry_id__in=ids),
         Q(entry_revision=F("entity__entry__revision"))
         | Q(entry_revision__isnull=True, entity__entry_id__isnull=True),
         revision=F("entity__revision"),
         withdrawal__isnull=True,
         signer__is_active=True,
-    ).exists()
+    ).values_list("entity_id", "entity__entry_id")
+    return ids.intersection(key for pair in pending for key in pair)
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:

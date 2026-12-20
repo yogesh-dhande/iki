@@ -1020,15 +1020,20 @@ def check_inputs(
                 problems.append(side)
             elif name in updated and (why := states.locked_why(entity)):
                 problems.append(f"This action changes it, but {why}")
-            elif name in updated and entity.has_been_locked and not change_reason:
-                errors["reason"] = [
-                    f"Give a reason for changing {entity.hrid} after its lock was lifted."
-                ]
             chosen.append(entity)
         if problems:
             errors[key] = problems
         else:
             out[name] = chosen
+    if updated and not change_reason.strip():
+        from iki_server.entities import corrections
+
+        targets: dict[UUID, set[str]] = {}
+        for name, fields in updated.items():
+            for entity in out.get(name, []):
+                targets.setdefault(entity.pk, set()).update(fields)
+        if why := corrections.launch([found[pk] for pk in targets], targets):
+            errors["reason"] = [why]
     _check_derived(user, action, project, out, errors)
     return out
 

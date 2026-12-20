@@ -1513,3 +1513,58 @@ def test_a_page_of_signed_history_takes_as_many_queries_however_long_it_is(lab: 
     made = lot(lab)
     few = _history_queries(lab, made["id"], 1)
     assert _history_queries(lab, made["id"], 6) == few
+
+
+def test_a_shared_fact_predicts_the_pending_signature_on_another_record(world: World) -> None:
+    from test_bundle_entry_history import signed as sign_record
+
+    from iki_server.org.models import Project, ProjectMembership, ProjectRole
+
+    admin = world.users["admin"]
+    other = Project.objects.create(team=world.team, name="Binding")
+    ProjectMembership.objects.create(project=other, user=admin, role=ProjectRole.ADMIN)
+    api = api_as(world, "admin")
+    first = protein(api, world.project)
+    second = protein(api, other)
+    record = Entity.objects.get(pk=first["id"])
+    assert (
+        record.entry_id is not None
+        and record.entry_id == Entity.objects.get(pk=second["id"]).entry_id
+    )
+    sign_record(record, admin)
+    path = f"/entities/{second['id']}"
+    shown = api.get(path)
+    assert shown.json()["can"]["edit_reason_required"]
+    assert not shown.json()["can"].get("archive_reason_required")
+    change = {"values": {"ec_number": "1.2.3.4"}}
+    refused = problem(patch(api, second["id"], change, shown["ETag"]), 422, "validation_failed")
+    assert refused["errors"][0]["pointer"] == "#/reason"
+    saved = patch(api, second["id"], {**change, "reason": "New characterization"}, shown["ETag"])
+    assert saved.status_code == 200, saved.content
+    assert not api.get(path).json()["can"].get("edit_reason_required")
+
+
+def test_pending_signatures_are_checked_by_action_batch_and_workflow_launch(world: World) -> None:
+    from test_bundle_entry_history import signed as sign_record
+    from test_runs import launch, launch_each
+    from test_workflows import start
+
+    from iki_server.runs.models import ActionRun, WorkflowRun
+
+    api = api_as(world)
+    query = protein(api, world.project, "kit")["id"]
+    target = protein(api, world.project, "met")["id"]
+    sign_record(Entity.objects.get(pk=query), world.users["admin"])
+    inputs = {"query": query, "target": target}
+    for answer in (
+        launch(api, world.project, {"protein": query}),
+        launch_each(api, world.project, [target, query], reason=" "),
+        start(api, world, inputs),
+    ):
+        errors = problem(answer, 422, "validation_failed")["errors"]
+        assert errors[0]["pointer"] == "#/reason"
+        assert "pending signature" in errors[0]["detail"]
+    assert not ActionRun.objects.exists() and not WorkflowRun.objects.exists()
+    launched = start(api, world, inputs, reason="Repeat after calibration")
+    assert launched.status_code == 201, launched.content
+    assert ActionRun.objects.get().change_reason == "Repeat after calibration"

@@ -1472,6 +1472,8 @@ def update(
             entry_revision=checked_entry_revision,
             sides=allowed or frozenset(),
             notebook_checkpoint=_notebook_checkpoint,
+            notebook_pin_only=_notebook_draft is None
+            and _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
         )
         checked = pipeline.evaluate(plan)
         if returns:

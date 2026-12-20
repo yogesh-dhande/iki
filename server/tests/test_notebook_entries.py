@@ -800,7 +800,9 @@ def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
     )
     response(
         author.patch(
-            f"/entities/{result['id']}", {"values": {"title": "Revised reading"}}, headers=seen(1)
+            f"/entities/{result['id']}",
+            {"values": {"title": "Revised reading"}, "reason": "Use the revised readings"},
+            headers=seen(1),
         )
     )
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
@@ -917,15 +919,64 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
     author = Api(world.browser("editor"))
     run = response(author.get(run_url(entry)))
     (done,) = run["steps"]
-    response(
-        author.put(
-            f"{run_url(entry)}/steps/{done['block_id']}",
-            {"status": "done"},
-            headers=seen(run["revision"]),
-        )
+    assert run["can"]["correction_reason_required"]
+    path = f"{run_url(entry)}/steps/{done['block_id']}"
+    for refused in (
+        author.put(path, {"status": "done"}, headers=seen(run["revision"])),
+        author.post(run_url(entry) + "/finish-steps", {}, headers=seen(run["revision"])),
+    ):
+        assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+    why = "Recorded the display after calibration"
+    saved = response(
+        author.put(path, {"status": "done", "reason": why}, headers=seen(run["revision"]))
     )
+    assert Revision.objects.get(entity_id=entry["id"], number=saved["revision"]).reason == why
     signed_entry = signed(world, "editor", entry["id"], "submitted", field="review").signature
     assert signed_entry is not None
     values = json.loads(signed_entry.content)["values"]
     assert values["protocol_version"][0]["record_id"] == version
     assert values["protocol_steps"][0]["status"] == "done"
+
+
+@pytest.mark.parametrize("regulated", [True, False])
+def test_notebook_saves_ask_before_a_correction_or_signature_lapse(
+    world: World, regulated: bool
+) -> None:
+    from test_bundle_entry_history import signed as sign_record
+
+    if regulated:
+        ready(world, second_factor_provider())
+        choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    entry = make(world, title="Chromatography", body=[section()])
+    if not regulated:
+        sign_record(Entity.objects.get(pk=entry["id"]), world.users["admin"])
+    url = draft_path(entry)
+    draft = response(author.get(url + "/draft"))
+    can = draft["can"]
+    assert can["archive_reason_required"]
+    assert bool(can.get("correction_reason_required")) == regulated
+    assert bool(can.get("edit_reason_required")) != regulated
+    body = [prose("Updated observation")]
+    refused = save(author, url, draft, body, reason=" ")
+    assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+    assert response(author.get(url + "/draft"))["edit"] == draft["edit"]
+    why = "Corrected the sample number"
+    saved = response(save(author, url, draft, body, reason=why))
+    assert saved["can"] == can
+    for reason, status in (("", 422), (why, 200)):
+        answer = author.post(
+            url + "/checkpoints",
+            {"edit": saved["edit"], "reason": reason},
+            headers=seen(saved["revision"]),
+        )
+        if status == 422:
+            assert (
+                problem(answer, status, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+            )
+        else:
+            stored = response(answer)
+            assert (
+                Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
+            )
+            assert not stored["can"].get("edit_reason_required")

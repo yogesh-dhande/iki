@@ -10641,6 +10641,24 @@ export interface components {
             /** Before */
             before?: unknown;
         };
+        /** ChangeReasons */
+        ChangeReasons: {
+            /**
+             * Archive Reason Required
+             * @description Archiving or restoring the record needs a reason.
+             */
+            archive_reason_required?: boolean | null;
+            /**
+             * Correction Reason Required
+             * @description Changing or clearing a saved non-empty value needs a reason.
+             */
+            correction_reason_required?: boolean | null;
+            /**
+             * Edit Reason Required
+             * @description A value edit needs a reason after an unlock or to lapse a pending signature.
+             */
+            edit_reason_required?: boolean | null;
+        };
         /** ChangedOut */
         ChangedOut: {
             /** Archived */
@@ -15276,7 +15294,7 @@ export interface components {
         FinishProtocolStepsIn: {
             /**
              * Reason
-             * @description Required only when amending a reopened entry.
+             * @description Required for a regulated correction, a reopened entry or a pending signature.
              * @default
              */
             reason: string;
@@ -19721,6 +19739,8 @@ export interface components {
              * @description Number of blocks in the saved draft.
              */
             block_count: number;
+            /** @description The reasons this entry requires when saving or archiving it. */
+            can?: components["schemas"]["ChangeReasons"];
             /**
              * Changes
              * @description Blocks whose saved content differs from the request, in document order.
@@ -20017,6 +20037,8 @@ export interface components {
         NotebookDraftOut: {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            /** @description The reasons this entry requires when saving or archiving it. */
+            can?: components["schemas"]["ChangeReasons"];
             /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
             correction: components["schemas"]["NotebookCorrectionOut"] | null;
             /**
@@ -25739,6 +25761,8 @@ export interface components {
         };
         /** ProtocolRunOut */
         ProtocolRunOut: {
+            /** @description Reasons required for changes to the current entry. */
+            can?: components["schemas"]["ChangeReasons"];
             differences: components["schemas"]["ProtocolRunDifference"];
             /**
              * Id
@@ -25820,7 +25844,7 @@ export interface components {
             performed: string;
             /**
              * Reason
-             * @description Required for a deviation or skip.
+             * @description Required for a deviation, skip, regulated correction, reopened entry or pending signature.
              * @default
              */
             reason: string;

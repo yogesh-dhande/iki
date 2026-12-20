@@ -40,3 +40,16 @@ author. Web, REST, MCP and run writers share this check. Clients can ask
 for the reason using the record's edit, correction and archive permissions.
 The server checks again at save time because another person can sign
 between opening the form and saving it.
+
+Before starting work, a run checks the saved values of the fields it
+declares it will update. Batch and workflow launches check all their
+targets. A step checks again when its inputs become known. The person's
+reason travels with the work. An automatic description of a trigger or
+workflow step cannot supply that reason.
+
+The edit flag includes signatures that cover facts shared through a
+registry entry. A change to a project-only field leaves signatures on
+other projects' records alone. On a notebook entry the same rules apply
+to changes saved in the draft and to checkpoints. A signing checkpoint
+that only pins references leaves the author's text unchanged. Reasons
+for a returned entry or a pending signature still apply.

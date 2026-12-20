@@ -305,6 +305,12 @@ def autosave(
     ):
         raise Invalid({BODY: ["Choose a file in this entry's project."]})
     if not same_document(before, after):
+        if not reason.strip():
+            from iki_server.entities import corrections
+
+            rule = corrections.rules([locked])[locked.pk]
+            if why := rule.missing([before, values.get(BODY)]):
+                raise Invalid({"reason": [why]})
         try:
             with drafts.editing_notebook(user, new_files, previous_files - file_ids - replaced):
                 saved = _record(

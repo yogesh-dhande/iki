@@ -3784,6 +3784,48 @@
         "title": "ChangeOut",
         "type": "object"
       },
+      "ChangeReasons": {
+        "properties": {
+          "archive_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archiving or restoring the record needs a reason.",
+            "title": "Archive Reason Required"
+          },
+          "correction_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changing or clearing a saved non-empty value needs a reason.",
+            "title": "Correction Reason Required"
+          },
+          "edit_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A value edit needs a reason after an unlock or to lapse a pending signature.",
+            "title": "Edit Reason Required"
+          }
+        },
+        "title": "ChangeReasons",
+        "type": "object"
+      },
       "ChangedOut": {
         "properties": {
           "archived": {
@@ -14603,7 +14645,7 @@
         "properties": {
           "reason": {
             "default": "",
-            "description": "Required only when amending a reopened entry.",
+            "description": "Required for a regulated correction, a reopened entry or a pending signature.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -24061,6 +24103,14 @@
             "title": "Block Count",
             "type": "integer"
           },
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "The reasons this entry requires when saving or archiving it."
+          },
           "changes": {
             "description": "Blocks whose saved content differs from the request, in document order.",
             "items": {
@@ -24789,6 +24839,14 @@
             },
             "title": "Body",
             "type": "array"
+          },
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "The reasons this entry requires when saving or archiving it."
           },
           "correction": {
             "anyOf": [
@@ -39592,6 +39650,14 @@
       },
       "ProtocolRunOut": {
         "properties": {
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "Reasons required for changes to the current entry."
+          },
           "differences": {
             "$ref": "#/components/schemas/ProtocolRunDifference"
           },
@@ -39814,7 +39880,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required for a deviation or skip.",
+            "description": "Required for a deviation, skip, regulated correction, reopened entry or pending signature.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"

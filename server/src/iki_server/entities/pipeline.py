@@ -164,6 +164,8 @@ class Plan:
     group: str = ""
     #: A notebook draft checkpoint requested by an editor (ADR 0335).
     notebook_checkpoint: str = ""
+    #: A signing checkpoint of the unchanged document only pins its references.
+    notebook_pin_only: bool = False
     #: The registry entry revision its holds name (ADR 0127).
     entry_revision: int | None = None
     #: A request's sides it writes as (ADR 0132), or None for a type with none.
@@ -367,35 +369,14 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
         return _commit(plan, checked)
 
 
-def _require_reason(
-    records: Sequence[Entity], kind: str, previous: Mapping[Any, Mapping[str, Any]]
-) -> None:
-    """Check a reason-free change against the locked records and their saved values."""
-    from iki_server.entities import states
-    from iki_server.reviews import pins
-    from iki_server.signatures import services as signatures
-
-    if kind not in (RevisionKind.EDITED, RevisionKind.ARCHIVED, RevisionKind.RESTORED):
-        return
-    if signatures.would_lapse(records):
-        raise states.CorrectionReason(
-            {"reason": ["Give a reason for this change. A pending signature will lapse."]}
-        )
-    for key, pin in pins.pins_of(records).items():
-        if pin is None or not pin.regulated:
-            continue
-        if kind != RevisionKind.EDITED:
-            raise states.CorrectionReason(
-                {"reason": ["Give a reason for archiving or restoring this record."]}
-            )
-        if any(value not in (None, "", [], {}) for value in previous[key].values()):
-            raise states.CorrectionReason(
-                {"reason": ["Give a reason for changing a saved value on this record."]}
-            )
-
-
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
-    from iki_server.entities import notebook_search, notebook_templates, notebooks, protocols
+    from iki_server.entities import (
+        corrections,
+        notebook_search,
+        notebook_templates,
+        notebooks,
+        protocols,
+    )
     from iki_server.reviews import assignments, pins
 
     entity = plan.entity
@@ -405,7 +386,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
     was = {} if plan.new or not plan.values else {n: plan.stored.get(n) for n in plan.values}
     if plan.values or plan.kind != RevisionKind.EDITED or plan.notebook_checkpoint:
         if not plan.new and not plan.reason.strip():
-            _require_reason([entity], plan.kind, {entity.pk: was})
+            previous = {} if plan.notebook_pin_only else was
+            corrections.check([entity], plan.kind, {entity.pk: previous})
         notebooks.validate_plan(plan)
         notebook_templates.validate_plan(plan)
         protocols.validate_plan(plan)
@@ -577,7 +559,9 @@ def commit_alike(
     watched = standing.watched_fields(records[0].type) & set(values)
     current = services.current_values_of(list(records)) if watched or not reason.strip() else {}
     if not reason.strip():
-        _require_reason(
+        from iki_server.entities import corrections
+
+        corrections.check(
             records,
             RevisionKind.EDITED,
             {r.pk: {n: current[r.pk].get(n) for n in changed[r.pk]} for r in records},

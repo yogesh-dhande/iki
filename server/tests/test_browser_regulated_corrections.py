@@ -138,7 +138,7 @@ def test_an_edit_that_lapses_a_pending_signature_says_so(open_as: Any, world: Wo
     # The reviewer signs the approval; QA's signature isn't given yet.
     signed(world, "admin", str(lot.pk), "approved")
     lot.refresh_from_db()
-    assert signatures.would_lapse([lot])
+    assert lot.pk in signatures.pending_targets([lot])
     reviewer = world.users["admin"]
     signer = reviewer.name or reviewer.email
 
@@ -165,5 +165,5 @@ def test_an_edit_that_lapses_a_pending_signature_says_so(open_as: Any, world: Wo
     page.get_by_text(re.compile(rf"^Saved revision \d+ of {lot.hrid}\.$")).wait_for()
     lot.refresh_from_db()
     assert latest_reason(lot) == "Reweighed after the second filtration"
-    assert not signatures.would_lapse([lot])
+    assert lot.pk not in signatures.pending_targets([lot])
     assert_clean(page)

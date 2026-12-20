@@ -712,8 +712,6 @@ def record_step(
         raise Invalid({"performed": ["Describe what you did in place of the published step."]})
     if performed and status != "done_with_deviation":
         raise Invalid({"performed": ["Describe substitute work only for a deviation."]})
-    if status == "done" and not locked.has_been_locked:
-        reason = ""
     for name, text in (("reason", reason), ("performed", performed)):
         if len(text) > 2000 or "\x00" in text:
             raise Invalid({name: ["Use at most 2000 characters and no null characters."]})
