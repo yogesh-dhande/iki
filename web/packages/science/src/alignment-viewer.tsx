@@ -161,7 +161,6 @@ function AlignmentGrid({
     [alignment.rows, data.labels],
   );
   const reference = data.referenceRow ? all[data.referenceRow - 1] : undefined;
-  const [styleLoaded, setStyleLoaded] = useState(false);
   // The reference first, pinned; the others in the file's order.
   const rows = useMemo(
     () => (reference ? [reference, ...all.filter((r) => r !== reference)] : all),
@@ -257,18 +256,7 @@ function AlignmentGrid({
       colouring,
       differences: differences && reference ? reference.row.aligned : null,
     });
-  }, [
-    alignment,
-    rows,
-    pinned,
-    scroll,
-    cursor,
-    colouring,
-    differences,
-    reference,
-    scheme,
-    styleLoaded,
-  ]);
+  }, [alignment, rows, pinned, scroll, cursor, colouring, differences, reference, scheme]);
 
   /** Scrolls `at` into view: just into it as the cursor moves, or to the middle on a jump. */
   function reveal(at: { row: number; column: number }, centre = false) {
@@ -378,13 +366,12 @@ function AlignmentGrid({
 
   return (
     <>
-      <link rel="stylesheet" href={viewerThemeUrl} />
+      {/* With a precedence, React draws the viewer only once these have loaded. */}
+      <link rel="stylesheet" href={viewerThemeUrl} precedence="viewer" />
       <link
         rel="stylesheet"
         href={new URL("./alignment-viewer.css?no-inline", import.meta.url).href}
-        onLoad={() => {
-          setStyleLoaded(true);
-        }}
+        precedence="viewer"
       />
       {reference && comparison ? (
         <p className="muted">
