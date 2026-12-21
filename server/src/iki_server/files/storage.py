@@ -216,6 +216,13 @@ def uri(key: str) -> str:
 CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
 
 
+def timed_out(error: Exception) -> bool:
+    """The store did not answer while connecting or transferring a part."""
+    return isinstance(
+        error, (TimeoutError, s3_errors.ReadTimeoutError, s3_errors.ConnectTimeoutError)
+    ) or (isinstance(error, StorageError) and error.code == "unreachable")
+
+
 def store_unavailable(error: Exception) -> bool:
     """Only count connection failures, timeouts, throttling and server errors."""
     if isinstance(error, ClientError):

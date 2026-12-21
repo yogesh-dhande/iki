@@ -35,7 +35,6 @@ from pathlib import Path
 from typing import IO, Any, cast
 
 import structlog
-from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 from django.db import connection, transaction
 from django.db.models import Q, QuerySet
 from django.tasks import TaskContext
@@ -474,9 +473,7 @@ def upload(made: RecordExport, chunks: Iterable[bytes], media_type: str) -> tupl
 def storage_failure(
     error: Exception, *, fallback: str = "The file could not be written. Ask for the export again."
 ) -> str:
-    if isinstance(error, (TimeoutError, ReadTimeoutError, ConnectTimeoutError)) or (
-        isinstance(error, storage.StorageError) and error.code == "unreachable"
-    ):
+    if storage.timed_out(error):
         return "The file store did not respond in time. Ask for the export again."
     return fallback
 
