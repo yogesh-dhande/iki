@@ -214,6 +214,9 @@ class ProjectTrigger(models.Model):
     #: The trigger's qualified name, such as ``iki/inventory.hold_derived_tubes``.
     trigger = models.CharField(max_length=200)
     enabled = models.BooleanField(default=True)
+    enablement = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     #: Who turned it on last.
     enabled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
@@ -300,6 +303,9 @@ class RunApproval(models.Model):
     #: The agent that asked for the person, if one did (ADR 0072).
     agent = models.ForeignKey(
         "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    enablement = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     #: The trigger that asked, if one did, for the Admin who turned it on (ADR 0080).
     trigger = models.ForeignKey(
@@ -838,6 +844,9 @@ class TriggerFiring(models.Model):
     and the run it launched."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    enablement = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     trigger = models.ForeignKey(ProjectTrigger, on_delete=models.PROTECT, related_name="firings")
     #: What fired it (ADR 0311): ``created``, ``registered``, ``changed``, ``received`` or
     #: ``schedule``.

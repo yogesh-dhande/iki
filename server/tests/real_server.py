@@ -87,8 +87,8 @@ def server_env(role: tuple[str, str], static_root: Path, **extra: str) -> dict[s
     }
 
 
-def manage(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 - fixed argv
+def manage(*args: str, env: dict[str, str]) -> None:
+    done = subprocess.run(  # noqa: S603 - fixed argv
         [sys.executable, "-m", "iki_server.manage", *args],
         env=env,
         capture_output=True,
@@ -96,6 +96,7 @@ def manage(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
         check=False,
         timeout=120,
     )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 @dataclass
@@ -112,40 +113,64 @@ class Server:
         return "".join(self.output)
 
 
+def serve(
+    env: dict[str, str], *, startup: float = STARTUP
+) -> contextlib.AbstractContextManager[Server]:
+    """Run the web server. On a collision, keep callers' port and public URL in sync."""
+    return _running(env, tasks=False, startup=startup)
+
+
+def run_tasks(env: dict[str, str]) -> contextlib.AbstractContextManager[Server]:
+    """Run the task runner beside the web server, with its own health port."""
+    return _running(env, tasks=True, startup=STARTUP)
+
+
 @contextmanager
-def serve(env: dict[str, str], *, startup: float = STARTUP) -> Iterator[Server]:
-    """Runs ``iki-server serve`` until the block ends, then stops it with SIGTERM
-    and waits for it to exit. It has ``startup`` seconds to answer its health check."""
-    url = f"http://127.0.0.1:{env['IKI_PORT']}"
-    with _running(["serve"], env, f"{url}/healthz/live", url, startup) as server:
-        yield server
-
-
-class _PortTakenError(RuntimeError):
-    """The free port it was given was taken before it could listen (tests run in parallel)."""
-
-
-@contextmanager
-def run_tasks(env: dict[str, str]) -> Iterator[Server]:
-    """Runs ``iki-server tasks`` beside a server, until the block ends. Another port is
-    tried when the one it was given is taken first."""
-    with contextlib.ExitStack() as stack:
-        for attempt in range(1, 4):
+def _running(env: dict[str, str], *, tasks: bool, startup: float) -> Iterator[Server]:
+    for attempt in range(3):
+        if tasks:
             port = str(free_port())
+            args = ["tasks", "--health-port", port, "--grace", "5"]
+            listening = "task_runner_started"
+        else:
+            port = env["IKI_PORT"]
+            if attempt:
+                previous, port = port, str(free_port())
+                env["IKI_PORT"] = port
+                public = env.get("IKI_PUBLIC_URL", "")
+                if public.endswith(f":{previous}"):
+                    env["IKI_PUBLIC_URL"] = f"{public.rsplit(':', 1)[0]}:{port}"
+            args = ["serve"]
+            listening = f"Uvicorn running on http://{env['IKI_HOST']}:{port} "
+
+        with _process(args, env, f"http://127.0.0.1:{port}") as server:
+            if _ready(server, listening, startup):
+                role = urlsplit(env["IKI_DATABASE_URL"]).username or ""
+                _ROLES.append(role)
+                try:
+                    yield server
+                finally:
+                    _ROLES.remove(role)
+                return
+        # The process has exited and its log reader has drained the pipe.
+        if attempt == 2 or "address already in use" not in server.text.lower():
+            raise RuntimeError(f"{args[0]} did not start\n{server.text}")
+
+
+def _ready(server: Server, listening: str, startup: float) -> bool:
+    # Both messages come from our child's stdout after bind: Uvicorn logs its
+    # listener, and Runner.serve starts HealthServer before starting the runner.
+    # Until then even a healthy answer can belong to another test's database.
+    deadline = time.monotonic() + startup
+    while server.process.poll() is None and time.monotonic() < deadline:
+        if listening in server.text:
             try:
-                runner = stack.enter_context(
-                    _running(
-                        ["tasks", "--health-port", port, "--grace", "5"],
-                        env,
-                        f"http://127.0.0.1:{port}/healthz/live",
-                        f"http://127.0.0.1:{port}",
-                    )
-                )
-                break
-            except _PortTakenError:
-                if attempt == 3:
-                    raise
-        yield runner
+                with urllib.request.urlopen(f"{server.url}/healthz/live", timeout=2):  # noqa: S310
+                    return server.process.poll() is None
+            except NOT_ANSWERING:
+                pass
+        time.sleep(0.2)
+    return False
 
 
 def answer(url: str, *, within: float = STARTUP, timeout: float = 5) -> tuple[int, bytes]:
@@ -191,9 +216,7 @@ def quiet(timeout: float = 30) -> None:
 
 
 @contextmanager
-def _running(
-    args: list[str], env: dict[str, str], health: str, url: str, startup: float = STARTUP
-) -> Iterator[Server]:
+def _process(args: list[str], env: dict[str, str], url: str) -> Iterator[Server]:
     proc = subprocess.Popen(  # noqa: S603 - fixed argv
         [sys.executable, "-m", "iki_server.manage", *args],
         env=env,
@@ -207,26 +230,7 @@ def _running(
     reader = threading.Thread(target=lambda: server.output.extend(stdout), daemon=True)
     reader.start()
     try:
-        deadline = time.monotonic() + startup
-        while True:
-            try:
-                with urllib.request.urlopen(health, timeout=2):  # noqa: S310 - our own
-                    break
-            except NOT_ANSWERING:
-                if time.monotonic() > deadline or proc.poll() is not None:
-                    if proc.poll() is not None:
-                        reader.join(timeout=5)
-                    error = (
-                        _PortTakenError if "Address already in use" in server.text else RuntimeError
-                    )
-                    raise error(f"{args[0]} did not start\n{server.text}") from None
-                time.sleep(0.2)
-        role = urlsplit(env["IKI_DATABASE_URL"]).username or ""
-        _ROLES.append(role)
-        try:
-            yield server
-        finally:
-            _ROLES.remove(role)
+        yield server
     finally:
         if proc.poll() is None:
             proc.send_signal(signal.SIGTERM)

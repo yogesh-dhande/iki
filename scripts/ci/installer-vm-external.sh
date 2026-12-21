@@ -193,7 +193,8 @@ dba iki_lab "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.mig
 # Points and restore tests name their database, so iki_rollback got a point of its own,
 # which the next restore test restores and records on it.
 grep -F 'Taking the first recovery point of iki_rollback' ../upgrade-failed.log
-systemctl start iki-restore-test.service
+step "Finish a backup while the restore test still needs its point"
+python3 -B ../installer_vm_check.py overlap
 test "$(systemctl show -P Result iki-restore-test.service)" = success
 dba iki_rollback "SELECT count(*) FROM iki_audit_event d JOIN iki_audit_event m
   ON m.id::text = d.data->>'marker' WHERE d.action = 'recovery.drill_passed'

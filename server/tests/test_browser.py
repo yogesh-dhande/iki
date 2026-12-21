@@ -169,10 +169,9 @@ def serving(
         )
         env.update(overrides)
         env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
-        for command in (["collectstatic", "--noinput"], ["setup_storage"]):
-            done = manage(*command, env=env)
-            assert done.returncode == 0, done.stdout + done.stderr
+        manage("collectstatic", "--noinput", env=env)
         with serve(env) as running:
+            manage("setup_storage", env=env)
             yield running
 
 

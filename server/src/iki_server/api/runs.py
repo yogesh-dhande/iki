@@ -43,12 +43,14 @@ from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
 from iki_server.files.models import UploadState
+from iki_server.oauth.models import GrantRestriction
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.runs import (
     approvals,
     catalog,
     costs,
+    grants,
     included,
     input_files,
     launches,
@@ -819,7 +821,23 @@ class RunScanWaitOut(Schema):
     others: int = Field(description="How many more it waits for, that you can't read.")
 
 
+class GrantRestrictionOut(Schema):
+    narrowed: bool = Field(description="True for a narrower grant, false for revocation.")
+    at: datetime
+
+    @staticmethod
+    def resolve_at(change: GrantRestriction) -> datetime:
+        return change.event.occurred_at
+
+
 class RunOut(Schema):
+    grant_restriction: GrantRestrictionOut | None = Field(
+        None, description="First revocation or narrowing after launch."
+    )
+    inherited_grant_restriction: GrantRestrictionOut | None = Field(
+        None,
+        description="Restriction on the run this one reproduces or reuses, if you can read it.",
+    )
     preauthorisation: UUID | None = Field(
         None, description="The monthly pre-authorisation that covered this run."
     )
@@ -1149,9 +1167,17 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     }
     refs: dict[Any, ActionRun] = {
         r.pk: r
-        for r in services.visible_runs(me).filter(pk__in=linked).select_related("project__team")
+        for r in services.visible_runs(me)
+        .filter(pk__in=linked)
+        .select_related("project__team", "agent")
     }
     originals_and_runs = [*runs, *refs.values()]
+    restricted = grants.restrictions(originals_and_runs)
+    inherited = {
+        run.pk: restricted[source]
+        for run in runs
+        if (source := run.reused_from_id or run.reproduces_id) in refs and source in restricted
+    }
     projects_by_run = {r.pk: r.project_id for r in originals_and_runs}
     direct = list(
         RunInput.objects.filter(run__in=projects_by_run)
@@ -1166,7 +1192,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     firings = list(
         TriggerFiring.objects.filter(
             run__in=[r for r in runs if r.via == Via.TRIGGER]
-        ).select_related("trigger__enabled_by", "source")
+        ).select_related("trigger", "enablement__actor", "source")
     )
     pin_ids = {row.entity_id for row in direct} | {i.entity_id for i in nested}
     visible_pins, available = pin_access(
@@ -1300,7 +1326,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "by_reference": f.source_id is not None,
             "scheduled_for": f.scheduled_for,
             "since": f.since,
-            "enabled_by": f.trigger.enabled_by,
+            "enabled_by": f.enablement.actor if f.enablement else None,
         }
         for f in firings
     }
@@ -1353,6 +1379,8 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             **{f: getattr(run, f) for f in _RUN_FIELDS},
             "status_info": RunStatus(run.status).wording(),
             "agent": agent_out(run.agent),
+            "grant_restriction": restricted.get(run.pk),
+            "inherited_grant_restriction": inherited.get(run.pk),
             "project_id": run.project_id,
             "requested_by": run.requested_by,
             "preauthorisation": run.preauthorisation_id,
@@ -1431,8 +1459,11 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 and run.cancel_requested_at is None
                 and may_cancel[(run.project_id, run.tier)],
                 "reproduce": (run.reused_from_id or run.reproduces_id or run.pk) not in unavailable
+                and run.pk not in restricted
+                and run.pk not in inherited
                 and _may_reproduce(run, refs, here, may_cancel, available_builds),
-                "run_again": run.pk not in missing_direct
+                "run_again": run.pk not in restricted
+                and run.pk not in missing_direct
                 and (run.reused_from_id is not None or _retryable(run))
                 and catalog.action(run.action) is not None
                 and may_cancel[(run.project_id, run.tier)],
@@ -1967,7 +1998,7 @@ def _approvals_out(me: User, ids: set[Any]) -> dict[Any, dict[str, Any]]:
     if not ids:
         return {}
     found = RunApproval.objects.filter(pk__in=ids).select_related(
-        "requested_by", "decided_by", "agent", "trigger__enabled_by", "refer_to"
+        "requested_by", "decided_by", "agent", "trigger", "enablement__actor", "refer_to"
     )
     held: dict[Any, list[dict[str, Any]]] = {}
     sending: dict[Any, list[dict[str, Any]]] = {}

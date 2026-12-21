@@ -24,6 +24,7 @@ from iki_server.api.runs import (
     ActionTier,
     CancelIn,
     ConsentStatementOut,
+    GrantRestrictionOut,
     InputOut,
     ParamOut,
     invalid_problem,
@@ -43,7 +44,7 @@ from iki_server.api.schemas import (
 from iki_server.entities import schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
-from iki_server.runs import approvals, catalog, outside, services, workflows
+from iki_server.runs import approvals, catalog, grants, outside, services, workflows
 from iki_server.runs.models import (
     ActionRun,
     RunStatus,
@@ -361,6 +362,7 @@ class WorkflowRunCan(Schema):
 
 
 class WorkflowRunOut(Schema):
+    grant_restriction: GrantRestrictionOut | None = None
     id: UUID
     hrid: str = Field(description="Such as WF-000123.")
     workflow: str
@@ -449,6 +451,7 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
         r.pk: {"id": r.pk, "hrid": r.hrid}
         for r in WorkflowRun.objects.filter(pk__in=[r.rerun_of_id for r in found if r.rerun_of_id])
     }
+    restricted = grants.restrictions(found)
     out = []
     for run in found:
         spec = workflows.spec_of(run)
@@ -470,6 +473,7 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
                 "project_id": run.project_id,
                 "requested_by": run.requested_by,
                 "agent": agent_out(run.agent),
+                "grant_restriction": restricted.get(run.pk),
                 "inputs": inputs.get(run.pk, []),
                 "error": error,
                 "steps": [
@@ -501,7 +505,9 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
                 "reruns": reruns.get(run.pk, []),
                 "can": {
                     "cancel": not run.finished and workflows.may_cancel(me, run),
-                    "rerun": run.pk not in unavailable and workflows.may_rerun(me, run),
+                    "rerun": run.pk not in restricted
+                    and run.pk not in unavailable
+                    and workflows.may_rerun(me, run),
                 },
             }
         )

@@ -15365,6 +15365,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** @description The Admin whose authority launched this run. */
+            enabled_by: components["schemas"]["PersonRef"] | null;
             /** @description The visible entity its run takes: the one whose change fired it, or one naming it (`source`). */
             entity: components["schemas"]["FiredEntityOut"] | null;
             error: components["schemas"]["FiringErrorOut"] | null;
@@ -15823,6 +15825,19 @@ export interface components {
              */
             signed_at: string;
             signer: components["schemas"]["PersonRef"];
+        };
+        /** GrantRestrictionOut */
+        GrantRestrictionOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Narrowed
+             * @description True for a narrower grant, false for revocation.
+             */
+            narrowed: boolean;
         };
         /** GraphEdgeOut */
         GraphEdgeOut: {
@@ -29214,6 +29229,8 @@ export interface components {
             finished_at: string | null;
             /** @description For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads. */
             follows: components["schemas"]["RunRefOut"] | null;
+            /** @description First revocation or narrowing after launch. */
+            grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /** Hrid */
             hrid: string;
             /**
@@ -29228,6 +29245,8 @@ export interface components {
              * @description What its inputs' references named, that it read too, when its action's inputs include them (ADR 0105).
              */
             included: components["schemas"]["RunInclusionOut"][];
+            /** @description Restriction on the run this one reproduces or reuses, if you can read it. */
+            inherited_grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /** Inputs */
             inputs: components["schemas"]["RunInputOut"][];
             /**
@@ -35484,6 +35503,7 @@ export interface components {
             error: components["schemas"]["WorkflowErrorOut"] | null;
             /** Finished At */
             finished_at: string | null;
+            grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /**
              * Hrid
              * @description Such as WF-000123.
