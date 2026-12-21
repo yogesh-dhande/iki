@@ -25,6 +25,7 @@
 from typing import Any
 
 import structlog
+from django.core.management.base import CommandError
 from django.utils import timezone
 
 from iki_server.accounts.models import UserSession
@@ -36,6 +37,7 @@ from iki_server.core import read_only, recovery_mode, standby_drain
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
+from iki_server.files.cleanup import Cleanup
 from iki_server.oauth import maintenance as oauth_maintenance
 from iki_server.plugins import purge
 from iki_server.runs import approvals, artifacts, checkpoints, queue
@@ -73,11 +75,12 @@ class Command(ServiceCommand):
         counters = ratelimit.prune()
         tasks = task_maintenance.prune()
         deliveries = webhook_maintenance.prune()
-        artifacts_deleted = artifacts.delete_expired()
-        checkpoints_deleted = checkpoints.delete_stale()
+        cleanup = Cleanup()
+        artifacts_deleted = artifacts.delete_expired(cleanup=cleanup)
+        checkpoints_deleted = checkpoints.delete_stale(cleanup=cleanup)
         draft_files = drafts.prune()
         bundles = bundle_exports.expire()
-        discarded_archives = bundle_imports.delete_discarded()
+        discarded_archives = bundle_imports.delete_discarded(cleanup=cleanup)
         record_files = record_exports.expire()
         interrupted_exports = record_exports.interrupted()
         with read_only.background_window() as why:
@@ -87,7 +90,7 @@ class Command(ServiceCommand):
             else:
                 apps = oauth_maintenance.prune()
                 lapsed_webhooks = webhook_maintenance.lapse()
-                uploads = files.expire()
+                uploads = files.expire(cleanup=cleanup)
                 registrations = files.expire_registrations()
                 scans = scan_recovery.recover()
                 approvals_expired = approvals.expire()
@@ -98,6 +101,7 @@ class Command(ServiceCommand):
                 alerts = stock_alerts.send_alerts()
         logger.info(
             "maintenance_done",
+            failed_cleanup_batches=cleanup.failures,
             expired_sessions=sessions,
             rate_limit_windows=counters,
             abandoned_oauth_apps=apps,
@@ -138,3 +142,8 @@ class Command(ServiceCommand):
             "of purged plugins. "
             f"Sent {alerts} low-stock notification(s) and queued {scans} outstanding file scan(s)."
         )
+        if cleanup.failures:
+            raise CommandError(
+                f"Storage cleanup failed for {cleanup.failures} batch(es). "
+                "The next maintenance pass will retry them."
+            )

@@ -28,7 +28,7 @@ from uuid import UUID
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 
 if TYPE_CHECKING:
@@ -194,15 +194,22 @@ def uri(key: str) -> str:
 
 # A hold can be waiting for the current cleanup transaction. All its deletes
 # share one budget, including staging objects, versions and multipart aborts.
+CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
 _CLEANUP_SECONDS = 3.0
 _cleanup_deadline: ContextVar[float | None] = ContextVar("cleanup_deadline", default=None)
 
 
 @contextmanager
 def cleanup_window() -> Iterator[None]:
-    token = _cleanup_deadline.set(monotonic() + _CLEANUP_SECONDS)
+    deadline = monotonic() + _CLEANUP_SECONDS
+    token = _cleanup_deadline.set(deadline)
     try:
         yield
+    except CLEANUP_ERRORS as error:
+        # The last request can exhaust the remaining budget within the client.
+        if monotonic() >= deadline and not isinstance(error, TimeoutError):
+            raise TimeoutError("Storage cleanup took too long.") from error
+        raise
     finally:
         _cleanup_deadline.reset(token)
 

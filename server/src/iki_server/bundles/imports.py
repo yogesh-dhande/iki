@@ -55,6 +55,7 @@ from iki_server.entities.services import frozen
 from iki_server.entities.values import Shape, reference_ids, shape
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import Blob, File, Upload, UploadKind
 from iki_server.org import holds
 from iki_server.org.models import Project, registry_of
@@ -179,12 +180,17 @@ def discard(by: User, made: BundleImport) -> BundleImport:
     return locked
 
 
-def delete_discarded() -> int:
+def delete_discarded(*, cleanup: Cleanup | None = None) -> int:
     """Revisit deferred discards after release of the last project hold."""
     due = BundleImport.objects.filter(archive_pending_deletion=True).exclude(
         project__in=holds.held_projects()
     )
-    return sum(_delete_archive(pk) for pk in due.order_by("pk").values_list("pk", flat=True)[:100])
+    cleanup = cleanup or Cleanup()
+    deleted = 0
+    for pk, project in due.order_by("pk").values_list("pk", "project_id")[:100]:
+        with cleanup.batch("discarded_archive", project):
+            deleted += _delete_archive(pk)
+    return deleted
 
 
 @transaction.atomic

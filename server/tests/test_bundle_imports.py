@@ -32,6 +32,7 @@ from iki_server.entities import registry, services
 from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import File
 from iki_server.org import holds
 from iki_server.org.models import (
@@ -383,11 +384,10 @@ def test_cleanup_retries_a_discard_even_if_its_archive_is_already_gone(
     assert storage.exists(key)
 
     if failure == "storage":
-        with (
-            mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")),
-            pytest.raises(OSError, match="Store offline"),
-        ):
-            imports.delete_discarded()
+        cleanup = Cleanup()
+        with mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")):
+            assert imports.delete_discarded(cleanup=cleanup) == 0
+        assert cleanup.failures == 1
         assert storage.exists(key)
     else:
         with (

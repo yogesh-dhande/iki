@@ -18,7 +18,6 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import timedelta
-from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -28,6 +27,7 @@ from django.utils import timezone
 from iki_server.audit import log as audit
 from iki_server.files import services as files
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup, project_batches
 from iki_server.files.models import Upload, UploadKind
 from iki_server.org import holds, permissions
 from iki_server.org.permissions import Action
@@ -111,7 +111,7 @@ def start(
     return upload
 
 
-def delete_expired(limit: int = 5_000) -> int:
+def delete_expired(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
     """Delete expired artifacts in short, independently committed batches per project."""
     candidates = (
         RunArtifact.objects.filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
@@ -119,35 +119,41 @@ def delete_expired(limit: int = 5_000) -> int:
         .order_by("expires_at", "pk")
         .values_list("run__project_id", "pk")[:limit]
     )
-    projects: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
-    for project_id, pk in candidates:
-        projects[project_id].append(pk)
-
+    cleanup = cleanup or Cleanup()
     deleted = 0
-    for project_id, ids in projects.items():
-        for batch in batched(ids, _BATCH):
-            with transaction.atomic():
-                holds.lock_projects([project_id], shared=True)
-                if holds.on().filter(project_id=project_id).exists():
-                    break
-                due = list(
-                    RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
-                    .select_related("upload", "run__project")
-                    .filter(
-                        pk__in=batch,
-                        run__project_id=project_id,
-                        deleted_at__isnull=True,
-                        expires_at__lte=timezone.now(),
-                    )
-                    .order_by("expires_at", "pk")
-                )
-                if due:
-                    _delete(due)
-                    deleted += len(due)
+    for project, batch in project_batches(candidates, _BATCH):
+        with cleanup.batch("artifact", project, len(batch)):
+            try:
+                deleted += _delete_batch(project, batch)
+            except TimeoutError:
+                if len(batch) == 1:
+                    raise
+                # A slow store can exceed the shared deadline on every pass.
+                # Give each artifact a fresh transaction and check for a waiting hold.
+                for pk in batch:
+                    with cleanup.batch("artifact", project):
+                        deleted += _delete_batch(project, (pk,))
     return deleted
 
 
-def _delete(due: list[RunArtifact]) -> None:
+@transaction.atomic
+def _delete_batch(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
+    holds.lock_projects([project], shared=True)
+    if holds.on().filter(project_id=project).exists():
+        return 0
+    due = list(
+        RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
+        .select_related("upload", "run__project")
+        .filter(
+            pk__in=batch,
+            run__project_id=project,
+            deleted_at__isnull=True,
+            expires_at__lte=timezone.now(),
+        )
+        .order_by("expires_at", "pk")
+    )
+    if not due:
+        return 0
     now = timezone.now()
     per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
     for artifact in due:
@@ -167,6 +173,7 @@ def _delete(due: list[RunArtifact]) -> None:
             project=run.project,
             data=_deleted(run, artifacts),
         )
+    return len(due)
 
 
 def _deleted(run: ActionRun, artifacts: list[RunArtifact]) -> dict[str, Any]:

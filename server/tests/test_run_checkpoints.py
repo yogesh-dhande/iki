@@ -6,6 +6,7 @@ import hashlib
 from datetime import timedelta
 from io import StringIO
 from typing import Any
+from unittest import mock
 
 import pytest
 import requests
@@ -228,6 +229,8 @@ def test_maintenance_deletes_what_no_attempt_will_resume_from(world: World) -> N
     ActionRun.objects.filter(pk=run["id"]).update(status="failed", finished_at=timezone.now())
     with refused_cleanup(RunCheckpoint):
         checkpoints.delete_stale()
+    with mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")):
+        assert checkpoints.delete_stale() == 0
     out = StringIO()
     call_command("maintain", stdout=out)
     assert "deleted 1 run checkpoint(s) nothing will resume from," in out.getvalue()
