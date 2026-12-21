@@ -990,7 +990,13 @@ def _purge(
             audit.record(
                 "plugin.purged",
                 target=scheduled,
-                data={"plugin": name, "entities": entities, "tables": dropped},
+                data={
+                    "plugin": name,
+                    "entities": entities,
+                    "tables": dropped,
+                    "requested_by": str(scheduled.requested_by_id),
+                    "reason": scheduled.reason,
+                },
             )
             out.append(
                 f"{name}: dropped {len(dropped)} table(s); {entities} entities keep their "

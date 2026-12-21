@@ -2,18 +2,21 @@
 
 from argparse import ArgumentParser
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import connection
 
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import fence, standby_drain, standby_sequences
+from iki_server.core.standby_operations import recorded
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Publish the final source watermark or restore the watermark after detaching."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("action", choices=("publish", "restore"))
 
+    @recorded
     def handle(self, *, action: str, **_: object) -> None:
         try:
             with fence.background(standby_drain.LOCK, exclusive=True):

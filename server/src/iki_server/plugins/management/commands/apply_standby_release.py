@@ -6,13 +6,15 @@ from argparse import ArgumentParser
 from functools import partial
 from uuid import UUID
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from pydantic import BaseModel
 
-from iki_server.core import read_only, recovery_mode, standby_drain, standby_transport
+from iki_server.audit.commands import OperatorCommand
+from iki_server.core import read_only, recovery, recovery_mode, standby_drain, standby_transport
 from iki_server.core import recovery_authority as journal
+from iki_server.core.standby_operations import recorded
 from iki_server.core.standby_publisher import configure_publication
 from iki_server.plugins import deploy, standby_release
 
@@ -23,7 +25,7 @@ class Approval(BaseModel):
     steps: list[tuple[str, str]]
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Run an approved forward plan with the retained recovery cutoff. Read approval on stdin."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -35,6 +37,7 @@ class Command(BaseCommand):
         parser.add_argument("--app-role", required=True)
         parser.add_argument("--apply-timeout", type=int, default=60)
 
+    @recorded
     def handle(
         self,
         *args: object,
@@ -86,6 +89,11 @@ class Command(BaseCommand):
                 ):
                     raise CommandError("The approved prior cutoff is no longer selected.")
 
+            def finalize() -> None:
+                report = deploy.migrate_deployment(app_role=app_role)
+                # The final marker must cover this source event on the standby.
+                recovery.finish(None, "", word_indexes=report.synced.word_indexes)
+
             marker = standby_release.apply(
                 standby=standby,
                 subscription=subscription,
@@ -93,7 +101,7 @@ class Command(BaseCommand):
                 update_publication=partial(configure_publication, publication, reader),
                 preserve=preserve,
                 apply_timeout=apply_timeout,
-                finalize=partial(deploy.migrate_deployment, app_role=app_role),
+                finalize=finalize,
             )
         except (ValueError, TimeoutError) as error:
             raise CommandError(str(error)) from error

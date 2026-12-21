@@ -187,7 +187,15 @@ def test_migrations_run_as_a_pre_upgrade_hook_that_never_retries() -> None:
     (wait,) = pod["initContainers"]
     assert wait["args"] == ["wait_for_database", "--timeout", "300"]
     (migrate,) = pod["containers"]
-    assert migrate["args"] == ["migrate_deployment", "--require-recovery"]
+    assert migrate["args"] == [
+        "migrate_deployment",
+        "--operator",
+        "iki-migrate",
+        "--require-recovery",
+    ]
+    refs = {e["name"]: e for e in migrate["env"]}
+    assert refs["IKI_MIGRATION_RELEASE"]["value"].endswith("/iki@1")
+    assert refs["IKI_MIGRATION_EXECUTION"]["valueFrom"]["fieldRef"]["fieldPath"] == "metadata.uid"
     env = {e["name"] for e in migrate["env"]}
     assert {"IKI_DATABASE_URL", "IKI_APP_DATABASE_URL"} <= env
     assert "IKI_DB_ANALYST_ROLE" not in env
@@ -209,6 +217,8 @@ def test_migrator_receives_only_the_reviewed_preflight_revisions() -> None:
     (migrate,) = job["spec"]["template"]["spec"]["containers"]
     assert migrate["args"] == [
         "migrate_deployment",
+        "--operator",
+        "iki-migrate",
         "--require-recovery",
         "--acknowledge-preflight",
         revisions[0],
@@ -3045,6 +3055,8 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     (container,) = pod["containers"]
     assert container["args"] == [
         "operator_bootstrap",
+        "--operator",
+        "iki-operator-bootstrap",
         "--config",
         "/etc/iki-bootstrap/bootstrap.json",
     ]

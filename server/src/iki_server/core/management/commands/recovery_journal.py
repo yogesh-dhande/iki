@@ -12,7 +12,7 @@ from django.utils import timezone
 from pydantic import BaseModel
 
 from iki_server.core import recovery_authority as journal
-from iki_server.core import standby_transport
+from iki_server.core import standby_operations, standby_transport
 from iki_server.core.standby_metrics import applied_marker
 
 
@@ -34,6 +34,7 @@ class Command(BaseCommand):
         parser.add_argument("bucket")
         parser.add_argument("key")
         parser.add_argument("--region")
+        parser.add_argument("--operator", help="Name the responsible person or automation service.")
         parser.add_argument("--subscriber", default=DEFAULT_DB_ALIAS, choices=connections)
         parser.add_argument("--subscription")
         parser.add_argument(
@@ -57,6 +58,7 @@ class Command(BaseCommand):
         bucket: str,
         key: str,
         region: str | None,
+        operator: str | None,
         action: str,
         subscriber: str,
         subscription: str | None,
@@ -66,12 +68,18 @@ class Command(BaseCommand):
             raise CommandError("Provide the AWS Region of the authority bucket.")
         config = {"provider": provider, "bucket": bucket, "key": key, "region": region}
         try:
-            self._apply(config, action, subscriber, subscription)
+            standby_operations.warn_unfinished(config, self.stderr.write)
+            self._apply(config, action, subscriber, subscription, operator or "")
         except ValueError as error:
             raise CommandError(str(error)) from error
 
     def _apply(
-        self, config: dict[str, str | None], action: str, subscriber: str, subscription: str | None
+        self,
+        config: dict[str, str | None],
+        action: str,
+        subscriber: str,
+        subscription: str | None,
+        operator: str,
     ) -> None:
         if action == "read":
             current, version = journal.read_version(config)
@@ -97,11 +105,13 @@ class Command(BaseCommand):
             target = timedelta(minutes=30 if config["provider"] == "aws" else 5)
             if at is None or timezone.now() - at > target or at != change.point.cutoff_at:
                 raise ValueError("Wait for a durable standby marker within the regional RPO.")
-        record = _transition(current, action, change)
+        record = _transition(current, action, change, operator=operator)
         journal.store(config, record, expected=version)
 
 
-def _transition(current: journal.Authority, action: str, change: Change) -> journal.Authority:
+def _transition(
+    current: journal.Authority, action: str, change: Change, *, operator: str = ""
+) -> journal.Authority:
     point = change.point
     if action == "begin-promotion":
         return journal.begin_promotion(
@@ -109,6 +119,7 @@ def _transition(current: journal.Authority, action: str, change: Change) -> jour
             expected_generation=change.expected_generation,
             incoming=change.incoming or "",
             disposition=change.disposition or "",
+            operator=operator,
         )
     if current.state == "promoting":
         if action != "finish-promotion" or change.incoming != current.incoming:

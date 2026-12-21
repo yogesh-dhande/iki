@@ -1,5 +1,6 @@
 """A standby drain protects its publication even when a request reaches the database."""
 
+import csv
 import json
 import os
 import re
@@ -8,6 +9,8 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
+from decimal import Decimal
+from io import StringIO
 from pathlib import Path
 from secrets import token_urlsafe
 from subprocess import CompletedProcess
@@ -29,23 +32,29 @@ from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
 from org_world import build_world
+from preauthorisation_fixtures import budget, priced_vm
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from standby_promotion_evidence import owner_drain
 from standby_run import Stage, execute
 from task_fixtures import write_cutoff_row
 from test_accounts import ADMIN
+from test_api_entities import api_as
 from test_bundle_exports import made
-from test_oauth import form_post, signed_in_token
+from test_delegation import Bot, delegate
+from test_oauth import bearer, form_post, signed_in_token
 from test_passkeys import ORIGIN, PersonalBrowser, enroll
 from test_passkeys import invitation as invitation
+from test_run_preauthorisations import start as start_budgeted
+from test_runs import PREDICT, protein
 from test_saml import ADA, start_sign_in
 from test_scim import Scim
 from test_states import sample
+from test_triggers import NIGHTLY, robot, run_tasks, scheduled_on
 from test_triggers import due as scheduled_trigger
-from test_triggers import robot, scheduled_on
 from test_workers import queued, worker
 
+from iki_server.accounts.models import IdentityProvider
 from iki_server.accounts.session_policy import LAST_SEEN
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles.models import BundleExport, ExportState
@@ -66,9 +75,11 @@ from iki_server.core.standby_verify import _relations
 from iki_server.entities import states
 from iki_server.entities.models import Entity
 from iki_server.files import storage
+from iki_server.oauth import services as grants
+from iki_server.oauth.models import Consent, GrantRestriction
 from iki_server.plugins.models import PluginMigration
-from iki_server.runs import triggers
-from iki_server.runs.models import TriggerFiring, Worker, WorkerProof
+from iki_server.runs import catalog, endings, preauthorisations, triggers
+from iki_server.runs.models import ActionRun, TriggerFiring, Worker, WorkerProof
 from iki_server.scim import tokens as scim_tokens
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
@@ -91,6 +102,13 @@ def _application() -> Iterator[None]:
     finally:
         runtime.close()
         connections[DEFAULT_DB_ALIAS] = owner
+
+
+@pytest.fixture(autouse=True)
+def operation_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    from iki_server.core import standby_operations
+
+    monkeypatch.setattr(standby_operations, "operation", lambda *_: ExitStack())
 
 
 @pytest.fixture(autouse=True)
@@ -432,8 +450,13 @@ def test_a_guarded_job_finishes_once_after_the_drain(
 @override_settings(IKI_EGRESS_PROXY_URL="http://egress-proxy:3128")
 def test_a_due_schedule_runs_once_after_the_drain() -> None:
     world = build_world()
-    scheduled_on(world, robot(world))
-    at = scheduled_trigger(world).next_run_at
+    account = robot(world)
+    with _blocked_by_guard():
+        triggers.enable(world.users["admin"], world.project, NIGHTLY, run_as=account)
+    scheduled_on(world, account)
+    row = scheduled_trigger(world)
+    assert row.enablement and row.enablement.actor == world.users["admin"]
+    at = row.next_run_at
     assert at is not None
     with standby_drain.window(EXPLANATION), _application():
         assert triggers.tick(at) == 0
@@ -442,7 +465,10 @@ def test_a_due_schedule_runs_once_after_the_drain() -> None:
     with _application():
         assert triggers.tick(at) == 1
         assert triggers.tick(at) == 0
-    assert TriggerFiring.objects.get().scheduled_for == at
+    run_tasks()
+    firing = TriggerFiring.objects.get()
+    assert firing.scheduled_for == at
+    assert firing.run_id is not None and firing.enablement_id == row.enablement_id
 
 
 @pytest.mark.parametrize("local", [True, False], ids=["local", "physical-copy"])
@@ -529,6 +555,201 @@ def test_a_deferred_bundle_export_resumes_its_existing_write(
     export.refresh_from_db()
     assert export.state == ExportState.READY
     assert AuditEvent.objects.filter(action="bundle.exported").count() == 1
+
+
+@contextmanager
+def _blocked_by_guard() -> Iterator[None]:
+    before = _published_rows()
+    with standby_drain.window(EXPLANATION), _application(), pytest.raises(DatabaseError) as raised:
+        yield
+    assert standby_drain.refusal(raised.value) == standby_drain.Refusal(EXPLANATION)
+    assert _published_rows() == before
+
+
+@pytest.mark.parametrize("change", ["narrow", "revoke", "end-delegations"])
+def test_grant_restrictions_wait_for_writes(change: str) -> None:
+    world = build_world()
+    editor = world.users["editor"]
+    if change == "end-delegations":
+        bot = Bot(world)
+        consent = delegate(world, bot)
+    else:
+        client, _ = signed_in_token(world, scope="read write run")
+        consent = Consent.objects.get(client=client)
+    grant = consent.grant
+
+    def restrict() -> None:
+        if change == "end-delegations":
+            grants.set_acts_for_people(bot.client, False, by=world.users["org_admin"])
+        elif change == "revoke":
+            grants.revoke_consent(Consent.objects.get(grant=grant), by=editor)
+        else:
+            grants.grant(editor, client, grants.Grant(["read"], True, []))
+
+    with _blocked_by_guard():
+        restrict()
+    with _application():
+        restrict()
+    assert GrantRestriction.objects.get(grant=grant).narrowed == (change == "narrow")
+
+
+def test_budget_changes_and_launch_reservations_wait_for_writes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    world = build_world()
+    priced_vm(monkeypatch, tmp_path)
+    try:
+        runner = api_as(world, "runner")
+        record = protein(runner, world.project)["id"]
+        _, tokens = signed_in_token(world, "runner", scope="read write run")
+        user = world.users["runner"]
+        token = next(c for c in preauthorisations.credentials(user) if c.key.startswith("token-"))
+        with _blocked_by_guard():
+            preauthorisations.set_budget(user, token.key, Decimal(1), ["vm"], None)
+        given = budget(runner, "token")
+        with _blocked_by_guard():
+            preauthorisations.set_budget(user, token.key, Decimal(2), ["vm"], None)
+        with _blocked_by_guard():
+            preauthorisations.revoke(user, token.key)
+        with standby_drain.window(EXPLANATION):
+            before = _published_rows()
+            with _application():
+                refused = bearer(
+                    tokens["access_token"],
+                    "POST",
+                    f"/actions/{PREDICT}/runs",
+                    {
+                        "project": str(world.project.pk),
+                        "inputs": {"protein": record},
+                        "reuse": False,
+                    },
+                )
+            problem(refused, 409, "deployment_read_only")
+            assert _published_rows() == before
+        launched = start_budgeted(world, tokens["access_token"], record)
+        assert launched["preauthorisation"] == given["id"]
+        assert ActionRun.objects.get(pk=launched["id"]).reserved_cost == 1
+    finally:
+        catalog.compute.cache_clear()
+
+
+def test_worker_outcome_and_its_evidence_wait_for_writes() -> None:
+    world = build_world()
+    run = ActionRun.objects.get(pk=queued(world)["id"])
+    client = worker(world)
+    job = client.lease().json()
+    with standby_drain.window(EXPLANATION):
+        before = _published_rows()
+        with _application():
+            problem(client.report(job, "fail", reason="failed"), 409, "deployment_read_only")
+        assert _published_rows() == before
+    with _application():
+        assert client.report(job, "fail", reason="failed").status_code == 200
+    run.refresh_from_db()
+    assert run.finished
+    assert AuditEvent.objects.filter(action="run.ended", target_id=str(run.pk)).count() == 1
+    with _blocked_by_guard():
+        endings.disposition(run)
+
+
+def test_provider_change_and_its_attribution_wait_for_writes(fake_idp: FakeIdP) -> None:
+    assert path_of(complete_setup(Browser(), fake_idp, ADMIN)) == "/setup/done/"
+    provider = IdentityProvider.objects.get()
+    provider.display_name = "Updated issuer"
+    with _blocked_by_guard():
+        provider.save(setup_operation="setup test")
+    with _application():
+        provider.save(setup_operation="setup test")
+    assert AuditEvent.objects.filter(
+        action="identity_provider.changed",
+        target_id=str(provider.pk),
+        data__setup_operation="setup test",
+    ).exists()
+
+
+@pytest.mark.parametrize(
+    ("disposition", "drained"), [("unreachable", False), ("unreachable", True), ("drained", True)]
+)
+def test_the_promotion_trail_survives_the_cutoff(
+    disposition: str, drained: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = build_world()
+    monkeypatch.setattr(standby_transport, "require_operator", lambda _: None)
+    if drained:
+        owner_drain("begin", operator=OPERATOR, reason="Drain for promotion")
+        drain = AuditEvent.objects.get(action="deployment.recovery_mode_enabled")
+        assert drain.actor_label == OPERATOR
+        # The deployment mode is local. The recovery session and its audit row replicate.
+        DeploymentMode.objects.filter(pk=1).update(reason="")
+    marker = uuid4()
+    standby_seed.write_marker(marker)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT recorded_at FROM iki_recovery_seed_marker WHERE id=%s", [marker])
+        at = cursor.fetchone()[0]
+    old = recovery_authority.Authority(
+        generation="source",
+        deposed=set(),
+        selected=recovery_authority.RecoveryPoint(
+            generation="source",
+            marker=str(marker),
+            cutoff_at=at,
+            build="test",
+        ),
+    )
+    authority = recovery_authority.begin_promotion(
+        old, expected_generation="source", incoming="new", disposition=disposition, operator="Lead"
+    )
+    monkeypatch.setattr(recovery_authority, "read_version", lambda _: (authority, "2"))
+    monkeypatch.setattr(recovery_reconcile, "since", lambda *_: ())
+    with override_settings(
+        IKI_BACKUP_HEALTH={"provider": "gcp", "authority": {"generation": "new"}}
+    ):
+        for _ in range(2):
+            call_command(
+                "standby_drain", "promote", "--operator", "Responder", "--reason", EXPLANATION
+            )
+        recovery_reconcile.reconcile(operator=OPERATOR, explanation="Confirm outside receipts")
+        owner_drain("end", operator=OPERATOR, reason="Reconciled")
+    event = AuditEvent.objects.get(action="deployment.recovery_mode_enabled", data__restored=True)
+    assert event.actor_label == "Responder"
+    assert authority.promotion
+    expected = {
+        "promoted_by": "Lead",
+        "promoted_at": authority.promotion.promoted_at.isoformat().replace("+00:00", "Z"),
+        "data_until": at.isoformat().replace("+00:00", "Z"),
+        "cutoff_marker": str(marker),
+        "previous_database": disposition,
+        "previous_generation": "source",
+        "new_generation": "new",
+        "drain_recorded": drained,
+    }
+    assert event.data.items() >= expected.items()
+    auditor = world.browser("auditor")
+    params = {"action": event.action, "actor": event.actor_label}
+    page = auditor.get("/admin/audit/", params).content.decode()
+    for key, value in expected.items():
+        assert key.replace("_", " ").capitalize() in page
+        assert str(value if key != "drain_recorded" else ("Yes" if drained else "No")) in page
+    exported = auditor.get("/admin/audit/export.csv", params)
+    [row] = csv.DictReader(StringIO(exported.getvalue().decode()))
+    assert row["Actor"] == "Responder"
+    assert json.loads(row["Details"]) == event.data
+
+
+def test_only_owner_control_changes_continue_with_named_evidence() -> None:
+    app = str(conninfo_to_dict(os.environ["IKI_APP_DATABASE_URL"])["user"])
+    with standby_drain.window(EXPLANATION):
+        # A recovery administrator prepares the serving login before opening writes.
+        with pytest.raises(CommandError, match="--operator"):
+            call_command("grant_app_privileges", "--role", app)
+        call_command(
+            "grant_app_privileges", "--role", app, "--operator", OPERATOR, stdout=StringIO()
+        )
+        event = AuditEvent.objects.get(action="deployment.privileges_granted", data__role=app)
+        assert event.actor_label == OPERATOR
+        with _application(), pytest.raises(DatabaseError) as raised:
+            standby_seed.write_marker(uuid4())
+        assert standby_drain.refusal(raised.value) == standby_drain.Refusal(EXPLANATION)
 
 
 def test_the_drain_covers_owner_executed_lock_transitions() -> None:

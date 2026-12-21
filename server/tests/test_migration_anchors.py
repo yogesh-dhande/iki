@@ -148,7 +148,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     recorder.record_unapplied(*usage)
     assert anchor in recorder.applied_migrations()
 
-    call_command("migrate_deployment", "--no-grant")
+    call_command("migrate_deployment", "--operator", "Ada", "--no-grant")
 
     assert {
         usage,

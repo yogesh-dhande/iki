@@ -5,13 +5,15 @@ from argparse import ArgumentParser
 from datetime import timedelta
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS
 
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery_standby, standby_seed, standby_transport
+from iki_server.core.standby_operations import recorded
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Drain writers briefly and capture the source WAL boundary for a standby PITR seed."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -19,6 +21,7 @@ class Command(BaseCommand):
         parser.add_argument("--publication", required=True)
         parser.add_argument("--clock-error-ms", required=True, type=int)
 
+    @recorded
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django options
         try:
             standby_transport.require_operator(DEFAULT_DB_ALIAS)

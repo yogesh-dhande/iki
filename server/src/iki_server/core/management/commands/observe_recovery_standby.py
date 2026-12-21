@@ -6,18 +6,20 @@ from argparse import ArgumentParser
 from collections import deque
 from datetime import datetime, timedelta
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, close_old_connections, connections
 from django.db.utils import DatabaseError
 from django.utils import timezone
 
+from iki_server.audit.commands import ServiceCommand
 from iki_server.core import recovery_authority as journal
 from iki_server.core import standby_credentials, standby_transport
 from iki_server.core.backup_health import LockedReading, recovery_standby_backups
 from iki_server.core.standby_metrics import apply_stalled, observe_growth, sample
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "observe_recovery_standby"
     help = "Observe the standby every 30 seconds and publish samples in the recovery journal."
 
     def add_arguments(self, parser: ArgumentParser) -> None:

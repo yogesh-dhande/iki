@@ -3,10 +3,12 @@
 import sys
 from argparse import ArgumentParser
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, connections
 from pydantic import BaseModel, ValidationError
 
+from iki_server.audit.commands import OperatorCommand
+from iki_server.core.standby_operations import recorded
 from iki_server.plugins.standby_executor import replay_schema_segment
 
 
@@ -21,12 +23,13 @@ class Statement(BaseModel):
     steps: list[Step]
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Replay the approved migration segment on a paused standby. Read the segment from stdin."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--database", default=DEFAULT_DB_ALIAS, choices=connections)
 
+    @recorded
     def handle(self, *args: object, database: str, **options: object) -> None:
         try:
             segment = Statement.model_validate_json(sys.stdin.read())

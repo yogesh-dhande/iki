@@ -128,7 +128,7 @@ the certificate once it resolves there, which takes up to an hour. With
 private zone already names it inside the VPC (`internal_dns`), so backend
 workers and the VM tier's machines reach it; point your own network's DNS
 at the address too. Then open the one-time setup link
-`kubectl -n iki exec deploy/iki-web -- iki-server setup_link` prints.
+`kubectl -n iki exec deploy/iki-web -- iki-server setup_link --operator "$USER"` prints.
 
 OpenTofu set the bucket's CORS and lifecycle rules, which the server's
 account can't change. `kubectl -n iki exec deploy/iki-web -- iki-server setup_storage --check`

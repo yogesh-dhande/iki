@@ -36,6 +36,7 @@ def run_release_command(
     publication: str,
     reader: str,
     app_role: str,
+    operator: str,
     apply_timeout: int,
 ) -> UUID:
     from django.core.management import call_command
@@ -55,6 +56,8 @@ def run_release_command(
     with patch("sys.stdin", StringIO(approval.model_dump_json())):
         call_command(
             "apply_standby_release",
+            "--operator",
+            operator,
             standby="recovery",
             subscription=subscription,
             publication=publication,
@@ -200,8 +203,15 @@ def main() -> None:
         producer="recovery",
     )
 
+    from iki_server.audit.models import AuditEvent
+    from iki_server.core import recovery, standby_operations
+
     def release() -> UUID:
-        with patch.object(journal, "read_version", return_value=(record, "version-1")):
+        with (
+            patch.object(journal, "read_version", return_value=(record, "version-1")),
+            patch.object(standby_operations, "_keys", return_value=iter(())),
+            patch.object(standby_operations, "_create"),
+        ):
             return run_release_command(
                 {"provider": "gcp", "bucket": "local", "key": "authority"},
                 old,
@@ -210,6 +220,7 @@ def main() -> None:
                 publication=PUBLICATION,
                 reader="iki_test_publisher_rotated",
                 app_role=app_role,
+                operator="Standby release test",
                 apply_timeout=20,
             )
 
@@ -224,7 +235,11 @@ def main() -> None:
             raise AssertionError("Expected a release interruption")
     assert record.state == "migrating"
     selected = journal.begin_promotion(
-        record, expected_generation="primary", incoming="recovered", disposition="unreachable"
+        record,
+        expected_generation="primary",
+        incoming="recovered",
+        disposition="unreachable",
+        operator="Historical recovery test",
     ).selected
     assert selected == old
     with connections["historical"].cursor() as cursor:
@@ -235,6 +250,9 @@ def main() -> None:
 
     standby_subscription.resume("iki_test_initial", using="recovery", refresh=True)
     marker = release()
+    event = AuditEvent.objects.filter(action=recovery.SCHEMA_MIGRATED).latest("occurred_at")
+    assert event.actor_label == "Standby release test"
+    assert AuditEvent.objects.using("recovery").get(pk=event.pk).actor_label == event.actor_label
     read_only.set_mode(enabled=False, operator="test", explanation="Release applied")
     recovery_mode.disable(operator="test", explanation="Release applied")
     assert marker != first and not _compare("recovery")

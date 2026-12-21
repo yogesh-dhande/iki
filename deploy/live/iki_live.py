@@ -988,7 +988,7 @@ print(json.dumps({"ssl": ssl, "version": version, "address": address,
 
 
 def check_setup_link(tools: Tools, iki: Iki, host: str) -> None:
-    out = tools.server("setup_link")
+    out = tools.server("setup_link", "--operator", "iki-live-test")
     match = re.search(rf"https://{re.escape(host)}/setup/#(\S+)", out)
     assert match, out
     start = iki.page("/setup/")

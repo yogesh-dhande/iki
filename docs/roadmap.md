@@ -54,18 +54,18 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 
 ## Stage 4: Actions and the first vertical slice
 
-| Step | What                                                                                                | Status | Commits                                                     |
-| ---- | --------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------- |
-| 20   | Actions and the environments they run in; machines described in `compute.yaml`                      | done   | `18e5865` `4e36afd`                                         |
-| 21   | Runs and jobs: fenced leases with fair shortlists, retries, all-or-nothing results, quotas          | done   | `21f0aa2` `1d9ae95` `ac9eb66` `30f4ba9` `61470c5`           |
-| 22   | `iki-worker`: leases at scale, stage, run, upload, report; `run --local`; protocol types generated  | done   | `e0eb66d` `656721a` `2fd859a` `960e372`                     |
-| 23   | Backend tier: workers in the cluster with each deployment's plugins; the first end-to-end run       | done   | `5a24a07` `eed98aa` `cffaf81` `1bc3ef5` `71e1d9a` `6d67627` |
-| 24   | Runs in the web app: launch, live logs, cancel, batches from the grid, lineage graph                | done   | `c1576c2` `c11617a` `86454f6` `fb798b6` `49b9331` `aee5e38` |
-| 25   | MCP server: agents read, change entities and start runs; costly runs wait for the person's approval | done   | `8284599` `a55364d` `eca638e`                               |
-| 26   | The Python SDK, `ikisci`                                                                            | done   | `07ff559`                                                   |
-| 27   | Imports (FASTA, GenBank, NCBI), declared secrets, egress allowlists                                 | done   | `d11d031` `63bf076` `ca40dec`                               |
-| 28   | Batches packed into one job; resumable imports of millions of entities with set-based uniqueness    | done   | `8cfce68` `da9232a`                                         |
-| 29   | Result reuse, reproducing a run exactly, seeds                                                      | done   | `6d109e2`                                                   |
+| Step | What                                                                                                                           | Status | Commits                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------- |
+| 20   | Actions and the environments they run in; machines described in `compute.yaml`                                                 | done   | `18e5865` `4e36afd`                                         |
+| 21   | Runs and jobs: fenced leases with fair shortlists, retries, all-or-nothing results, quotas                                     | done   | `21f0aa2` `1d9ae95` `ac9eb66` `30f4ba9` `61470c5`           |
+| 22   | `iki-worker`: leases at scale, stage, run, upload, report; `run --local`; protocol types generated                             | done   | `e0eb66d` `656721a` `2fd859a` `960e372`                     |
+| 23   | Backend tier: workers in the cluster with each deployment's plugins; the first end-to-end run                                  | done   | `5a24a07` `eed98aa` `cffaf81` `1bc3ef5` `71e1d9a` `6d67627` |
+| 24   | Runs in the web app: launch, live logs, cancel, batches from the grid, lineage graph                                           | done   | `c1576c2` `c11617a` `86454f6` `fb798b6` `49b9331` `aee5e38` |
+| 25   | MCP server: agents read, change entities and start runs; a person approves costly runs or sets a monthly budget per credential | done   | `8284599` `a55364d` `eca638e`                               |
+| 26   | The Python SDK, `ikisci`                                                                                                       | done   | `07ff559`                                                   |
+| 27   | Imports (FASTA, GenBank, NCBI), declared secrets, egress allowlists                                                            | done   | `d11d031` `63bf076` `ca40dec`                               |
+| 28   | Batches packed into one job; resumable imports of millions of entities with set-based uniqueness                               | done   | `8cfce68` `da9232a`                                         |
+| 29   | Result reuse, reproducing a run exactly, seeds                                                                                 | done   | `6d109e2`                                                   |
 
 ## Stage 5: All compute tiers
 
@@ -102,7 +102,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | 38f  | The workflow's graph, live as its steps go                                                                                                                   | done   | `05906ce`                                                        |
 | 38g  | Re-running a workflow from a failed step                                                                                                                     | done   | `7f016d8`                                                        |
 | 38h  | MCP tools for agents to start and follow workflows                                                                                                           | done   | `09c3b4d`                                                        |
-| 39   | Triggers with loop protection, including scheduled ones run as a service account: event triggers turned on per project (ADR 0080); scheduled ones (ADR 0081) | done   | `8716951`, `ef6da23`                                             |
+| 39   | Triggers with loop protection keep every launch's authorising Admin, including schedules and arriving requests run as a service account (ADRs 0080 and 0081) | done   | `8716951`, `ef6da23`                                             |
 | 39b  | Linking LIMS and ELN records through plugins: unique external IDs, imports that update, lookup, opt-in write-back                                            | done   | `b5a9120`, `c655e98`, `80e4aab`, `ed633ce`, `6d27b72`, `41f304c` |
 
 ## Stage 7: Components, views and apps

@@ -2,14 +2,16 @@
 
 from argparse import ArgumentParser
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, connections
 
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery_authority as journal
 from iki_server.core import standby_transport, standby_verify
+from iki_server.core.standby_operations import recorded
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Scan a common source and recovery snapshot and report any differences."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -22,6 +24,7 @@ class Command(BaseCommand):
         parser.add_argument("--key")
         parser.add_argument("--region")
 
+    @recorded
     def handle(
         self,
         *args: object,

@@ -48,7 +48,7 @@ put() {
 
 # Django's SECRET_KEY.
 random_b64url 64 | tr -d '=' | put secret-key
-# One Fernet key: rotate by prepending another, then iki-server rotate_encryption.
+# One Fernet key: rotate by prepending another, then iki-server rotate_encryption --operator "$USER".
 random_b64url 32 | put encryption-keys
 # The Ed25519 seed bundles are signed with. Its public key: iki-server bundle_key --public.
 random_b64url 32 | tr -d '=' | put bundle-signing-key

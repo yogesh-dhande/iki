@@ -49,7 +49,9 @@ def evidence_file(
 
 
 def deploy(*args: str) -> None:
-    call_command("migrate_deployment", "--no-grant", "--deployment-image", TARGET, *args)
+    call_command(
+        "migrate_deployment", "--operator", "Ada", "--no-grant", "--deployment-image", TARGET, *args
+    )
 
 
 def test_missing_evidence_stops_before_migrations(migrate: Mock) -> None:

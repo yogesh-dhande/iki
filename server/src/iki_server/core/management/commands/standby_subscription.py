@@ -5,14 +5,16 @@ from argparse import ArgumentParser
 from typing import Any
 from uuid import UUID
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections, transaction
 from psycopg import Cursor, Error
 
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import standby_credentials, standby_subscription, standby_transport
+from iki_server.core.standby_operations import recorded
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Start a recovery standby from a quiet-window seed, or detach it for promotion."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -40,6 +42,7 @@ class Command(BaseCommand):
         detach = commands.add_parser("detach")
         detach.add_argument("--subscription", required=True)
 
+    @recorded
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django options
         try:
             standby_transport.require_operator(DEFAULT_DB_ALIAS)

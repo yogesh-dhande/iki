@@ -882,7 +882,7 @@ def test_generated_models_store_entities(migrated: Path, database: str) -> None:
 
 
 def sync(build: Path, database: str, *args: str) -> str:
-    result = django(build, database, "-m", "django", "sync_plugins", *args)
+    result = django(build, database, "-m", "django", "sync_plugins", "--operator", "Ada", *args)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
 
@@ -966,8 +966,20 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
     assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    once = {*seeded, *installed, *physical}
-    assert again.splitlines() == [line for line in report.splitlines() if line not in once]
+    # Each sync records an audit event of its own, which its output logs.
+    events = [
+        [line for line in ran.splitlines() if "deployment.plugins_synced" in line]
+        for ran in (report, again)
+    ]
+    assert [len(logged) for logged in events] == [1, 1]
+    assert query(
+        database,
+        "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.plugins_synced'",
+    ) == [(2,)]
+    once = {*seeded, *installed, *physical, *events[0]}
+    assert [line for line in again.splitlines() if line not in events[1]] == [
+        line for line in report.splitlines() if line not in once
+    ]
     result = orm(
         out,
         database,
@@ -1105,7 +1117,17 @@ def test_an_analyst_role_reads_only_the_views(migrated: Path, database: str) -> 
         with psycopg.connect(database, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
             connection.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
-    result = django(out, database, "-m", "django", "sync_plugins", "--analyst-role", "nobody")
+    result = django(
+        out,
+        database,
+        "-m",
+        "django",
+        "sync_plugins",
+        "--operator",
+        "Ada",
+        "--analyst-role",
+        "nobody",
+    )
     assert result.returncode == 1
     assert "Postgres has no role 'nobody'. Create it first." in result.stderr
 
@@ -2228,7 +2250,9 @@ def build_to(plugins: Path, name: str, *plugin_names: str, unchecked: bool = Fal
 
 def deploy(build: Path, database: str) -> subprocess.CompletedProcess[str]:
     """Deploys as the migrate Job does, with the database's one role (no grants)."""
-    return django(build, database, "-m", "django", "migrate_deployment", "--no-grant")
+    return django(
+        build, database, "-m", "django", "migrate_deployment", "--operator", "Ada", "--no-grant"
+    )
 
 
 def deployed(build: Path, database: str) -> str:
@@ -2545,6 +2569,10 @@ def test_a_purged_plugin_is_dropped_once_its_purge_is_due(migrated: Path, databa
     ]
     events = query(database, "SELECT data FROM iki_audit_event WHERE action = 'plugin.purged'")
     assert [e[0]["plugin"] for e in events] == ["acme/dna"]
+    assert events[0][0]["reason"] == "Retention over"
+    assert events[0][0]["requested_by"] == str(
+        query(database, "SELECT requested_by_id FROM iki_plugin_purge")[0][0]
+    )
     assert "dna" not in sync(purged, database)  # its views went; the rest are made again
     assert "Purged" not in deployed(purged, database)  # once
 

@@ -73,7 +73,20 @@ class StandbyReading(BaseModel):
         return None
 
 
+class Promotion(BaseModel):
+    """The operator decision made with the journal's generation and version checks."""
+
+    promoted_by: str = Field(min_length=1, max_length=254)
+    promoted_at: datetime
+    previous_database: Literal["drained", "unreachable"]
+    previous_generation: str
+    new_generation: str
+    data_until: datetime
+    cutoff_marker: str
+
+
 class Authority(BaseModel):
+    promotion: Promotion | None = None
     generation: str
     deposed: set[str]
     selected: RecoveryPoint | None = None
@@ -197,10 +210,20 @@ def store(config: Mapping[str, Any], authority: Authority, *, expected: str | No
 
 
 def begin_promotion(
-    authority: Authority, *, expected_generation: str, incoming: str, disposition: str
+    authority: Authority,
+    *,
+    expected_generation: str,
+    incoming: str,
+    disposition: str,
+    operator: str,
 ) -> Authority:
     """Depose a drained or unreachable writer before giving recovery write authority."""
-    if disposition not in {"drained", "unreachable"}:
+    operator = operator.strip()
+    if not 1 <= len(operator) <= 254:
+        raise ValueError(
+            "Supply --operator with the responsible person or service (1 to 254 characters)."
+        )
+    if disposition != "drained" and disposition != "unreachable":
         raise ValueError("Confirm that the source is drained or unreachable.")
     if authority.generation != expected_generation:
         raise JournalConflictError("The source generation changed.")
@@ -209,13 +232,23 @@ def begin_promotion(
         raise ValueError("Select a verified recovery point and finish any active promotion first.")
     if incoming in authority.deposed or incoming == authority.generation or not incoming:
         raise ValueError("Supply a new writer generation.")
+    promotion = Promotion(
+        promoted_by=operator,
+        promoted_at=timezone.now(),
+        previous_database="drained" if disposition == "drained" else "unreachable",
+        previous_generation=expected_generation,
+        new_generation=incoming,
+        data_until=selected.cutoff_at,
+        cutoff_marker=selected.marker,
+    )
     return authority.model_copy(
         update={
+            "promotion": promotion,
             "deposed": authority.deposed | {authority.generation},
             "incoming": incoming,
             "selected": selected,
             "state": "promoting",
-            "fence_started_at": timezone.now(),
+            "fence_started_at": promotion.promoted_at,
             "detail": f"Source confirmed {disposition}.",
         }
     )

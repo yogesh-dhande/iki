@@ -1436,10 +1436,11 @@ def test_the_signing_key_command_prints_and_rotates_keys(lab: World) -> None:
     [first] = out.getvalue().splitlines()
     assert first.startswith("test=ed25519:") and first.endswith("signing now")
     out = StringIO()
-    call_command("signing_key", "--rotate", stdout=out, stderr=StringIO())
+    call_command("signing_key", "--operator", "Ada", "--rotate", stdout=out, stderr=StringIO())
     public = out.getvalue().strip().removeprefix("test=")
     assert signing_keys.current()[0].public == public
     rotated = AuditEvent.objects.get(action="signature.key_rotated")
+    assert (rotated.via, rotated.actor_label) == ("cli", "Ada")
     assert rotated.data["key"] == public
     assert rotated.data["retired"] == [first.split("=")[1].split()[0]]
     # What the old key signed still verifies; the next signature is the new key's.

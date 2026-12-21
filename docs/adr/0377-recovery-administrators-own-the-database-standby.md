@@ -103,6 +103,25 @@ An application request refused by the guard returns the deployment's read-only o
 
 Before arming the guard, the owner connects as the configured app login and checks PostgreSQL role membership on the same primary. The command refuses to arm if the app login owns a published table, belongs to a table owner or can act as the drain's owner. Due background jobs keep their schedules and retry budgets. The owner restores the remaining time on live task leases for the local drain when writes reopen, and a runner can record an outcome it already computed without running the job again.
 
+### Evidence of administrative changes
+
+Recovery administrators name the responsible person or automation service.
+A control command writes a create-only intent in recovery storage before
+starting its SQL and a separate outcome under the same operation ID after
+the command completes or fails. Each record contains the step, operator,
+time and status. Connection details, command arguments and errors stay
+out of these objects. A missing intent prevents execution. The next
+control command reports unmatched intents so the operator can check
+the actual state before retrying. Seed and verification records bracket
+the entire quiet window. This adds no storage calls to application writes.
+
+The source records the operator who drained it and the operator who applied
+a release. The release event precedes the final marker. Promotion records
+the decision in the recovery journal and the promoted database's audit log,
+including the cutoff and whether the earlier drain event reached that copy.
+The former source receives no promotion event after the cutoff. See the
+[record locations](../recovery-standby.md#where-to-find-the-evidence).
+
 ### Promotion and backups
 
 The recovery journal holds the selected standby generation and the serving authority, including whether a source generation has been deposed. Recovery administrators serialize generation switches and promotion with conditional writes to a recovery-owned bucket, using S3 ETags and Cloud Storage generation preconditions. Source Iki processes have read access to their authority record. They read it at startup and every 30 seconds, outside request and dispatch admission. A source that observes its authority deposed persists that state and serves read-only with a banner. It refuses writes and dispatch across restarts, even if it later loses access to the journal. An active source that cannot read the recovery authority keeps serving. Backup Health shows unknown with the reason “Can't read recovery authority” and pages the operators. [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [Cloud Storage request preconditions](https://cloud.google.com/storage/docs/request-preconditions).
