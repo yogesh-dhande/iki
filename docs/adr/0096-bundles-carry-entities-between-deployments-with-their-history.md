@@ -128,9 +128,10 @@ plan doesn't replace it. Its rows keep their order, so its pages read on
 across the apply, and each row then shows the HRID and person the import
 gave it. An
 untrusted or broken bundle is refused, with why. An import that isn't
-applied can be discarded, and its archive is deleted. Planning, refusals
-and discards are in the audit log (`bundle.import_planned`,
-`bundle.import_refused`, `bundle.import_discarded`).
+applied can be discarded: its plan goes at once, and its archive is removed
+under the project's retention rules. Planning, refusals and discards are in
+the audit log (`bundle.import_planned`, `bundle.import_refused`,
+`bundle.import_discarded`).
 
 The admin sends `reason` and the reviewed plan's `planned_at` to
 `POST /imports/{id}/apply`. Iki accepts confirmation only for that version.

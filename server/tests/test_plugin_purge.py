@@ -1,6 +1,7 @@
 """Asking for a detached plugin's purge (ADR 0092): a dry run, a typed confirmation, a wait."""
 
 import datetime as dt
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -90,7 +91,7 @@ def test_purge_acknowledges_signed_and_locked_records_once_each(
     admin = lab.users["org_admin"]
     impact = purge.report(plugin)
     assert (impact["signed_records"], impact["locked_records"]) == (1, 1)
-    with pytest.raises(Refused, match="Acknowledge"):
+    with pytest.raises(Refused, match="Tick the box to confirm"):
         purge.request(admin, plugin, "Retention over", plugin)
     assert purge.pending(plugin) is None
     scheduled = purge.request(admin, plugin, "Retention over", plugin, acknowledge=True)
@@ -98,6 +99,180 @@ def test_purge_acknowledges_signed_and_locked_records_once_each(
     event = AuditEvent.objects.get(action="plugin.purge_requested")
     assert event.data["signed_records"] == event.data["locked_records"] == 1
     assert event.data["acknowledged"] is True
+
+
+SIGNATURES_BEFORE = (
+    " The signatures stay, but once the records’ content and history are gone, "
+    "Iki can’t check them."
+)
+SIGNATURES_AFTER = (
+    " The signatures stay, but the records’ content and history are gone, so Iki can’t check them."
+)
+SIGNED_BOX = (
+    "I understand that this deletes signed or locked records, and that Iki can’t check their "
+    "signatures afterwards."
+)
+LOCKED_BOX = "I understand that this deletes locked records."
+TICK_IT = "Tick the box to confirm that this deletes signed or locked records."
+
+
+def shown_impact(page: str) -> str | None:
+    """The report's paragraph on signed and locked records, if it has one."""
+    found = re.search(r"<p>(\d+ of them (?:is|are|was|were) [^<]*)</p>", page)
+    return found[1] if found else None
+
+
+@pytest.mark.parametrize(
+    ("signed_records", "locked_records", "before", "after"),
+    [
+        (0, 0, None, None),
+        (
+            1,
+            0,
+            f"1 of them is signed.{SIGNATURES_BEFORE}",
+            f"1 of them was signed.{SIGNATURES_AFTER}",
+        ),
+        (
+            4,
+            0,
+            f"4 of them are signed.{SIGNATURES_BEFORE}",
+            f"4 of them were signed.{SIGNATURES_AFTER}",
+        ),
+        (0, 1, "1 of them is locked.", "1 of them was locked."),
+        (0, 3, "3 of them are locked.", "3 of them were locked."),
+        (
+            4,
+            1,
+            f"4 of them are signed and 1 is locked. Some can be both.{SIGNATURES_BEFORE}",
+            f"4 of them were signed and 1 was locked. Some may have been both.{SIGNATURES_AFTER}",
+        ),
+        (
+            1,
+            3,
+            f"1 of them is signed and 3 are locked. Some can be both.{SIGNATURES_BEFORE}",
+            f"1 of them was signed and 3 were locked. Some may have been both.{SIGNATURES_AFTER}",
+        ),
+    ],
+)
+def test_the_page_says_how_many_records_are_signed_or_locked(
+    world: World,
+    deployed: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    signed_records: int,
+    locked_records: int,
+    before: str | None,
+    after: str | None,
+) -> None:
+    sequences(world)
+    deployed(*PLUGINS)
+    counted = purge.report
+    monkeypatch.setattr(
+        purge,
+        "report",
+        lambda plugin: {
+            **counted(plugin),
+            "signed_records": signed_records,
+            "locked_records": locked_records,
+        },
+    )
+    admin = world.browser("org_admin")
+    page = admin.get("/admin/plugins/acme/dna/").content.decode()
+    assert shown_impact(page) == before
+    # The box is there only when something's signed or locked, and says which.
+    assert ('name="acknowledge"' in page) == bool(signed_records or locked_records)
+    assert (SIGNED_BOX in page) == bool(signed_records)
+    assert (LOCKED_BOX in page) == bool(locked_records and not signed_records)
+
+    # Scheduled, and its entities tombstoned, but its tables still there.
+    scheduled = purge.request(
+        world.users["org_admin"], "acme/dna", "Retention over", "acme/dna", acknowledge=True
+    )
+    for tombstoned_at in (None, timezone.now()):
+        PluginPurge.objects.filter(pk=scheduled.pk).update(tombstoned_at=tombstoned_at)
+        page = admin.get("/admin/plugins/acme/dna/").content.decode()
+        assert "What the purge deletes" in page
+        assert shown_impact(page) == before
+        assert 'name="acknowledge"' not in page
+
+    # Done: the deploy dropped its tables, and it's no longer installed.
+    now = timezone.now()
+    PluginPurge.objects.filter(pk=scheduled.pk).update(tombstoned_at=now, done_at=now)
+    PluginState.objects.update_or_create(
+        name="acme/dna", defaults={"state": "purged", "version": "1.0.0", "sha": "b" * 40}
+    )
+    installed = {n: p for n, p in registry.plugins().items() if n != "acme/dna"}
+    monkeypatch.setattr(registry, "plugins", lambda: installed)
+    page = admin.get("/admin/plugins/acme/dna/").content.decode()
+    assert "What the purge deleted" in page
+    assert shown_impact(page) == after
+    assert 'name="acknowledge"' not in page
+
+
+def test_an_earlier_report_without_the_counts_shows_none(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    sequences(world)
+    deployed(*PLUGINS)
+    scheduled = purge.request(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
+    earlier = {
+        k: v
+        for k, v in scheduled.report.items()
+        if k not in ("signed_records", "locked_records", "acknowledged")
+    }
+    PluginPurge.objects.filter(pk=scheduled.pk).update(report=earlier)
+    page = world.browser("org_admin").get("/admin/plugins/acme/dna/").content.decode()
+    assert "2 DNA sequences" in page
+    assert shown_impact(page) is None
+    assert "signatures stay" not in page
+
+
+def test_a_record_signed_after_the_page_was_opened_needs_the_box_ticked(
+    lab: World, deployed: Callable[..., None]
+) -> None:
+    ref = lot(lab)["id"]
+    plugin = "acme/protein"
+    path = f"/admin/plugins/{plugin}/"
+    deployed(plugin)
+    admin = lab.browser("org_admin")
+    opened = admin.get(path).content.decode()
+    assert "Schedule the purge" in opened
+    assert 'name="acknowledge"' not in opened
+
+    # Attached again, signed for, and detached again before the form is sent.
+    deployed()
+    signed(lab, "editor", ref, "in_review")
+    signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    deployed(plugin)
+
+    sent = {"action": "purge", "reason": "Retention over", "confirm": plugin}
+    refused = post(admin, path, sent)
+    assert refused.status_code == 200
+    page = refused.content.decode()
+    # In the summary, which links to the box, and beside it.
+    assert f'<li><a href="#id_acknowledge">{TICK_IT}</a></li>' in page
+    assert f'<p class="field-error" id="id_acknowledge_error">{TICK_IT}</p>' in page
+    box = re.search(r'<input type="checkbox"[^>]*>', page)
+    assert box is not None
+    assert 'aria-describedby="id_acknowledge_error"' in box[0]
+    assert "checked" not in box[0]
+    assert SIGNED_BOX in page
+    impact = shown_impact(page)
+    assert impact is not None and impact.startswith("1 of them is signed and 1 is locked.")
+    assert purge.pending(plugin) is None
+
+    # Ticked, it stays ticked when something else is refused.
+    again = post(admin, path, {**sent, "acknowledge": "on", "confirm": "protein"})
+    page = again.content.decode()
+    assert "Type acme/protein to confirm." in page
+    assert TICK_IT not in page
+    box = re.search(r'<input type="checkbox"[^>]*>', page)
+    assert box is not None and "checked" in box[0]
+
+    assert post(admin, path, {**sent, "acknowledge": "on"}).status_code == 302
+    scheduled = purge.pending(plugin)
+    assert scheduled is not None
+    assert scheduled.report["acknowledged"] is True
 
 
 def test_only_a_detached_plugin_not_on_hold_can_be_purged(

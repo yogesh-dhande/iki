@@ -31,6 +31,15 @@
   <p>Each leaves a tombstone, its ID, HRID and type, so what refers to it still does:</p>
   <ul>{% for r in report.references %}<li>{{ r.count }} {{ r.what }}</li>{% endfor %}</ul>
   {% endif %}
+  {% with signed=report.signed_records locked=report.locked_records %}
+  {% if signed or locked %}
+  {% if purged %}
+  <p>{% if signed and locked %}{{ signed }} of them {{ signed|pluralize:"was,were" }} signed and {{ locked }} {{ locked|pluralize:"was,were" }} locked. Some may have been both.{% elif signed %}{{ signed }} of them {{ signed|pluralize:"was,were" }} signed.{% else %}{{ locked }} of them {{ locked|pluralize:"was,were" }} locked.{% endif %}{% if signed %} The signatures stay, but the records’ content and history are gone, so Iki can’t check them.{% endif %}</p>
+  {% else %}
+  <p>{% if signed and locked %}{{ signed }} of them {{ signed|pluralize:"is,are" }} signed and {{ locked }} {{ locked|pluralize:"is,are" }} locked. Some can be both.{% elif signed %}{{ signed }} of them {{ signed|pluralize:"is,are" }} signed.{% else %}{{ locked }} of them {{ locked|pluralize:"is,are" }} locked.{% endif %}{% if signed %} The signatures stay, but once the records’ content and history are gone, Iki can’t check them.{% endif %}</p>
+  {% endif %}
+  {% endif %}
+  {% endwith %}
   {% else %}
   <p>It has no entities. A purge drops its empty tables.</p>
   {% endif %}
@@ -69,6 +78,14 @@
     {% csrf_token %}
     <input type="hidden" name="action" value="purge">
     {% include "web/_field.html" with field=form.reason %}
+    {% if report.signed_records or report.locked_records %}
+    {% with field=form.acknowledge %}
+    <div class="field{% if field.errors %} field-invalid{% endif %}">
+      {% if field.errors %}<p class="field-error" id="{{ field.auto_id }}_error">{{ field.errors|join:" " }}</p>{% endif %}
+      <label class="choice" for="{{ field.auto_id }}">{{ field.as_widget }}<span>{% if report.signed_records %}I understand that this deletes signed or locked records, and that Iki can’t check their signatures afterwards.{% else %}I understand that this deletes locked records.{% endif %}</span></label>
+    </div>
+    {% endwith %}
+    {% endif %}
     {% include "web/_field.html" with field=form.confirm %}
     <button class="button button-danger" type="submit" data-busy-text="Scheduling…">Schedule the purge</button>
   </form>

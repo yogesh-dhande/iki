@@ -99,7 +99,7 @@ class ImportState(models.TextChoices):
     APPLYING = "applying", "Applying"
     APPLIED = "applied", "Applied"
     FAILED = "failed", "Failed"
-    #: Discarded before it was applied; its archive is deleted.
+    #: Discarded before it was applied; its archive goes under its project's retention.
     DISCARDED = "discarded", "Discarded"
 
 

@@ -18,7 +18,6 @@ from iki_server.plugins.models import PluginPurge, PluginState
 
 
 class PurgeForm(forms.Form):
-    acknowledge = forms.BooleanField(required=False)
     reason = forms.CharField(
         label="Why",
         max_length=purge.MAX_REASON,
@@ -27,6 +26,8 @@ class PurgeForm(forms.Form):
         help_text="Such as the retention it was kept for, and who approved its deletion. It’s "
         "kept in the audit log.",
     )
+    # Shown when any of the records is signed or locked; purge.request requires it then.
+    acknowledge = forms.BooleanField(required=False)
     confirm = forms.CharField(label="Type the plugin’s name to confirm", max_length=100, strip=True)
 
 

@@ -158,8 +158,7 @@ def request(
     snapshot = report(plugin)
     if (snapshot["signed_records"] or snapshot["locked_records"]) and not acknowledge:
         raise Refused(
-            "Acknowledge that purging removes the contents of signed or locked records "
-            "and prevents verification of their signatures.",
+            "Tick the box to confirm that this deletes signed or locked records.",
             field="acknowledge",
         )
     snapshot["acknowledged"] = acknowledge
