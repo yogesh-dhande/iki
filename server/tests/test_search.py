@@ -1,6 +1,7 @@
 """Searching entities: typed conditions, subtypes, sorting and keyset pages, and limits."""
 
 import re
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -86,8 +87,9 @@ def errors(world: World, body: dict[str, Any]) -> list[dict[str, str]]:
     return problem(response, 422, "validation_failed")["errors"]  # type: ignore[no-any-return]
 
 
+@pytest.mark.parametrize("scope", [{}, {"type": "acme/protein.Protein"}])
 def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
-    world: World, lab: dict[str, Any]
+    world: World, lab: dict[str, Any], scope: dict[str, str]
 ) -> None:
     api = api_as(world)
     hrid = lab["abl1"]["hrid"]
@@ -99,6 +101,7 @@ def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
         world,
         {
             "project": str(world.project.pk),
+            **scope,
             "q": hrid.lower(),
             "sort": {"field": "updated_at", "descending": True},
         },
@@ -567,7 +570,11 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ],
 )
 def test_text_searches_use_their_indexes(world: World, where: search.Search, index: str) -> None:
-    found = search.queryset(world.users["viewer"], where)
+    searches = [where]
+    if index == "iki_entity_hrid_prefix":
+        # The grid limits both type and project. Even after the exact hit, finding
+        # the remaining matches must still use the prefix index.
+        searches.append(replace(where, project=world.project.pk))
     with connection.cursor() as cursor:
         # Tables this small would be scanned: leave the planner only index-driven bitmaps.
         for scan in ("seqscan", "indexscan", "indexonlyscan"):
@@ -575,10 +582,12 @@ def test_text_searches_use_their_indexes(world: World, where: search.Search, ind
         if index == "iki_entity_hrid_prefix":
             # Rolled back with the test's transaction.
             cursor.execute("DROP INDEX iki_entity_hrid_trgm")
-        sql, params = found.query.sql_with_params()
-        cursor.execute(f"EXPLAIN {sql}", params)
-        plan = "\n".join(row[0] for row in cursor.fetchall())
-    assert index in plan, plan
+        for request in searches:
+            found = search.queryset(world.users["viewer"], request)
+            sql, params = found.query.sql_with_params()
+            cursor.execute(f"EXPLAIN {sql}", params)
+            plan = "\n".join(row[0] for row in cursor.fetchall())
+            assert index in plan, plan
 
 
 @pytest.mark.parametrize(

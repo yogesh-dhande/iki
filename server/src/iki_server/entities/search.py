@@ -1222,10 +1222,12 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     """
     from iki_server.entities import notebook_search, notebooks
 
-    hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    scoped_type = project is not None and len(type_names) == 1
-    # A one-type project search already visits each candidate record. Check its
-    # HRID there instead of building a second set from the whole entity table.
+    prefix = looks_like_hrid(q)
+    hrid = Q(hrid__startswith=q.upper()) if prefix else Q(hrid__containing=q)
+    # For an ID prefix, let the prefix and title indexes each supply matching
+    # keys, even within one project. A correlated title lookup would have to
+    # inspect every other project record to finish a page with one exact hit.
+    scoped_type = project is not None and len(type_names) == 1 and not prefix
     parts: list[QuerySet[Any]] = [] if scoped_type else [Entity.objects.filter(hrid).values("pk")]
     direct = hrid if scoped_type else Q()
     if any(notebooks.is_entry(name) for name in type_names):

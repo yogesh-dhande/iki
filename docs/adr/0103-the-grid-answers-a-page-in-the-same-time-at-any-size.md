@@ -59,7 +59,10 @@ goes on among them.
 **Text shaped like the start of an HRID finds the HRIDs it starts.** A
 prefix, a hyphen and some digits (`prt-0333`, in any case) is matched by
 the HRIDs' own index, which reads only those. Other text still finds the
-HRIDs it's in, and titles' text either way.
+HRIDs it's in, and titles' text either way. Even with one type in one
+project, an ID prefix and matching title text contribute keys from their
+own indexes. This keeps the search for more matches after an exact ID
+from reading every record in the project.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it.
