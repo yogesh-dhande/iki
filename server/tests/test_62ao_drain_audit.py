@@ -17,6 +17,7 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api, problem
 from browser import Browser, Response, complete_saml_setup, complete_setup, path_of, sign_in_at_idp
 from deploy.dev.virtual_passkey import VirtualPasskey
@@ -30,7 +31,7 @@ from django.urls import path
 from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
-from org_world import build_world
+from org_world import build_world, post
 from preauthorisation_fixtures import PATH as BUDGETS
 from preauthorisation_fixtures import budget, priced_vm
 from psycopg import sql
@@ -297,7 +298,9 @@ def test_token_transactions_cannot_change_the_cutoff(kind: str) -> None:
 
 
 @pytest.mark.usefixtures("s3")
-@pytest.mark.parametrize("kind", ["bundle", "inspection", "entity", "search", "revision-trail"])
+@pytest.mark.parametrize(
+    "kind", ["bundle", "inspection", "entity", "search", "revision-trail", "activity"]
+)
 def test_exports_cannot_change_the_cutoff(kind: str) -> None:
     world = build_world()
     record = made(world, {"sequence": "MKT", "name": "ABL1"})
@@ -335,6 +338,9 @@ def test_exports_cannot_change_the_cutoff(kind: str) -> None:
                 },
             )
         )
+    elif kind == "activity":
+        auditor = world.browser("auditor")
+        _refused(lambda: post(auditor, "/admin/audit/export.csv"))
     elif kind == "search":
         _refused(lambda: api.get("/entities/search.csv", project=str(world.project.pk)))
     else:
@@ -672,6 +678,7 @@ def test_provider_change_and_its_attribution_wait_for_writes(fake_idp: FakeIdP) 
 @pytest.mark.parametrize(
     ("disposition", "drained"), [("unreachable", False), ("unreachable", True), ("drained", True)]
 )
+@pytest.mark.usefixtures("s3")
 def test_the_promotion_trail_survives_the_cutoff(
     disposition: str, drained: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -732,8 +739,8 @@ def test_the_promotion_trail_survives_the_cutoff(
     for key, value in expected.items():
         assert key.replace("_", " ").capitalize() in page
         assert str(value if key != "drain_recorded" else ("Yes" if drained else "No")) in page
-    exported = auditor.get("/admin/audit/export.csv", params)
-    [row] = csv.DictReader(StringIO(exported.getvalue().decode()))
+    exported = exported_csv(auditor, params)
+    [row] = csv.DictReader(StringIO(exported.decode()))
     assert row["Actor"] == "Responder"
     assert json.loads(row["Details"]) == event.data
 

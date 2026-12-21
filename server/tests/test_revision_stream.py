@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 import test_bulk_imports as bulk
+from activity_csv import exported_csv
 from django.apps import apps
 from django.db import connection, transaction
 from django.db.migrations.state import ProjectState
@@ -141,6 +142,7 @@ def test_only_committed_revisions_reach_the_stream(
             assert line["actor_id"] == str(user.pk)
 
 
+@pytest.mark.usefixtures("s3")
 def test_agent_and_grant_activity_page_and_export_include_revisions(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,8 +165,8 @@ def test_agent_and_grant_activity_page_and_export_include_revisions(
         {"grant": str(grant)},
         {"actor": str(admin.pk), "grant": str(grant)},
     ):
-        exported = auditor.get("/admin/audit/export.csv", params)
-        rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+        exported = exported_csv(auditor, params)
+        rows = list(csv.DictReader(StringIO(exported.decode())))
         assert {r["Event ID"] for r in rows} == {str(i) for i in expected}
         event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
         through = event.data["through"]

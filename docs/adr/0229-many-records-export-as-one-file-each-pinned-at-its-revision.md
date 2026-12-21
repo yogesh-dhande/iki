@@ -152,7 +152,11 @@ projects, its scopes and an agent's service account, ADR 0152), so what it
 reads, and what its notes and refusals name, is what the token could read.
 
 A person has at most three exports waiting in the background, queued or being
-written, and a project's records are in at most ten. Each spools a file and
+written, shared with activity CSVs (ADR 0025). A repeated request within a
+minute returns the same pending export. The writer, caller, agent, token
+limits, selection, fields and pinned revisions must match. For activity the
+selection includes the resolved filters and time zone. Each project's
+records are in at most ten pending record exports. Each spools a file and
 holds a writer while it's written, so nobody fills the task runners, the file
 store or the writers' sandbox for everyone else. Past that, asking is refused
 with 429 (`too_many_exports`), saying to export more once one is ready. One

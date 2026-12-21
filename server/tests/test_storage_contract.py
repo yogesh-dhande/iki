@@ -195,3 +195,30 @@ def test_uris_name_the_bucket_and_key(store: str) -> None:
     origin = storage.upload_origin()
     assert origin is not None
     assert urlsplit(storage.part_url(where, "x", 1)).netloc == urlsplit(origin).netloc
+
+
+def test_a_server_stream_publishes_all_parts_or_none(
+    store: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = b"abc"
+    rest = b"x" * storage.READ_CHUNK
+    where = key("stream")
+    digest = storage.upload_stream(where, iter([first, rest]))
+    assert (
+        digest
+        == storage.digest(where)
+        == (hashlib.sha256(first + rest).hexdigest(), len(first + rest))
+    )
+    monkeypatch.setattr(storage, "MAX_PARTS", 1)
+    with pytest.raises(storage.TooManyPartsError):
+        storage.upload_stream(where, [rest, first])
+    assert storage.digest(where) == digest
+
+    def interrupted() -> Iterator[bytes]:
+        yield rest
+        raise ValueError("interrupted")
+
+    missing = key("interrupted")
+    with pytest.raises(ValueError, match="interrupted"):
+        storage.upload_stream(missing, interrupted())
+    assert not storage.exists(missing)

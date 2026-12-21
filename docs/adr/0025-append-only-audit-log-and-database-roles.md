@@ -92,10 +92,30 @@ Admins included, can't see it unless they also hold the Auditor role.
   and after, under the labels people set them with, then its other facts.
   The data exactly as recorded is a click away.
 
-The activity CSV and its export event give the same PostgreSQL cutoff in
-UTC. Both queries include changes recorded through that time. Each reads
-committed rows when its query runs. A transaction that commits later can
-carry an earlier timestamp.
+An Auditor can ask for the filtered activity as a CSV. The request fixes
+the calendar dates, their time zone and a PostgreSQL cutoff in UTC. The
+writer reads events and revisions together in one repeatable-read
+snapshot. It includes changes recorded through the cutoff that were
+committed when that snapshot began. A transaction that commits later can
+carry an earlier timestamp. The file records both times. The request event
+names the filters and cutoff. The ready event and each download give both
+times, the number of rows, the size and the SHA-256.
+
+Activity uses the record export task, private storage and seven-day
+retention (ADR 0229). Up to 100 rows are written during the request. A
+bounded probe of keys decides this in the same snapshot as an inline
+write. Larger requests queue for a worker. Both write CSV lines into
+8 MiB parts and publish the object when complete. At 10,000 parts the
+stores reach the limit for this part size, 78.125 GiB. The requester
+can choose a shorter date range. The task runner renews its 60-second
+lease every 15 seconds while it works.
+
+Only the requesting Auditor may see the status or obtain a five-minute
+download link. Writing checks the Auditor role again and includes
+discussion only for records readable in its snapshot. A download also
+requires current access to each of those records. A legal hold on any
+project represented in the file keeps it past expiry. The status page
+identifies such a hold.
 
 **Current values are checked against the latest committed revision.**
 The record verification view, signature verification and the

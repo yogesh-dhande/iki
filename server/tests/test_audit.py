@@ -7,14 +7,16 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from io import StringIO
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api
 from browser import Browser, complete_setup, path_of, sign_in
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connection, transaction
 from fake_idp import FakeIdP
-from org_world import World, build_world
+from org_world import World, build_world, post
 
 from iki_server import health
 from iki_server.accounts.models import User
@@ -340,6 +342,7 @@ def test_auditors_filter_the_log_to_one_team(world: World) -> None:
     assert person.count("Added a team member:") == 1, person
 
 
+@pytest.mark.usefixtures("s3")
 def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:
     """Compute → Workers links each worker's entries: ?record_type=worker&target=<its ID>."""
     from iki_server.org import services
@@ -352,8 +355,8 @@ def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:
     assert "Created a team: Genomics" in shown
     assert "Created a team: Proteomics" not in shown
     assert 'name="target"' in shown and f'value="{first.pk}"' in shown
-    exported = auditor.get("/admin/audit/export.csv", {"target": str(second.pk)})
-    rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+    exported = exported_csv(auditor, {"target": str(second.pk)})
+    rows = list(csv.DictReader(StringIO(exported.decode())))
     assert {row["Target ID"] for row in rows} == {str(second.pk)}
 
 
@@ -415,6 +418,7 @@ def created_in_the_evening(world: World) -> AuditEvent:
     )
 
 
+@pytest.mark.usefixtures("s3")
 def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     path = "/admin/audit/export.csv"
     args = {
@@ -438,13 +442,12 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
             occurred_at=when,
             via="web",
         )
-    assert world.browser("org_admin").get(path, args).status_code == 403
+    assert post(world.browser("org_admin"), path).status_code == 403
     auditor = world.browser("auditor")
-    assert auditor.get(path, {**args, "since": "invalid"}).status_code == 400
+    assert post(auditor, path + "?" + urlencode({**args, "since": "invalid"})).status_code == 400
     assert not AuditEvent.objects.filter(action="audit.exported").exists()
-    response = auditor.get(path, args)
-    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
-    rows = list(csv.DictReader(StringIO(response.getvalue().decode())))
+    response = exported_csv(auditor, args)
+    rows = list(csv.DictReader(StringIO(response.decode())))
     assert [row["Event ID"] for row in rows] == [str(event.pk)]
     exported = AuditEvent.objects.get(action="audit.exported")
     assert exported.actor == world.users["auditor"]
@@ -463,14 +466,16 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     target = audit.record(
         "entity.linked", actor=world.users["editor"], target=record, project=world.project
     )
-    result = auditor.get(path, {"record_type": record.type, "actor": world.users["editor"].email})
-    rows = list(csv.DictReader(StringIO(result.getvalue().decode())))
+    result = exported_csv(
+        auditor, {"record_type": record.type, "actor": world.users["editor"].email}
+    )
+    rows = list(csv.DictReader(StringIO(result.decode())))
     assert str(target.pk) in {r["Event ID"] for r in rows}
     assert {r["Target ID"] for r in rows} == {str(record.pk), str(record.entry_id)}
     assert {r["Action"] for r in rows} == {"entity.linked", "revision.created"}
-    every = auditor.get(path)
+    every = exported_csv(auditor)
     export_event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
-    ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.getvalue().decode()))}
+    ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.decode()))}
     assert str(export_event.pk) not in ids and str(exported.pk) in ids
 
 

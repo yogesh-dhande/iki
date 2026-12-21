@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api, problem, seen
 from django.db import close_old_connections, connection, transaction
 from django.db.utils import DatabaseError
@@ -104,21 +105,35 @@ def test_private_target_and_access_revocation_cover_every_thread_read(world: Wor
     problem(outsider.post(path + "/messages", {"body": "Hidden"}), 404, "not_found")
 
 
-def test_organization_audit_and_csv_require_the_comment_target(world: World) -> None:
+@pytest.mark.usefixtures("s3")
+def test_organization_audit_and_csv_require_the_comment_target(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from activity_csv import ask, download
+
+    from iki_server.entities import record_exports
+    from iki_server.tasks.runner import Runner
+
     editor = Api(world.browser("editor"))
     entry = make(world, title="Private review")
     _, thread = open_thread(editor, entry)
     auditor = world.browser("auditor")
     query = {"action": "comment.opened", "target": entry["id"]}
     audit_page = "/admin/audit/"
-    audit_csv = "/admin/audit/export.csv"
-    assert thread["id"].encode() not in auditor.get(audit_csv, query).getvalue()
+    assert thread["id"].encode() not in exported_csv(auditor, query)
     assert b"Opened a comment thread:" not in auditor.get(audit_page, query).content
-    ProjectMembership.objects.create(
+    membership = ProjectMembership.objects.create(
         project=world.project, user=world.users["auditor"], role=ProjectRole.VIEWER
     )
-    assert thread["id"].encode() in auditor.get(audit_csv, query).getvalue()
+    url = ask(auditor, **query)
+    assert thread["id"].encode() in download(auditor, url)
     assert b"Opened a comment thread:" in auditor.get(audit_page, query).content
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    pending = ask(auditor, **query)
+    membership.delete()
+    assert auditor.get(url + "download/").status_code == 409
+    Runner(queues=["default"]).run_ready()
+    assert thread["id"].encode() not in download(auditor, pending)
 
 
 def test_stable_section_and_observation_positions_follow_the_revision(world: World) -> None:

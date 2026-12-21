@@ -207,7 +207,14 @@ def _object_url(key: str) -> str:
     return f"{clients().endpoint}/{storage.bucket()}/{quote(key, safe='/~')}"
 
 
-def _xml(method: str, key: str, params: dict[str, str], body: bytes = b"") -> requests.Response:
+def _xml(
+    method: str,
+    key: str,
+    params: dict[str, str],
+    body: bytes = b"",
+    *,
+    media_type: str = "application/xml",
+) -> requests.Response:
     try:
         timeout = cleanup_timeout()
         # The XML session retries uploads. A cleanup abort uses the ordinary
@@ -218,7 +225,7 @@ def _xml(method: str, key: str, params: dict[str, str], body: bytes = b"") -> re
             _object_url(key),
             params=params,
             data=body,
-            headers={"Content-Type": "application/xml"} if body else {},
+            headers={"Content-Type": media_type} if body else {},
             timeout=timeout if timeout is not None else 60,
         )
     except requests.RequestException as error:
@@ -258,6 +265,17 @@ def start_multipart(key: str) -> str:
         if name == "UploadId" and element.text:
             return element.text
     raise StorageError(response.status_code, "no_upload_id", response.text[:500])
+
+
+def upload_part(key: str, multipart_id: str, number: int, body: bytes) -> str:
+    response = _xml(
+        "PUT",
+        key,
+        {"uploadId": multipart_id, "partNumber": str(number)},
+        body,
+        media_type="application/octet-stream",
+    )
+    return response.headers["ETag"]
 
 
 def _endpoint_for(*, workers: bool) -> str:
@@ -587,6 +605,7 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     f.__name__: f
     for f in (
         start_multipart,
+        upload_part,
         part_url,
         part_urls,
         uploaded_parts,

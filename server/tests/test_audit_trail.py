@@ -7,6 +7,7 @@ import io
 from typing import Any
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api, problem
 from org_world import World
 from test_api_entities import api_as, create, patch
@@ -293,6 +294,7 @@ def test_csv_includes_decisions_even_when_no_state_was_set(lab: World) -> None:
     assert all(r["Event ID"] and r["Action"] != "entity.trail_exported" for r in rows)
 
 
+@pytest.mark.usefixtures("s3")
 def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     from test_scim import Scim, okta_user
 
@@ -341,10 +343,8 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
             "ada@example.com",
             "New project",
         )
-    result = world.browser("auditor").get(
-        "/admin/audit/export.csv", {"target": ref, "actor": editor.email}
-    )
-    exported = list(csv.DictReader(io.StringIO(result.getvalue().decode())))
+    result = exported_csv(world.browser("auditor"), {"target": ref, "actor": editor.email})
+    exported = list(csv.DictReader(io.StringIO(result.decode())))
     assert {r["Action"] for r in exported} == {"entity.linked", "revision.created"}
     assert str(event.pk) in {r["Event ID"] for r in exported}
     for row in exported:

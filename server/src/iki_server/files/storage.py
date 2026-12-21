@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -364,6 +364,52 @@ def part_count(size: int, part_size: int) -> int:
 @_backend
 def start_multipart(key: str) -> str:
     return client().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
+
+
+@_backend
+def upload_part(key: str, multipart_id: str, number: int, body: bytes) -> str:
+    return client().upload_part(
+        Bucket=bucket(), Key=key, UploadId=multipart_id, PartNumber=number, Body=body
+    )["ETag"]
+
+
+class TooManyPartsError(Exception):
+    """The stream needs more parts than the store accepts."""
+
+
+def upload_stream(key: str, chunks: Iterable[bytes]) -> tuple[str, int]:
+    """Publish only a complete stream. Keep one part and the store's receipts in memory."""
+    digest = hashlib.sha256()
+    size = 0
+    receipts: dict[int, str] = {}
+    upload = start_multipart(key)
+
+    def send(part: bytearray) -> None:
+        if len(receipts) >= MAX_PARTS:
+            raise TooManyPartsError
+        number = len(receipts) + 1
+        receipts[number] = upload_part(key, upload, number, bytes(part))
+        part.clear()
+
+    try:
+        part = bytearray()
+        for chunk in chunks:
+            digest.update(chunk)
+            size += len(chunk)
+            remaining = memoryview(chunk)
+            while remaining:
+                take = min(READ_CHUNK - len(part), len(remaining))
+                part.extend(remaining[:take])
+                remaining = remaining[take:]
+                if len(part) == READ_CHUNK:
+                    send(part)
+        if part or not receipts:
+            send(part)
+        complete_multipart(key, upload, receipts)
+    except BaseException:
+        abort_multipart(key, upload)
+        raise
+    return digest.hexdigest(), size
 
 
 def upload_origin() -> str | None:

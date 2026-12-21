@@ -233,7 +233,19 @@ CASES: list[Case] = [
     ("team_settings", "GET", team_url("settings/"), row(OK)),
     ("people", "GET", lambda w: ("/admin/people/", {}), row(FORBIDDEN, org_admin=OK)),
     ("audit_log", "GET", lambda w: ("/admin/audit/", {}), row(FORBIDDEN, auditor=OK)),
-    ("export", "GET", lambda w: ("/admin/audit/export.csv", {}), row(FORBIDDEN, auditor=OK)),
+    ("export", "POST", lambda w: ("/admin/audit/export.csv", {}), row(FORBIDDEN, auditor=DONE)),
+    (
+        "export_status",
+        "GET",
+        lambda w: ("/admin/audit/exports/01a1c452-a14b-7195-acd0-4b6ba266a651/", {}),
+        row(FORBIDDEN, auditor=HIDDEN),
+    ),
+    (
+        "export_download",
+        "GET",
+        lambda w: ("/admin/audit/exports/01a1c452-a14b-7195-acd0-4b6ba266a651/download/", {}),
+        row(FORBIDDEN, auditor=HIDDEN),
+    ),
     ("plugins", "GET", lambda w: ("/admin/plugins/", {}), row(FORBIDDEN, org_admin=OK)),
     ("plugin", "GET", lambda w: ("/admin/plugins/acme/dna/", {}), row(FORBIDDEN, org_admin=OK)),
     (
@@ -391,6 +403,7 @@ def test_post_only_endpoints_refuse_get() -> None:
     ("name", "method", "build", "expected"), CASES, ids=[f"{c[1]} {c[0]}" for c in CASES]
 )
 def test_endpoint_matrix(
+    request: pytest.FixtureRequest,
     principal: str,
     name: str,
     method: str,
@@ -398,6 +411,8 @@ def test_endpoint_matrix(
     expected: dict[str, int | str],
 ) -> None:
     world = build_world()
+    if name == "export" and principal == "auditor":
+        request.getfixturevalue("s3")
     browser = world.browser(principal)
     url, data = build(world)
     response = browser.get(url) if method == "GET" else post(browser, url, data)
