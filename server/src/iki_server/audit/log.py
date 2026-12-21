@@ -440,6 +440,10 @@ def via(how: str) -> Iterator[None]:
         yield
 
 
+def current_actor_label() -> str:
+    return _context.get(_SYSTEM).actor_label
+
+
 def current_via() -> str:
     """How the current change is being made: web, api, mcp, cli or system."""
     return _context.get(_SYSTEM).via

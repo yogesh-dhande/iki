@@ -144,5 +144,6 @@ class Migration(migrations.Migration):
                 ALTER TABLE iki_folder_placement DROP CONSTRAINT iki_placement_folder_project;
                 ALTER TABLE iki_folder DROP CONSTRAINT iki_folder_parent_project;
             """,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

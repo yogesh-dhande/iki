@@ -1,5 +1,5 @@
 from django.apps.registry import Apps
-from django.db import migrations, models
+from django.db import migrations
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 
 
@@ -11,13 +11,8 @@ def mark_waiting(apps: Apps, schema_editor: BaseDatabaseSchemaEditor) -> None:
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_runs", "0059_cost_precision")]
+    dependencies = [("iki_runs", "0060_recalculation_setting_01_schema")]
 
     operations = [
-        migrations.AddField(
-            model_name="recalculation",
-            name="blocked_by_setting",
-            field=models.BooleanField(default=False),
-        ),
         migrations.RunPython(mark_waiting, migrations.RunPython.noop),
     ]

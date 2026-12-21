@@ -22,5 +22,6 @@ class Migration(migrations.Migration):
             WHERE r.approval_id = a.id;
             """,
             reverse_sql=migrations.RunSQL.noop,
+            hints={"iki_migration_kind": "data"},
         ),
     ]

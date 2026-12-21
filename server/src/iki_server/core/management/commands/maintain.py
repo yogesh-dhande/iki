@@ -31,7 +31,7 @@ from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.audit.commands import ServiceCommand
 from iki_server.bundles import exports as bundle_exports
-from iki_server.core import read_only, recovery_mode
+from iki_server.core import read_only, recovery_mode, standby_drain
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
@@ -58,7 +58,14 @@ class Command(ServiceCommand):
             if paused:
                 self.stdout.write("Maintenance is paused during recovery.")
                 return
-            self._maintain()
+            if standby_drain.current() is None:
+                try:
+                    self._maintain()
+                    return
+                except Exception as error:
+                    if standby_drain.refusal(error) is None:
+                        raise
+            self.stdout.write("Maintenance is paused during the standby drain.")
 
     def _maintain(self) -> None:
         sessions, _ = UserSession.objects.filter(expire_date__lt=timezone.now()).delete()

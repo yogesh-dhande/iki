@@ -62,6 +62,7 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan, Settled
+from iki_server.core import standby_drain
 from iki_server.entities import (
     breaches,
     computing,
@@ -232,8 +233,12 @@ def apply_together(group: list[BundleImport], *, settling: Settling | None = Non
                 group, None, "A file is awaiting its scan. Try applying the import again."
             )
         except _Failed as failure:
+            if standby_drain.refusal(failure):
+                raise
             return _failed_all(group, failure.made, failure.message)
-        except Exception:
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
             # Not one it can explain: nothing changed, and it says so, rather than seem to
             # go on applying. The task's record and the logs keep what went wrong.
             logger.exception("bundle_import_crashed", imports=[str(m.pk) for m in group])

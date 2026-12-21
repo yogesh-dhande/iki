@@ -4,27 +4,17 @@
 
 locals {
   vm_tier = var.vm_tier != null
-  # Recovering from a lost region: the lost deployment's promoted replica, and its files
-  # bucket, which is in both regions. These are the modules' names for them.
-  lost = var.recovery == null ? null : {
-    instance = "${var.recovery.name}-dr"
-    key      = "projects/${var.project_id}/locations/${var.region}/keyRings/${var.recovery.name}-dr/cryptoKeys/database-dr"
-    bucket   = "${var.recovery.name}-files-${var.project_id}"
+  # Keep the serving database in its existing recovery-side Terraform state.
+  database = var.recovery == null ? {
+    instance = module.database[0].instance
+    address  = module.database[0].address
+    cidrs    = toset([module.network.managed_services_cidr])
+  } : var.recovery.database
+  adopted_database = var.restored_database == null ? null : {
+    instance = var.restored_database.instance
+    kms_key  = module.kms.keys["database"]
   }
-  # The database's key: the recovery project's when its copies protect this deployment
-  # (they're encrypted with it), and otherwise this deployment's own.
-  database_key = var.recovery_copies == null ? module.kms.keys["database"] : var.recovery_copies.database_key
-  # A database restored outside OpenTofu (ADR 0375), or a lost region's promoted replica,
-  # adopted as this deployment's: by import, with the key it's encrypted with.
-  adopted_database = (
-    var.restored_database != null ? {
-      instance = var.restored_database.instance, kms_key = local.database_key
-      # Its replica is named for it: the instance it replaces may keep its own, and a
-      # deleted one's name can't be reused for a week.
-      replica = var.restored_database.instance == var.name ? null : "${var.restored_database.instance}-dr"
-    } :
-    local.lost != null ? { instance = local.lost.instance, kms_key = local.lost.key, replica = null } : null
-  )
+  lost_bucket = try(var.recovery.files_bucket, null)
   # The recovery registry a restored deployment runs the source's images from (ADR 0375).
   restored_registry = var.restored_images == null ? null : regex(
     "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/repositories/(?P<name>[^/]+)$",
@@ -35,7 +25,7 @@ locals {
   ]
   # The files bucket's two regions. Recovering, the lost deployment's bucket stays where
   # it is: changing its regions would replace it.
-  files_regions = local.lost == null ? [var.region, var.dr_region] : [var.recovery.lost_region, var.region]
+  files_regions = local.lost_bucket == null ? [var.region, var.dr_region] : [var.recovery.lost_region, var.region]
   # Cloud Storage makes no custom dual-region of a pair with a predefined one (Iowa and
   # South Carolina are NAM4's), and a predefined dual-region's key must be in it, not in
   # the multi-region around it. Such a pair is its predefined dual-region, and its key's
@@ -116,19 +106,18 @@ module "cluster" {
 
 module "database" {
   source                = "../modules/database"
+  count                 = var.recovery == null ? 1 : 0
   name                  = var.name
   project_id            = var.project_id
   region                = var.region
   network_id            = module.network.network_id
   allocated_ip_range    = module.network.managed_services_range_name
-  kms_key               = local.database_key
+  kms_key               = module.kms.keys["database"]
   engine_version        = var.database_engine_version
+  standby               = var.standby == null ? null : { project_id = var.standby.project_id, wal_keep_mib = var.standby.wal_keep_mib }
   tier                  = var.database_tier
   backup_retention_days = var.database_backup_retention_days
-  vaulted_backups       = var.vaulted_backups
-  backup_location       = var.dr_region
-  dr_region             = var.database_replica ? var.dr_region : null
-  dr_kms_key            = module.kms.keys["database-dr"]
+  backup_location       = var.region
   iam_principals        = var.database_iam_principals
   deletion_protection   = var.deletion_protection
   adopt                 = local.adopted_database
@@ -149,7 +138,7 @@ module "storage" {
   prefix            = var.files_prefix
   soft_delete_days  = var.files_soft_delete_days
   cors_origins      = ["https://${var.public_host}"]
-  adopt             = local.lost == null ? null : { bucket = local.lost.bucket }
+  adopt             = local.lost_bucket == null ? null : { bucket = local.lost_bucket }
   labels            = var.labels
 }
 
@@ -273,21 +262,16 @@ module "access" {
 
 # --- Recovering from a lost region --------------------------------------------------------
 
-# The lost deployment's promoted replica and its files bucket become this deployment's,
-# rather than new ones made: imported on the first apply, then managed as if made here. So
-# does a database restored outside OpenTofu (restored_database, ADR 0375). After a rollback,
-# the instance the deployment served from, and its replica, are still in the state: take
-# them out first, keeping both (tofu state rm module.database.google_sql_database_instance.this
-# 'module.database.google_sql_database_instance.dr[0]'). The restored instance gets a
-# replica of its own.
+# Adopt a local rollback clone (ADR 0375) after removing the failed instance from
+# this state's database address. A recovery serving instance stays in the recovery root.
 import {
   for_each = local.adopted_database == null ? {} : { database = local.adopted_database.instance }
-  to       = module.database.google_sql_database_instance.this
+  to       = module.database[0].google_sql_database_instance.this
   id       = "projects/${var.project_id}/instances/${each.value}"
 }
 
 import {
-  for_each = local.lost == null ? {} : { files = local.lost.bucket }
+  for_each = local.lost_bucket == null ? {} : { files = local.lost_bucket }
   to       = module.storage.google_storage_bucket.files
   id       = "${var.project_id}/${each.value}"
 }

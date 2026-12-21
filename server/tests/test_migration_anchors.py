@@ -25,7 +25,9 @@ from iki_server.core.models import (
     BackupHealth,
     DeploymentMode,
     InstallerBackup,
+    RecoveryHeartbeat,
     RecoveryItem,
+    RecoverySeedMarker,
     RecoverySession,
     UsageJournal,
     UsageStorageOpening,
@@ -113,19 +115,16 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     backup_alerts = ("iki_core", "0009_backup_alerts")
     installer_backups = ("iki_core", "0010_installer_backup")
     backup_copy = ("iki_core", "0011_backup_copy_health")
+    authority = ("iki_core", "0012_recovery_authority")
+    standby_health = ("iki_core", "0013_retire_replica_observations")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
         editor.delete_model(InstallerBackup)
         editor.delete_model(BackupAlert)
         for field in (
-            "locked_backup_at",
             "locked_files_lag_seconds",
             "recovery_window_days",
-            "replica",
-            "replica_restorable_at",
-            "backup_copy",
-            "backup_copy_restorable_at",
         ):
             database_field = BackupHealth._meta.get_field(field)
             assert isinstance(database_field, models.Field)
@@ -133,8 +132,12 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(RecoveryItem)
         editor.delete_model(RecoverySession)
         editor.delete_model(DeploymentMode)
+        editor.delete_model(RecoveryHeartbeat)
+        editor.delete_model(RecoverySeedMarker)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*standby_health)
+    recorder.record_unapplied(*authority)
     recorder.record_unapplied(*backup_copy)
     recorder.record_unapplied(*installer_backups)
     recorder.record_unapplied(*backup_alerts)
@@ -156,11 +159,13 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         backup_alerts,
         installer_backups,
         backup_copy,
+        authority,
+        standby_health,
         anchor,
     }.issubset(recorder.applied_migrations())
     assert DeploymentMode.objects.count() == 0
     assert UsageStorageOpening.objects.count() == 0
-    assert list(BackupHealth.objects.values_list("locked_backup_at", flat=True)) == []
+    assert list(BackupHealth.objects.values_list("locked_files_lag_seconds", flat=True)) == []
     assert BackupAlert.objects.count() == 0
     assert InstallerBackup.objects.count() == 0
 

@@ -22,6 +22,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.bundles import export
 from iki_server.bundles.models import BundleExport, ExportState
+from iki_server.core import standby_drain
 from iki_server.entities import access, collections, registry
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -156,7 +157,8 @@ def _listed(picked: list[Entity]) -> str:
 def write_export(export_id: str) -> str:
     """Writes the export's bundle and keeps it in the file store."""
     made = BundleExport.objects.select_related("project", "requested_by", "agent").get(pk=export_id)
-    if made.state != ExportState.QUEUED:
+    # One queued task owns this export. A resumed writer uses the same archive key.
+    if made.state not in {ExportState.QUEUED, ExportState.WRITING}:
         return made.state
     made.state = ExportState.WRITING
     made.save(update_fields=["state"])
@@ -172,13 +174,14 @@ def write_export(export_id: str) -> str:
                 by=made.requested_by,
                 reason=made.reason,
                 selection=made.selection,
-                agent=made.agent,
-                export_id=made.pk,
+                record_audit=False,
             )
             storage.upload_file(out, storage.bundle_key(made.pk), MEDIA_TYPE)
     except export.ExportError as error:
         return _failed(made, str(error))
-    except Exception:
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         logger.exception("bundle_export_failed", export=str(made.pk))
         _failed(made, "Something went wrong writing it. Try again, or tell your administrator.")
         raise
@@ -191,19 +194,29 @@ def write_export(export_id: str) -> str:
     made.scanned_blobs = sorted(written.scanned_blobs)
     made.finished_at = now
     made.expires_at = now + KEPT
-    made.save(
-        update_fields=[
-            "state",
-            "sha256",
-            "size",
-            "counts",
-            "references",
-            "scanned_blobs",
-            "finished_at",
-            "expires_at",
-        ]
-    )
-    _told(made)
+    with transaction.atomic():
+        made.save(
+            update_fields=[
+                "state",
+                "sha256",
+                "size",
+                "counts",
+                "references",
+                "scanned_blobs",
+                "finished_at",
+                "expires_at",
+            ]
+        )
+        export.audit_written(
+            written,
+            made.project,
+            by=made.requested_by,
+            agent=made.agent,
+            export_id=made.pk,
+            reason=made.reason,
+            selection=made.selection,
+        )
+        _told(made)
     return made.state
 
 

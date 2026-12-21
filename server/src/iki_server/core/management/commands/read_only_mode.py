@@ -5,6 +5,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from iki_server.core import read_only
+from iki_server.core.standby_operations import recorded
 
 
 class Command(BaseCommand):
@@ -17,6 +18,7 @@ class Command(BaseCommand):
             "--operator", help="Name the responsible person or automation identity."
         )
 
+    @recorded
     def handle(self, *args: object, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         mode = options["mode"]
         if mode == "status":

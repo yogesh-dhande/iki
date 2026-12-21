@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from asgiref.sync import ThreadSensitiveContext, sync_to_async
@@ -12,8 +13,12 @@ from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.core import fence, read_only
+from iki_server.audit.models import AuditEvent
+from iki_server.core import fence, read_only, standby_drain
 from iki_server.core.models import RecoverySession
+
+if TYPE_CHECKING:
+    from iki_server.core.recovery_authority import Promotion
 
 LOCK = 0x494B495245434F56
 in_async_window: ContextVar[bool] = ContextVar("recovery_window", default=False)
@@ -50,7 +55,10 @@ def background_writes() -> Iterator[tuple[str, str]]:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT (SELECT reason FROM iki_recovery_session WHERE ended_at IS NULL),"
-                " (SELECT reason FROM iki_deployment_mode WHERE id = 1)"
+                " (SELECT CASE WHEN deposed_generation <> ''"
+                " AND deposed_generation = COALESCE(NULLIF(%s, ''), deposed_generation)"
+                " THEN %s ELSE reason END FROM iki_deployment_mode WHERE id = 1)",
+                [read_only.authority_generation(), read_only.DEPOSED_REASON],
             )
             paused, read_only_reason = cursor.fetchone()
         yield str(settings.IKI_RECOVERY_MODE_REASON or paused or ""), read_only_reason or ""
@@ -90,6 +98,7 @@ def change(operator: str) -> Iterator[None]:
     with audit.cli(operator=operator), transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
+        standby_drain.lock_control()
         yield
 
 
@@ -103,7 +112,11 @@ def attribution(operator: str, explanation: str) -> dict[str, str]:
 
 
 def enable(
-    *, operator: str, explanation: str, restored_at: datetime | None = None
+    *,
+    operator: str,
+    explanation: str,
+    restored_at: datetime | None = None,
+    promotion: "Promotion | None" = None,
 ) -> RecoverySession:
     from iki_server.core import recovery_reconcile
 
@@ -116,6 +129,15 @@ def enable(
         if previous is not None and (previous.restored or not restored):
             if restored_at is not None and previous.restored_at != restored_at:
                 raise ValueError("The active recovery session names a different restore point.")
+            if (
+                promotion is not None
+                and not AuditEvent.objects.filter(
+                    action="deployment.recovery_mode_enabled",
+                    target_id=str(previous.pk),
+                    data__contains=promotion.model_dump(mode="json"),
+                ).exists()
+            ):
+                raise ValueError("The active recovery session records a different promotion.")
             return previous
         if previous is None:
             session = RecoverySession.objects.create(
@@ -129,11 +151,18 @@ def enable(
             session = previous
         if restored:
             recovery_reconcile.capture(session)
-        audit.record(
-            "deployment.recovery_mode_enabled",
-            target=session,
-            data={**data, "restored": restored},
-        )
+        evidence: dict[str, object] = {**data, "restored": restored}
+        if promotion is not None:
+            evidence.update(promotion.model_dump(mode="json"))
+            # A previous drain can have reached this copy even if the source
+            # could no longer be reached when the operator made the decision.
+            evidence["drain_recorded"] = AuditEvent.objects.filter(
+                action="deployment.recovery_mode_enabled",
+                target_id=str(session.pk),
+                data__restored=False,
+            ).exists()
+        audit.record("deployment.recovery_mode_enabled", target=session, data=evidence)
+        standby_drain.synchronize_modes()
         return session
 
 
@@ -152,3 +181,4 @@ def disable(*, operator: str, explanation: str, accept: set[UUID] | None = None)
         session.ended_at = timezone.now()
         session.save(update_fields=["ended_at"])
         audit.record("deployment.recovery_mode_disabled", target=session, data=data)
+        standby_drain.synchronize_modes()

@@ -569,34 +569,28 @@ class BackupAlertOut(TypedDict):
 class BackupCheckOut(TypedDict):
     #: The alert it raises, if any.
     alert: str | None
-    #: The time the reading is of.
+    #: The reading's time, or the verified standby cutoff during a fence.
     at: str | None
-    #: database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+    #: database, failed_backups, file_replication, restore_drill, recovery_window or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.
     key: str
     label: str
-    #: The reading, in unit: an age, a lag or a count.
+    #: The reading in its unit, such as lag or the share of reserved WAL held.
     measured: int | None
     #: Why it's in this state, in a sentence.
     note: str
+    #: Whether a release or promotion has paused the standby.
+    reason: NotRequired[Literal['release', 'promotion'] | None]
     #: unknown: it can't be read.
     state: Literal['good', 'warning', 'failing', 'unknown']
     #: Its target, in unit.
     target: int | None
-    unit: Literal['seconds', 'days', 'count']
+    unit: Literal['seconds', 'days', 'count', 'percent']
 
 
 class BackupHealthOut(TypedDict):
     alerts: list[BackupAlertOut]
     #: What Admin → Backup health shows, in its order, against the targets.
     checks: list[BackupCheckOut]
-    #: On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
-    database_backup_copy: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
-    database_backup_copy_lag_seconds: int | None
-    database_backup_copy_restorable_at: str | None
-    #: The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
-    database_replica: Literal['measured', 'missing', 'broken', 'unavailable', 'unknown']
-    database_replica_lag_seconds: int | None
-    database_replica_restorable_at: str | None
     expected_recovery_window_days: int | None
     #: Provider-reported backup failures in the last 24 hours.
     failed_backups: int | None
@@ -606,15 +600,12 @@ class BackupHealthOut(TypedDict):
     installer_backups: InstallerBackupsOut | None
     last_restore_drill_at: str | None
     latest_restorable_at: str | None
-    locked_backup_age_seconds: int | None
-    locked_backup_at: str | None
-    locked_backup_interval_seconds: int | None
     locked_files_lag_seconds: int | None
     #: Whether the provider's readings are current: not_collected for a source Iki doesn't read.
     observation: Literal['current', 'stale', 'never', 'not_collected']
     observed_at: str | None
     pitr: Literal['enabled', 'disabled', 'unknown']
-    #: Shortest observed protection window across the locked files and database.
+    #: Observed retention window for locked files.
     recovery_window_days: int | None
     restore_drill_age_seconds: int | None
     #: aws, gcp, disabled (known to have no point-in-time recovery), installer (the single-machine installer's own backups) or unknown.

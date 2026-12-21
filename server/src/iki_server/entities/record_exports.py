@@ -43,6 +43,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.core import standby_drain
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, exports, plugin_writers, registry, search
 from iki_server.entities.models import Entity, ProjectLink, RecordExport, RecordExportState
@@ -481,7 +482,9 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
             made.save(update_fields=["state"])
             raise Retry(str(error), after=RETRY_AFTER) from None
         return _failed(made, f"{error} No file was made: export again.")
-    except Exception:
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         logger.exception("record_export_failed", export=str(made.pk))
         _failed(made, "Something went wrong writing it. Try again, or tell your administrator.")
         raise

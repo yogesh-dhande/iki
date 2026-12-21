@@ -10045,19 +10045,19 @@ export interface components {
             alert: string | null;
             /**
              * At
-             * @description The time the reading is of.
+             * @description The reading's time, or the verified standby cutoff during a fence.
              */
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+             * @description database, failed_backups, file_replication, restore_drill, recovery_window or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.
              */
             key: string;
             /** Label */
             label: string;
             /**
              * Measured
-             * @description The reading, in unit: an age, a lag or a count.
+             * @description The reading in its unit, such as lag or the share of reserved WAL held.
              */
             measured: number | null;
             /**
@@ -10065,6 +10065,11 @@ export interface components {
              * @description Why it's in this state, in a sentence.
              */
             note: string;
+            /**
+             * Reason
+             * @description Whether a release or promotion has paused the standby.
+             */
+            reason?: ("release" | "promotion") | null;
             /**
              * State
              * @description unknown: it can't be read.
@@ -10080,7 +10085,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "seconds" | "days" | "count";
+            unit: "seconds" | "days" | "count" | "percent";
         };
         /** BackupHealthOut */
         BackupHealthOut: {
@@ -10091,26 +10096,6 @@ export interface components {
              * @description What Admin → Backup health shows, in its order, against the targets.
              */
             checks: components["schemas"]["BackupCheckOut"][];
-            /**
-             * Database Backup Copy
-             * @description On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
-             * @enum {string}
-             */
-            database_backup_copy: "measured" | "missing" | "broken" | "unavailable" | "unknown";
-            /** Database Backup Copy Lag Seconds */
-            database_backup_copy_lag_seconds: number | null;
-            /** Database Backup Copy Restorable At */
-            database_backup_copy_restorable_at: string | null;
-            /**
-             * Database Replica
-             * @description The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
-             * @enum {string}
-             */
-            database_replica: "measured" | "missing" | "broken" | "unavailable" | "unknown";
-            /** Database Replica Lag Seconds */
-            database_replica_lag_seconds: number | null;
-            /** Database Replica Restorable At */
-            database_replica_restorable_at: string | null;
             /** Expected Recovery Window Days */
             expected_recovery_window_days: number | null;
             /**
@@ -10131,12 +10116,6 @@ export interface components {
             last_restore_drill_at: string | null;
             /** Latest Restorable At */
             latest_restorable_at: string | null;
-            /** Locked Backup Age Seconds */
-            locked_backup_age_seconds: number | null;
-            /** Locked Backup At */
-            locked_backup_at: string | null;
-            /** Locked Backup Interval Seconds */
-            locked_backup_interval_seconds: number | null;
             /** Locked Files Lag Seconds */
             locked_files_lag_seconds: number | null;
             /**
@@ -10154,7 +10133,7 @@ export interface components {
             pitr: "enabled" | "disabled" | "unknown";
             /**
              * Recovery Window Days
-             * @description Shortest observed protection window across the locked files and database.
+             * @description Observed retention window for locked files.
              */
             recovery_window_days: number | null;
             /** Restore Drill Age Seconds */

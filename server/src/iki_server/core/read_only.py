@@ -4,10 +4,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from django.conf import settings
 from django.db import connection, transaction
 
 from iki_server.audit import log as audit
-from iki_server.core import fence
+from iki_server.core import fence, standby_drain
 from iki_server.core.models import DeploymentMode
 
 # Separate from migration, provisioning, quota and storage locks. PostgreSQL queues an
@@ -15,8 +16,19 @@ from iki_server.core.models import DeploymentMode
 LOCK = 0x494B49524F4D4F44
 
 
+DEPOSED_REASON = "This deployment was replaced by recovery. It is read-only."
+
+
+def authority_generation() -> str:
+    return str((settings.IKI_BACKUP_HEALTH.get("authority") or {}).get("generation", ""))
+
+
 def reason() -> str:
-    return DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
+    row = DeploymentMode.objects.filter(pk=1).values_list("reason", "deposed_generation").first()
+    generation = authority_generation()
+    if row and row[1] and (not generation or row[1] == generation):
+        return DEPOSED_REASON
+    return row[0] if row else ""
 
 
 @contextmanager
@@ -42,11 +54,17 @@ def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:
     if not operator or len(operator) > 254:
         raise ValueError("Supply the operator's name or deployment identity.")
     with audit.cli(operator=operator), transaction.atomic():
-        previous = _exclusive()
+        _exclusive()
+        standby_drain.lock_control()
+        previous = (
+            DeploymentMode.objects.filter(pk=1).values_list("reason", flat=True).first() or ""
+        )
         current = explanation if enabled else ""
         if previous == current:
+            standby_drain.synchronize_modes()
             return False
         _switch(current, explanation, previous, data={"operator": operator})
+        standby_drain.synchronize_modes()
     return True
 
 
@@ -58,7 +76,8 @@ def enter(explanation: str, *, actor: Any, data: dict[str, Any]) -> None:  # noq
     """Turns read-only mode on for ``explanation``, waiting for the writes already admitted,
     in the caller's transaction: what someone does, such as starting a move (ADR 0380).
     Raises :class:`AlreadyReadOnlyError` if it's on already."""
-    previous = _exclusive()
+    _exclusive()
+    previous = reason()
     if previous:
         raise AlreadyReadOnlyError(previous)
     _switch(explanation, explanation, previous, actor=actor, data=data)
@@ -67,19 +86,18 @@ def enter(explanation: str, *, actor: Any, data: dict[str, Any]) -> None:  # noq
 def leave(explanation: str, *, actor: Any, data: dict[str, Any]) -> bool:  # noqa: ANN401 - a User
     """Turns read-only mode off if it's still on for ``explanation``, in the caller's
     transaction. If an operator changed it since, it stays as they left it: False."""
-    previous = _exclusive()
+    _exclusive()
+    previous = reason()
     if previous != explanation:
         return False
     _switch("", explanation, previous, actor=actor, data=data)
     return True
 
 
-def _exclusive() -> str:
-    """Waits for every admitted write, holds the fence until this transaction ends, and
-    gives the current reason."""
+def _exclusive() -> None:
+    """Wait for admitted writes and hold the fence until the transaction ends."""
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
-    return reason()
 
 
 def _switch(

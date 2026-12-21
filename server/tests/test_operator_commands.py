@@ -11,6 +11,14 @@ from iki_server.audit.commands import OperatorCommand, ServiceCommand
 from iki_server.audit.models import AuditEvent
 
 OPERATORS = {
+    "apply_standby_release",
+    "replay_standby_migrations",
+    "capture_standby_seed",
+    "configure_standby_publisher",
+    "standby_subscription",
+    "verify_recovery_standby",
+    "seal_standby_marker",
+    "recovery_sequence_watermark",
     "setup_link",
     "owner_link",
     "operator_bootstrap",
@@ -23,6 +31,8 @@ OPERATORS = {
     "load_samples",
 }
 SERVICES = {
+    "observe_recovery_standby",
+    "poll_recovery_authority",
     "maintain",
     "verify_records",
     "provision",
@@ -35,6 +45,8 @@ SERVICES = {
 }
 # These take the operator from their own report or a specific subcommand.
 ATTRIBUTED = {
+    "standby_drain",
+    "recovery_journal",
     "check_restore",
     "database_cutover",
     "prepare_recovery_point",
@@ -50,6 +62,8 @@ ATTRIBUTED = {
     "verify_rollback",
 }
 OTHER = {
+    "plan_standby_wal",
+    "report_source_writes",
     "bundle_key",
     "deployment_preflight",
     "egress_proxy",

@@ -232,7 +232,9 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
-        migrations.RunSQL(ENDS_ONLY, NO_ENDS_ONLY),
-        migrations.RunSQL(ONLY_LINKS_ARRIVE, NO_ONLY_LINKS_ARRIVE),
-        migrations.RunSQL(LINK_ARRIVED, NO_LINK_ARRIVED),
+        migrations.RunSQL(ENDS_ONLY, NO_ENDS_ONLY, hints={"iki_migration_kind": "schema"}),
+        migrations.RunSQL(
+            ONLY_LINKS_ARRIVE, NO_ONLY_LINKS_ARRIVE, hints={"iki_migration_kind": "schema"}
+        ),
+        migrations.RunSQL(LINK_ARRIVED, NO_LINK_ARRIVED, hints={"iki_migration_kind": "schema"}),
     ]
