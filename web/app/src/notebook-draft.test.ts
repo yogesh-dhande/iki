@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ReasonCause } from "./change-reasons";
 import { nth } from "./entity-fixtures";
 import { DraftController, draftTiming } from "./notebook-draft";
 import type { Block, Draft, ServerBlock } from "./notebook";
@@ -677,9 +678,8 @@ describe("after the entry's lock was lifted", () => {
     await started(controller);
     typed(controller, "Corrected the dilution to 1:1000");
     await vi.waitFor(() => {
-      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message, causes: [] });
     });
-    expect(controller.getSnapshot().reasonNeeded).not.toBeNull();
     controller.retry();
     typed(controller, "Corrected the dilution to 1:1000 in PBS");
     await new Promise((r) => setTimeout(r, 30));
@@ -708,7 +708,12 @@ describe("after the entry's lock was lifted", () => {
     await started(controller);
     typed(controller, "Lane 4: duplicate read 1.89");
     expect(await controller.checkpoint()).toBe(false);
-    expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+    expect(controller.getSnapshot().error).toEqual({
+      kind: "reason",
+      message,
+      causes: [],
+      checkpoint: "checkpoint",
+    });
   });
 });
 
@@ -722,68 +727,209 @@ describe("reasons a regulated entry or a pending signature needs (ADR 0392)", ()
       b.kind === "prose" ? b.prose.map((t) => t.text) : [],
     );
 
-  it("holds a change to a regulated entry's saved writing until the person says why, then sends it with each save and checkpoint", async () => {
-    answer(`GET ${DRAFT}`, draft({ can: REGULATED }));
-    answer(`PUT ${DRAFT}`, saves({ can: REGULATED }));
-    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 3, can: REGULATED }));
-    const controller = new DraftController(ID, ME);
-    await started(controller);
-    expect(controller.getSnapshot().reasonNeeded).toBe("correction");
-    typed(controller, "Seeded 2.5e5 HEK293");
-    await vi.waitFor(() => {
-      expect(controller.getSnapshot().awaitingReason).toBe(true);
+  /** Iki's refusal to save, or to checkpoint, without a reason, for these causes. */
+  const needsReason = (...causes: ReasonCause[]) =>
+    problem(
+      422,
+      "notebook_reason_required",
+      "Give a reason for these changes.",
+      [{ pointer: "#/reason", detail: "Give a reason for these changes." }],
+      { causes },
+    );
+  /** Refuses each save without a reason, for these causes, and saves the rest. */
+  const refusing = (...causes: ReasonCause[]) => {
+    const save = saves({ can: REGULATED });
+    answer(`PUT ${DRAFT}`, (call: Sent) =>
+      (call.body as { reason: string }).reason ? save(call) : needsReason(...causes),
+    );
+  };
+  const refused = (controller: DraftController) =>
+    vi.waitFor(() => {
+      expect(controller.getSnapshot().error?.kind).toBe("reason");
     });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(calls("PUT", DRAFT)).toHaveLength(0);
-    expect(controller.getSnapshot()).toMatchObject({ dirty: true, error: null });
-
-    controller.giveReason(" Cell count was misread from the hemocytometer ");
-    await vi.waitFor(() => {
+  const saved = (controller: DraftController) =>
+    vi.waitFor(() => {
       expect(controller.getSnapshot().dirty).toBe(false);
     });
-    // The reason stays through a save, a reading of the entry again, and a checkpoint.
+
+  it("saves a regulated entry's additions without asking for a reason", async () => {
+    answer(`GET ${DRAFT}`, draft({ can: REGULATED }));
+    answer(`PUT ${DRAFT}`, saves({ can: REGULATED }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(controller.getSnapshot()).toMatchObject({ reasonNeeded: null, error: null });
+    for (const text of ["Viability 94%", "Viability 94% by trypan blue"]) {
+      controller.change([
+        ...controller.getSnapshot().blocks.slice(0, 1),
+        { key: "k2", kind: "prose", prose: [{ text }], method: false },
+      ]);
+      await saved(controller);
+    }
+    expect(reasonsSent()).toEqual(["", ""]);
+    expect(controller.getSnapshot()).toMatchObject({ awaitingReason: false, error: null });
+  });
+
+  it.each([
+    "recorded_content",
+    "other_author",
+    "draft_age",
+    "pending_signature",
+    "reopened",
+  ] as const)(
+    "saves nothing more once Iki asks why (%s), then sends the same edit with the reason",
+    async (cause) => {
+      answer(`GET ${DRAFT}`, draft({ can: REGULATED }));
+      refusing({ cause, block_ids: ["b1"] });
+      const controller = new DraftController(ID, ME);
+      await started(controller);
+      typed(controller, "Seeded 2.5e5 HEK293");
+      await refused(controller);
+      expect(controller.getSnapshot()).toMatchObject({
+        dirty: true,
+        error: { kind: "reason", causes: [{ cause, block_ids: ["b1"] }] },
+      });
+      // Typing goes on, and waits with the rest.
+      typed(controller, "Seeded 2.5e5 HEK293 per well");
+      await new Promise((r) => setTimeout(r, 30));
+      expect(calls("PUT", DRAFT)).toHaveLength(1);
+
+      controller.giveReason(" Cell count was misread from the hemocytometer ");
+      await saved(controller);
+      const sent = calls("PUT", DRAFT);
+      expect(made(nth(sent, 0))).toMatchObject({ "If-Match": '"3"', edit: 1, reason: "" });
+      expect(made(nth(sent, 1))).toMatchObject({
+        "If-Match": '"3"',
+        edit: 1,
+        reason: "Cell count was misread from the hemocytometer",
+      });
+      expect(sentText(1)).toEqual(["Seeded 2.5e5 HEK293 per well"]);
+      expect(controller.getSnapshot().error).toBeNull();
+    },
+  );
+
+  it("merges what someone else saved before the reason was given, and sends it with the reason", async () => {
+    let theirs = false;
+    answer(`GET ${DRAFT}`, () =>
+      theirs
+        ? draft({
+            can: REGULATED,
+            edit: 2,
+            body: [prose("b1", "Seeded 2e5 HEK293"), prose("b2", "Imaged at 72 h")],
+          })
+        : draft({ can: REGULATED }),
+    );
+    answer(`GET /api/v1/notebook-entries/${ID}/edits`, {
+      items: [{ sequence: 2, user: { id: "u-ana", name: "Ana Ruiz" }, agent: null }],
+      next_cursor: null,
+    });
+    const save = saves({ can: REGULATED });
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      const sent = call.body as { edit: number; reason: string };
+      if (!sent.reason) return needsReason({ cause: "recorded_content", block_ids: ["b1"] });
+      if (sent.edit === 1) return problem(409, "stale_notebook_draft", "Someone saved it.");
+      return save(call);
+    });
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Seeded 2.5e5 HEK293");
+    await refused(controller);
+    theirs = true;
+    controller.giveReason("Cell count was misread");
+    await saved(controller);
+    expect(calls("PUT", DRAFT).map((c) => (c.body as { edit: number }).edit)).toEqual([1, 1, 2]);
+    expect(reasonsSent()).toEqual(["", "Cell count was misread", "Cell count was misread"]);
+    expect(sentText(2)).toEqual(["Seeded 2.5e5 HEK293", "Imaged at 72 h"]);
+  });
+
+  it("sends the reason with each save up to the next checkpoint, an idle one too, then asks afresh", async () => {
+    draftTiming.idle = 300;
+    refusing({ cause: "recorded_content", block_ids: ["b1"] });
+    // Iki's copy, as last saved.
+    answer(`GET ${DRAFT}`, () => {
+      const [, kept] = calls("PUT", DRAFT);
+      return kept
+        ? draft({
+            can: REGULATED,
+            edit: 2,
+            pending: true,
+            body: (kept.body as { body: ServerBlock[] }).body,
+          })
+        : draft({ can: REGULATED });
+    });
+    answer(`POST ${CHECKPOINTS}`, () =>
+      draft({ revision: 4, edit: 2, can: REGULATED, body: [prose("b1", "Seeded 2.5e5 HEK293")] }),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Seeded 2.5e5 HEK293");
+    await refused(controller);
+    controller.giveReason("Cell count was misread");
+    await saved(controller);
+    // Reading the entry again keeps it.
     await controller.refresh();
-    typed(controller, "Seeded 2.5e5 HEK293 per well");
+    expect(controller.getSnapshot()).toMatchObject({
+      revision: 3,
+      reason: "Cell count was misread",
+    });
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot()).toMatchObject({ revision: 4, reason: "" });
+    });
+    expect(made(nth(calls("POST", CHECKPOINTS), 0))).toMatchObject({
+      kind: "idle",
+      reason: "Cell count was misread",
+    });
+
+    typed(controller, "Seeded 3e5 HEK293");
+    await refused(controller);
+    expect(reasonsSent()).toEqual(["", "Cell count was misread", ""]);
+  });
+
+  it("makes the checkpoint Iki asked why for once the reason is given", async () => {
+    answer(`GET ${DRAFT}`, draft({ can: REGULATED, pending: true }));
+    answer(`POST ${CHECKPOINTS}`, (call: Sent) =>
+      (call.body as { reason: string }).reason
+        ? draft({ revision: 4, can: REGULATED })
+        : needsReason({ cause: "recorded_content", block_ids: ["b1"] }),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(await controller.checkpoint()).toBe(false);
+    expect(controller.getSnapshot()).toMatchObject({
+      dirty: false,
+      error: { kind: "reason", checkpoint: "checkpoint" },
+    });
+    controller.giveReason("Cell count was misread");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot()).toMatchObject({ revision: 4, error: null, reason: "" });
+    });
+    expect(calls("POST", CHECKPOINTS).map((c) => (c.body as { reason: string }).reason)).toEqual([
+      "",
+      "Cell count was misread",
+    ]);
+  });
+
+  it("saves again without a reason once the person has put back what needed one", async () => {
+    answer(`GET ${DRAFT}`, draft({ can: REGULATED }));
+    const save = saves({ can: REGULATED });
+    let asks = true;
+    answer(`PUT ${DRAFT}`, (call: Sent) =>
+      asks ? needsReason({ cause: "recorded_content", block_ids: ["b1"] }) : save(call),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Seeded 2.5e5 HEK293");
+    await refused(controller);
+    // Iki decides: refused again, it still needs one.
+    controller.putBack();
     await vi.waitFor(() => {
       expect(calls("PUT", DRAFT)).toHaveLength(2);
     });
-    expect(reasonsSent()).toEqual([
-      "Cell count was misread from the hemocytometer",
-      "Cell count was misread from the hemocytometer",
-    ]);
-    await vi.waitFor(() => {
-      expect(controller.getSnapshot().dirty).toBe(false);
-    });
-    expect(await controller.checkpoint()).toBe(true);
-    expect(made(nth(calls("POST", CHECKPOINTS), 0))).toMatchObject({
-      reason: "Cell count was misread from the hemocytometer",
-    });
-    expect(controller.getSnapshot()).toMatchObject({
-      reasonNeeded: "correction",
-      reason: "Cell count was misread from the hemocytometer",
-    });
-  });
-
-  it("saves a regulated entry's first writing without asking, then asks to change it", async () => {
-    answer(`GET ${DRAFT}`, draft({ body: [], can: REGULATED }));
-    answer(`PUT ${DRAFT}`, saves({ can: REGULATED }));
-    const controller = new DraftController(ID, ME);
-    await started(controller);
-    expect(controller.getSnapshot().reasonNeeded).toBeNull();
-    controller.change([
-      { key: "k1", kind: "prose", prose: [{ text: "Seeded 2e5 HEK293" }], method: false },
-    ]);
-    await vi.waitFor(() => {
-      expect(controller.getSnapshot().dirty).toBe(false);
-    });
-    expect(reasonsSent()).toEqual([""]);
-    // Saved now: changing it is a correction.
-    expect(controller.getSnapshot().reasonNeeded).toBe("correction");
-    typed(controller, "Seeded 3e5 HEK293");
-    await vi.waitFor(() => {
-      expect(controller.getSnapshot().awaitingReason).toBe(true);
-    });
-    expect(calls("PUT", DRAFT)).toHaveLength(1);
+    await refused(controller);
+    asks = false;
+    typed(controller, "Seeded 2e5 HEK293, passage 12");
+    controller.putBack();
+    await saved(controller);
+    expect(reasonsSent()).toEqual(["", "", ""]);
   });
 
   it("asks why for a change that lapses a pending signature, and stops asking once it has lapsed", async () => {
@@ -830,7 +976,7 @@ describe("reasons a regulated entry or a pending signature needs (ADR 0392)", ()
     signed = true;
     typed(controller, "Seeded 2e5 HEK293 at 37 °C");
     await vi.waitFor(() => {
-      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message, causes: [] });
     });
     // Read again: it's the signature that needs the reason.
     await vi.waitFor(() => {

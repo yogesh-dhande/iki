@@ -643,7 +643,7 @@ describe("a project's protocols", () => {
     await user.click(save);
     const reasonBox = await screen.findByRole("textbox", { name: "Your reason for this change" });
     expect(reasonBox).toHaveAccessibleDescription(
-      `${message} Iki now needs a reason for changes to this entry.`,
+      `${message} Iki now needs a reason for changes to this protocol version.`,
     );
     expect(instruction).toHaveValue("Thaw one vial of HEK293 on ice for 2 min");
     await user.type(reasonBox, "The SOP limits the thaw to 2 min");

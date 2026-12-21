@@ -22,12 +22,14 @@
  *   signing checkpoint, which pins record blocks: Iki says when one is still needed, even
  *   with nothing new to save.
  * - **A reason for its changes** (ADR 0120, 0392): every save needs one once the entry's
- *   lock was lifted, as when review returns it; under a regulated flow, once it holds saved
- *   writing (a first fill doesn't); and in any flow, while a signature given on its revision
- *   would lapse. Iki says which with the draft (`can`). The person gives one once, before
- *   anything is saved; it's sent with each autosave and checkpoint while the entry still
- *   needs one. A save Iki refuses for its reason waits for a new one: it's never sent again
- *   as it was, and what's typed stays.
+ *   lock was lifted, as when review returns it, and while a signature given on its revision
+ *   would lapse: Iki says so with the draft, and the person gives one before anything is
+ *   saved. Under a regulated flow Iki decides at each save, so the page saves what's typed
+ *   and asks only when Iki refuses, saying why and for which blocks. Nothing more is saved
+ *   till the person says why; what's typed stays, and the same edit is sent with the reason.
+ *   A reason goes with each save after, up to and including the next checkpoint, idle ones
+ *   too; the next change that needs one asks afresh. After a lifted lock it goes on until
+ *   the entry locks again.
  */
 
 import { ifMatch, isStale, unwrap, type Problem } from "@ikisci/sdk";
@@ -36,10 +38,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { iki, problemOf } from "./api";
 import {
   entryFlags,
-  hasSavedValue,
+  reasonCauses,
   valueReason,
   type ChangeReason,
   type ChangeReasons,
+  type ReasonCause,
 } from "./change-reasons";
 import { registerDraft } from "./notebook-live";
 import {
@@ -79,9 +82,15 @@ export type SaveError =
   /** Iki refused it: something in a block it won't take, or the entry was locked, archived
    * or the person can't edit it now. Sent again at the next change. */
   | { kind: "refused"; message: string }
-  /** Iki refused the reason given for editing after the entry's lock was lifted, or asked
-   * for one: nothing is saved until the person gives another. */
-  | { kind: "reason"; message: string };
+  /** Iki asked for a reason, or refused the one given: nothing is saved until the person
+   * gives one. `causes` is why, when Iki says. */
+  | {
+      kind: "reason";
+      message: string;
+      causes: ReasonCause[];
+      /** The checkpoint it refused, when it wasn't a save: what's typed is saved. */
+      checkpoint?: CheckpointKind;
+    };
 
 export interface ConflictState {
   /** The other people's save the person is settling against. */
@@ -122,11 +131,11 @@ export interface DraftSnapshot {
   correction: Correction | null;
   /** What Iki says the entry's changes need, as of the draft it last read or saved. */
   can: ChangeReasons;
-  /** Why a save needs a reason now (ADR 0392), or null: its lock was lifted, it changes a
-   * regulated entry's saved writing, or it lapses a pending signature. */
+  /** Why every save needs a reason now (ADR 0392), or null: its lock was lifted, or a change
+   * lapses a pending signature. What else needs one, Iki says when it refuses (`error`). */
   reasonNeeded: ChangeReason | null;
   /** The person's reason for these changes, sent with each save; empty until they give one,
-   * and once none is needed. */
+   * and after the checkpoint it went with. */
   reason: string;
   /** Changes are typed, kept in this browser until the person gives that reason. */
   awaitingReason: boolean;
@@ -352,10 +361,9 @@ export class DraftController {
         JSON.stringify(can) !== JSON.stringify(this.state.can));
     this.base = draft.body;
     const correction = draft.correction;
-    // While Iki's refusal for a reason stands, it still needs one, whatever the draft says.
-    const reasonNeeded =
-      valueReason(entryFlags(can, correction !== null), hasSavedValue(draft.body)) ??
-      (this.state.error?.kind === "reason" ? (this.state.reasonNeeded ?? "unknown") : null);
+    // Whether a change to what's written needs one is Iki's to say, at each save.
+    const reasonNeeded = valueReason(entryFlags(can, correction !== null), false);
+    const relocked = this.state.correction !== null && correction === null;
     this.set({
       revision: draft.revision,
       edit: draft.edit,
@@ -364,9 +372,9 @@ export class DraftController {
       correction,
       can,
       reasonNeeded,
-      // The reason typed carries on, as does one given in an earlier visit for this round of
-      // corrections; none is kept once the entry no longer asks for one.
-      reason: reasonNeeded ? this.state.reason || (correction?.reason ?? "") : "",
+      // The reason given carries on till the next checkpoint (see `checkpoint`), as does one
+      // given in an earlier visit for this round of corrections, till the entry locks again.
+      reason: relocked ? "" : this.state.reason || (correction?.reason ?? ""),
     });
     if (changed) this.onChanged();
   }
@@ -428,17 +436,28 @@ export class DraftController {
     return this.state.reasonNeeded !== null && !this.state.reason.trim();
   }
 
-  /** The person's reason for their changes to the entry: saves what's typed with it, and
-   * each save and checkpoint after. */
+  /** The person's reason for their changes to the entry: saves what's typed with it, or
+   * makes the checkpoint that waited for it, and goes with each save after. */
   giveReason(reason: string): void {
     const trimmed = reason.trim();
     if (!trimmed) return;
+    const refused = this.state.error?.kind === "reason" ? this.state.error.checkpoint : undefined;
     this.set({
       reason: trimmed,
       awaitingReason: false,
       error: this.state.error?.kind === "reason" ? null : this.state.error,
     });
     if (this.state.dirty) this.schedule(0);
+    // Signing and submitting are the person's to begin again.
+    else if (refused === "idle" || refused === "checkpoint") void this.checkpoint(refused);
+  }
+
+  /** The person put back what needed a reason: saves again without one, for Iki to say
+   * whether what's left needs one. */
+  putBack(): void {
+    if (this.state.error?.kind !== "reason") return;
+    this.set({ error: null, dirty: true });
+    this.schedule(0);
   }
 
   /** The person changed the document: a save Iki refused is tried again with it, as the
@@ -660,16 +679,26 @@ export class DraftController {
     return false;
   }
 
-  private refused(problem: Problem, keys: readonly string[] = []): void {
+  private refused(
+    problem: Problem,
+    keys: readonly string[] = [],
+    checkpoint?: CheckpointKind,
+  ): void {
     const why = problem.errors?.find((e) => e.pointer === "#/reason");
     if (why) {
-      // The lock was lifted, or someone signed, since this page read the entry, or the reason
-      // won't do. What's typed and the reason stay, for the person to fix; the draft is read
-      // again to say why it needs one.
+      // What's typed changes what the regulated flow protects, the lock was lifted or someone
+      // signed since this page read the entry, or the reason won't do. What's typed and the
+      // reason stay, for the person to fix; the draft is read again, for whose signature or
+      // what lifted the lock.
       this.set({
-        reasonNeeded: this.state.reasonNeeded ?? "unknown",
-        error: { kind: "reason", message: why.detail },
+        error: {
+          kind: "reason",
+          message: why.detail,
+          causes: reasonCauses(problem),
+          ...(checkpoint ? { checkpoint } : {}),
+        },
       });
+      this.keepCopy();
       void this.reread();
       return;
     }
@@ -811,7 +840,11 @@ export class DraftController {
           );
           this.adopt(saved);
           this.takeDerived(saved.body);
-          this.set({ checkpointProblem: null });
+          // The reason went with this checkpoint: the next change that needs one asks afresh.
+          this.set({
+            checkpointProblem: null,
+            ...(this.state.correction ? {} : { reason: "" }),
+          });
           clearTimeout(this.idleTimer);
           return true;
         } catch (error) {
@@ -828,7 +861,7 @@ export class DraftController {
               });
               return false;
             }
-            this.refused(problem, keys);
+            this.refused(problem, keys, kind);
             return false;
           }
           const current = await this.read();

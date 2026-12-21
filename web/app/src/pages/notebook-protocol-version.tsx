@@ -23,6 +23,7 @@ import {
   pendingSignatures,
   REASON_HELP,
   reasonFlags,
+  unknownReason,
   valueReason,
 } from "../change-reasons";
 import { ENTITIES, entityQuery, formatDate, type Entity } from "../entities";
@@ -169,7 +170,7 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
             maxLength={2000}
             multiline
             error={missing ? MISSING_REASON[why] : refused}
-            help={REASON_HELP[why]}
+            help={why === "unknown" ? unknownReason("protocol version") : REASON_HELP[why]}
           />
         </div>
       ) : null}

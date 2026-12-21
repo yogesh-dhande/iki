@@ -6,9 +6,10 @@ Under Regulated QC, an analyst fills in a purity check's empty Run on date witho
 asked why. Changing its recorded purity asks for a reason, on the Reason field, which takes
 focus when it's missing, and saves it on the revision. Archiving and restoring it each ask
 too. On a lot whose approval has one of its two signatures given, any edit says that saving
-lapses that signature and asks why. A Regulated QC notebook entry says up front that changing
-its writing needs a reason, keeps what's typed until it's given, and saves each autosave and
-its checkpoint with it. Each page and dialog passes axe."""
+lapses that signature and asks why. A Regulated QC notebook entry saves what's added without
+asking. Changing text in a checkpoint asks why, keeps the cursor and what's typed until a
+reason is given, and saves each autosave and its checkpoint with it. Each page and dialog
+passes axe."""
 
 import re
 from typing import Any
@@ -172,55 +173,83 @@ def test_an_edit_that_lapses_a_pending_signature_says_so(open_as: Any, world: Wo
     assert_clean(page)
 
 
-def test_a_regulated_notebook_entry_asks_once_why_its_writing_changes(
+def test_a_regulated_notebook_entry_asks_why_only_when_checkpointed_text_changes(
     open_as: Any, world: World
 ) -> None:
     notebook(world, "regulated_qc")
     made = entry(world, "IL-6 ELISA, plate 4", [section("Plate 4"), text("Read 1.92 at 450 nm.")])
     before = made.revision
+    autosaves = NotebookEdit.objects.filter(entity=made, kind="autosave").order_by("sequence")
 
     page = open_as("editor", f"/entities/{made.hrid}/")
     doc = document(page, made.title)
-    # Up front, before any change.
     panel = doc.get_by_role("region", name="Changes need a reason")
-    expect(panel).to_have_accessible_description(
-        re.compile(
-            "^This entry is reviewed under a regulated flow, so changing what’s saved in it "
-            "needs a reason\\."
-        )
-    )
     status = doc.get_by_role("status")
     expect(status).to_have_text("All saved.")
+    expect(panel).to_have_count(0)
+
+    # A paragraph added is saved, and written on, without a reason.
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Blank read 0.05.")
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    page.keyboard.type(" Repeated in duplicate.")
+    expect(status).to_have_text("Saving…")
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    expect(panel).to_have_count(0)
+    added = autosaves.count()
+    assert added >= 2
+    assert set(autosaves.values_list("reason", flat=True)) == {""}
     assert_clean(page)
 
-    # A change waits for the reason, kept in the browser meanwhile.
+    # Changing the checkpointed reading asks why. The cursor stays, and so does the typing.
     reading = doc.get_by_role("textbox", name="Text").filter(has_text="Read 1.92 at 450 nm.")
     reading.click()
     page.keyboard.press("End")
     page.keyboard.type(" Blank-corrected.")
+    expect(panel).to_have_accessible_description(
+        "You changed content that’s already in a checkpoint. Say why."
+    )
     expect(status).to_have_text("Not saved: give a reason for your changes")
-    panel.get_by_role("button", name="Save with this reason").click()
+    expect(reading).to_be_focused()
+    page.keyboard.type(" Plate reader 2.")
+    expect(reading).to_have_text("Read 1.92 at 450 nm. Blank-corrected. Plate reader 2.")
     reason = panel.get_by_role("textbox", name="Your reason for these changes")
-    missing(page, reason, "Give a reason for changing a saved value.")
-    assert not NotebookEdit.objects.filter(entity=made, kind="autosave").exists()
+    expect(reason).to_have_accessible_description(
+        "Your recent changes aren’t saved until you give a reason."
+    )
+    assert autosaves.count() == added
+    assert_clean(page)
+
+    # The block leads to the reason, and the reason to the block.
+    expect(reading).to_have_accessible_description("This change needs a reason.")
+    doc.get_by_role("button", name="Give a reason").click()
+    expect(reason).to_be_focused()
+    panel.get_by_role("button", name=re.compile("^Go to Text “Read 1.92")).click()
+    expect(reading).to_be_focused()
+    panel.get_by_role("button", name="Save with this reason").click()
+    missing(page, reason, "Give a reason for these changes.")
 
     why = "Blank correction was left out of the first reading"
     reason.fill(why)
     panel.get_by_role("button", name="Save with this reason").click()
     expect(status).to_have_text(re.compile(r"^Saved at "))
-    expect(doc.get_by_role("group", name="Correction")).to_contain_text(
-        f"Your changes are saved with your reason: “{why}”."
+    expect(panel).to_have_count(0)
+    given = doc.get_by_role("group", name="Correction")
+    expect(given).to_contain_text(
+        f"Your changes are saved with your reason until the next checkpoint: “{why}”."
     )
     assert_clean(page)
 
-    # The checkpoint carries it, without asking again.
-    reading.click()
+    # The checkpoint carries it, without asking again. After it, the reason has gone.
     page.keyboard.press("ControlOrMeta+s")
     page.get_by_text(re.compile(r"^Saved revision \d+\.$")).wait_for()
+    expect(given).to_have_count(0)
     made.refresh_from_db()
     assert made.revision > before
     assert latest_reason(made) == why
-    autosaves = NotebookEdit.objects.filter(entity=made, kind="autosave")
-    assert set(autosaves.values_list("reason", flat=True)) == {why}
-    assert values(made)["body"][-1]["prose"] == [{"text": "Read 1.92 at 450 nm. Blank-corrected."}]
+    assert set(list(autosaves.values_list("reason", flat=True))[added:]) == {why}
+    assert [b["prose"] for b in values(made)["body"][1:]] == [
+        [{"text": "Read 1.92 at 450 nm. Blank-corrected. Plate reader 2."}],
+        [{"text": "Blank read 0.05. Repeated in duplicate."}],
+    ]
     assert_clean(page)

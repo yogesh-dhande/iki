@@ -250,8 +250,13 @@ export function saveStatus(
 ): { text: string; tone: "" | "warning" | "error" } {
   if (draft.conflict) return { text: "Not saved: choose which changes to keep", tone: "error" };
   if (draft.error?.kind === "refused") return { text: "Not saved", tone: "error" };
-  if (draft.error?.kind === "reason")
-    return { text: "Not saved: check your reason", tone: "error" };
+  if (draft.error?.kind === "reason") {
+    if (!draft.dirty)
+      return { text: "Not checkpointed: give a reason for your changes", tone: "warning" };
+    return draft.error.causes.length
+      ? { text: "Not saved: give a reason for your changes", tone: "warning" }
+      : { text: "Not saved: check your reason", tone: "error" };
+  }
   if (draft.error?.kind === "offline") {
     const seconds = Math.max(0, Math.ceil((draft.error.retryAt - now) / 1000));
     return {
@@ -390,6 +395,18 @@ export function NotebookEditor({
   // nothing a press began on moves before it's let go (steady.ts).
   const notice = useSteady(draft.notice);
   const refused = useSteady(draft.error?.kind === "refused" ? draft.error : null);
+  const asking = useSteady(draft);
+  /** The blocks whose changes need a reason, as Iki said when it refused to save them. */
+  const unexplained = useMemo(
+    () =>
+      new Set(
+        asking.error?.kind === "reason"
+          ? asking.error.causes.flatMap((cause) => cause.block_ids)
+          : [],
+      ),
+    [asking.error],
+  );
+  const [reasonAsked, setReasonAsked] = useState(0);
   const unsaved = draft.dirty || draft.saving || draft.conflict !== null || draft.error !== null;
   const guard = useLeaveGuard(unsaved);
   const full = blocks.length >= MAX_BLOCKS;
@@ -785,7 +802,8 @@ export function NotebookEditor({
   const checkpoint = async () => {
     const was = draft.revision;
     const ok = await controller.checkpoint("checkpoint");
-    const revision = controller.getSnapshot().revision;
+    const { revision, error } = controller.getSnapshot();
+    if (!ok && error?.kind === "reason") say("Not checkpointed: give a reason for your changes.");
     if (ok)
       say(
         revision > was
@@ -837,6 +855,22 @@ export function NotebookEditor({
     }
   }, [draft.loaded, trailing]); // eslint-disable-line react-hooks/exhaustive-deps -- when it's needed
 
+  /** Goes to a block: where it's typed, or the block itself when nothing in it is. */
+  const jumpTo = (key: string) => {
+    const focus = focusers.current.get(key);
+    if (focus) {
+      focus("end");
+      return;
+    }
+    const shown = [...(docRef.current?.querySelectorAll<HTMLElement>("[data-block]") ?? [])].find(
+      (each) => each.dataset["block"] === key,
+    );
+    if (shown) {
+      shown.tabIndex = -1;
+      shown.focus();
+    }
+  };
+
   const groups = useMemo(() => grouped(blocks), [blocks]);
   const statusId = `${id}-status`;
 
@@ -872,6 +906,9 @@ export function NotebookEditor({
     mentionToBlock,
     replaceFile: setReplacingFile,
     showVersions: setVersionsOf,
+    giveReason: () => {
+      setReasonAsked((n) => n + 1);
+    },
   };
   // Block event handlers need the latest document and editor state even when their
   // own block has stayed the same. Publish actions only after React commits them.
@@ -988,8 +1025,13 @@ export function NotebookEditor({
                 </div>
               </div>
               <CorrectionPanel
-                draft={draft}
+                draft={asking}
                 controller={controller}
+                asked={reasonAsked}
+                onJump={jumpTo}
+                onDone={() => {
+                  if (current) jumpTo(current);
+                }}
                 {...(pending ? { pending } : {})}
               />
               <CheckpointNote draft={draft} />
@@ -1080,6 +1122,7 @@ export function NotebookEditor({
                           }
                           upload={uploads.get(block.key)}
                           held={draft.held.includes(block.key)}
+                          unexplained={Boolean(block.block_id && unexplained.has(block.block_id))}
                           first={blocks[0]?.key === block.key}
                           lastBlock={last?.key === block.key}
                           only={blocks.length === 1}
@@ -1354,6 +1397,8 @@ interface BlockActions {
   mentionToBlock: (key: string, recordId: string) => void;
   replaceFile: (key: string) => void;
   showVersions: (key: string) => void;
+  /** Goes to the Reason field, from a block whose change needs one. */
+  giveReason: () => void;
 }
 
 interface BlockDetails {
@@ -1365,6 +1410,8 @@ interface BlockDetails {
   stepActions?: ReactNode;
   upload: Upload | undefined;
   held: boolean;
+  /** Iki refused to save a change to it without a reason. */
+  unexplained: boolean;
   first: boolean;
   lastBlock: boolean;
   only: boolean;
@@ -1450,7 +1497,18 @@ const EditableBlock = memo(function EditableBlock({
   const noteId = `${id}-note`;
   // A working block says what holds it back itself, beside where it's typed.
   const showProblem = held && problem && !upload;
+  const { unexplained } = details;
+  const reasonId = `${id}-reason`;
+  const describedBy = [showProblem ? noteId : "", unexplained ? reasonId : ""]
+    .filter(Boolean)
+    .join(" ");
   const methodical = (block.kind === "prose" || block.kind === "checklist") && block.method;
+  // These have no field of their own that takes the block's description.
+  const whole =
+    block.kind === "step" ||
+    block.kind === "table" ||
+    block.kind === "working_table" ||
+    block.kind === "working_values";
   return (
     <div
       className="nb-block"
@@ -1466,8 +1524,10 @@ const EditableBlock = memo(function EditableBlock({
               ? "Mention"
               : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
       }
+      aria-describedby={unexplained && whole ? reasonId : undefined}
       data-kind={block.kind}
       data-method={methodical ? "" : undefined}
+      data-unexplained={unexplained ? "" : undefined}
       data-block={block.key}
       id={block.block_id ? `block-${block.block_id}` : undefined}
     >
@@ -1477,7 +1537,7 @@ const EditableBlock = memo(function EditableBlock({
         </span>
       ) : null}
       <div className="nb-block-body">
-        <BlockInput {...props} describedBy={showProblem ? noteId : undefined} />
+        <BlockInput {...props} describedBy={describedBy || undefined} />
       </div>
       {/* After what it acts on, in the grid's narrow column: the block's body has the rest. */}
       {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
@@ -1487,6 +1547,19 @@ const EditableBlock = memo(function EditableBlock({
           {problem} Until then it’s not saved
           {block.block_id ? ", and the entry keeps it as it was last saved" : ""}.
         </p>
+      ) : null}
+      {unexplained ? (
+        <div className="nb-block-note nb-block-reason">
+          <span id={reasonId}>This change needs a reason.</span>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              actions.current.giveReason();
+            }}
+          >
+            Give a reason
+          </Button>
+        </div>
       ) : null}
     </div>
   );

@@ -6,7 +6,7 @@
  * lock was lifted. The server checks again when it saves, since someone can sign meanwhile.
  */
 
-import type { Schemas } from "@ikisci/sdk";
+import type { Problem, Schemas } from "@ikisci/sdk";
 
 import { type Entity } from "./entities";
 import { listed } from "./requests";
@@ -117,7 +117,11 @@ export const CORRECTION_HELP =
   "Changing a saved value on a regulated record needs a reason. It’s kept in its history.";
 
 /** What the page says where Iki asks for a reason and what it read doesn't say why. */
-export const UNKNOWN_REASON = "Iki now needs a reason for changes to this entry.";
+export function unknownReason(what: string): string {
+  return `Iki now needs a reason for changes to this ${what}.`;
+}
+
+const UNKNOWN_REASON = unknownReason("entry");
 
 /** The help for the reason one change to an entry or a protocol version needs. A lapse says
  * what lapses above it (see `lapseText`). */
@@ -127,6 +131,28 @@ export const REASON_HELP: Record<ChangeReason, string> = {
   reopened: "It was returned for changes, so each change needs a reason.",
   unknown: UNKNOWN_REASON,
 };
+
+/** Why Iki refused to save an entry's draft, or to checkpoint it, without a reason, and the
+ * blocks it's about: none for a cause that's the entry's as a whole, or for a block that has
+ * no ID yet. Iki decides at each save; the page only says what it answered. */
+export interface ReasonCause {
+  cause: "recorded_content" | "other_author" | "draft_age" | "pending_signature" | "reopened";
+  block_ids: string[];
+}
+
+/** The causes Iki gave with its refusal, or none if it gave no causes. */
+export function reasonCauses(problem: Problem): ReasonCause[] {
+  const { code, causes } = problem as { code: string; causes?: ReasonCause[] };
+  return code === "notebook_reason_required" ? (causes ?? []) : [];
+}
+
+/** What each cause that's about what was written says. A pending signature and an entry
+ * whose lock was lifted say whose signature lapses, and who returned it. */
+export const CAUSE_TEXT = {
+  recorded_content: "You changed content that’s already in a checkpoint.",
+  other_author: "You changed something another person wrote.",
+  draft_age: "You changed something written more than a day ago.",
+} as const;
 
 /** What a notebook entry's change says it needs, given once for the changes made on its page:
  * the reason goes with each save, checkpoint and step outcome after. */
