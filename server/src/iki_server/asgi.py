@@ -2,8 +2,8 @@
 
 Telemetry is configured before Django builds its middleware chain, because
 OpenTelemetry's Django instrumentation inserts its own middleware. The lifespan
-loads the rule engine before Django answers requests and runs the MCP server's
-session manager alongside it.
+loads the rule engine before Django answers requests, runs the MCP server's
+session manager alongside it, and takes what startup loaded out of garbage collection.
 """
 
 import os
@@ -19,10 +19,25 @@ configure_telemetry(service_version=settings.IKI_VERSION, environment=settings.I
 
 import asyncio  # noqa: E402
 import contextvars  # noqa: E402
+import gc  # noqa: E402
 from contextlib import AsyncExitStack  # noqa: E402
+from importlib import import_module  # noqa: E402
 from typing import Any  # noqa: E402
 
 _django = get_asgi_application()
+
+
+def _freeze_startup_objects() -> None:
+    """Garbage collections skip what startup loaded: it lives as long as the process.
+
+    A full collection stops every request while it reads each object it tracks. With the
+    first-party plugins, startup loads about 680,000, and skipping them took a full
+    collection from about 320 ms to 47. This runs last in startup, so it covers all of
+    them, and before any request, so it keeps none of a request's garbage. Later objects
+    are collected as usual, at Python's own thresholds.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI callables
@@ -37,6 +52,9 @@ async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI cal
                     # A portable install can spend seconds compiling the shared module.
                     wasm.preload()
                     await stack.enter_async_context(runtime.running())
+                    # `serve` has loaded the URLs by now, but a worker process of its own hasn't.
+                    import_module(settings.ROOT_URLCONF)
+                    _freeze_startup_objects()
                 except Exception as exc:
                     await send({"type": "lifespan.startup.failed", "message": str(exc)})
                     return

@@ -2777,7 +2777,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
     expect(there).to_contain_text("Opened a comment thread")
-    expect(there).to_contain_text(f"By {admin.email}")
+    expect(there).to_contain_text(f"By {admin.name}")
     expect(there.get_by_role("link", name="Open the import")).to_have_attribute("href", import_page)
     # Each revision says which deployment it's from, linked to the import.
     newest = page.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
