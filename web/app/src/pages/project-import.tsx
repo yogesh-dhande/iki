@@ -251,10 +251,10 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
           <li>
             {plural(c.people, "person", "people")} named
             {c.placeholders
-              ? done
-                ? `: ${c.placeholders.toLocaleString()} had no confirmed account here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
-                : `: ${plural(c.placeholders, "has", "have")} no confirmed account here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
-              : ", each someone here"}
+              ? `: ${plural(c.placeholders, "new placeholder, for someone", "new placeholders, for people")} ${done ? "who had" : "with"} no confirmed account here`
+              : c.people === 1
+                ? ", who has an account or an earlier placeholder here"
+                : ": each has an account or an earlier placeholder here"}
             {c.mapped ? `; ${plural(c.mapped, "is", "are")} named by the mapping` : ""}
             {!done && c.suggested
               ? `; ${plural(c.suggested, "has", "have")} an address someone here has, unverified: name them in the mapping if it’s them`
@@ -383,6 +383,16 @@ function matchedBy(person: Person): string | null {
   return MATCHED_BY[person.matched_by];
 }
 
+/** Whether someone has claimed the placeholder the plan had for them, so its reason is what
+ * was so then: only a placeholder has a claim address, or no rule that says who it is. */
+function claimed(person: Person): boolean {
+  return (
+    person.user !== null &&
+    !person.placeholder &&
+    (person.claimable_by !== "" || person.matched_by === null)
+  );
+}
+
 function People({ made }: { made: Import }) {
   const list = useInfiniteQuery(peopleQuery(made));
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
@@ -438,7 +448,12 @@ function People({ made }: { made: Import }) {
                   {p.placeholder && p.claimable_by ? (
                     <p className="muted">Reserved for {p.claimable_by}</p>
                   ) : null}
-                  {p.why ? <p className="muted">{p.why}</p> : null}
+                  {p.why ? (
+                    <p className="muted">
+                      {claimed(p) ? "When planned: " : ""}
+                      {p.why}
+                    </p>
+                  ) : null}
                 </td>
               </tr>
             ))}

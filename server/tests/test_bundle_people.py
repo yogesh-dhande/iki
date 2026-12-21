@@ -428,10 +428,10 @@ def test_only_a_freed_address_claims_a_placeholder_with_no_id_at_the_provider_he
     api = Api(world.browser("admin"))
     csv = f"source,target\n{PRIYA_TYPED},{PRIYA_HERE}\n"
     made = mapped(api, upload(api, world.project, path), csv)
-    only = f"claimed only if {PRIYA_HERE} stops belonging to that account."
+    cant = "can't claim it while it belongs to that account."
     planned = person(api, made, PRIYA_TYPED)
     assert planned["claimable_by"] == PRIYA_HERE
-    assert planned["why"].endswith(f"their records and signatures. It can be {only}")
+    assert planned["why"].endswith(f"their records and signatures. {PRIYA_HERE} {cant}")
     assert applied(api, made)["state"] == "applied"
     identities = User.objects.get(imported_from=LAPTOP).imported_identity.get("identities", [])
     ids = [one for identity in identities for one in identity["ids"]]
@@ -440,7 +440,7 @@ def test_only_a_freed_address_claims_a_placeholder_with_no_id_at_the_provider_he
 
     again = mapped(api, upload(api, world.project, path), csv)
     assert person(api, again, PRIYA_TYPED)["why"].endswith(
-        f"{PRIYA_HERE} already has an account here, so it can be {only}"
+        f"{PRIYA_HERE} already has an account here, so that address {cant}"
     )
 
 
@@ -579,9 +579,9 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
     occupied = how.startswith("occupied")
     # Keycloak gave her an ID there, and it's the provider here: whoever has it claims her
     # placeholder too, though someone else here has the address the mapping names.
-    only = (
-        f"claimed only if {address} stops belonging to that account, or by someone new here "
-        "who signs in with the same identity provider ID."
+    cant = (
+        "can't claim it while it belongs to that account. Someone new here who signs in or is "
+        "provisioned with the same identity provider ID can."
     )
     if occupied:
         other = User.objects.create_user(address, "Another scientist", email_verified_by=keycloak)
@@ -594,7 +594,7 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         assert planned["why"] == (
             f"{address} already has an account here, but the bundle gives their address as "
             f"{editor.email}. Iki doesn't merge the two: a placeholder keeps their records and "
-            f"signatures. It can be {only}"
+            f"signatures. {address} {cant}"
         )
     done = applied(api, made)
     assert done["state"] == "applied", done
@@ -616,7 +616,7 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         planned = person(api, again, editor.email)
         assert planned["matched_by"] == "imported" and planned["claimable_by"] == address
         assert planned["why"].endswith(
-            f"their placeholder here. {address} already has an account here, so it can be {only}"
+            f"their placeholder here. {address} already has an account here, so that address {cant}"
         )
     if how == "occupied":
         other.delete()

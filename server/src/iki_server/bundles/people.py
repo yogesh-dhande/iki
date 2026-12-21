@@ -540,9 +540,10 @@ class People:
                             f"here, which becomes {target}'s when they first sign in with it "
                             "verified, or are provisioned, as the mapping says."
                             if user is None
-                            else f"here. {target} already has an account here, so it can be "
-                            + self._claimed_only(
-                                target, row.user.imported_identity.get("identities") or []
+                            else f"here. {target} already has an account here, so that address "
+                            "can't claim it while it belongs to that account."
+                            + self._claimed_by_id(
+                                row.user.imported_identity.get("identities") or []
                             )
                         )
                     )
@@ -560,8 +561,8 @@ class People:
                 row.why = (
                     f"{target} already has an account here, but the bundle gives their address "
                     f"as {person.email}. Iki doesn't merge the two: a placeholder keeps their "
-                    "records and signatures. It can be "
-                    + self._claimed_only(target, person.identities)
+                    f"records and signatures. {target} can't claim it while it belongs to "
+                    "that account." + self._claimed_by_id(person.identities)
                 )
             else:
                 row.claimable_by = target
@@ -571,14 +572,14 @@ class People:
                     "address verified, or are provisioned."
                 )
 
-    def _claimed_only(self, target: str, identities: list[dict[str, Any]]) -> str:
-        """How a placeholder is claimed while ``target`` is someone's address here: by it once
-        it isn't, or by an ID at this deployment's provider, if the source knew them by one."""
-        by_id = linking.known_at(self.issuer_here, identities)
-        return f"claimed only if {target} stops belonging to that account" + (
-            ", or by someone new here who signs in with the same identity provider ID."
-            if by_id
-            else "."
+    def _claimed_by_id(self, identities: list[dict[str, Any]]) -> str:
+        """Who else can claim a placeholder whose address someone here has: whoever has an ID
+        its source knew them by, if this deployment's provider gave it."""
+        if not linking.known_at(self.issuer_here, identities):
+            return ""
+        return (
+            " Someone new here who signs in or is provisioned with the same identity provider "
+            "ID can."
         )
 
     @staticmethod

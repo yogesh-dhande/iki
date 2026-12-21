@@ -1366,7 +1366,7 @@ describe("an import", () => {
     expect(screen.getByText("2 new entities, 1 of them gets a new HRID")).toBeVisible();
     expect(
       screen.getByText(
-        "2 people named: 1 has no confirmed account here, and becomes a placeholder who can’t sign in",
+        "2 people named: 1 new placeholder, for someone with no confirmed account here",
       ),
     ).toBeVisible();
     expect(screen.getByText("1 run that made or changed them, with their logs")).toBeVisible();
@@ -1648,7 +1648,7 @@ describe("an import", () => {
       user: { id: ME.id, name: ME.name },
       placeholder: false,
       matched_by: "mapping" as const,
-      why: "",
+      why: "As the plan said.",
       suggested: null,
       claimable_by: "",
     };
@@ -1671,6 +1671,14 @@ describe("an import", () => {
           placeholder: true,
           claimable_by: "jonas@example.org",
         },
+        // The mapping didn't name her: she has claimed her placeholder by her provider's ID.
+        {
+          ...row,
+          id: "00000000-0000-7000-8000-0000000000b4",
+          name: "Mira",
+          email: "m@home.example.net",
+          matched_by: null,
+        },
       ]),
     );
     await renderApp(PATH);
@@ -1681,16 +1689,30 @@ describe("an import", () => {
       within(people)
         .getByRole("row", { name: new RegExp(`^${name}`) })
         .querySelector("td:last-child")?.textContent;
-    expect(here("Ada")).toBe(`${ME.name} Confirmed by the mapping`);
-    expect(here("Priya")).toBe(`${ME.name} Named in the mapping, claimed since`);
-    expect(here("Jonas")).toBe(
-      "Their placeholder Named in the mappingReserved for jonas@example.org",
+    expect(here("Ada")).toBe(`${ME.name} Confirmed by the mappingAs the plan said.`);
+    expect(here("Priya")).toBe(
+      `${ME.name} Named in the mapping, claimed sinceWhen planned: As the plan said.`,
     );
+    expect(here("Jonas")).toBe(
+      "Their placeholder Named in the mappingReserved for jonas@example.orgAs the plan said.",
+    );
+    expect(here("Mira")).toBe(`${ME.name} When planned: As the plan said.`);
     expect(
       within(card("What it imported")).getByText(
-        /3 people named: 2 had no confirmed account here, and became placeholders who can’t sign in/,
+        /^3 people named: 2 new placeholders, for people who had no confirmed account here;/,
       ),
     ).toBeVisible();
+  });
+
+  it.each([
+    [1, "1 person named, who has an account or an earlier placeholder here"],
+    [2, "2 people named: each has an account or an earlier placeholder here"],
+  ])("says when none of %i people needs a new placeholder", async (people, said) => {
+    const { plan } = planned();
+    if (!plan) throw new Error("planned() has a plan");
+    onImport(planned({ plan: { ...plan, counts: { ...plan.counts, people, placeholders: 0 } } }));
+    await renderApp(PATH);
+    expect(await screen.findByText(said)).toBeVisible();
   });
 
   it("shows a move's mapping, changed on the move, not on one of its projects", async () => {

@@ -2580,7 +2580,8 @@ def test_importing_a_bundle_and_reading_its_plan(
     from django.db import transaction
     from django.test import override_settings
 
-    from iki_server.accounts.models import User
+    from iki_server.accounts import linking
+    from iki_server.accounts.models import User, claim_placeholder
     from iki_server.bundles import export
     from iki_server.core import identity
     from iki_server.entities import comments
@@ -2718,6 +2719,18 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("heading", name="Imported", exact=True).wait_for(timeout=60_000)
     page.get_by_text("Moving the kinase work").wait_for()
     assert_clean(page)
+    # Once someone with the address the mapping named claims the placeholder, it says so, and
+    # that the reason is what the plan said then.
+    claim = linking.placeholder_for(None, [], claims, True)
+    assert claim is not None
+    claim_placeholder(claim.account, claim.matched_by)
+    page.reload()
+    expect(here(priya[1])).to_contain_text("Named in the mapping, claimed since")
+    expect(here(priya[1])).to_contain_text(f"When planned: The mapping says they're {claims}")
+    expect(here(priya[1])).not_to_contain_text("Reserved for")
+    expect(here(jonas[1])).to_contain_text(f"Reserved for {occupied}")
+    expect(here(jonas[1])).not_to_contain_text("When planned")
+    on_each_screen(page, "import-claimed")
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
     # Named by the label the bundle carries: the organization, or "Iki <environment>", and

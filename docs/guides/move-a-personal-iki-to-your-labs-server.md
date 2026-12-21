@@ -131,8 +131,9 @@ The two addresses differ, so your records arrive under a placeholder. It
 becomes your account when you first sign in with `arivera@example.org`
 verified by the institute, or when the institute provisions you. If that
 address already has an account on the server, Iki doesn't merge the two: the
-placeholder keeps your records and signatures. So have the move applied before
-you get an account there.
+placeholder keeps your records and signatures, and the address can't claim it
+while it belongs to that account. So have the move applied before you get an
+account there.
 
 If the address you typed on your laptop already has an account on the server,
 name it as both the source and the target. The mapping then confirms that the

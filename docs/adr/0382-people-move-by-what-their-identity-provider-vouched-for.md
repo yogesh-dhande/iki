@@ -196,10 +196,10 @@ A reviewed mapping can confirm an existing account when its address
 matches the source person's address. For a different address or a new
 account, the import keeps the person's records and signatures under a
 placeholder. The mapping names its claim address. Claiming still requires
-the evidence below. While another account holds that address, the two stay
-separate, and the address claims nothing. Someone new here still claims the
-placeholder with an ID the source knew them by, if this deployment's
-provider gave it. The plan says which of these can happen.
+the evidence below. While that address belongs to another account, the two
+stay separate, and the address can't claim the placeholder. Someone new here
+who signs in or is provisioned with an ID the source knew them by can, if
+this deployment's provider gave it. The plan says so when they can.
 
 The plan says what each line did. The mapping is kept with the import:
 its entries, who gave it, when, and the file's name. Uploading it is audited
@@ -278,7 +278,7 @@ What the mapping says decides whose their records are here:
   first sign in with the address verified, or when SCIM provisions them.
 - If the different address already has an account here, the two stay
   separate. A placeholder keeps their records and signatures, and the
-  address can claim it only once it stops belonging to that account.
+  address can't claim it while it belongs to that account.
 - With no mapping, they land as a placeholder that nothing claims by
   address. The admin should name them in the mapping before applying the
   import.
@@ -317,4 +317,5 @@ What the mapping says decides whose their records are here:
   reason and suggestion. The import's page takes the mapping as a CSV
   upload. It says which address each placeholder is reserved for. Once
   someone claims a placeholder the mapping named, the page says it was
-  claimed since: the mapping never confirmed that account.
+  claimed since: the mapping never confirmed that account. The reason the
+  plan gave is then shown as what was planned.
