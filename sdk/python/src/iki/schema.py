@@ -9913,6 +9913,8 @@ class RunOut(TypedDict):
     imported: RunImportedOut | None
     #: What its inputs' references named, that it read too, when its action's inputs include them (ADR 0105).
     included: list[RunInclusionOut]
+    #: Restriction on the run this one reproduces or reuses, if you can read it.
+    inherited_grant_restriction: NotRequired[GrantRestrictionOut | None]
     inputs: list[RunInputOut]
     #: What a self-hosted machine must have to run it (ADR 0112): its action's environment's labels, the deployment's and its launcher's. Empty on other tiers.
     labels: list[str]

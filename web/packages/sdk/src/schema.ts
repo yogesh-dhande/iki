@@ -29106,6 +29106,8 @@ export interface components {
              * @description What its inputs' references named, that it read too, when its action's inputs include them (ADR 0105).
              */
             included: components["schemas"]["RunInclusionOut"][];
+            /** @description Restriction on the run this one reproduces or reuses, if you can read it. */
+            inherited_grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /** Inputs */
             inputs: components["schemas"]["RunInputOut"][];
             /**

@@ -832,6 +832,10 @@ class RunOut(Schema):
     grant_restriction: GrantRestrictionOut | None = Field(
         None, description="First revocation or narrowing after launch."
     )
+    inherited_grant_restriction: GrantRestrictionOut | None = Field(
+        None,
+        description="Restriction on the run this one reproduces or reuses, if you can read it.",
+    )
     id: UUID
     hrid: str
     action: str
@@ -1164,6 +1168,11 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     }
     originals_and_runs = [*runs, *refs.values()]
     restricted = grants.restrictions(originals_and_runs)
+    inherited = {
+        run.pk: restricted[source]
+        for run in runs
+        if (source := run.reused_from_id or run.reproduces_id) in refs and source in restricted
+    }
     projects_by_run = {r.pk: r.project_id for r in originals_and_runs}
     direct = list(
         RunInput.objects.filter(run__in=projects_by_run)
@@ -1366,6 +1375,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "status_info": RunStatus(run.status).wording(),
             "agent": agent_out(run.agent),
             "grant_restriction": restricted.get(run.pk),
+            "inherited_grant_restriction": inherited.get(run.pk),
             "project_id": run.project_id,
             "requested_by": run.requested_by,
             "approval": held.get(run.approval_id) if run.approval_id else None,
@@ -1444,7 +1454,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
                 and may_cancel[(run.project_id, run.tier)],
                 "reproduce": (run.reused_from_id or run.reproduces_id or run.pk) not in unavailable
                 and run.pk not in restricted
-                and (run.reused_from_id or run.reproduces_id) not in restricted
+                and run.pk not in inherited
                 and _may_reproduce(run, refs, here, may_cancel, available_builds),
                 "run_again": run.pk not in restricted
                 and run.pk not in missing_direct

@@ -47377,6 +47377,17 @@
             "title": "Included",
             "type": "array"
           },
+          "inherited_grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restriction on the run this one reproduces or reuses, if you can read it."
+          },
           "inputs": {
             "items": {
               "$ref": "#/components/schemas/RunInputOut"

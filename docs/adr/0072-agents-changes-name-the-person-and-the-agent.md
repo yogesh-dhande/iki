@@ -86,6 +86,8 @@ They're recorded the same way, with their delegation as the grant.
 A worker already executing an attempt finishes recording its results under
 the original person and agent. Iki keeps the data and reports the first
 revocation or narrowing after launch and its time on the run and workflow.
+A run that reuses or reproduces another shows the original run’s restriction
+separately, and only to readers who can see that original.
 
 Revocation or narrowing ends permission to start work from that launch.
 This includes held and queued runs, retries, later workflow steps, workflow
