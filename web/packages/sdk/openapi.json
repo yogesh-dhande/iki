@@ -14685,6 +14685,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "enabled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Admin whose authority launched this run."
+          },
           "entity": {
             "anyOf": [
               {
@@ -14856,6 +14867,7 @@
           }
         },
         "required": [
+          "enabled_by",
           "id",
           "trigger",
           "label",
@@ -15758,6 +15770,26 @@
           "manifestation"
         ],
         "title": "GivenSignatureOut",
+        "type": "object"
+      },
+      "GrantRestrictionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "narrowed": {
+            "description": "True for a narrower grant, false for revocation.",
+            "title": "Narrowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "narrowed",
+          "at"
+        ],
+        "title": "GrantRestrictionOut",
         "type": "object"
       },
       "GraphEdgeOut": {
@@ -47586,6 +47618,17 @@
             ],
             "description": "For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads."
           },
+          "grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First revocation or narrowing after launch."
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -47613,6 +47656,17 @@
             },
             "title": "Included",
             "type": "array"
+          },
+          "inherited_grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restriction on the run this one reproduces or reuses, if you can read it."
           },
           "inputs": {
             "items": {
@@ -61536,6 +61590,16 @@
               }
             ],
             "title": "Finished At"
+          },
+          "grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "hrid": {
             "description": "Such as WF-000123.",

@@ -20,7 +20,8 @@ spend automatically, and when a person must decide again.
 - **One rule for all launchers.** REST, MCP, the SDK, the CLI, triggers,
   calculations, workflow steps and reproductions all use this decision.
   Each step checks its original credential again when it starts.
-  A reproduction uses the credential asking for the new run.
+  A reproduction checks the original run's grant and uses the
+  credential asking for the new run for its own budget.
 - **One monthly budget per credential.** A signed-in person may set,
   change or revoke a pre-authorisation for a token, an OAuth grant
   (including a delegation) or a trigger enablement in the web app.

@@ -29,6 +29,7 @@ from iki_server.runs import (
     budgets,
     catalog,
     endings,
+    grants,
     live,
     output_reviews,
     outside,
@@ -66,6 +67,13 @@ def for_trigger(trigger: ProjectTrigger) -> Iterator[None]:
         _trigger.reset(token)
 
 
+def launch_evidence() -> dict[str, str]:
+    trigger = _trigger.get()
+    if trigger is None:
+        return {}
+    return {"trigger": trigger.trigger, "enablement": str(trigger.enablement_id)}
+
+
 def in_person(user: User) -> bool:
     """Only a signed-in person deciding in the web app can authorize a launch.
 
@@ -98,6 +106,7 @@ def ask(
     coverage = preauthorisations.cover(user, project, action, runs)
     if coverage.authority:
         return None, coverage
+    trigger = _trigger.get()
     approval = RunApproval.objects.create(
         reason=coverage.reason,
         refer_to=coverage.refer_to,
@@ -105,7 +114,8 @@ def ask(
         requested_by=user,
         client=audit.current_oauth_client(),
         agent=audit.current_agent(),
-        trigger=_trigger.get(),
+        trigger=trigger,
+        enablement=trigger.enablement if trigger else None,
         expires_at=timezone.now() + EXPIRES_AFTER,
     )
     audit.record(
@@ -159,13 +169,8 @@ def decider(approval: RunApproval) -> User:
     """The person behind the launch, its service account budget or its trigger."""
     if approval.refer_to is not None:
         return approval.refer_to
-    trigger = approval.trigger
-    if (
-        trigger is not None
-        and trigger.enabled_by is not None
-        and trigger.run_as_id == approval.requested_by_id
-    ):
-        return trigger.enabled_by
+    if approval.enablement is not None and approval.enablement.actor is not None:
+        return approval.enablement.actor
     return approval.requested_by
 
 
@@ -211,6 +216,8 @@ def approve(user: User, approval: RunApproval) -> list[ActionRun]:
     with transaction.atomic():
         approval = _pending(approval)
         runs = _waiting(approval)
+        if runs:
+            grants.require(runs[0])
         for run in runs:
             if not permissions.can(user, TIER_PERMISSIONS[run.tier], run.project):
                 raise PermissionDenied
