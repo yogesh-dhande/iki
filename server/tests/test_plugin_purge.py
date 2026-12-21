@@ -499,7 +499,10 @@ def test_the_plugins_page(world: World, deployed: Callable[..., None]) -> None:
         {**sent, "confirm": "acme/dna"},
     )
     assert made.status_code == 302
-    assert "Purge scheduled" in admin.get("/admin/plugins/acme/dna/").content.decode()
+    waiting = admin.get("/admin/plugins/acme/dna/").content.decode()
+    assert "Purge scheduled" in waiting
+    assert "attaching the plugin again cancels it" in waiting
+    assert "Cancel the purge" in waiting
     assert "Purge on" in admin.get("/admin/plugins/").content.decode()
     cancelled = post(admin, "/admin/plugins/acme/dna/", {"action": "cancel"})
     assert cancelled.status_code == 302
@@ -601,6 +604,17 @@ def test_between_batches_a_hold_pauses_work_but_the_purge_cannot_be_cancelled(
     assert str(refused.value) == (
         "Iki has started deleting acme/dna’s records, so this purge can’t be cancelled."
     )
+    browser = world.browser("org_admin")
+    page = browser.get("/admin/plugins/acme/dna/").content.decode()
+    assert "Purge under way" in page and "Purge scheduled" not in page
+    assert "this purge can’t be cancelled and the plugin can’t be attached again" in page
+    assert "Cancel the purge" not in page
+    # Someone whose page was opened before the first batch still sees the button.
+    late = post(browser, "/admin/plugins/acme/dna/", {"action": "cancel"})
+    assert late.status_code == 302
+    back = browser.get("/admin/plugins/acme/dna/").content.decode()
+    assert "Iki has started deleting acme/dna’s records" in back
+    assert "Nothing was deleted" not in back
     scheduled.refresh_from_db()
     assert scheduled.pending and scheduled.tombstoned_at is None
     assert not AuditEvent.objects.filter(action="plugin.purge_cancelled").exists()
