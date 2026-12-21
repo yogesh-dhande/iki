@@ -25,17 +25,17 @@ while the sandbox is busy.
 
 from __future__ import annotations
 
-import hashlib
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, timedelta
 from pathlib import Path
 from typing import IO, Any, cast
 
 import structlog
+from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 from django.db import connection, transaction
 from django.db.models import Q, QuerySet
 from django.tasks import TaskContext
@@ -43,7 +43,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.core import standby_drain
+from iki_server.core import fence, standby_drain
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, exports, plugin_writers, registry, search
@@ -56,6 +56,7 @@ from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
+from iki_server.tasks.maintenance import active_task
 from iki_spec.model import CompoundExport, ReportExport
 
 logger = structlog.get_logger("iki.record_exports")
@@ -195,7 +196,8 @@ def submit(made: RecordExport, projects: list[Project]) -> RecordExport | None:
         return previous
     made.save(force_insert=True)
     if made.background:
-        write_record_export.enqueue(str(made.pk))
+        made.writer = {"task": str(write_record_export.enqueue(str(made.pk)).id)}
+        made.save(update_fields=["writer"])
     return None
 
 
@@ -408,10 +410,22 @@ RETRY_AFTER = timedelta(seconds=30)
 @task(takes_context=True, max_attempts=ATTEMPTS)
 def write_record_export(context: TaskContext[Any, Any], export_id: str) -> str:
     """Writes an export's file and keeps it in the file store."""
+    # A worker whose lease expired may still be running. Serialize only attempts
+    # for this file, without holding a transaction between batches or during upload.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT hashtextextended(%s, 0)", [f"iki-export:{export_id}"])
+        lock = cursor.fetchone()[0]
+    with fence.background(lock, exclusive=True):
+        return _attempt(export_id, last=context.attempt >= ATTEMPTS)
+
+
+def _attempt(export_id: str, *, last: bool) -> str:
     made = RecordExport.objects.select_related("requested_by").defer("references").get(pk=export_id)
     # Again if a runner stopped partway: the file is written afresh, to the same key.
     if made.state not in (RecordExportState.QUEUED, RecordExportState.WRITING):
         return str(made.state)
+    # Redelivery after process loss. The store may already have aborted this ID.
+    _abort(made)
     # It reads as the request would have: within the token's projects, scopes and agent.
     if made.limits is not None:
         limits = permissions.TokenLimits.restored(made.limits)
@@ -423,8 +437,40 @@ def write_record_export(context: TaskContext[Any, Any], export_id: str) -> str:
     if made.format == ACTIVITY:
         from iki_server.audit import exports as activity_exports
 
-        return activity_exports.write(made, last=context.attempt >= ATTEMPTS)
-    return _write(made, background=True, last=context.attempt >= ATTEMPTS)
+        return activity_exports.write(made, last=last)
+    return _write(made, background=True, last=last)
+
+
+def _abort(made: RecordExport) -> None:
+    if upload := made.writer.get("upload"):
+        key = storage.record_export_key(made.pk)
+        storage.abort_multipart(key, upload)
+        # The store can finish before the final access check or a process loss.
+        # Only unpublished attempts have an upload receipt.
+        if storage.exists(key):
+            storage.delete_for_good(key)
+        made.writer.pop("upload")
+        made.save(update_fields=["writer"])
+
+
+def upload(made: RecordExport, chunks: Iterable[bytes], media_type: str) -> tuple[str, int]:
+    """Save the upload ID before the first read, independently of the selection snapshot."""
+
+    def remember(upload_id: str) -> None:
+        made.writer["upload"] = upload_id
+        made.save(update_fields=["writer"])
+
+    return storage.upload_stream(
+        storage.record_export_key(made.pk), chunks, started=remember, media_type=media_type
+    )
+
+
+def storage_failure(error: Exception) -> str:
+    if isinstance(error, (TimeoutError, ReadTimeoutError, ConnectTimeoutError)) or (
+        isinstance(error, storage.StorageError) and error.code == "unreachable"
+    ):
+        return "The file store did not respond in time. Ask for the export again."
+    return "The file could not be written. Ask for the export again."
 
 
 class _TooBig(Exception):  # noqa: N818 - caught here, never raised beyond
@@ -432,7 +478,7 @@ class _TooBig(Exception):  # noqa: N818 - caught here, never raised beyond
 
 
 class _Spool:
-    """The file as it's written: hashed and counted, and refused past :data:`MAX_BYTES`."""
+    """The file as it's written, counted and refused past :data:`MAX_BYTES`."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -445,14 +491,8 @@ class _Spool:
             raise _TooBig
         self._out.write(content)
 
-    def close(self) -> str:
-        """Closes it; returns its SHA-256."""
+    def close(self) -> None:
         self._out.close()
-        digest = hashlib.sha256()
-        with self.path.open("rb") as written:
-            while chunk := written.read(1024 * 1024):
-                digest.update(chunk)
-        return digest.hexdigest()
 
 
 def _zip_entry(gathered: exports.Gathered, taken: set[str]) -> zipfile.ZipInfo:
@@ -492,14 +532,17 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
             try:
                 identity = _written_out(made, by, chosen, spool, notes, refused, read, background)
             finally:
-                sha256 = spool.close()
+                spool.close()
             if refused:
                 return failed(made, _refusal(refused), refused=refused)
             if chosen.plugin is not None and chosen.many != "zip":
                 with spool.path.open("rb") as written:
                     exports.check_signature(chosen, written.read(4096), "a file")
             media_type = "application/zip" if chosen.many == "zip" else chosen.media_type
-            storage.upload_file(spool.path, storage.record_export_key(made.pk), media_type)
+            with spool.path.open("rb") as source:
+                sha256, size = upload(
+                    made, iter(lambda: source.read(storage.READ_CHUNK), b""), media_type
+                )
     except _TooBig:
         return failed(
             made,
@@ -521,13 +564,13 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
         if standby_drain.refusal(error):
             raise
         logger.exception("record_export_failed", export=str(made.pk))
-        failed(made, "Something went wrong writing it. Try again, or tell your administrator.")
+        failed(made, storage_failure(error))
         raise
     now = timezone.now()
     made.state = RecordExportState.READY
     made.done = len(made.records)
     made.sha256 = sha256
-    made.size = spool.size
+    made.size = size
     made.notes = notes
     made.references = sorted(read)
     made.writer = identity
@@ -673,6 +716,7 @@ def _refusal(refused: dict[str, str]) -> str:
 
 
 def failed(made: RecordExport, message: str, *, refused: dict[str, str] | None = None) -> str:
+    _abort(made)
     made.state = RecordExportState.FAILED
     made.error = message
     made.refused = refused or {}
@@ -746,16 +790,23 @@ INTERRUPTED_AFTER = timedelta(minutes=15)
 
 
 def interrupted() -> int:
-    """Fails each export written while its request waited whose write never finished,
-    because the process writing it stopped (a restart, a timeout): no task would ever
-    finish it, so its requester would otherwise see it writing for good."""
-    stale = RecordExport.objects.filter(
+    """Release interrupted inline requests and exports whose tasks have ended."""
+    from iki_server.audit.models import ActivityBatch
+
+    inline = Q(
         background=False,
-        state__in=(RecordExportState.QUEUED, RecordExportState.WRITING),
         created_at__lte=timezone.now()
         - timedelta(seconds=plugin_writers.inline_deadline())
         - INTERRUPTED_AFTER,
     )
+    ended = Q(background=True, writer__has_key="task") & ~active_task("writer")
+    stale = RecordExport.objects.filter(
+        inline | ended,
+        state__in=(RecordExportState.QUEUED, RecordExportState.WRITING),
+    )
+    ActivityBatch.objects.exclude(
+        export__state__in=(RecordExportState.QUEUED, RecordExportState.WRITING)
+    ).delete()
     count = 0
     for pk in stale.values_list("pk", flat=True):
         with transaction.atomic():
@@ -763,6 +814,7 @@ def interrupted() -> int:
             if made is None:
                 continue
             failed(made, "Writing it was interrupted, so no file was made: export again.")
+            ActivityBatch.objects.filter(export=made).delete()
             logger.warning("record_export_interrupted", export=str(made.pk))
             count += 1
     return count

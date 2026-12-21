@@ -189,7 +189,12 @@ def test_the_drain_refuses_an_unproven_or_privileged_app_login(
 def _published_rows() -> dict[str, cutover_data.TableEvidence]:
     with cutover_data.read_snapshot(120):
         tables, binary_cast = _relations(DEFAULT_DB_ALIAS, PUBLICATION)
-        assert {Worker._meta.db_table, WorkerProof._meta.db_table} <= tables.keys()
+        assert {
+            Worker._meta.db_table,
+            WorkerProof._meta.db_table,
+            "iki_activity_batch",
+            "iki_inspection_batch",
+        } <= tables.keys()
         result = {}
         for name, oid in sorted(tables.items()):
             result[name] = cutover_data.table_evidence(name, oid, binary_text_cast=binary_cast)

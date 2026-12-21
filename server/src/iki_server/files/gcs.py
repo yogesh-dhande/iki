@@ -225,7 +225,7 @@ def _xml(
             _object_url(key),
             params=params,
             data=body,
-            headers={"Content-Type": media_type} if body else {},
+            headers={"Content-Type": media_type} if body or "uploads" in params else {},
             timeout=timeout if timeout is not None else 60,
         )
     except requests.RequestException as error:
@@ -259,8 +259,10 @@ def _child(element: ElementTree.Element, name: str) -> str:
     return ""
 
 
-def start_multipart(key: str) -> str:
-    response = _xml("POST", key, {"uploads": ""})
+def start_multipart(key: str, *, media_type: str = "") -> str:
+    response = _xml(
+        "POST", key, {"uploads": ""}, media_type=media_type or "application/octet-stream"
+    )
     for name, element in _elements(response):
         if name == "UploadId" and element.text:
             return element.text

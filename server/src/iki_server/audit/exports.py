@@ -14,9 +14,9 @@ from django.http import QueryDict
 
 from iki_server.accounts.models import User
 from iki_server.api import csvs
-from iki_server.audit import activity, log
+from iki_server.audit import export_batches, log
 from iki_server.audit.filters import FilterForm, filtered, visible_to
-from iki_server.audit.models import AuditEvent
+from iki_server.audit.models import ActivityBatch, AuditEvent
 from iki_server.core import standby_drain
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
@@ -59,128 +59,71 @@ def start(by: User, form: FilterForm) -> RecordExport:
         for key, value in form.cleaned_data.items()
         if value
     }
-    with snapshot(writable=True):
-        through = clock.now()
-        events, changes = _selection(by, form, through)
-        # Probe only enough keys to choose the existing inline path. Its write shares
-        # this snapshot, so later commits cannot turn it into a long web request.
-        left = record_exports.INLINE
-        for source in (events, changes):
-            left -= len(list(source.order_by().values_list("pk", flat=True)[: left + 1]))
-            if left < 0:
-                break
-        made = RecordExport(
-            requested_by=by,
-            agent=log.current_agent(),
-            via=log.current_via(),
-            format=record_exports.ACTIVITY,
-            selection="Organization audit log",
-            created_at=through,
-            search=filters,
-            records=[],
-            background=left < 0,
-            name=f"Organization audit log recorded through {_utc(through).replace(':', '-')}.csv",
-        )
-        if not made.background:
-            _submit(made)
-            write(made, last=True, inline_at=through)
-            return made
-    # Acquire the shared admission lock in READ COMMITTED. A concurrent request
-    # that won the lock must be visible to the duplicate and pending checks.
-    with transaction.atomic():
-        return _submit(made)
-
-
-def _submit(made: RecordExport) -> RecordExport:
-    if previous := record_exports.submit(made, []):
-        return previous
-    log.record(
-        "audit.export_requested",
-        actor=made.requested_by,
-        target=made,
-        data={"filters": made.search, "through": _utc(made.created_at)},
+    through = clock.now()
+    events, changes = _selection(by, form, through)
+    # A bounded probe chooses the existing inline path. Both writers take
+    # their selection snapshot after the upload ID has committed.
+    left = record_exports.INLINE
+    for source in (events, changes):
+        left -= len(list(source.order_by().values_list("pk", flat=True)[: left + 1]))
+        if left < 0:
+            break
+    made = RecordExport(
+        requested_by=by,
+        agent=log.current_agent(),
+        via=log.current_via(),
+        format=record_exports.ACTIVITY,
+        selection="Organization audit log",
+        created_at=through,
+        search=filters,
+        records=[],
+        background=left < 0,
+        name=f"Organization audit log recorded through {_utc(through).replace(':', '-')}.csv",
     )
+    with transaction.atomic():
+        if previous := record_exports.submit(made, []):
+            return previous
+        log.record(
+            "audit.export_requested",
+            actor=by,
+            target=made,
+            data={"filters": filters, "through": _utc(through)},
+        )
+    if not made.background:
+        write(made, last=True)
     return made
 
 
-def write(made: RecordExport, *, last: bool, inline_at: datetime | None = None) -> str:
-    """A new attempt reads afresh. Only a completed object becomes downloadable."""
-    active = RecordExport.objects.filter(pk=made.pk)
-    active.filter(state=RecordExportState.QUEUED).update(state=RecordExportState.WRITING)
-    try:
-        with snapshot(writable=True):
-            at = inline_at or clock.now()
-            # A redelivered task must not overwrite the first writer's object.
-            # Lock only this export, never a project or a record being exported.
-            state = active.select_for_update().values_list("state", flat=True).get()
-            if state != RecordExportState.WRITING:
-                return str(state)
-            return _write(made, at)
-    except storage.TooManyPartsError:
-        return record_exports.failed(made, "The CSV exceeds 78 GiB. Choose a shorter date range.")
-    except Exception as error:
-        if standby_drain.refusal(error):
-            raise
-        logger.exception("activity_export_failed", export=str(made.pk))
-        if not last:
-            raise
-        with transaction.atomic():
-            state = active.select_for_update().values_list("state", flat=True).get()
-            if state != RecordExportState.WRITING:
-                return str(state)
-            return record_exports.failed(made, "The CSV could not be written. Ask for it again.")
-
-
-def _write(made: RecordExport, at: datetime) -> str:
+def _auditor(made: RecordExport) -> User:
     by = User.objects.get(pk=made.requested_by_id)
     if not by.is_active or not permissions.can(by, Action.AUDIT_READ):
-        return record_exports.failed(made, "You need the Auditor role to export the audit log.")
-    query = filters_of(made)
-    zone = timezones.zone_named(query.get("tz"))
-    if zone is None or not (form := FilterForm(query, zone=zone)).is_valid():
-        return record_exports.failed(made, "Check the audit log filters and ask for the CSV again.")
-    events, changes = _selection(by, form, made.created_at)
-    through = _utc(made.created_at)
-    snapshot_at = _utc(at)
-    projects: set[UUID] = set()
-    comments = False
+        raise Refused("You need the Auditor role to export the audit log.")
+    return by
 
-    def history() -> Iterator[AuditEvent]:
-        nonlocal comments
-        for event in activity.history(events, changes):
-            if event.project_id:
-                projects.add(event.project_id)
-            if event.action in log.SPANNING_PROJECTS:
-                projects.update(UUID(pk) for pk in event.data.get("projects", []))
-            if event.action.startswith("comment."):
-                comments = True
-            made.done += 1
-            yield event
 
-    lines = csvs.lines(rows(history(), through, snapshot_at))
-    made.sha256, made.size = storage.upload_stream(
-        storage.record_export_key(made.pk), (line.encode() for line in lines)
-    )
-    made.projects = sorted(projects)
-    made.state = RecordExportState.READY
-    made.writer = {"snapshot": snapshot_at}
-    made.finished_at = clock.now()
-    made.expires_at = made.finished_at + record_exports.KEPT
-    made.save(
-        update_fields=[
-            "sha256",
-            "size",
-            "done",
-            "projects",
-            "state",
-            "writer",
-            "finished_at",
-            "expires_at",
-        ]
-    )
-    if comments:
-        # Discussion requires continued access to each record. Keep distinct IDs
-        # inside PostgreSQL, including when rechecking them for a download.
+def _check_discussion(by: User, made: RecordExport) -> None:
+    source = RecordExport.objects.filter(pk=made.pk)
+    targets = source.values_list(Func("references", function="unnest", output_field=UUIDField()))
+    visible = access.visible(by).filter(pk__in=targets).values("pk")
+    if (
+        source.filter(references__isnull=False)
+        .exclude(references__contained_by=ArraySubquery(visible))
+        .exists()
+    ):
+        raise Refused("The CSV includes discussion you can no longer read. Ask for a new copy.")
+
+
+def _pin(made: RecordExport) -> tuple[int, str]:
+    with snapshot(writable=True):
+        at = _utc(clock.now())
+        by = _auditor(made)
+        query = filters_of(made)
+        zone = timezones.zone_named(query.get("tz"))
+        if zone is None or not (form := FilterForm(query, zone=zone)).is_valid():
+            raise Refused("Check the audit log filters and ask for the CSV again.")
+        events, changes = _selection(by, form, made.created_at)
+        pages = export_batches.pin(made, events, changes)
+        # Keep distinct discussion targets in PostgreSQL for access checks.
         targets = (
             events.filter(action__startswith="comment.")
             .order_by()
@@ -188,11 +131,84 @@ def _write(made: RecordExport, at: datetime) -> str:
             .distinct()
         )
         RecordExport.objects.filter(pk=made.pk).update(references=ArraySubquery(targets))
-    with log.via(made.via):
-        log.record(
-            "audit.export_ready", actor=by, target=made, agent=made.agent, data=_details(made)
+        return pages, at
+
+
+def write(made: RecordExport, *, last: bool) -> str:
+    """A fresh selection per attempt. A completed file is private until the final check."""
+    selected = ActivityBatch.objects.filter(export=made)
+    selected.delete()
+    made.state = RecordExportState.WRITING
+    made.save(update_fields=["state"])
+    made.done = 0
+    projects: set[UUID] = set()
+    snapshot_at = ""
+
+    def history(pages: int) -> Iterator[AuditEvent]:
+        for event in export_batches.read(made, pages):
+            if event.project_id:
+                projects.add(event.project_id)
+            if event.action in log.SPANNING_PROJECTS:
+                projects.update(UUID(pk) for pk in event.data.get("projects", []))
+            made.done += 1
+            yield event
+
+    def content() -> Iterator[bytes]:
+        nonlocal snapshot_at
+        pages, snapshot_at = _pin(made)
+        for line in csvs.lines(rows(history(pages), _utc(made.created_at), snapshot_at)):
+            yield line.encode()
+
+    try:
+        made.sha256, made.size = record_exports.upload(made, content(), "text/csv; charset=utf-8")
+        with transaction.atomic():
+            by = _auditor(made)
+            _check_discussion(by, made)
+            made.projects = sorted(projects)
+            made.state = RecordExportState.READY
+            made.writer = {"snapshot": snapshot_at}
+            made.finished_at = clock.now()
+            made.expires_at = made.finished_at + record_exports.KEPT
+            made.save(
+                update_fields=[
+                    "sha256",
+                    "size",
+                    "done",
+                    "projects",
+                    "state",
+                    "writer",
+                    "finished_at",
+                    "expires_at",
+                ]
+            )
+            with log.via(made.via):
+                log.record(
+                    "audit.export_ready",
+                    actor=by,
+                    target=made,
+                    agent=made.agent,
+                    data=_details(made),
+                )
+            selected.delete()
+        return str(made.state)
+    except Refused as error:
+        message = str(error)
+    except storage.TooManyPartsError:
+        message = "The CSV exceeds 78 GiB. Choose a shorter date range."
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
+        logger.exception("activity_export_failed", export=str(made.pk))
+        selected.delete()
+        if not last:
+            raise
+        message = (
+            "The selected activity changed during export. Ask for a new CSV."
+            if isinstance(error, export_batches.MissingRowError)
+            else record_exports.storage_failure(error)
         )
-    return str(made.state)
+    selected.delete()
+    return record_exports.failed(made, message)
 
 
 def _details(made: RecordExport) -> dict[str, object]:
@@ -221,15 +237,7 @@ def download_url(made: RecordExport) -> str:
     by = made.requested_by
     if made.state != RecordExportState.READY:
         raise Refused("The CSV is not available for download.")
-    source = RecordExport.objects.filter(pk=made.pk)
-    targets = source.values_list(Func("references", function="unnest", output_field=UUIDField()))
-    visible = access.visible(by).filter(pk__in=targets).values("pk")
-    if (
-        source.filter(references__isnull=False)
-        .exclude(references__contained_by=ArraySubquery(visible))
-        .exists()
-    ):
-        raise Refused("The CSV includes discussion you can no longer read. Ask for a new copy.")
+    _check_discussion(by, made)
     link = storage.download_url(
         storage.uri(storage.record_export_key(made.pk)), "", made.name, "text/csv; charset=utf-8"
     )

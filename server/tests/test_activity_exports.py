@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from io import StringIO
 
@@ -230,3 +231,198 @@ def test_activity_memory_stays_bounded_as_parts_accumulate(monkeypatch: pytest.M
     assert max(samples) - min(samples) < storage.READ_CHUNK, samples
     assert max(samples) < made.size, samples
     print("Activity CSV bytes, traced heap per full part", made.size, samples)  # noqa: T201 - measured memory on the test runner
+
+
+def test_an_ended_attempt_releases_its_pins_and_unfinished_transfer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.tasks import TaskResultStatus
+
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+    from iki_server.tasks.models import TaskRecord
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    event = log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    ask(auditor)
+    made = RecordExport.objects.get()
+    task = TaskRecord.objects.get(pk=made.writer["task"])
+    key = storage.record_export_key(made.pk)
+    upload = storage.start_multipart(key)
+    storage.upload_part(key, upload, 1, b"interrupted")
+    made.writer["upload"] = upload
+    made.state = "writing"
+    made.save(update_fields=["writer", "state"])
+    batch = ActivityBatch.objects.create(export=made, position=0, events=[event.pk], revisions=[])
+    assert record_exports.interrupted() == 0
+    assert storage.uploaded_parts(key, upload)
+    task.status = TaskResultStatus.FAILED
+    task.finished_at = clock.now()
+    task.attempts = task.max_attempts
+    task.save(update_fields=["status", "finished_at", "attempts"])
+    assert record_exports.interrupted() == 1
+    made.refresh_from_db()
+    assert made.state == "failed" and "upload" not in made.writer
+    assert not ActivityBatch.objects.filter(pk=batch.pk).exists()
+    assert (
+        not storage.client()
+        .list_multipart_uploads(Bucket=storage.bucket(), Prefix=key)
+        .get("Uploads")
+    )
+
+
+@pytest.mark.parametrize("already_gone", [True, False])
+def test_redelivery_aborts_the_previous_attempt_before_starting_another(
+    monkeypatch: pytest.MonkeyPatch, already_gone: bool
+) -> None:
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    event = log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    url = ask(auditor)
+    made = RecordExport.objects.get()
+    key = storage.record_export_key(made.pk)
+    previous = storage.start_multipart(key)
+    storage.upload_part(key, previous, 1, b"old")
+    if already_gone:
+        storage.abort_multipart(key, previous)
+    made.writer["upload"] = previous
+    made.state = "writing"
+    made.save(update_fields=["writer", "state"])
+    ActivityBatch.objects.create(export=made, position=0, events=[event.pk], revisions=[])
+    original = storage.start_multipart
+
+    def check_start(key: str, *, media_type: str = "") -> str:
+        assert not ActivityBatch.objects.filter(export=made).exists()
+        assert (
+            not storage.client()
+            .list_multipart_uploads(Bucket=storage.bucket(), Prefix=key)
+            .get("Uploads")
+        )
+        return original(key, media_type=media_type)
+
+    monkeypatch.setattr(storage, "start_multipart", check_start)
+    assert Runner(queues=["default"]).run_ready() == 1
+    assert str(event.pk).encode() in download(auditor, url)
+    assert not ActivityBatch.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_slow_writer_holds_no_transaction_and_maintenance_leaves_it_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connection
+
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    event = log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    url = ask(auditor, action=event.action)
+    original = storage.upload_part
+
+    def inspect(upload_id: str) -> None:
+        try:
+            assert RecordExport.objects.get().writer["upload"] == upload_id
+            assert ActivityBatch.objects.get().events == [event.pk]
+            assert record_exports.interrupted() == 0
+        finally:
+            connection.close()
+
+    def send(key: str, multipart_id: str, number: int, body: bytes) -> str:
+        assert connection.get_autocommit() and not connection.in_atomic_block
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(inspect, multipart_id).result(timeout=15)
+        return original(key, multipart_id, number, body)
+
+    monkeypatch.setattr(storage, "upload_part", send)
+    assert Runner(queues=["default"]).run_ready() == 1
+    assert str(event.pk).encode() in download(auditor, url)
+    assert not ActivityBatch.objects.exists()
+
+
+def test_permission_lost_during_upload_keeps_the_file_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    ask(auditor)
+    original = storage.upload_part
+
+    def revoke(key: str, multipart_id: str, number: int, body: bytes) -> str:
+        OrgRoleAssignment.objects.filter(role=OrgRole.AUDITOR).delete()
+        return original(key, multipart_id, number, body)
+
+    monkeypatch.setattr(storage, "upload_part", revoke)
+    assert Runner(queues=["default"]).run_ready() == 1
+    made = RecordExport.objects.get()
+    assert made.state == "failed" and "Auditor" in made.error
+    assert not ActivityBatch.objects.exists()
+    assert not storage.exists(storage.record_export_key(made.pk))
+    assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
+
+
+def test_a_missing_row_forces_a_fresh_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uuid import uuid4
+
+    from iki_server.audit import export_batches
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.tasks.models import TaskRecord
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    event = log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    url = ask(auditor, action=event.action)
+    original = export_batches.read
+
+    def missing(made: RecordExport, pages: int) -> Iterator[AuditEvent]:
+        ActivityBatch.objects.filter(export=made).update(events=[uuid4()])
+        yield from original(made, pages)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(export_batches, "read", missing)
+        assert Runner(queues=["default"]).run_ready() == 1
+    assert not ActivityBatch.objects.exists()
+    assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
+    task = TaskRecord.objects.get(pk=RecordExport.objects.get().writer["task"])
+    assert task.attempts == 1 and task.errors
+    task.run_after = clock.now()
+    task.save(update_fields=["run_after"])
+    assert Runner(queues=["default"]).run_ready() == 1
+    assert str(event.pk).encode() in download(auditor, url)
+
+
+def test_a_part_timeout_names_the_file_store_and_keeps_no_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    log.record("project.created", project=world.project)
+
+    def timeout(key: str, multipart_id: str, number: int, body: bytes) -> str:
+        raise TimeoutError
+
+    monkeypatch.setattr(storage, "upload_part", timeout)
+    url = ask(auditor)
+    made = auditor.get(url).context["activity_export"]
+    assert made.state == "failed" and "file store did not respond in time" in made.error
+    assert not ActivityBatch.objects.exists()
+    assert not storage.exists(storage.record_export_key(made.pk))

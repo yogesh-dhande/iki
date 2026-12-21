@@ -182,6 +182,7 @@ DEPLOYMENT: dict[str, str] = {
     "iki_runs.WorkflowRun": "a carried run keeps its workflow's ID, HRID and step (ADR 0096)",
     "iki_runs.WorkflowStep": "with its workflow run",
     "iki_runs.WorkflowInput": "with its workflow run",
+    "iki_audit.ActivityBatch": "local activity export selection until the writer finishes",
     "iki_bundles.InspectionBatch": "pending evidence for a local inspection export",
     "iki_bundles.BundleExport": "this deployment's exports",
     "iki_bundles.BundleImport": "this deployment's imports",

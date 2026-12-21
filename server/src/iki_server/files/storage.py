@@ -382,8 +382,10 @@ def part_count(size: int, part_size: int) -> int:
 
 
 @_backend
-def start_multipart(key: str) -> str:
-    return client().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
+def start_multipart(key: str, *, media_type: str = "") -> str:
+    return client().create_multipart_upload(
+        Bucket=bucket(), Key=key, ContentType=media_type or "application/octet-stream"
+    )["UploadId"]
 
 
 @_backend
@@ -397,12 +399,18 @@ class TooManyPartsError(Exception):
     """The stream needs more parts than the store accepts."""
 
 
-def upload_stream(key: str, chunks: Iterable[bytes]) -> tuple[str, int]:
+def upload_stream(
+    key: str,
+    chunks: Iterable[bytes],
+    *,
+    started: Callable[[str], None] | None = None,
+    media_type: str = "",
+) -> tuple[str, int]:
     """Publish only a complete stream. Keep one part and the store's receipts in memory."""
     digest = hashlib.sha256()
     size = 0
     receipts: dict[int, str] = {}
-    upload = start_multipart(key)
+    upload = start_multipart(key, media_type=media_type)
 
     def send(part: bytearray) -> None:
         if len(receipts) >= MAX_PARTS:
@@ -412,6 +420,8 @@ def upload_stream(key: str, chunks: Iterable[bytes]) -> tuple[str, int]:
         part.clear()
 
     try:
+        if started is not None:
+            started(upload)
         part = bytearray()
         for chunk in chunks:
             digest.update(chunk)

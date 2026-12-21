@@ -163,8 +163,13 @@ with 429 (`too_many_exports`), saying to export more once one is ready. One
 still waiting a day after it was asked for isn't counted, since its task gave
 up on it.
 
-The file is spooled to disk while it's hashed, then uploaded whole. Nothing is
-served until it's complete. A file past 512 MiB fails the export.
+The file of records is spooled to disk and hashed during upload. A file past
+512 MiB fails the export. All record exports, including activity CSVs,
+use the same multipart writer. It commits the upload ID before sending
+the first part. Redelivery aborts any previous unfinished transfer for
+that request. Maintenance releases transfers whose tasks have ended and
+interrupted inline attempts. Only a complete file becomes available.
+Bucket lifecycle rules also abort abandoned transfers (ADR 0109).
 
 ### A record that can't be written fails the export
 
