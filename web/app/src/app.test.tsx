@@ -1345,7 +1345,7 @@ describe("an import", () => {
           user: null,
           placeholder: true,
           matched_by: null,
-          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to give their records to their account here.",
+          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to say which address can claim it.",
           suggested: null,
           claimable_by: "",
         },
@@ -1542,6 +1542,89 @@ describe("an import", () => {
       csv,
       name: "people.csv",
     });
+  });
+
+  it("says what the mapping did for each person, and which address can claim a placeholder", async () => {
+    const made = onImport();
+    const named = {
+      kind: "person" as const,
+      email_verified: false,
+      email_typed: true,
+      user: null,
+      placeholder: true,
+      matched_by: "mapping" as const,
+      suggested: null,
+    };
+    answer(
+      `GET /api/v1/imports/${made.id}/people`,
+      page([
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          user: { id: ME.id, name: ME.name },
+          placeholder: false,
+          why: "The mapping confirms their address here, ada@example.com.",
+          claimable_by: "",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b2",
+          name: "Priya Sharma",
+          email: "priya.sharma@gmail.example.com",
+          why: "The mapping says they're p.sharma@institute.example.org, who isn't here yet.",
+          claimable_by: "p.sharma@institute.example.org",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b3",
+          name: "Jonas Berg",
+          email: "jonas@home.example.net",
+          why: "j.berg@institute.example.org already has an account here, but the bundle gives their address as jonas@home.example.net.",
+          claimable_by: "j.berg@institute.example.org",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b4",
+          name: "Mira Okafor",
+          email: "mira@home.example.net",
+          matched_by: null,
+          why: "Nobody here is them, so it claims nothing.",
+          claimable_by: "",
+        },
+      ]),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    await within(section).findByText("Priya Sharma");
+    const here = (name: string) => {
+      const cell = within(section)
+        .getByRole("row", { name: new RegExp(`^${name}`) })
+        .querySelector<HTMLElement>("td:last-child");
+      if (!cell) throw new Error(`${name} has no cell saying who they are here.`);
+      return cell;
+    };
+    expect(here("Ada Lovelace")).toHaveTextContent(
+      `${ME.name} Confirmed by the mappingThe mapping confirms their address here`,
+    );
+    expect(here("Priya Sharma")).toHaveTextContent(
+      "A placeholder Named in the mappingCan be claimed by p.sharma@institute.example.orgThe mapping says",
+    );
+    expect(here("Jonas Berg")).toHaveTextContent(
+      "A placeholder Named in the mappingCan be claimed by j.berg@institute.example.orgj.berg@institute.example.org already has an account here",
+    );
+    expect(here("Mira Okafor")).toHaveTextContent("A placeholder Nobody here is them");
+    expect(here("Mira Okafor")).not.toHaveTextContent(/mapping|claimed by/);
+    expect(
+      within(section).getByText(
+        /The mapping can confirm a matching address, or say which address can claim a placeholder\.$/,
+      ),
+    ).toBeVisible();
+    expect(within(section).getByLabelText("Upload a mapping")).toHaveAccessibleDescription(
+      "A CSV file whose first line is source,target: each source is an email address or person ID from the bundle, and each target their email address here. If the two addresses match, the mapping confirms that the account here is theirs. Otherwise their records stay under a placeholder, and the target is the address that can claim it. Iki plans the import again with it.",
+    );
   });
 
   it("shows a move's mapping, changed on the move, not on one of its projects", async () => {

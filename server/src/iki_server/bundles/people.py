@@ -431,14 +431,15 @@ class People:
         else:
             row.why = (
                 f"Nobody here is them, and {nobody_vouched}, so it claims nothing: a "
-                "placeholder stands for them. Name them in the mapping to give their records "
-                "to their account here."
+                "placeholder stands for them. Name them in the mapping to say which address "
+                "can claim it."
             )
 
     def _ambiguous(self, person: _Person, what: str) -> None:
         person.row.why = (
-            f"More than one person here answers to their {what}, so nobody is matched: name "
-            "them in the mapping, or a placeholder stands for them."
+            f"More than one person here answers to their {what}, so nobody is matched, and a "
+            "placeholder stands for them. The mapping can confirm a matching address, or say "
+            "which address can claim the placeholder."
         )
 
     def _matched(self, person: _Person, user: User, matched_by: str, why: str) -> None:
@@ -535,8 +536,13 @@ class People:
                     row.claimable_by = target
                     row.why = (
                         f"An earlier import from {self.source} named them: their placeholder "
-                        f"here, which becomes {target}'s when they first sign in with it "
-                        "verified, or are provisioned, as the mapping says."
+                        + (
+                            f"here, which becomes {target}'s when they first sign in with it "
+                            "verified, or are provisioned, as the mapping says."
+                            if user is None
+                            else f"here. {target} already has an account here, so it can be "
+                            f"claimed only if {target} stops belonging to that account."
+                        )
                     )
                 continue
             if row.user is not None:
@@ -550,9 +556,10 @@ class People:
             elif user is not None:
                 row.claimable_by = target
                 row.why = (
-                    f"The mapped address {target} belongs to an existing account and differs "
-                    f"from {person.email}. A placeholder keeps their records separate. "
-                    "Iki can claim it by a verified address when that address is available."
+                    f"{target} already has an account here, but the bundle gives their address "
+                    f"as {person.email}. Iki doesn't merge the two: a placeholder keeps their "
+                    f"records and signatures. It can be claimed only if {target} stops "
+                    "belonging to that account."
                 )
             else:
                 row.claimable_by = target

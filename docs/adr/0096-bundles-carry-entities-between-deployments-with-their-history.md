@@ -100,9 +100,10 @@ anything changes:
   (`user.placeholder_claimed`). _Amended by
   [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):
   a person is matched by what their identity provider vouched for (the same
-  provider's ID, then an address verified on both sides), or by an email
-  mapping the admin reviews; an unverified address matches nobody, and
-  claims no placeholder;_
+  provider's ID, then an address verified on both sides); an email mapping
+  the admin reviews can confirm a matching address, or say which address can
+  claim a placeholder; an unverified address matches nobody, and claims no
+  placeholder;_
 - each file is here already, or its bytes are in the bundle, or it's
   registered where this deployment may register files from;
 - what the entities' current values refer to outside the bundle is here

@@ -222,6 +222,7 @@ def test_a_laptop_owners_typed_address_is_a_suggestion_until_the_mapping_names_h
     priya = person(api, remapped, PRIYA_HERE)
     assert priya["matched_by"] == "mapping" and priya["user"]["id"] == str(here.pk)
     assert priya["placeholder"] is False and priya["suggested"] is None
+    assert priya["why"] == f"The mapping confirms their address here, {PRIYA_HERE}."
     # The plan the admin reviewed before the mapping can't be applied.
     stale = api.post(
         f"/imports/{made['id']}/apply", {"reason": "Moving her assays", "planned_at": reviewed}
@@ -321,7 +322,11 @@ def test_two_accounts_answering_to_one_id_match_nobody(world: World, tmp_path: P
     api = Api(world.browser("admin"))
     mira = person(api, upload(api, world.project, path), "m.okafor@lab-a.example.org")
     assert mira["user"] is None and mira["matched_by"] is None
-    assert "More than one person here answers to their ID" in mira["why"]
+    assert mira["why"] == (
+        "More than one person here answers to their ID at their identity provider, so nobody is "
+        "matched, and a placeholder stands for them. The mapping can confirm a matching "
+        "address, or say which address can claim the placeholder."
+    )
 
 
 # --- The mapping ------------------------------------------------------------------------------
@@ -400,7 +405,13 @@ def test_without_a_mapping_a_typed_address_holds_and_claims_nothing(
     okta = identity_provider(OKTA)
     path = bundle_from(world, tmp_path, LAPTOP, her_assays(world))
     api = Api(world.browser("admin"))
-    done = applied(api, upload(api, world.project, path))
+    made = upload(api, world.project, path)
+    assert person(api, made, PRIYA_TYPED)["why"] == (
+        f"Nobody here is them, and {PRIYA_TYPED} was typed on a personal install and never "
+        "verified, so it claims nothing: a placeholder stands for them. Name them in the "
+        "mapping to say which address can claim it."
+    )
+    done = applied(api, made)
     assert done["state"] == "applied", done
     placeholder = User.objects.get(imported_from=LAPTOP)
     assert placeholder.email.endswith("@" + PLACEHOLDER_DOMAIN)
@@ -524,7 +535,15 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         other = User.objects.create_user(address, "Another scientist", email_verified_by=keycloak)
     if how in {"mapping", "occupied"}:
         made = mapped(api, made, f"source,target\n{editor.email},{address}\n")
-        assert person(api, made, editor.email)["claimable_by"] == address
+        planned = person(api, made, editor.email)
+        assert planned["matched_by"] == "mapping" and planned["placeholder"] is True
+        assert planned["claimable_by"] == address
+    if how == "occupied":
+        assert planned["why"] == (
+            f"{address} already has an account here, but the bundle gives their address as "
+            f"{editor.email}. Iki doesn't merge the two: a placeholder keeps their records and "
+            f"signatures. It can be claimed only if {address} stops belonging to that account."
+        )
     done = applied(api, made)
     assert done["state"] == "applied", done
     placeholder = User.objects.get(imported_from=SOURCE, name=editor.name)
@@ -538,6 +557,16 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         assert not Signature.objects.filter(signer=other).exists()
         assert placeholder.is_placeholder and placeholder.email != address
         assert placeholder.imported_identity["claimable_by"] == address
+        # Imported again, the plan says why the address can't claim it yet.
+        again = mapped(
+            api, upload(api, world.project, path), f"source,target\n{editor.email},{address}\n"
+        )
+        planned = person(api, again, editor.email)
+        assert planned["matched_by"] == "imported" and planned["claimable_by"] == address
+        assert planned["why"].endswith(
+            f"their placeholder here. {address} already has an account here, so it can be "
+            f"claimed only if {address} stops belonging to that account."
+        )
         other.delete()
     token = tokens.create(by=world.users["org_admin"])
     extra = {"externalId": f"uid-{editor.email.partition('@')[0]}"} if how == "external_id" else {}

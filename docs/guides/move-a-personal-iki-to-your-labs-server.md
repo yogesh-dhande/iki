@@ -119,13 +119,24 @@ prints each project's plan:
 **People.** On your laptop you signed in with a passkey, as
 `alex@home.example.org`. Nobody verified that address. On the server you sign
 in with the institute's single sign-on, as `arivera@example.org`. A reviewed
-mapping file tells Iki that they're the same person. Its first line is
+mapping file says which address can claim your records. Its first line is
 `source,target`, then one line per person:
 
 ```csv
 source,target
 alex@home.example.org,arivera@example.org
 ```
+
+The two addresses differ, so your records arrive under a placeholder. It
+becomes your account when you first sign in with `arivera@example.org`
+verified by the institute, or when the institute provisions you. If that
+address already has an account on the server, Iki doesn't merge the two: the
+placeholder keeps your records and signatures. So have the move applied before
+you get an account there.
+
+If you typed the same address on your laptop as you have on the server, name it
+as both the source and the target. The mapping then confirms that the account
+there is yours.
 
 One mapping covers every project of the move. A line can name someone only
 some projects have.

@@ -3054,9 +3054,31 @@ main.admin-main {
   margin: 0;
 }
 
+/* An import's plan (ADR 0096): on a phone its tables fit the screen, with the most room for
+   the reasons. Addresses, hosts and what matched someone break rather than widen the page. */
+.import-source dd {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 48rem) {
+  .import-table {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+
+  .import-table th:last-child {
+    width: 44%;
+  }
+
+  .import-table .badge {
+    white-space: normal;
+  }
+}
+
 /* What happened to a record at the deployment it came from (ADR 0378): the source's
    events, set apart from this deployment's trail by a rule. */
 .imported-history {
+  overflow-wrap: anywhere;
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
@@ -4162,6 +4184,12 @@ a.lineage-node:focus-visible {
   margin: calc(2rem / 13) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* The deployment an imported revision is from, by an organization's name and a host: one
+   longer than its line breaks rather than widening its row, or its column. */
+.imported-from {
+  overflow-wrap: anywhere;
 }
 
 /* Whose revisions a list holds, and how many: its tab counts both lists. */
