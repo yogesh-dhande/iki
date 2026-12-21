@@ -267,6 +267,7 @@ def overlap() -> None:
                 subprocess.check_output(
                     [
                         "/var/lib/iki-installer/bin/restic",
+                        "--no-cache",
                         "-r",
                         "/srv/iki-backup",
                         "--password-file",
