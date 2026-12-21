@@ -9,7 +9,6 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
-from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from secrets import token_urlsafe
@@ -32,6 +31,7 @@ from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
 from org_world import build_world
+from preauthorisation_fixtures import PATH as BUDGETS
 from preauthorisation_fixtures import budget, priced_vm
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -78,7 +78,7 @@ from iki_server.files import storage
 from iki_server.oauth import services as grants
 from iki_server.oauth.models import Consent, GrantRestriction
 from iki_server.plugins.models import PluginMigration
-from iki_server.runs import catalog, endings, preauthorisations, triggers
+from iki_server.runs import catalog, endings, triggers
 from iki_server.runs.models import ActionRun, TriggerFiring, Worker, WorkerProof
 from iki_server.scim import tokens as scim_tokens
 from iki_server.tasks.models import TaskRecord
@@ -602,30 +602,32 @@ def test_budget_changes_and_launch_reservations_wait_for_writes(
         runner = api_as(world, "runner")
         record = protein(runner, world.project)["id"]
         _, tokens = signed_in_token(world, "runner", scope="read write run")
-        user = world.users["runner"]
-        token = next(c for c in preauthorisations.credentials(user) if c.key.startswith("token-"))
-        with _blocked_by_guard():
-            preauthorisations.set_budget(user, token.key, Decimal(1), ["vm"], None)
+        [item] = [c for c in runner.every(BUDGETS) if c["kind"] == "token"]
+        path = f"{BUDGETS}/{item['credential']}"
+
+        def refused(call: Callable[[], Response]) -> None:
+            with standby_drain.window(EXPLANATION):
+                before = _published_rows()
+                with _application():
+                    problem(call(), 409, "deployment_read_only")
+                assert _published_rows() == before
+
+        refused(lambda: runner.put(path, {"amount": 1, "kinds": ["vm"]}))
         given = budget(runner, "token")
-        with _blocked_by_guard():
-            preauthorisations.set_budget(user, token.key, Decimal(2), ["vm"], None)
-        with _blocked_by_guard():
-            preauthorisations.revoke(user, token.key)
-        with standby_drain.window(EXPLANATION):
-            before = _published_rows()
-            with _application():
-                refused = bearer(
-                    tokens["access_token"],
-                    "POST",
-                    f"/actions/{PREDICT}/runs",
-                    {
-                        "project": str(world.project.pk),
-                        "inputs": {"protein": record},
-                        "reuse": False,
-                    },
-                )
-            problem(refused, 409, "deployment_read_only")
-            assert _published_rows() == before
+        refused(lambda: runner.put(path, {"amount": 2, "kinds": ["vm"]}))
+        refused(lambda: runner.delete(path))
+        refused(
+            lambda: bearer(
+                tokens["access_token"],
+                "POST",
+                f"/actions/{PREDICT}/runs",
+                {
+                    "project": str(world.project.pk),
+                    "inputs": {"protein": record},
+                    "reuse": False,
+                },
+            )
+        )
         launched = start_budgeted(world, tokens["access_token"], record)
         assert launched["preauthorisation"] == given["id"]
         assert ActionRun.objects.get(pk=launched["id"]).reserved_cost == 1

@@ -121,6 +121,16 @@ def test_intent_failure_refuses_sql(log: dict[str, bytes]) -> None:
     assert not log
 
 
+def test_sql_failure_records_only_the_outcome(log: dict[str, bytes]) -> None:
+    with (
+        patch.object(standby_transport, "require_operator"),
+        patch("iki_server.core.standby_seed.capture", side_effect=RuntimeError("private DSN")),
+        pytest.raises(RuntimeError, match="private DSN"),
+    ):
+        capture()
+    check_pair(log, "capture_standby_seed", "failed")
+
+
 @pytest.mark.parametrize("crash", [True, False])
 def test_unfinished_is_visible_to_the_next_command(log: dict[str, bytes], crash: bool) -> None:
     def interrupt(*args: object, **kwargs: object) -> MagicMock:
