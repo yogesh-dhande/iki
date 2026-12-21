@@ -1,12 +1,28 @@
 {% extends "web/admin_base.html" %}
 {% load tz recorded %}
-{% block title %}Audit log{% endblock %}
+{% block title %}{% if activity_export %}Audit log CSV{% else %}Audit log{% endif %}{% endblock %}
+{% block crumbs %}{% if request.resolver_match.url_name != "audit_log" %}<li><span aria-current="page">CSV</span></li>{% endif %}{% endblock %}
 {% block content %}
+{% url 'audit:audit_log' as log_url %}
+{% if activity_export %}
+{% include "audit/_export.html" %}
+{% elif problem %}
+<div class="alert alert-error" role="alert" aria-labelledby="problem-title" data-focus-on-load>
+  <h2 class="alert-title" id="problem-title">Your CSV wasn’t started</h2>
+  {% if problem == "waiting" %}
+  <p>You already have {{ most_waiting }} files being prepared, counting exports of records. That’s the most at once. Export again when one of them is ready.</p>
+  {% else %}
+  <p>File storage isn’t set up, so there’s nowhere to keep the file. Your administrator sets it up with IKI_FILES_BUCKET.</p>
+  {% endif %}
+</div>
+{% else %}
+{% include "web/_errors.html" %}
+{% endif %}
 <p class="muted">Every change, sign-in and setup step, newest first. Nothing here can be changed or deleted, by anyone. Projects kept whole for a matter are under <a href="{% url 'org:legal_holds' %}">Legal holds</a>.</p>
 <p class="muted">Times are in {{ zone }}, as are the dates you filter by.</p>
 <details class="filters"{% if filtered %} open{% endif %}>
   <summary>Filter</summary>
-  <form method="get" class="filter-form">
+  <form method="get" action="{{ log_url }}" class="filter-form">
     {% include "web/_field.html" with field=form.action %}
     {% include "web/_field.html" with field=form.person %}
     {% include "web/_field.html" with field=form.actor %}
@@ -22,11 +38,30 @@
     {{ form.tz }}
     <div class="actions">
       <button class="button button-primary" type="submit">Apply</button>
-      {% if filtered %}<a class="button button-quiet" href="{% url 'audit:audit_log' %}">Clear</a>{% endif %}
+      {% if filtered %}<a class="button button-quiet" href="{{ log_url }}">Clear</a>{% endif %}
     </div>
   </form>
 </details>
-<p><a class="button" href="{% url 'audit:export' %}{% if export_query %}?{{ export_query }}{% endif %}">Download CSV</a></p>
+{% if not form.errors %}
+<form class="export-ask" method="post" action="{% url 'audit:export' %}{% if export_query %}?{{ export_query }}{% endif %}" data-busy-form>
+  {% csrf_token %}
+  <button class="button" type="submit" data-busy-text="Preparing…">Export as CSV</button>
+  <span class="muted">{% if filtered %}All activity that matches the filters you applied{% else %}All activity{% endif %}, not only what’s on this page.</span>
+</form>
+{% endif %}
+{% if files %}
+<section aria-labelledby="files-title">
+  <h2 class="section-title" id="files-title">Your {% if activity_export %}other {% endif %}CSV files</h2>
+  <ul class="rows">{% for file, filters in files|slice:":5" %}{% include "audit/_file.html" %}{% endfor %}</ul>
+  {% if files|length > 5 %}
+  <details class="disclosure export-older">
+    <summary>Older files</summary>
+    <ul class="rows">{% for file, filters in files|slice:"5:" %}{% include "audit/_file.html" %}{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+<h2 class="section-title">Activity</h2>
+{% endif %}
 <ol class="rows audit-events" aria-label="Activity">
   {% for event, label, agent, details in events %}
   <li class="row">
@@ -68,8 +103,8 @@
           {% for fact in details.facts %}<dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd>{% endfor %}
           {% if agent %}
           <dt>Agent</dt>
-          <dd>{{ agent.name }}{% if agent.client_id %} (<a href="?agent={{ agent.client_id|urlencode }}">client <code>{{ agent.client_id }}</code></a>){% endif %}</dd>
-          {% if agent.grant %}<dt>Grant</dt><dd><a href="?grant={{ agent.grant }}">Everything this grant did</a> (<code>{{ agent.grant }}</code>)</dd>{% endif %}
+          <dd>{{ agent.name }}{% if agent.client_id %} (<a href="{{ log_url }}?agent={{ agent.client_id|urlencode }}">client <code>{{ agent.client_id }}</code></a>){% endif %}</dd>
+          {% if agent.grant %}<dt>Grant</dt><dd><a href="{{ log_url }}?grant={{ agent.grant }}">Everything this grant did</a> (<code>{{ agent.grant }}</code>)</dd>{% endif %}
           {% if agent.mcp_session %}<dt>MCP session</dt><dd><code>{{ agent.mcp_session }}</code></dd>{% endif %}
           {% if agent.reported.software %}<dt>Says its software is</dt><dd>{{ agent.reported.software }} <span class="muted">(as the agent reports it)</span></dd>{% endif %}
           {% if agent.reported.model %}<dt>Says its model is</dt><dd>{{ agent.reported.model }} <span class="muted">(as the agent reports it)</span></dd>{% endif %}
@@ -88,8 +123,8 @@
     </div>
   </li>
   {% empty %}
-  <li class="row"><span class="muted">{% if filtered %}Nothing matches these filters.{% else %}Nothing yet.{% endif %}</span></li>
+  <li class="row"><span class="muted">{% if form.errors %}Correct the filters above, then select Apply.{% elif filtered %}Nothing matches these filters.{% else %}Nothing yet.{% endif %}</span></li>
   {% endfor %}
 </ol>
-{% if older_query %}<p><a class="button" href="?{{ older_query }}">Older activity</a></p>{% endif %}
+{% if older_query %}<p><a class="button" href="{{ log_url }}?{{ older_query }}">Older activity</a></p>{% endif %}
 {% endblock %}

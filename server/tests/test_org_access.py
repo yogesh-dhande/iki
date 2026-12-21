@@ -234,6 +234,8 @@ CASES: list[Case] = [
     ("people", "GET", lambda w: ("/admin/people/", {}), row(FORBIDDEN, org_admin=OK)),
     ("audit_log", "GET", lambda w: ("/admin/audit/", {}), row(FORBIDDEN, auditor=OK)),
     ("export", "POST", lambda w: ("/admin/audit/export.csv", {}), row(FORBIDDEN, auditor=DONE)),
+    # Back to the log: where signing in again after asking leads.
+    ("export", "GET", lambda w: ("/admin/audit/export.csv", {}), row(FORBIDDEN, auditor=DONE)),
     (
         "export_status",
         "GET",

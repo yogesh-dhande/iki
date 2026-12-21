@@ -378,8 +378,8 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
         ids = re.findall(r"<dt>(?:Event|Revision) ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
         assert 1 <= len(ids) <= 2
         seen += ids
-        older = re.search(r'href="(\?[^"]*before=[^"]+)"', page)
-        url = f"/admin/audit/{html.unescape(older.group(1))}" if older else ""
+        older = re.search(r'href="(/admin/audit/\?[^"]*before=[^"]+)"', page)
+        url = html.unescape(older.group(1)) if older else ""
     # Include the revisions of the records installed with the plugins.
     every = [
         *AuditEvent.objects.values_list("occurred_at", "pk"),

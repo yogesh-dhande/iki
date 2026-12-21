@@ -127,6 +127,12 @@ to each of those records. A legal hold on any
 project represented in the file keeps it past expiry. The status page
 identifies such a hold.
 
+The status page is the log with the file's filters, under the file's
+state. While the file is prepared, `iki.js` asks for the state again, at
+growing intervals of up to 15 seconds, and changes only that part of the
+page, once. The log lists the Auditor's own files with their filters until
+each is deleted, so they can leave and come back to one.
+
 **Current values are checked against the latest committed revision.**
 The record verification view, signature verification and the
 `iki-server verify_records` maintenance command use one comparison.

@@ -1,7 +1,7 @@
 """Shared filters for the organization activity page and its CSV."""
 
 import uuid
-from datetime import datetime, time, tzinfo
+from datetime import date, datetime, time, tzinfo
 from typing import Any
 
 from django import forms
@@ -191,6 +191,35 @@ def filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]
         events = events.filter(occurred_at__lte=datetime.combine(data["until"], time.max, zone))
         changes = changes.filter(created_at__lte=datetime.combine(data["until"], time.max, zone))
     return events, changes
+
+
+def described(searches: list[dict[str, str]]) -> list[str]:
+    """Each saved search's filters in words, as the form labels them: ``Project: Kinase
+    Atlas · From: 1 Dec 2026 (Europe/London)``. Empty where it filters nothing."""
+    names: dict[str, dict[str, str]] = {
+        "action": {**log.ACTIONS, **activity.ACTIONS},
+        "via": {str(value): str(label) for value, label in Via.choices},
+    }
+    for key, model in (("project", Project), ("team", Team)):
+        if wanted := {search[key] for search in searches if search.get(key)}:
+            found = model.objects.filter(pk__in=wanted).values_list("pk", "name")
+            names[key] = {str(pk): name for pk, name in found}
+
+    def words(key: str, search: dict[str, str]) -> str:
+        value = search[key]
+        if key in {"since", "until"}:
+            day = date.fromisoformat(value)
+            return f"{day.day} {day:%b %Y} ({search.get(timezones.PARAMETER) or 'UTC'})"
+        return names.get(key, {}).get(value, value)
+
+    return [
+        " · ".join(
+            f"{field.label}: {words(key, search)}"
+            for key, field in FilterForm.base_fields.items()
+            if key != timezones.PARAMETER and search.get(key)
+        )
+        for search in searches
+    ]
 
 
 def as_uuid(value: str | None) -> uuid.UUID | None:
