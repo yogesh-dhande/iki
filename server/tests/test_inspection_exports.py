@@ -1011,3 +1011,54 @@ def test_a_maximum_inspection_request(world: World, per_record: int) -> None:
         f"Inspection request: {elapsed:.3f}s for {len(records)} records, {items} IDs, "
         f"{batches} batches, {size} array bytes, {total} bytes on disk ({empty_size} empty)"
     )
+
+
+def test_a_held_copy_keeps_the_correction_frozen_at_selection(world: World) -> None:
+    from django.utils import timezone
+    from test_notebook_entries import choose, save
+    from test_signatures import ready, second_factor_provider
+
+    from iki_server.bundles import exports
+    from iki_server.bundles.models import BundleExport
+    from iki_server.org import holds
+
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = world.users["editor"]
+    then = author.name
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Readings", body=[section()])
+    path = draft_path(entry)
+    draft = response(editor.get(path + "/draft"))
+    reason = "Corrected the instrument number"
+    saved = response(save(editor, path, draft, [prose("Instrument 25")], reason=reason))
+    response(
+        editor.post(
+            path + "/checkpoints", {"edit": saved["edit"], "reason": reason}, headers=seen(1)
+        )
+    )
+    author.name = "New editor name"
+    author.save(update_fields=["name"])
+    api, url = start(world, [{"record": entry["id"]}], "copy")
+    record = Entity.objects.get(pk=entry["id"])
+    later = "Amended the title after selection"
+    services.update(author, record, {"title": "Later title"}, expected_revision=2, reason=later)
+    content, _ = download(api, url)
+    text = _text(content)
+    assert text.count(reason) == 1 and later not in text
+    corrected = record.revisions.get(number=2)
+    at = corrected.created_at
+    heading = f"Revision 2 · Edited · {at.day} {at:%b %Y, %H:%M:%S} UTC"
+    history = text.split("Revision history", 1)[1].split("Audit trail", 1)[0]
+    assert f"{heading} By {then} (current name: {author.name})" in history
+    assert reason in history.split(heading, 1)[1]
+
+    made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
+    key = storage.bundle_key(made.pk)
+    admin = world.users["org_admin"]
+    hold = holds.place(admin, world.project, "Inspect the correction")
+    made.expires_at = timezone.now()
+    made.save(update_fields=["expires_at"])
+    assert exports.expire() == 0 and storage.exists(key)
+    holds.release(admin, hold, reason="Inspection finished")
+    assert exports.expire() == 1 and not storage.exists(key)

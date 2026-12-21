@@ -43,8 +43,13 @@ export interface Picked {
   project?: string;
   /** In a project's form, a record outside the project: a run's input it would add there. */
   elsewhere?: boolean;
-  /** Editing this reopened record requires the operator’s reason. */
+  /** Editing it needs the operator’s reason: after an unlock, or to lapse a pending
+   * signature (ADR 0392). */
   editReasonRequired?: boolean;
+  /** A signature is given on its revision: a run's change lapses it. */
+  lapsesSignature?: boolean;
+  /** Under a regulated flow, its fields holding saved values: changing one needs a reason. */
+  savedFields?: string[];
   /** A file still uploading: the form waits for it. */
   uploading?: boolean;
   /** A file chosen from this computer with others, which its input starts uploading. */
@@ -427,9 +432,28 @@ function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema, read?
   return keeping(encodeOne(field, draft, schema), stillRead(field, draft, read));
 }
 
-/** A list's items as the API takes them, each still as read sent as it was stored. Blank
- * items are left out, unless one was stored so; with none left it's an empty list, which
- * whether a field can be is the caller's check. */
+/** A list's items as the API takes them, or what's wrong with each: those still as read as
+ * they were stored. Blank items are left out, unless one was stored so. */
+function* encodedItems(
+  item: FieldDef,
+  drafts: Draft[] | null,
+  schema: PropertySchema,
+  read: Read | undefined,
+): Generator<{ draft: Draft; blank: boolean; sent: Encoded }> {
+  const kept = keptItems(item, read);
+  for (const draft of drafts ?? []) {
+    const stored = kept(draft);
+    if (isBlank(item, draft)) {
+      if (stored.found) yield { draft, blank: true, sent: ok(stored.value) };
+      continue;
+    }
+    const sent = keeping(encodeWith(item, draft, schema.items ?? {}), stored);
+    yield { draft, blank: false, sent };
+  }
+}
+
+/** A list as the API takes it: with no items left it's an empty list, which whether a field
+ * can be is the caller's check. */
 function encodeList(
   field: FieldDef,
   drafts: Draft[] | null,
@@ -438,19 +462,12 @@ function encodeList(
 ): Encoded {
   const item = itemField(field);
   const values: unknown[] = [];
-  const kept = keptItems(item, read);
   let index = 0;
-  for (const d of drafts ?? []) {
-    const stored = kept(d);
-    if (isBlank(item, d)) {
-      if (stored.found) values.push(stored.value);
-      continue;
-    }
-    index += 1;
-    const one = keeping(encodeWith(item, d, schema.items ?? {}), stored);
+  for (const { blank, sent } of encodedItems(item, drafts, schema, read)) {
+    if (!blank) index += 1;
     const where = item.type === "row" ? "Row" : "Item";
-    if (!one.ok) return fail(`${where} ${String(index)}: ${one.error}`);
-    values.push(one.value);
+    if (!sent.ok) return fail(`${where} ${String(index)}: ${sent.error}`);
+    values.push(sent.value);
   }
   if (values.length === 0) return ok([]);
   if (schema.minItems != null && values.length < schema.minItems) {
@@ -460,6 +477,72 @@ function encodeList(
     return fail(`Add at most ${String(schema.maxItems)}: there are ${String(values.length)}.`);
   }
   return ok(values);
+}
+
+/** A list's items as Iki would store them, to compare with those it has: a row with each of
+ * its fields, defaults filled in, and the unit each quantity was entered in. One that can't
+ * be saved as it's typed is undefined, which is no stored item. */
+export function itemsToStore(field: FieldDef, draft: Draft, type: Schemaed, read: Read): unknown[] {
+  const schema = propertySchema(type, field.name);
+  const item = itemField(field);
+  return Array.from(encodedItems(item, draft as Draft[] | null, schema, read), (each) => {
+    if (!each.sent.ok) return undefined;
+    if (item.type !== "row" || each.blank) return each.sent.value;
+    return rowToStore(
+      item,
+      each.draft as RowDraft,
+      each.sent.value as Record<string, unknown>,
+      schema.items ?? {},
+    );
+  });
+}
+
+function rowToStore(
+  field: FieldDef,
+  draft: RowDraft,
+  sent: Record<string, unknown>,
+  schema: PropertySchema,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const cell of rowFields(field)) {
+    const value = sent[cell.name] ?? schema.properties?.[cell.name]?.default ?? null;
+    out[cell.name] = value;
+    if (!cell.entered_unit_field) continue;
+    out[cell.entered_unit_field] = value === null ? null : (givenUnit(value) ?? cell.unit);
+    // Sent in the unit it was entered in, which Iki converts back to the value it was.
+    const read = draft.read;
+    if (
+      read &&
+      givenUnit(value) !== undefined &&
+      same(draft.cells[cell.name], read.cells[cell.name]) &&
+      showsExactly(cell, value as { value: number }, read.values)
+    ) {
+      out[cell.name] = read.values[cell.name];
+    }
+  }
+  return out;
+}
+
+/** The unit a quantity is sent in, or undefined for a bare number, in its field's own. */
+function givenUnit(value: unknown): string | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as { unit?: string }).unit
+    : undefined;
+}
+
+/** Whether a quantity shown in the unit it was entered in is all of its stored value: a form
+ * shows 12 digits, so one stored with more would be sent back rounded. */
+function showsExactly(
+  cell: FieldDef,
+  shown: { value: number },
+  values: Record<string, unknown>,
+): boolean {
+  const unit = enteredUnit(cell, values);
+  const stored = values[cell.name];
+  if (unit?.scale == null || typeof stored !== "number") return false;
+  const offset = unit.offset ?? 0;
+  const size = Math.max(Math.abs(stored * unit.scale), Math.abs(offset));
+  return Math.abs(stored * unit.scale + offset - shown.value) <= 4 * Number.EPSILON * size;
 }
 
 /** A value that isn't a list's: a row, or one of a single kind. */

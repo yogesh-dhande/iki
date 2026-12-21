@@ -508,10 +508,18 @@
     "updates": {
       "description": "What a run may change on the entities given to this input.",
       "type": "object",
-      "required": ["fields"],
+      "anyOf": [{ "required": ["fields"] }, { "required": ["appends"] }],
       "properties": {
         "fields": {
-          "description": "The fields it sets on them.",
+          "description": "Fields the action may replace or recompute.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" }
+        },
+        "appends": {
+          "description": "Lists the action may add to. Supply the complete list with all saved items unchanged and in order. Omit these names from fields.",
           "type": "array",
           "minItems": 1,
           "maxItems": 200,

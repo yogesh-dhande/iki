@@ -57,7 +57,6 @@ expect:
           specification_revision: 1
           version: USP-2015-example
           testing_on: 2024-12-31
-          sealed: false
           material: 00000000-0000-7000-8003-000000000005
           context: Release
           grade: USP

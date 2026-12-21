@@ -137,7 +137,7 @@ class Calculation:
 
     @property
     def writes(self) -> tuple[str, ...]:
-        return next(u.fields for u in self.action.updates if u.input == self.input)
+        return next(u.writes for u in self.action.updates if u.input == self.input)
 
     def of_registry(self, entity_type: str) -> bool:
         """Whether all it writes of an ``entity_type`` record is its registry entry's facts:

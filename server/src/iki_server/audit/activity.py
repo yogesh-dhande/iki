@@ -9,6 +9,7 @@ from uuid import UUID
 from django.db.models import Q, QuerySet
 
 from iki_server.audit.models import AuditEvent
+from iki_server.entities import corrections
 from iki_server.entities.models import Revision, RevisionKind
 
 #: What each kind of revision did, as the audit log and a grant's history name it. Every
@@ -51,7 +52,11 @@ def project(row: Revision) -> AuditEvent:
         project=row.project or row.entity.owner_project,
         oauth_client=row.client,
         agent=row.agent,
-        data={"revision": row.number, "changed_fields": row.changed_fields},
+        data={
+            "revision": row.number,
+            "changed_fields": row.changed_fields,
+            **({"reason": row.reason} if row.kind in corrections.KINDS and row.reason else {}),
+        },
     )
 
 

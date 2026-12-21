@@ -14,7 +14,7 @@ from pydantic import field_serializer
 from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, _created, _invalid
+from iki_server.api.entities import ChangeReasons, CreatedOut, _created, _invalid
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     NotebookBlock,
@@ -141,7 +141,11 @@ class NotebookProtocolCreatedOut(Schema):
 
 class ProtocolStepIn(_Closed):
     status: protocols.Outcome
-    reason: Reason = Field("", description="Required for a deviation or skip.")
+    reason: Reason = Field(
+        "",
+        description="Required for a deviation, skip, regulated correction, reopened entry "
+        "or pending signature.",
+    )
     performed: Reason = Field("", description="Required for a deviation. What was done instead.")
 
 
@@ -188,6 +192,10 @@ class ProtocolRunDifference(Schema):
 
 
 class ProtocolRunOut(Schema):
+    can: ChangeReasons = Field(
+        default_factory=lambda: ChangeReasons.model_validate({}),
+        description="Reasons required for changes to the current entry.",
+    )
     id: UUID
     revision: int
     protocol: ProtocolSourceOut | None = Field(
@@ -548,6 +556,9 @@ def start_notebook_from_protocol(
 def _run(
     request: HttpRequest, entity: Entity, number: int, response: HttpResponse
 ) -> dict[str, Any]:
+    from iki_server.entities import corrections
+
+    can = corrections.rules([entity])[entity.pk].flags()
     values = services.values_at(entity, number)
     run = protocols.run_at(caller(request), entity, number, values=values)
     origin = values.get(notebooks.TEMPLATE_ORIGIN) or []
@@ -559,6 +570,7 @@ def _run(
             "id": entity.pk,
             "revision": number,
             "protocol": None,
+            "can": can,
             "template_start": template_start,
             "no_established_method_reason": values.get(protocols.NO_METHOD),
             "steps": [],
@@ -567,6 +579,7 @@ def _run(
     return {
         "id": entity.pk,
         "revision": number,
+        "can": can,
         "protocol": {
             "id": run.source.pk,
             "hrid": run.source.hrid,
@@ -650,7 +663,10 @@ def record_notebook_protocol_step(
 
 
 class FinishProtocolStepsIn(_Closed):
-    reason: Reason = Field("", description="Required only when amending a reopened entry.")
+    reason: Reason = Field(
+        "",
+        description="Required for a regulated correction, a reopened entry or a pending signature.",
+    )
 
 
 @router.post(

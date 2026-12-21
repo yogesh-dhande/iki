@@ -58,6 +58,28 @@ class Code:
 
 #: Members each schema may hold, beside the ones a code declares.
 SHARED_SCHEMAS: dict[str, dict[str, Any]] = {
+    "NotebookReasonCause": {
+        "type": "object",
+        "required": ["cause", "block_ids"],
+        "properties": {
+            "cause": {
+                "type": "string",
+                "enum": [
+                    "recorded_content",
+                    "other_author",
+                    "draft_age",
+                    "pending_signature",
+                    "reopened",
+                ],
+                "description": "Draft age applies at 24 hours since the value last changed.",
+            },
+            "block_ids": {
+                **_list(_ID),
+                "description": "Affected saved blocks, including removed ones. New blocks "
+                "have no ID until saved.",
+            },
+        },
+    },
     "StaleRecord": {
         "type": "object",
         "description": "A record a change named that changed since it was read.",
@@ -167,6 +189,12 @@ CODES: dict[str, Code] = {
                 "items": _ref("StalePlace"),
             },
         },
+    ),
+    "notebook_reason_required": Code(
+        422,
+        "Give a reason and retry the same edit. Each cause names the blocks it affects.",
+        {"causes": _list(_ref("NotebookReasonCause")), "errors": _ERRORS},
+        ("causes",),
     ),
     "stale_notebook_draft": Code(
         409,

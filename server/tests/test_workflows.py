@@ -108,6 +108,7 @@ def test_lists_installed_workflows(world: World) -> None:
     assert [w["name"] for w in listed] == names
     found = viewer.get(f"/workflows/{WEIGH_AND_ALIGN}").json()
     assert found == listed[5]
+    assert found["updates"] == [{"input": "query", "fields": ["molecular_weight"], "appends": []}]
     assert (found["label"], found["plugin"]) == ("Weigh and align", "acme/protein")
     assert [i["name"] for i in found["inputs"]] == ["query", "target"]
     assert found["params"][0]["name"] == "mode"

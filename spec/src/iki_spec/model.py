@@ -2269,7 +2269,13 @@ class Creates:
 @dataclass(frozen=True)
 class Updates:
     input: str
-    fields: tuple[str, ...]
+    fields: tuple[str, ...] = ()
+    appends: tuple[str, ...] = ()
+
+    @property
+    def writes(self) -> tuple[str, ...]:
+        """Every field the run may write, including lists it may only add to."""
+        return self.fields + self.appends
 
 
 @dataclass(frozen=True)
@@ -3658,7 +3664,10 @@ def _action(data: dict[str, Any]) -> Action:
                 Creates(**{**c, "derived_from": tuple(c["derived_from"])}) for c in data["creates"]
             ),
             "updates": tuple(
-                Updates(**{**u, "fields": tuple(u["fields"])}) for u in data["updates"]
+                Updates(
+                    input=u["input"], fields=tuple(u["fields"]), appends=tuple(u.get("appends", ()))
+                )
+                for u in data["updates"]
             ),
             # Actions built before holds set none.
             "holds": tuple(HoldEffect(**h) for h in data.get("holds") or ()),
