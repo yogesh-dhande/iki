@@ -342,7 +342,12 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["python-tests"]["needs"] == "shard-durations"
     assert jobs["python-summary"]["needs"] == "python-tests"
     matrix = jobs["python-tests"]["strategy"]["matrix"]["include"]
-    assert Counter(shard["kind"] for shard in matrix) == {"plain": 5, "browser": 3, "worker": 1}
+    assert jobs["python-tests"]["timeout-minutes"] == "60"
+    assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
+        (kind, str(shard), str(count))
+        for kind, count in (("plain", 8), ("browser", 3), ("worker", 1))
+        for shard in range(1, count + 1)
+    )
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 
