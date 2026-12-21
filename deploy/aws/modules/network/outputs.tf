@@ -57,3 +57,9 @@ output "s3_cidrs" {
   description = "That prefix list's ranges: where pods reach S3 (the chart's networkPolicy.egress.objectStorage)."
   value       = sort([for e in data.aws_ec2_managed_prefix_list.s3.entries : e.cidr])
 }
+
+
+output "database_route_table_id" {
+  description = "The route table of the private database subnets."
+  value       = aws_route_table.database.id
+}

@@ -358,6 +358,22 @@ def test_an_archived_record_keeps_its_states(world: World) -> None:
 # --- Locked ---------------------------------------------------------------------------------------
 
 
+def test_app_role_transitions_record_locks_with_a_revision(
+    world: World, as_app_role: Callable[[str], None]
+) -> None:
+    as_app_role("SELECT 1")
+    made = reviewed(world)
+    with pytest.raises(IntegrityError, match="recorded transition"), transaction.atomic():
+        states.transition_lock(Entity.objects.get(pk=made["id"]).pk, ["status"], [])
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS iki_record_transition IMMEDIATE")
+    back = set_(world, "admin", made["id"], "status", "in_testing", "Rerun purity")
+    assert back["locked_by"] == []
+    with connection.cursor() as cursor:
+        cursor.execute("SET CONSTRAINTS iki_record_transition IMMEDIATE")
+    assert Entity.objects.get(pk=made["id"]).has_been_locked
+
+
 def test_only_the_migrator_can_rewrite_locked_values(
     world: World, as_app_role: Callable[[str], None]
 ) -> None:

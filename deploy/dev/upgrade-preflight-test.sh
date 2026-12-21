@@ -110,7 +110,7 @@ ALTER ROLE fixture_reader SET default_transaction_read_only TO on;
 SQL
 owner_url=postgres://postgres:fixture-db@pg/iki
 pod bootstrap "$source_image" "$owner_url" '["sleep", "3600"]' source-stock
-kc exec bootstrap -- iki-server migrate_deployment --require-recovery \
+kc exec bootstrap -- iki-server migrate_deployment --operator iki-dev --require-recovery \
   --role fixture_app --deployment-image "$source_image" >&2
 kc exec bootstrap -- iki-server shell -c \
   'from iki_server.accounts.models import User; User.objects.create_user("operator@example.invalid")' >&2
@@ -182,7 +182,7 @@ refuses() {
 apply() {
   local pod=$1 image=$2
   shift 2
-  kc exec -i "$pod" -- iki-server migrate_deployment --no-grant --require-recovery \
+  kc exec -i "$pod" -- iki-server migrate_deployment --operator iki-dev --no-grant --require-recovery \
     --deployment-image "$image" --deployment-preflight /dev/stdin "$@"
 }
 refuses "No verified recovery point was supplied" apply candidate "$candidate_image" \
@@ -265,7 +265,7 @@ apply apply "$candidate_image" --recovery-evidence /tmp/evidence.json <"$work/re
 # and plugin baseline while serving with the published build's original configuration.
 psql_db postgres -c 'CREATE DATABASE legacy'
 pod legacy "$source_image" "${owner_url%/*}/legacy" '["sleep", "3600"]'
-kc exec legacy -- iki-server migrate_deployment --no-grant --require-recovery \
+kc exec legacy -- iki-server migrate_deployment --operator iki-dev --no-grant --require-recovery \
   --deployment-image "$source_image" >&2
 [[ -z "$(recorded_lock legacy)" ]]
 psql_db legacy -c 'GRANT CONNECT ON DATABASE legacy TO fixture_reader;

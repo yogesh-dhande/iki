@@ -1,7 +1,8 @@
 /**
  * A record's electronic signatures (ADR 0126) on its page, against a fake API: the
  * signatures a state needs, signing (which leaves for the identity provider), what came of
- * it once back, and every signature as people read it, checked again on request.
+ * it once back, and every signature as people read it, checked again on request, with
+ * whether the record's current values match its latest revision, signed or not.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -213,6 +214,52 @@ function onLot(signatures: Schemas["SignatureOut"][] = []): void {
     requires_second_factor: false,
     locked: false,
   });
+}
+
+/** The record's signatures checked again: each signature's result and the record's own. */
+function checking(
+  current: Schemas["CurrentCheckOut"],
+  signatures: Schemas["SignatureOut"][] = [],
+  valid = true,
+): void {
+  answer("GET /api/v1/entities/LOT-000001/signatures", (call: { query: URLSearchParams }) => {
+    const verify = call.query.get("verify") === "true";
+    return {
+      ...(verify ? { current } : {}),
+      signatures: signatures.map((s) => ({
+        ...s,
+        verification: verify
+          ? {
+              current,
+              valid,
+              verified_at: "2026-11-18T15:00:00Z",
+              checks: valid
+                ? []
+                : [
+                    {
+                      name: "record",
+                      ok: false,
+                      detail: "The record's history isn't what was signed.",
+                    },
+                  ],
+            }
+          : null,
+      })),
+      missing: [],
+    };
+  });
+}
+
+/** What Iki says of a record whose type isn't installed. */
+const UNCHECKED =
+  "The record type acme/lims.Lot isn’t installed. " +
+  "Iki can’t check this record until the type is installed.";
+
+/** How many times the page checked them again. */
+function checks(): number {
+  return calls("GET", "/api/v1/entities/LOT-000001/signatures").filter(
+    (call) => call.query.get("verify") === "true",
+  ).length;
 }
 
 afterEach(() => {
@@ -538,29 +585,8 @@ describe("a record's signatures", () => {
     const given = await within(section).findByRole("list", { name: "Signatures given" });
     expect(given).toHaveTextContent(GIVEN.manifestation);
     expect(given).toHaveTextContent("Waiting for others");
-    answer("GET /api/v1/entities/LOT-000001/signatures", (call: { query: URLSearchParams }) => ({
-      signatures: [
-        {
-          ...GIVEN,
-          verification:
-            call.query.get("verify") === "true"
-              ? {
-                  valid: false,
-                  verified_at: "2026-11-18T15:00:00Z",
-                  checks: [
-                    {
-                      name: "record",
-                      ok: false,
-                      detail: "The record's history isn't what was signed.",
-                    },
-                  ],
-                }
-              : null,
-        },
-      ],
-      missing: [],
-    }));
-    await user.click(within(section).getByRole("button", { name: "Check signatures" }));
+    checking({ revision: 2, entry_revision: null, ok: true }, [GIVEN], false);
+    await user.click(within(section).getByRole("button", { name: "Check record and signatures" }));
     expect(await within(given).findByRole("alert")).toHaveTextContent(
       "This signature doesn’t verify:The record's history isn't what was signed.",
     );
@@ -579,6 +605,102 @@ describe("a record's signatures", () => {
     expect(calls("POST", `/api/v1/signatures/${SIGNATURE_ID}/withdrawal`).at(-1)?.body).toEqual({
       reason: "Wrong lot",
     });
+  });
+});
+
+describe("checking a record's current values", () => {
+  /** A lot with no signed state: nothing to sign, nothing signed. */
+  function unsignedLot(): void {
+    onLot();
+    const plain = lot();
+    answer("GET /api/v1/entities/LOT-000001", { ...plain, can: { ...plain.can, sign: [] } });
+  }
+
+  it("checks an unsigned record, and again on request", async () => {
+    unsignedLot();
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    expect(section).toHaveTextContent("No signatures on this record.");
+    expect(within(section).queryByRole("list", { name: "Signatures given" })).toBeNull();
+    checking({ revision: 2, entry_revision: null, ok: true });
+    const check = within(section).getByRole("button", { name: "Check record" });
+    await user.click(check);
+    // No registry entry, so none is named.
+    expect(await within(section).findByRole("status")).toHaveTextContent(
+      /^Verified This record’s current values match revision 2\.$/,
+    );
+    checking({ revision: 2, entry_revision: null, ok: false });
+    await user.click(check);
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "This record’s current values don’t match revision 2. Ask an Auditor to review it.",
+    );
+    expect(within(section).queryByRole("status")).toBeNull();
+    expect(checks()).toBe(2);
+  });
+
+  it("says the record's result once, above its verified signatures, with its entry", async () => {
+    onLot([GIVEN]);
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    expect(section).not.toHaveTextContent("No signatures on this record.");
+    checking({ revision: 2, entry_revision: 1, ok: true }, [GIVEN]);
+    await user.click(within(section).getByRole("button", { name: "Check record and signatures" }));
+    const result = await within(section).findByRole("status");
+    expect(result).toHaveTextContent(
+      "Verified This record’s current values match revision 2 and registry entry revision 1.",
+    );
+    const given = within(section).getByRole("list", { name: "Signatures given" });
+    expect(
+      within(given).getByText(/what it signed and the record’s history all check out/),
+    ).toBeVisible();
+    expect(within(section).getAllByText(/current values match/)).toHaveLength(1);
+    // Above the signatures it was checked with.
+    expect(result.compareDocumentPosition(given) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says a signature still verifies when the record's current values don't match", async () => {
+    onLot([GIVEN]);
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    checking({ revision: 3, entry_revision: 2, ok: false }, [GIVEN]);
+    await user.click(within(section).getByRole("button", { name: "Check record and signatures" }));
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "This record’s current values don’t match revision 3 and registry entry revision 2. " +
+        "Ask an Auditor to review it.",
+    );
+    // What revision 2 signed still holds: its own result.
+    const given = within(section).getByRole("list", { name: "Signatures given" });
+    expect(within(given).getByText("Verified")).toBeVisible();
+    expect(within(given).queryByRole("alert")).toBeNull();
+  });
+
+  it("says when a record can't be checked, as neither a match nor a mismatch", async () => {
+    unsignedLot();
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    checking({ revision: 2, entry_revision: null, ok: null, detail: UNCHECKED });
+    await user.click(within(section).getByRole("button", { name: "Check record" }));
+    expect((await within(section).findByRole("status")).textContent).toBe(UNCHECKED);
+    expect(within(section).queryByRole("alert")).toBeNull();
+    expect(section).not.toHaveTextContent("Verified");
+    expect(section).not.toHaveTextContent("current values");
+  });
+
+  it("says when the check fails, and shows no earlier result", async () => {
+    unsignedLot();
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    checking({ revision: 2, entry_revision: null, ok: true });
+    const check = within(section).getByRole("button", { name: "Check record" });
+    await user.click(check);
+    expect(await within(section).findByRole("status")).toHaveTextContent("match revision 2");
+    answer(
+      "GET /api/v1/entities/LOT-000001/signatures",
+      problem(404, "not_found", "No entity LOT-000001."),
+    );
+    await user.click(check);
+    expect(await within(section).findByRole("alert")).toHaveTextContent("No entity LOT-000001.");
+    expect(within(section).queryByRole("status")).toBeNull();
   });
 });
 
@@ -647,14 +769,86 @@ describe("how each signature was authenticated", () => {
     expect(what).toHaveTextContent("Setting status from In review to Approved, signature 1 of 2");
     expect(what).toHaveTextContent("“Data checked”");
     answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      current: { revision: 2, entry_revision: null, ok: true },
       valid: true,
       verified_at: "2026-11-18T15:00:00Z",
       checks: [],
     });
     const check = screen.getByRole("region", { name: "Check it" });
     await user.click(within(check).getByRole("button", { name: "Check this signature" }));
+    await waitFor(() => {
+      expect(
+        within(check)
+          .getAllByRole("status")
+          .map((s) => s.textContent),
+      ).toEqual([
+        "Verified Its key, what it signed and the record’s history all check out.",
+        "Verified This record’s current values match revision 2.",
+      ]);
+    });
+  });
+
+  it("says on a signature's page when the record can't be checked", async () => {
+    onLot([ACR]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, ACR);
+    const { user } = await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    const check = await screen.findByRole("region", { name: "Check it" });
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      current: { revision: 3, entry_revision: null, ok: null, detail: UNCHECKED },
+      valid: true,
+      verified_at: "2026-11-18T15:00:00Z",
+      checks: [],
+    });
+    await user.click(within(check).getByRole("button", { name: "Check this signature" }));
+    await waitFor(() => {
+      expect(
+        within(check)
+          .getAllByRole("status")
+          .map((s) => s.textContent),
+      ).toEqual([
+        "Verified Its key, what it signed and the record’s history all check out.",
+        UNCHECKED,
+      ]);
+    });
+    expect(within(check).queryByRole("alert")).toBeNull();
+  });
+
+  it("checks a signature apart from the record's current values on its own page", async () => {
+    onLot([ACR]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, ACR);
+    const { user } = await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    const check = await screen.findByRole("region", { name: "Check it" });
+    expect(check).toHaveTextContent(
+      "It also checks the record’s current values against its latest revision.",
+    );
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      current: { revision: 3, entry_revision: 2, ok: false },
+      valid: true,
+      verified_at: "2026-11-18T15:00:00Z",
+      checks: [],
+    });
+    const button = within(check).getByRole("button", { name: "Check this signature" });
+    await user.click(button);
+    // The signature still holds revision 2, which it signed.
     expect(await within(check).findByRole("status")).toHaveTextContent(
       "Verified Its key, what it signed and the record’s history all check out.",
+    );
+    expect(within(check).getByRole("alert")).toHaveTextContent(
+      "This record’s current values don’t match revision 3 and registry entry revision 2. " +
+        "Ask an Auditor to review it.",
+    );
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      current: { revision: 3, entry_revision: 2, ok: true },
+      valid: true,
+      verified_at: "2026-11-18T15:05:00Z",
+      checks: [],
+    });
+    await user.click(button);
+    await waitFor(() => {
+      expect(within(check).queryByRole("alert")).toBeNull();
+    });
+    expect(within(check).getAllByRole("status")[1]).toHaveTextContent(
+      "This record’s current values match revision 3 and registry entry revision 2.",
     );
   });
 

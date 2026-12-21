@@ -54,6 +54,17 @@ const PATHS: Record<string, Schemas["FolderCrumb"][]> = {
   [MAPS]: [{ id: MAPS, name: "Plasmid maps" }],
 };
 
+/** The project's folders whose names have what's typed in them, as the API finds them. */
+function foldersNamedLike(query: URLSearchParams) {
+  const q = (query.get("q") ?? "").toLowerCase();
+  const all = [
+    { ...folder(CLONING, "Cloning", null), path: PATHS[CLONING] },
+    { ...folder(MAPS, "Plasmid maps", null), path: PATHS[MAPS] },
+    { ...folder(ROUND_2, "Round 2 minipreps", CLONING), path: PATHS[ROUND_2] },
+  ];
+  return page(all.filter((f) => f.name.toLowerCase().includes(q)));
+}
+
 /** The project, its folders and what's in them: the top level holds Cloning, Plasmid maps
  * and an unfiled notebook entry; Cloning holds Round 2 minipreps. */
 function onFolders(can: Partial<Schemas["ProjectCan"]> = {}) {
@@ -83,15 +94,7 @@ function onFolders(can: Partial<Schemas["ProjectCan"]> = {}) {
               ];
     return { items, next_cursor: null, breadcrumb: at ? (PATHS[at] ?? []) : [] };
   });
-  answer(`GET ${BASE}/folders`, ({ query }: Sent) => {
-    const q = (query.get("q") ?? "").toLowerCase();
-    const all = [
-      { ...folder(CLONING, "Cloning", null), path: PATHS[CLONING] },
-      { ...folder(MAPS, "Plasmid maps", null), path: PATHS[MAPS] },
-      { ...folder(ROUND_2, "Round 2 minipreps", CLONING), path: PATHS[ROUND_2] },
-    ];
-    return page(all.filter((f) => f.name.toLowerCase().includes(q)));
-  });
+  answer(`GET ${BASE}/folders`, ({ query }: Sent) => foldersNamedLike(query));
   answer(`POST ${BASE}/folder-placements`, ({ body }: Sent) => ({
     records: (body as { records: string[] }).records,
   }));
@@ -161,7 +164,28 @@ describe("a project's folders", () => {
     expect(screen.queryByRole("button", { name: "Add to folder…" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Move to…" }));
     const picker = await screen.findByRole("dialog", { name: "Move NBE-000004 to" });
+    const list = within(picker).getByRole("group", { name: "Folder" });
+    await within(list).findByRole("radio", { name: "Plasmid maps" });
+    const found = within(list).getByRole("list");
+    expect(found).not.toHaveAttribute("aria-busy");
+    // What was found before stays while what's typed is looked for, marked busy: what's
+    // in it then may go.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    answer(`GET ${BASE}/folders`, async ({ query }: Sent) => {
+      await held;
+      return foldersNamedLike(query);
+    });
     await user.type(within(picker).getByRole("searchbox", { name: "Find a folder" }), "round");
+    expect(found).toHaveAttribute("aria-busy", "true");
+    expect(within(list).getByRole("radio", { name: "Plasmid maps" })).toBeInTheDocument();
+    release();
+    await waitFor(() => {
+      expect(found).not.toHaveAttribute("aria-busy");
+    });
+    expect(within(list).queryByRole("radio", { name: "Plasmid maps" })).toBeNull();
     await user.click(await within(picker).findByRole("radio", { name: /Round 2 minipreps/ }));
     expect(within(picker).getByText("in Cloning")).toBeInTheDocument();
     await user.click(within(picker).getByRole("button", { name: "Move" }));
@@ -364,6 +388,9 @@ describe("a record's folders", () => {
     const picker = await screen.findByRole("dialog", { name: "Move PRT-000001 to a folder" });
     expect(picker).toHaveTextContent("Filing never changes the record");
     const from = within(picker).getByRole("group", { name: "Move it from" });
+    // Above the folders: those found, as they come and as people type, never move it.
+    const find = within(picker).getByRole("searchbox", { name: "Find a folder" });
+    expect(from.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(within(from).getByRole("radio", { name: /Every folder it’s in/ }));
     await user.click(await within(picker).findByRole("radio", { name: "Cloning" }));
     await user.click(within(picker).getByRole("button", { name: "Move" }));

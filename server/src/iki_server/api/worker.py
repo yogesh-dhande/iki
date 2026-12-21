@@ -16,7 +16,8 @@ Its OpenAPI document is at ``/worker/v1/openapi.json``.
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -1258,28 +1259,39 @@ def _authenticate(request: HttpRequest) -> Worker:
     return worker
 
 
-def _lease(worker: Worker) -> dict[str, Any] | None:
+@contextmanager
+def _lease_window() -> Iterator[None]:
     with recovery_mode.background_writes() as (paused, why):
         if why:
             raise read_only_problem(why)
         if paused:
             raise recovery_problem(paused)
-        # A machine started for a setup build runs that, and nothing else (ADR 0075).
-        if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
-            setup = setups.lease(worker)
-            return setup[1] if setup is not None else None
-        found = queue.lease(worker)
-        return found[1] if found is not None else None
+        yield
+
+
+def _claim_lease(worker: Worker) -> dict[str, Any] | None:
+    # A machine started for a setup build runs that, and nothing else (ADR 0075).
+    if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
+        setup = setups.lease(worker)
+        return setup[1] if setup is not None else None
+    found = queue.lease(worker)
+    return found[1] if found is not None else None
+
+
+def _lease(worker: Worker) -> dict[str, Any] | None:
+    with _lease_window():
+        return _claim_lease(worker)
 
 
 def _first_lease(
     request: HttpRequest, clock: Callable[[], float]
 ) -> tuple[Worker, float, dict[str, Any] | None]:
     """Authenticate and make the first attempt on the same database connection."""
-    worker = _authenticate(request)
-    _current(worker)
-    began = clock()
-    return worker, began, _lease(worker)
+    # Authentication records worker contact and proof, so it also belongs inside the fence.
+    with _lease_window():
+        worker = _authenticate(request)
+        _current(worker)
+        return worker, clock(), _claim_lease(worker)
 
 
 def _wait(request: HttpRequest) -> float:

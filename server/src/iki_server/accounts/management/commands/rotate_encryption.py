@@ -8,14 +8,14 @@ client secrets and webhooks' signing secrets.
 
 from typing import Any
 
-from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import crypto
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Re-encrypt stored secrets with the first key in IKI_ENCRYPTION_KEYS."
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature

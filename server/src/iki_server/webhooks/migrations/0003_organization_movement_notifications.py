@@ -29,17 +29,9 @@ CREATE TRIGGER iki_webhook_movement_scope
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_webhooks", "0002_app_grants")]
+    dependencies = [("iki_webhooks", "0003_organization_movement_notifications_01_schema")]
 
     operations = [
-        migrations.RunSQL(
-            SCOPE_MOVEMENTS,
-            reverse_sql="""
-            DROP TRIGGER iki_webhook_movement_scope ON iki_webhook_delivery;
-            DROP FUNCTION iki_webhook_movement_scope();
-            """,
-        ),
-        # Apply the same trigger to existing deliveries, which can be read, retried or resent.
         migrations.RunSQL(
             """
             UPDATE iki_webhook_delivery AS d SET payload = d.payload
@@ -48,5 +40,6 @@ class Migration(migrations.Migration):
               AND d.event IN ('storage.moved', 'entity.amount_moved')
             """,
             reverse_sql=migrations.RunSQL.noop,
+            hints={"iki_migration_kind": "data"},
         ),
     ]

@@ -283,11 +283,16 @@ result = None
     # The plugin renames `name` to `title`, and keeps mass in mg and temperatures in K.
     (lab / "types" / "sample.yaml").write_text(CHANGED)
     made("lab", "--name", "changes", cwd=lab.parent, answers="y\n")
-    migration = (lab / "migrations" / "0002_changes.py").read_text()
-    assert "RecordRename(" in migration and "part='acme/lab.Sample'" in migration
+    migrations = [path.read_text() for path in (lab / "migrations").glob("0002_*.py")]
+    assert any(
+        "RecordRename(" in migration and "part='acme/lab.Sample'" in migration
+        for migration in migrations
+    )
     # It records them in Iki's history tables, which come with Iki's anchor (ADR 0296).
-    assert ("iki_anchors", "0001_iki_0_1") in _dependencies(migration)
-    assert "iki_plugins" not in migration
+    assert any(
+        ("iki_anchors", "0001_iki_0_1") in _dependencies(migration) for migration in migrations
+    )
+    assert all("iki_plugins" not in migration for migration in migrations)
     out = build(lab.parent, "lab")
     migrate(out, database)
     # What the migration did is kept, and nothing changes or deletes it, its owner included.
@@ -311,6 +316,20 @@ result = None
         "read through what was done to it since: `name` renamed `title`, `mass` converted "
         "from g to mg (× 1000), `temperature` converted from Cel to K (× 1 + 273.15)."
     )
+    current = django(
+        out,
+        database,
+        "-c",
+        """
+import django
+django.setup()
+from iki_server.entities.consistency import check_current
+from iki_server.entities.models import Entity
+key = Entity.objects.get(hrid="SMP-000001").pk
+assert check_current([key])[key].ok
+""",
+    )
+    assert current.returncode == 0, current.stdout + current.stderr
     after = verified(out, database)
     assert after["SMP-000001"] == (
         True,

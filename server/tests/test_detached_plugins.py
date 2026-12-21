@@ -124,6 +124,24 @@ def test_a_detached_plugins_entities_can_be_read_not_changed(
     assert services.update(alice, entity, {"name": "pBR322"}, expected_revision=1).revision
 
 
+def test_records_of_a_detached_plugin_can_still_be_verified(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    api = api_as(world, "editor")
+    made = protein(api, world.project)
+    deployed("acme/protein", "acme/prediction")
+    path = f"/entities/{made['id']}/signatures"
+    assert api.get(path, verify="true").json()["current"]["ok"] is True
+    call_command("verify_records")
+
+    # Detached types still have readable history, including the registry entry.
+    record = Entity.objects.get(pk=made["id"])
+    entry = registry.entry_model(record.type)
+    assert entry is not None
+    assert entry._default_manager.filter(pk=record.entry_id).update(sequence="MKVAAA") == 1
+    assert api.get(path, verify="true").json()["current"]["ok"] is False
+
+
 def test_a_detached_extensions_fields_keep_their_values(
     lab: dict[str, Any], deployed: Callable[..., None]
 ) -> None:
@@ -173,7 +191,7 @@ def as_app_role() -> Iterator[Callable[[str], None]]:
 
 
 def grant() -> None:
-    call_command("grant_app_privileges", "--role", APP_ROLE, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", APP_ROLE, stdout=StringIO())
 
 
 def problems() -> list[str]:

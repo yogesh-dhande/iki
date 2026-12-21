@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from allauth.socialaccount.models import SocialAccount
 from api_client import Api, problem
+from django.core.management import CommandError, call_command
 from django.db import connection, transaction
 from django.db.utils import ProgrammingError
 from django.test.utils import CaptureQueriesContext
@@ -23,14 +24,14 @@ from fake_idp import FakeIdP
 from org_world import World
 from test_api_entities import api_as, create, patch
 from test_oauth import bearer, signed_in_token
-from test_runs import world
+from test_runs import protein, world
 from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
+from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
-from iki_server.entities import states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.notifications.models import Notification
@@ -438,6 +439,78 @@ def test_each_signature_is_its_own_act(lab: World) -> None:
     assert Entity.objects.get(pk=made["id"]).revision == 3
 
 
+def test_record_verification_includes_its_current_registry_entry(world: World) -> None:
+    api = api_as(world)
+    made = protein(api, world.project)
+    path = f"/entities/{made['id']}/signatures"
+    current = api.get(path, verify="true").json()["current"]
+    assert current == {"revision": 1, "entry_revision": 1, "ok": True, "detail": None}
+    record = Entity.objects.get(pk=made["id"])
+    entry = registry.entry_model(record.type)
+    assert entry is not None
+    assert entry._default_manager.filter(pk=record.entry_id).update(sequence="MKVAAA") == 1
+    assert api.get(path, verify="true").json()["current"] == {**current, "ok": False}
+
+
+def test_uninstalled_record_type_cannot_be_verified(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = lot(lab)
+    signing = signed(lab, "editor", made["id"], "in_review")
+    api = api_as(lab, "viewer")
+    installed = {name: t for name, t in registry.types().items() if name != LOT}
+    monkeypatch.setattr(registry, "types", lambda: installed)
+    body = api.get(f"/entities/{made['id']}/signatures", verify="true").json()
+    current = body["current"]
+    assert current["ok"] is None
+    assert f"{LOT} isn’t installed" in current["detail"]
+    verification = api.get(f"/signatures/{signing.signature_id}/verification").json()
+    for result in (verification, body["signatures"][0]["verification"]):
+        assert result["current"] == current
+        assert result["valid"] is False
+        [record] = [check for check in result["checks"] if check["name"] == "record"]
+        assert record == {"name": "record", "ok": False, "detail": current["detail"]}
+
+    with pytest.raises(CommandError, match="couldn’t be checked") as error:
+        call_command("verify_records")
+    assert LOT in str(error.value)
+    assert "failed verification" not in str(error.value)
+    event = AuditEvent.objects.get(action="entity.verification_unavailable")
+    assert event.target_id == made["id"]
+    assert event.data["reason"] == current["detail"]
+    alert = Notification.objects.get(kind=event.action)
+    assert alert.recipient == lab.users["auditor"]
+    assert LOT in alert.body and event.action in alert.path
+    assert not AuditEvent.objects.filter(action="entity.verification_failed").exists()
+    assert not Notification.objects.filter(kind="entity.verification_failed").exists()
+
+
+def test_current_values_are_checked_separately_from_what_was_signed(lab: World) -> None:
+    made = lot(lab)
+    api = api_as(lab, "viewer")
+    path = f"/entities/{made['id']}/signatures"
+    assert api.get(path, verify="true").json()["current"]["ok"]
+    signing = signed(lab, "editor", made["id"], "in_review")
+    call_command("verify_records")
+    assert not Notification.objects.filter(kind="entity.verification_failed").exists()
+
+    registry.model(LOT)._default_manager.filter(pk=made["id"]).update(label="Owner edit")
+    body = api.get(path, verify="true").json()
+    assert body["current"] == {"revision": 2, "entry_revision": None, "ok": False, "detail": None}
+    verification = api.get(f"/signatures/{signing.signature_id}/verification").json()
+    for result in (verification, body["signatures"][0]["verification"]):
+        assert result["valid"] is True
+        assert result["current"] == body["current"]
+
+    with pytest.raises(CommandError, match=r"1 of .* records failed"):
+        call_command("verify_records")
+    alert = Notification.objects.get(kind="entity.verification_failed")
+    assert alert.recipient == lab.users["auditor"]
+    event = AuditEvent.objects.get(action="entity.verification_failed")
+    assert event.target_id == made["id"]
+    assert event.data == {"revision": 2, "entry_revision": None}
+
+
 def test_a_change_to_the_record_lapses_its_pending_signatures(lab: World) -> None:
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
@@ -448,6 +521,7 @@ def test_a_change_to_the_record_lapses_its_pending_signatures(lab: World) -> Non
     shown = {s["change"]["to"]: s for s in standing(lab, made["id"])}
     assert shown["approved"]["status"] == "lapsed"
     assert shown["approved"]["verification"]["valid"] is True  # still what it signed
+    assert shown["approved"]["verification"]["current"]["ok"]
     approve = offered(lab, "admin", made["id"])["approved"]
     assert approve["signatures"][0]["given"] is None
     assert approve["signatures"][0]["allowed"] is True
@@ -660,6 +734,28 @@ def test_no_token_can_sign(lab: World) -> None:
     )
     body = problem(answer, 403, "cannot_sign")
     assert "no token, app or AI agent" in body["detail"]
+
+
+def test_certification_requires_an_org_admin_in_person(world: World) -> None:
+    from django.core.exceptions import PermissionDenied
+
+    from iki_server.audit import log as audit
+    from iki_server.audit.models import Via
+
+    _, tokens = signed_in_token(world, "org_admin", scope="read write admin")
+    payload = {"submitted_on": "2026-11-02", "reference": "QA-DOC-7"}
+    path = "/signatures/certification"
+    answer = bearer(tokens["access_token"], "POST", path, payload)
+    assert "by a person" in problem(answer, 403, "forbidden")["detail"]
+
+    agent = audit.AgentInfo(client_id="notebook", client_name="Notebook")
+    with (
+        audit.using(audit.Context(via=Via.MCP, agent=agent)),
+        pytest.raises(PermissionDenied, match="by a person"),
+    ):
+        services.certify(world.users["org_admin"], dt.date(2026, 11, 2), "QA-DOC-7")
+    assert services.certified() is None
+    assert not AuditEvent.objects.filter(action="signature.certified").exists()
 
 
 def test_nobody_signs_before_the_organization_certifies(world: World) -> None:
@@ -1317,6 +1413,28 @@ def test_a_deleted_signature_is_missed(lab: World) -> None:
     ]
 
 
+def test_missing_signatures_are_listed_in_revision_order(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = lot(lab)["id"]
+    first = signed(lab, "editor", ref, "in_review")
+    second = signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    with past_the_triggers() as cursor:
+        cursor.execute("DELETE FROM iki_signing")
+        cursor.execute(
+            "DELETE FROM iki_signature WHERE id IN (%s, %s)",
+            [first.signature_id, second.signature_id],
+        )
+    # Force an unordered query to return the later change first, regardless of the plan.
+    monkeypatch.setattr(Revision._meta, "ordering", ["-number"])
+    body = api_as(lab, "viewer").get(f"/entities/{ref}/signatures").json()
+    assert body["missing"] == [
+        f"Revision 2 was made with signature {first.signature_id}, which is gone.",
+        f"Revision 3 was made with signature {second.signature_id}, which is gone.",
+    ]
+
+
 def test_a_key_this_deployment_doesnt_trust_fails(lab: World) -> None:
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
@@ -1333,8 +1451,6 @@ def test_a_key_this_deployment_doesnt_trust_fails(lab: World) -> None:
 def test_the_signing_key_command_prints_and_rotates_keys(lab: World) -> None:
     from io import StringIO
 
-    from django.core.management import call_command
-
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
     out = StringIO()
@@ -1342,10 +1458,11 @@ def test_the_signing_key_command_prints_and_rotates_keys(lab: World) -> None:
     [first] = out.getvalue().splitlines()
     assert first.startswith("test=ed25519:") and first.endswith("signing now")
     out = StringIO()
-    call_command("signing_key", "--rotate", stdout=out, stderr=StringIO())
+    call_command("signing_key", "--operator", "Ada", "--rotate", stdout=out, stderr=StringIO())
     public = out.getvalue().strip().removeprefix("test=")
     assert signing_keys.current()[0].public == public
     rotated = AuditEvent.objects.get(action="signature.key_rotated")
+    assert (rotated.via, rotated.actor_label) == ("cli", "Ada")
     assert rotated.data["key"] == public
     assert rotated.data["retired"] == [first.split("=")[1].split()[0]]
     # What the old key signed still verifies; the next signature is the new key's.

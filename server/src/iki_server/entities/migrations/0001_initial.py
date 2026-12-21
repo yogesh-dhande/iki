@@ -161,5 +161,7 @@ class Migration(migrations.Migration):
             },
         ),
         # Used by generated plugin tables' CHECK constraints.
-        migrations.RunSQL(FUNCTIONS_SQL, DROP_FUNCTIONS_SQL),
+        migrations.RunSQL(
+            FUNCTIONS_SQL, DROP_FUNCTIONS_SQL, hints={"iki_migration_kind": "schema"}
+        ),
     ]

@@ -162,7 +162,7 @@ a case was tested under. `iki/qc`'s `successor_effective_dates` setting says how
    ([ADR 0333](../../docs/adr/0333-a-signed-state-names-the-records-it-is-set-on.md)).
    Signing for its **Released** disposition lists the final certificates issued for it,
    each opening in a new tab. QA's signature names each, at its signed revision, with the
-   SHA-256 of what that revision states, and **Check signatures** checks it still holds it.
+   SHA-256 of what that revision states, and **Check record and signatures** checks it still holds it.
 
 ## When QA may release the lot
 

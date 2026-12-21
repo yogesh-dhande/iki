@@ -62,6 +62,55 @@ def workflow(name: str) -> dict[str, Any]:
     return definition(WORKFLOWS / name)
 
 
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ("0.0.0-dryrun.42", "next"),
+        ("1.2.3-rc.1", "next"),
+        ("1.2.3", "latest"),
+        ("1.2.3+build-7", "latest"),
+    ],
+)
+def test_release_npm_dist_tag(tmp_path: Path, version: str, expected: str) -> None:
+    steps = workflow("release.yml")["jobs"]["npm"]["steps"]
+    (select,) = [step for step in steps if step.get("name") == "Select the npm dist-tag"]
+    assert "if" not in select
+    assert select["env"]["VERSION"] == "${{ needs.version.outputs.version }}"
+    env_file = tmp_path / "env"
+    subprocess.run(  # noqa: S603 - run only the workflow's tag selection
+        ["/bin/bash", "-eu", "-c", select["run"]],
+        env={"VERSION": version, "GITHUB_ENV": str(env_file)},
+        check=True,
+    )
+    assert env_file.read_text().strip() == f"NPM_TAG={expected}"
+    dry_run, publish = [
+        step for step in steps[steps.index(select) + 1 :] if "npm publish" in step.get("run", "")
+    ]
+    assert "--dry-run" in dry_run["run"]
+    assert publish["if"] == "github.event_name == 'push' && needs.version.outputs.publish == 'true'"
+    for step in (dry_run, publish):
+        assert '--tag "$NPM_TAG"' in step["run"]
+
+
+def test_release_sets_up_uv_before_building_the_runtime() -> None:
+    # The science package's pnpm build runs build-wasm.sh, which also builds the wheel.
+    release = workflow("release.yml")
+    assert re.fullmatch(r"\d+\.\d+\.\d+", release["env"]["UV_VERSION"])
+    jobs = release["jobs"]
+    assert "science" in jobs["npm"]["strategy"]["matrix"]["package"]
+    for job, command in (
+        ("npm", "pnpm build"),
+        ("plugin-runtime", "scripts/build-plugin-runtime.sh"),
+    ):
+        steps = jobs[job]["steps"]
+        build = next(i for i, step in enumerate(steps) if command in step.get("run", ""))
+        (setup,) = [s for s in steps[:build] if s.get("uses", "").startswith("astral-sh/setup-uv@")]
+        assert re.fullmatch(r"astral-sh/setup-uv@[a-f0-9]{40}", setup["uses"])
+        assert setup["with"]["version"] == "${{ env.UV_VERSION }}"
+        if "if" in setup:
+            assert job == "npm" and setup["if"] == "matrix.package == 'science'"
+
+
 def test_image_publish_wraps_cosign_and_attestation_verification() -> None:
     commands = [
         line.strip()
@@ -266,6 +315,17 @@ def test_dependency_review_compares_the_right_commits() -> None:
     assert inputs["head-ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
+def test_dependency_review_uses_the_local_license_allowlist() -> None:
+    workflow_config = WORKFLOWS.parent / "dependency-review-config.yml"
+    local_allowlist = WORKFLOWS.parent.parent / "scripts/supply-chain/allowed-licenses.txt"
+    allowed = {
+        line.strip()
+        for line in local_allowlist.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert set(yaml.safe_load(workflow_config.read_text())["allow-licenses"]) == allowed
+
+
 def test_contract_shards_run_the_same_selection_with_the_same_worker_count() -> None:
     contracts = workflow("ci.yml")["jobs"]["contracts"]
     strategy = contracts["strategy"]
@@ -293,7 +353,12 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["python-tests"]["needs"] == "shard-durations"
     assert jobs["python-summary"]["needs"] == "python-tests"
     matrix = jobs["python-tests"]["strategy"]["matrix"]["include"]
-    assert Counter(shard["kind"] for shard in matrix) == {"plain": 5, "browser": 3, "worker": 1}
+    assert jobs["python-tests"]["timeout-minutes"] == "60"
+    assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
+        (kind, str(shard), str(count))
+        for kind, count in (("plain", 8), ("browser", 3), ("worker", 1))
+        for shard in range(1, count + 1)
+    )
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 

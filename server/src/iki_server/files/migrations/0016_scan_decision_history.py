@@ -115,5 +115,6 @@ class Migration(migrations.Migration):
             DROP TRIGGER iki_scan_supersession ON iki_blob_scan;
             DROP FUNCTION iki_check_scan_supersession();
             """,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

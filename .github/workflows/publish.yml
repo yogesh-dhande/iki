@@ -42,10 +42,8 @@ jobs:
         with:
           enable-cache: false
           version: "0.13.7"
-      # CI never runs the live tests (they bill real clouds): it reads deploy/live-runs.json,
-      # which each passing make check-<cloud>-live appends to. A tag needs every cloud's
-      # passing run of a commit it descends from, with nothing they test changed since; any
-      # other ref only reports.
+      # Check the recorded passes for the suite at this ref. A tag requires
+      # a current pass for every stage on both clouds. CI never runs live tests.
       - name: Each cloud's live test passed for this commit
         env:
           REF_TYPE: ${{ github.ref_type }}

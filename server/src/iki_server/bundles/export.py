@@ -145,6 +145,7 @@ def write(
     selection: str,
     agent: Agent | None = None,
     export_id: uuid.UUID | None = None,
+    record_audit: bool = True,
 ) -> Exported:
     """Writes the bundle of ``picked`` (all owned by ``project``) and what they refer to in
     it to ``out``, and records it in the audit log. With ``picked`` None, it's the bundle of
@@ -185,6 +186,29 @@ def write(
         _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
     exported = Exported(bundle_id, sha, size, manifest["counts"], references, scanned_blobs)
+    if record_audit:
+        audit_written(
+            exported,
+            project,
+            by=by,
+            agent=agent,
+            export_id=export_id,
+            reason=reason,
+            selection=manifest["selection"],
+        )
+    return exported
+
+
+def audit_written(
+    written: Exported,
+    project: Project,
+    *,
+    by: User,
+    agent: Agent | None,
+    export_id: uuid.UUID | None,
+    reason: str,
+    selection: str,
+) -> None:
     audit.record(
         "bundle.exported",
         actor=by,
@@ -192,15 +216,14 @@ def write(
         project=project,
         data={
             **({"export": str(export_id)} if export_id else {}),
-            "bundle": str(bundle_id),
-            "sha256": sha,
-            "size": size,
-            "selection": manifest["selection"],
-            "reason": reason,
-            **manifest["counts"],
+            "bundle": str(written.id),
+            "sha256": written.sha256,
+            "size": written.size,
+            "selection": selection[:2000],
+            "reason": reason.strip(),
+            **written.counts,
         },
     )
-    return exported
 
 
 def _archive(

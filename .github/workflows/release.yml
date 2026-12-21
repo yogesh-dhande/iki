@@ -31,10 +31,8 @@ name: Release
 # artifacts without publishing. Enable installer_dry_run on a branch to build
 # the server locally, sign the manifest and attest the installer archive.
 #
-# Before anything builds, a tag needs a passing Nightly at the exact commit and
-# passing live cloud tests: a passing
-# run on each cloud, recorded in deploy/live-runs.json, of a commit the tag
-# descends from with nothing they test changed since (deploy/live/live_runs.py).
+# A tag needs a passing Nightly at the exact commit and current live receipts
+# for every required stage on both clouds (deploy/live/live_runs.py).
 # A dry run reports what's missing but goes on.
 
 on:
@@ -48,6 +46,9 @@ on:
         default: false
 
 permissions: {}
+
+env:
+  UV_VERSION: "0.13.7"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -71,10 +72,8 @@ jobs:
         with:
           enable-cache: false
           version: "0.13.7"
-      # CI never runs the live tests (they bill real clouds): it reads deploy/live-runs.json,
-      # which each passing make check-<cloud>-live appends to. A tag needs every cloud's
-      # passing run of a commit it descends from, with nothing they test changed since; any
-      # other ref only reports.
+      # Check the recorded passes for the suite at this ref. A tag requires
+      # a current pass for every stage on both clouds. CI never runs live tests.
       - name: Each cloud's live test passed for this commit
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -730,7 +729,20 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      # The science package builds the plugin runtime wheel through build-wasm.sh.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.package == 'science'
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - run: pnpm install --frozen-lockfile
+      - name: Select the npm dist-tag
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tag=latest
+          case "${VERSION%%+*}" in *-*) tag=next ;; esac
+          echo "NPM_TAG=$tag" >> "$GITHUB_ENV"
       - name: Test, build and pack at the Iki release version
         env:
           PACKAGE: ${{ matrix.package }}
@@ -747,7 +759,7 @@ jobs:
                 | cmp - "dist/licenses/$notice"
             done
           fi
-          npm publish --dry-run --ignore-scripts "$RUNNER_TEMP/ikisci-$PACKAGE-$VERSION.tgz"
+          npm publish --dry-run --ignore-scripts --tag "$NPM_TAG" "$RUNNER_TEMP/ikisci-$PACKAGE-$VERSION.tgz"
       # Configure each package's trusted publisher for this repository and release.yml.
       # A manual run exercises packaging only, including when dispatched on a tag.
       - name: Publish the checked tarball
@@ -756,9 +768,7 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          tag=latest
-          case "$VERSION" in *-*) tag=next ;; esac
-          npm publish --ignore-scripts --access public --provenance --tag "$tag" \
+          npm publish --ignore-scripts --access public --provenance --tag "$NPM_TAG" \
             "$RUNNER_TEMP/ikisci-$PACKAGE-$VERSION.tgz"
 
   plugin-runtime:
@@ -775,6 +785,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: false
       # The wheel iki-spec carries in this release's images: runtime/pyproject.toml pins
       # its build backend, so the same source gives the same file. Built twice to check.
@@ -968,7 +979,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.7"
+          version: ${{ env.UV_VERSION }}
           enable-cache: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:

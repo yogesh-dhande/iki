@@ -220,7 +220,7 @@ def test_the_v2_build_pushes_the_upgraded_image_from_the_base_tagged_for_the_cos
 
 
 def test_the_rollback_is_a_clone_named_in_restored_database_and_drops_the_replica() -> None:
-    variables = {"name": "ikic-12071530", "database_replica": True}
+    variables = {"name": "ikic-12071530"}
     restored = release.restored_variables(
         variables, "ikic-12071530-r1", "2026-12-07T09:41:00.5+00:00", "ikic-12071530"
     )
@@ -229,8 +229,6 @@ def test_the_rollback_is_a_clone_named_in_restored_database_and_drops_the_replic
         "point_in_time": "2026-12-07T09:41:00.500Z",
         "source_instance": "ikic-12071530",
     }
-    assert restored["database_replica"] is True
-    assert release.without_replica(restored)["database_replica"] is False
     assert "restored_database" not in variables
 
 

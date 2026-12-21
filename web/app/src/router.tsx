@@ -75,7 +75,8 @@ const teamPages = () => import("./pages/teams");
 const TeamList = lazyRouteComponent(teamPages, "TeamList");
 const TeamPage = lazyRouteComponent(teamPages, "TeamPage");
 const TeamSettings = lazyRouteComponent(teamPages, "TeamSettings");
-const ProjectNew = lazyRouteComponent(() => import("./pages/project-new"), "ProjectNew");
+const projectNewPage = () => import("./pages/project-new");
+const ProjectNew = lazyRouteComponent(projectNewPage, "ProjectNew");
 const ProjectOverview = lazyRouteComponent(
   () => import("./pages/project-overview"),
   "ProjectOverview",
@@ -397,6 +398,11 @@ const projectNewRoute = createRoute({
   // ?team=<slug> preselects the team, for "New project" on a team's page.
   validateSearch: (search: Record<string, unknown>): { team?: string } =>
     typeof search["team"] === "string" ? { team: search["team"] } : {},
+  loaderDeps: ({ search }) => ({ team: search.team }),
+  // Its fields' answers, before it's drawn: arriving later, they'd move Create project.
+  loader: async ({ context, deps }) => {
+    await (await projectNewPage()).loadProjectNew(context.queryClient, deps.team);
+  },
   component: ProjectNew,
 });
 
@@ -520,7 +526,13 @@ const projectEntityNewRoute = createRoute({
   // ?type=iki/dna.DNASequence: its form; without one, a choice of types first. With
   // ?entry=…&step=…&stepKey=…, a request sent from that notebook step (ADR 0335).
   validateSearch: validateNewRecordSearch,
-  loader: ({ context }) => context.queryClient.query(typesQuery),
+  // With what its file fields say they take, so their help lines are whole when drawn.
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.queryClient.query(typesQuery),
+      import("./entity-inputs").then(({ loadFileRules }) => loadFileRules(context.queryClient)),
+    ]);
+  },
   component: NewEntity,
 });
 
@@ -859,6 +871,11 @@ const entityOverviewRoute = createRoute({
 const entityEditRoute = createRoute({
   getParentRoute: () => entityRoute,
   path: "edit",
+  // What its file fields say they take, so their help lines are whole when drawn.
+  loader: async ({ context }) => {
+    const { loadFileRules } = await import("./entity-inputs");
+    await loadFileRules(context.queryClient);
+  },
   component: EditEntity,
 });
 

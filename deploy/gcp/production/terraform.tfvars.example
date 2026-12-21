@@ -62,3 +62,7 @@ public_host = "iki.example.com"
 labels = {
   "cost-centre" = "research-it"
 }
+
+# For a regional recovery, set recovery.database to the existing recovery
+# project's instance, certificate hostname and private endpoint CIDRs.
+# See docs/recovery-standby.md.

@@ -335,3 +335,23 @@ def test_recovery_can_switch_to_saml_and_back(
     oidc.refresh_from_db()
     assert not oidc.is_enabled
     assert IdentityProvider.objects.get(is_enabled=True).protocol == Protocol.SAML
+
+
+def test_recovery_records_saml_changes_when_saved(set_up: FakeSamlIdP) -> None:
+    browser = Browser()
+    browser.submit("/setup/", {"token": setup_link_token("--recover")})
+    saved = browser.submit(
+        "/setup/identity-provider/?protocol=saml",
+        {"protocol": "saml", "display_name": "Updated SAML", "metadata_url": set_up.metadata_url},
+    )
+    assert path_of(saved) == "/setup/verify/"
+    link = AuditEvent.objects.get(action="setup.link_created", data__recovery=True)
+    event = AuditEvent.objects.get(
+        action="identity_provider.changed", data__setup_operation=link.data["setup_operation"]
+    )
+    assert event.data == {
+        "fields": ["display_name"],
+        "protocol": "saml",
+        "enabled": True,
+        "setup_operation": link.data["setup_operation"],
+    }

@@ -62,6 +62,7 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan, Settled
+from iki_server.core import standby_drain
 from iki_server.entities import (
     breaches,
     computing,
@@ -92,7 +93,7 @@ from iki_server.org.calendar import deployment_zone, project_date
 from iki_server.org.models import registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
-from iki_server.runs import makings
+from iki_server.runs import endings, makings
 from iki_server.runs import services as run_services
 from iki_server.runs.models import (
     ActionRun,
@@ -232,8 +233,12 @@ def apply_together(group: list[BundleImport], *, settling: Settling | None = Non
                 group, None, "A file is awaiting its scan. Try applying the import again."
             )
         except _Failed as failure:
+            if standby_drain.refusal(failure):
+                raise
             return _failed_all(group, failure.made, failure.message)
-        except Exception:
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
             # Not one it can explain: nothing changed, and it says so, rather than seem to
             # go on applying. The task's record and the logs keep what went wrong.
             logger.exception("bundle_import_crashed", imports=[str(m.pk) for m in group])
@@ -1051,7 +1056,8 @@ class _Writer:
             raise reading.BundleError(f"{instance.hrid} has been released and cannot be changed.")
         # The source's revisions come with its state changes (ADR 0125): its state fields
         # are values like any, and whether they lock it is set again once they're written.
-        Entity.objects.filter(pk=instance.pk).update(locked_by=[])
+        if instance.locked_by:
+            states.transition_lock(instance.pk, instance.locked_by, [])
         self._set_values(form, instance, values)
         instance.save()
         self._extensions_and_lists(form, instance.pk, values, fresh=False)
@@ -1071,7 +1077,7 @@ class _Writer:
         fields = states.state_fields_of(Entity.objects.get(pk=entity_id))
         found = states.locking(fields, values)
         if found or line.get("has_been_locked"):
-            Entity.objects.filter(pk=entity_id).update(locked_by=found, has_been_locked=True)
+            states.transition_lock(entity_id, [], found, remember=True)
 
     @staticmethod
     def _set_values(form: Shape, instance: Any, values: dict[str, Any]) -> None:  # noqa: ANN401
@@ -1496,6 +1502,7 @@ class _Writer:
                 "workers": {str(a["attempt"]): a["worker"] for a in line["attempts"]},
             },
         )
+        last = None
         for a in line["attempts"]:
             job = Job.objects.create(
                 id=a["id"],
@@ -1514,6 +1521,8 @@ class _Writer:
                 volumes=a["volumes"],
                 log_size=len(a["log"].encode()),
             )
+            if last is None or job.attempt > last.attempt:
+                last = job
             if a["log"]:
                 JobLog.objects.create(
                     job=job, offset=0, text=a["log"], created_at=a["finished_at"] or a["queued_at"]
@@ -1525,6 +1534,8 @@ class _Writer:
                     document=output["document"],
                     received_at=output["received_at"],
                 )
+        if run.finished:
+            endings.disposition(run, last)
         # The source's recorded call price travels as provenance with the call.
         # Only the source keeps its accounting ledger entry.
         ApiCall.objects.bulk_create(

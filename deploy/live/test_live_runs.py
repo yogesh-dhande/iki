@@ -3,9 +3,11 @@ repository made here, and against this one's record and its server's cloud modul
 
 import dataclasses
 import json
+import os
 import re
 import shlex
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -247,6 +249,178 @@ def test_a_cloud_never_tested_is_due(repo: Path) -> None:
     assert "no passing run" in gcp.text()
 
 
+def stage_entries(sha: str) -> list[live_runs.StageEntry]:
+    return [
+        live_runs.StageEntry(
+            cloud=cloud,
+            stage=stage,
+            major=major,
+            commit=sha,
+            started="2026-12-13T10:00:00Z",
+            duration_seconds=1800,
+            cost_usd=1.25,
+            result_file=f"stage-{stage.lower()}-1/{cloud}-results.json",
+            result_sha256="a" * 64,
+            cost_reports={
+                scope: {
+                    "file": (
+                        f"stage-{stage.lower()}-1/"
+                        f"{'gcp-' if cloud == 'gcp' else ''}{scope}/{cloud}-cost.json"
+                    ),
+                    "usd": 0.04,
+                }
+                for scope in ("source", "recovery")
+            },
+        )
+        for cloud in live_runs.CLOUDS
+        for stage, major in live_runs.STANDBY_STAGES
+    ]
+
+
+# The SQL fixtures used by A and D exercise these server modules. Check in a
+# fresh interpreter because the rest of the suite loads the full web app.
+FIXTURE_MODULES = (
+    "backup_health",
+    "management.commands.standby_subscription",
+    "recovery_authority",
+    "recovery_standby",
+    "standby_credentials",
+    "standby_metrics",
+    "standby_publisher",
+    "standby_seed",
+    "standby_subscription",
+    "standby_transport",
+    "standby_verify",
+)
+
+
+def test_standby_sql_fixtures_do_not_load_app_grants() -> None:
+    subprocess.run(  # noqa: S603 - this interpreter, the fixture's imports
+        [
+            sys.executable,
+            "-c",
+            """
+import importlib
+import sys
+
+import django
+
+django.setup()
+for module in sys.argv[1:]:
+    importlib.import_module("iki_server.core." + module)
+assert "iki_server.core.db_roles" not in sys.modules
+""",
+            *FIXTURE_MODULES,
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO / "server/tests"),
+            "DJANGO_SETTINGS_MODULE": "iki_test_settings",
+            "IKI_TEST_PLUGINS": "0",
+        },
+        check=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "omit", "late"),
+    [
+        (None, None, []),
+        ("deploy/gcp/scripts/prepare-standby-serving.sh", None, ["gcp B"]),
+        ("deploy/live/standby_promotion_evidence.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/api/worker.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/runs/worker_auth.py", None, ["gcp B", "aws B"]),
+        ("server/tests/test_62ao_drain_audit.py", None, []),
+        (
+            "server/src/iki_server/core/standby_drain.py",
+            None,
+            [
+                "gcp A PG17",
+                "gcp A PG18",
+                "gcp B",
+                "gcp C",
+                "gcp D",
+                "aws A PG17",
+                "aws A PG18",
+                "aws B",
+                "aws C",
+                "aws D",
+            ],
+        ),
+        ("server/src/iki_server/web/standby_conflict.py", None, ["gcp B", "aws B"]),
+        ("deploy/live/standby_apply_lag.py", None, ["gcp A PG18", "aws A PG18"]),
+        ("deploy/helm/iki/tests/test_chart.py", None, []),
+        ("deploy/aws/modules/database/tests/database.tftest.hcl", None, []),
+        ("deploy/gcp/modules/database/tests/recovery.tftest.hcl", None, []),
+        ("deploy/gcp/recovery-standby/tests/ownership.tftest.hcl", None, []),
+        ("deploy/gcp/scripts/restore-database.sh", None, []),
+        ("deploy/gcp/recovery-standby/docs/provider.md", None, []),
+        ("web/packages/sdk/openapi.json", None, []),
+        ("web/packages/sdk/src/schema.ts", None, []),
+        ("sdk/python/src/iki/schema.py", None, []),
+        ("server/tests/standby_exercise.py", None, ["gcp C", "aws C"]),
+        ("server/tests/org_world.py", None, ["gcp B", "gcp C", "aws B", "aws C"]),
+        ("server/src/iki_server/health.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/core/db_roles.py", None, ["gcp B", "gcp C", "aws B", "aws C"]),
+        *[
+            (
+                f"server/src/{app}/migrations/0001_initial.py",
+                None,
+                ["gcp B", "gcp C", "aws B", "aws C"],
+            )
+            for app in ("iki_server/runs", "iki_server/new_app", "iki_plugin_iki__core")
+        ],
+        (
+            "server/src/iki_server/core/migrations/0013_example.py",
+            None,
+            [
+                "gcp B",
+                "gcp C",
+                "aws B",
+                "aws C",
+            ],
+        ),
+        ("deploy/helm/iki/templates/_helpers.tpl", None, ["gcp B", "aws B"]),
+        (None, ("aws", "A", 17), ["aws A PG17"]),
+        (None, ("gcp", "D", 18), ["gcp D"]),
+    ],
+)
+def test_independent_standby_stages_gate_the_clouds(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: str | None,
+    omit: tuple[str, str, int] | None,
+    late: list[str],
+) -> None:
+    tested = commit(repo, {live_runs.STANDBY_SUITE: "stage runner"}, "tested")
+    entries = [
+        dataclasses.asdict(receipt)
+        for receipt in stage_entries(tested)
+        if (receipt.cloud, receipt.stage, receipt.major) != omit
+    ]
+    commit(repo, {"deploy/live-standby-runs.json": json.dumps(entries)}, "record the stages")
+    if change:
+        commit(repo, {change: "new"}, "affect one stage")
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    assert [result.label for result in live_runs.due() if result.due] == late
+    assert live_runs.main(["due", "--strict"]) == bool(late)
+    output = capsys.readouterr().out
+    if change:
+        assert (change in output) == bool(late)
+    assert live_runs.main(["gate", "HEAD"]) == bool(late)
+
+
+def test_standby_suite_does_not_count_a_full_replica_receipt(repo: Path) -> None:
+    tested = commit(repo, {live_runs.STANDBY_SUITE: "stage runner"}, "tested")
+    legacy = repo / "live-runs.json"
+    for cloud in live_runs.CLOUDS:
+        live_runs.append(entry(cloud, tested), legacy)
+    verdicts = live_runs.due("HEAD", repo, legacy)
+    assert len(verdicts) == 2 * len(live_runs.STANDBY_STAGES)
+    assert all(verdict.due and verdict.entry is None for verdict in verdicts)
+
+
 def test_only_a_run_of_an_ancestor_counts(repo: Path) -> None:
     base = commit(repo, {"a": "a"}, "1")
     git(repo, "checkout", "-qb", "side")
@@ -455,6 +629,17 @@ MATRIX = {
 }
 
 
+def locked_python_package(name: str, bumped: bool) -> str:
+    p = PAIRS[name]["after" if bumped else "before"]
+    return f"""
+[[package]]
+name = "{name}"
+version = "{p["version"]}"
+source = {{ registry = "https://pypi.org/simple" }}
+sdist = {{ url = "{p["url"]}", hash = "{p["hash"]}" }}
+"""
+
+
 def python_build(bump: str = "") -> dict[str, str]:
     lock = """version = 1
 revision = 5
@@ -477,23 +662,20 @@ source = { editable = "server" }
 api = [{ name = "httpx2" }, { name = "pandas", marker = "sys_platform == 'win32'" }]
 """
     for name in ("django-stubs", "pandas", "httpx2"):
-        p = PAIRS[name]["after" if name == bump else "before"]
-        lock += f"""
-[[package]]
-name = "{name}"
-version = "{p["version"]}"
-source = {{ registry = "https://pypi.org/simple" }}
-sdist = {{ url = "{p["url"]}", hash = "{p["hash"]}" }}
-"""
+        lock += locked_python_package(name, name == bump)
+    return python_workspace(lock, "api", ["django-stubs", "pandas"])
+
+
+def python_workspace(lock: str, extra: str, dev: list[str]) -> dict[str, str]:
     return {
         **MATRIX,
-        "pyproject.toml": """[project]
+        "pyproject.toml": f"""[project]
 name = "workspace"
 version = "1"
 requires-python = ">=3.12"
 [dependency-groups]
-image = ["server[api]"]
-dev = ["django-stubs", "pandas"]
+image = ["server[{extra}]"]
+dev = {json.dumps(dev)}
 """,
         "server/Dockerfile": "ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:abc\n"
         "RUN uv sync --locked --only-group image --no-editable\n",
@@ -588,6 +770,18 @@ proptest = "={version}"
     }
 
 
+def build_pair(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, bump: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    if bump in {"sha2", "proptest"}:
+        home = repo.with_name(repo.name + "-cargo")
+        monkeypatch.setenv("CARGO_HOME", str(home))
+        return cargo_build(home), cargo_build(home, bump)
+    if bump in {"prettier", "@noble/hashes"}:
+        return web_build(), web_build(bump)
+    return python_build(), python_build(bump)
+
+
 @pytest.mark.parametrize(
     ("bump", "due"),
     [
@@ -607,14 +801,7 @@ def test_locked_builds_and_strict_gate(
     bump: str,
     due: bool,
 ) -> None:
-    if bump in {"sha2", "proptest"}:
-        home = repo.with_name(repo.name + "-cargo")
-        monkeypatch.setenv("CARGO_HOME", str(home))
-        before, after = cargo_build(home), cargo_build(home, bump)
-    elif bump in {"prettier", "@noble/hashes"}:
-        before, after = web_build(), web_build(bump)
-    else:
-        before, after = python_build(), python_build(bump)
+    before, after = build_pair(repo, monkeypatch, bump)
     tested = commit(repo, before, "tested")
     record = repo / "runs.json"
     for cloud in live_runs.CLOUDS:
@@ -631,6 +818,113 @@ def test_locked_builds_and_strict_gate(
     assert ("ignored" in output) == (not due)
     assert live_runs.main(["gate", "HEAD"]) == int(due)
     assert live_runs.main(["due"]) == 0
+
+
+def record_standby_passes(repo: Path, files: dict[str, str]) -> None:
+    tested = commit(repo, {**files, live_runs.STANDBY_SUITE: "stage runner"}, "tested")
+    entries = [dataclasses.asdict(receipt) for receipt in stage_entries(tested)]
+    commit(repo, {"deploy/live-standby-runs.json": json.dumps(entries)}, "record the stages")
+
+
+@pytest.mark.parametrize(
+    ("bump", "watchers", "due"),
+    [
+        ("django-stubs", 10, False),
+        ("httpx2", 10, True),
+        ("proptest", 2, False),
+        ("sha2", 2, True),
+        ("@noble/hashes", 0, False),
+    ],
+)
+def test_standby_stages_compare_only_the_locks_they_use(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bump: str,
+    watchers: int,
+    due: bool,
+) -> None:
+    before, after = build_pair(repo, monkeypatch, bump)
+    record_standby_passes(repo, before)
+    commit(repo, after, bump)
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    verdicts = live_runs.due()
+    assert len(verdicts) == 10
+    changed = [v.label for v in verdicts if v.due]
+    if bump == "sha2":
+        assert changed == ["gcp B", "aws B"]
+    else:
+        assert len(changed) == (10 if due else 0)
+    assert live_runs.main(["due", "--strict"]) == int(due)
+    output = capsys.readouterr().out
+    assert output.count(f"({'due' if due else 'ignored'}):") == watchers, output
+    assert output.count(f"{bump} ") == watchers, output
+    assert live_runs.main(["gate", "HEAD"]) == int(due)
+
+
+@pytest.mark.parametrize(("tools", "driver"), [(True, False), (False, True), (True, True)])
+def test_python_dev_update_can_also_change_the_server_driver(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tools: bool,
+    driver: bool,
+) -> None:
+    # #787 raised a dev requirement on psycopg. The image also selects it
+    # through the server's c extra. Keep the two sides of the update separable.
+    def lock(playwright: bool, psycopg: bool) -> str:
+        return (
+            """version = 1
+revision = 5
+requires-python = ">=3.12"
+
+[[package]]
+name = "workspace"
+version = "1"
+source = { virtual = "." }
+[package.dev-dependencies]
+image = [{ name = "server", extra = ["c"] }]
+dev = [{ name = "playwright" }, { name = "psycopg" }]
+
+[[package]]
+name = "server"
+version = "1"
+source = { editable = "server" }
+[package.optional-dependencies]
+c = [{ name = "psycopg", extra = ["c"] }]
+"""
+            + locked_python_package("playwright", playwright)
+            + locked_python_package("psycopg", psycopg)
+            + '[package.optional-dependencies]\nc = [{ name = "psycopg-c" }]\n'
+            + locked_python_package("psycopg-c", psycopg)
+        )
+
+    files = python_workspace(lock(False, False), "c", ["playwright", "psycopg"])
+    record_standby_passes(repo, files)
+    commit(repo, {"uv.lock": lock(tools, driver)}, "update the development group")
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    assert live_runs.main(["due", "--strict"]) == int(driver)
+    output = capsys.readouterr().out
+    if driver:
+        assert output.count("psycopg 3.3.9 → 3.3.10") == 10
+        assert output.count("psycopg-c 3.3.9 → 3.3.10") == 10
+        assert "playwright" not in output
+    else:
+        assert output.count("playwright 1.65.3 → 1.66.0") == 10
+        assert output.count(": current:") == 10
+
+
+def test_ignored_lock_does_not_hide_a_changed_standby_path(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_standby_passes(repo, python_build())
+    path = "server/src/iki_server/core/standby_drain.py"
+    commit(repo, {**python_build("django-stubs"), path: "new"}, "change drain and dev tools")
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    verdicts = live_runs.due()
+    assert len(verdicts) == 10
+    assert all(v.paths == [path] and "uv.lock (ignored)" in v.text() for v in verdicts)
+    assert live_runs.main(["due", "--strict"]) == 1
 
 
 def test_cargo_other_targets_and_wasm(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

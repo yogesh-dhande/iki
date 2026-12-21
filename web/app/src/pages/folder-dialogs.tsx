@@ -325,7 +325,8 @@ export function FolderPicker({
   confirmLabel: string;
   allowTopLevel?: boolean;
   excluded?: (folder: { id: string; path: FolderCrumb[] }, project: FilingProject) => boolean;
-  /** More to choose, under the folders: where a record is moved from, say. */
+  /** More to choose, above the folders: where a record is moved from, say. Above them,
+   * the folders found as people type never move it. */
   extra?: (project: FilingProject) => ReactNode;
   /** Files it; its message is said once it's done. */
   onConfirm: (project: FilingProject, destination: Destination) => Promise<string>;
@@ -425,6 +426,7 @@ export function FolderPicker({
                 </select>
               </div>
             ) : null}
+            {extra?.(project)}
             <div className="field">
               <label htmlFor={`${ids}-q`}>Find a folder</label>
               <input
@@ -458,7 +460,8 @@ export function FolderPicker({
                   ? `${all.length.toLocaleString()}${found.hasNextPage ? " or more" : ""} ${all.length === 1 ? "folder" : "folders"}`
                   : ""}
               </p>
-              <ul className="folder-choice-list">
+              {/* Busy while it shows the folders found for what was typed before. */}
+              <ul className="folder-choice-list" aria-busy={found.isPlaceholderData || undefined}>
                 {top ? (
                   <FolderChoice
                     name={`${ids}-folder`}
@@ -518,7 +521,6 @@ export function FolderPicker({
                 </Button>
               ) : null}
             </fieldset>
-            {extra?.(project)}
             <div className="actions">
               <Button variant="primary" type="submit" busy={file.isPending} busyText="Working…">
                 {confirmLabel}
