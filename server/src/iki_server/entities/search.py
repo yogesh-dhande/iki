@@ -1052,7 +1052,8 @@ def queryset(
 
     if search.project is not None:
         found = found.filter(links__project_id=search.project)
-    else:
+    elif access.resolved_projects(user) is None:
+        # Otherwise visible_of already uses the project IDs directly.
         found = found.filter(_in_projects_named(user))
     if search.archived is not None:
         found = found.filter(archived_at__isnull=not search.archived)
@@ -1199,7 +1200,7 @@ def named_by(q: str | None) -> Q | None:
     return Q(hrid=text.upper()) if looks_like_hrid(text) else None
 
 
-def _text_predicate(user: User, search: Search) -> Q:
+def _text_predicate(user: User, search: Search, *, titles_only: bool = False) -> Q:
     text = (search.q or "").strip()
     if not text:
         return Q()
@@ -1209,10 +1210,19 @@ def _text_predicate(user: User, search: Search) -> Q:
         for type_name in types
         for name in ((type_name,) if search.exact_type else subtypes(type_name))
     }
-    return matching(user, text, names or set(registry.types()), project=search.project)
+    return matching(
+        user, text, names or set(registry.types()), project=search.project, titles_only=titles_only
+    )
 
 
-def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
+def matching(
+    user: User,
+    q: str,
+    type_names: set[str],
+    *,
+    project: uuid.UUID | None = None,
+    titles_only: bool = False,
+) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
     One ``IN`` over a union, not an ``OR``: each part then uses its own trigram index.
@@ -1222,12 +1232,17 @@ def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | N
     """
     from iki_server.entities import notebook_search, notebooks
 
-    hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    scoped_type = project is not None and len(type_names) == 1
-    # A one-type project search already visits each candidate record. Check its
-    # HRID there instead of building a second set from the whole entity table.
-    parts: list[QuerySet[Any]] = [] if scoped_type else [Entity.objects.filter(hrid).values("pk")]
-    direct = hrid if scoped_type else Q()
+    # A grid page can order and limit the ID matches separately. Its second
+    # branch still searches every title source, including notebook documents.
+    scoped_type = project is not None and len(type_names) == 1 and not titles_only
+    parts: list[QuerySet[Any]] = []
+    direct = Q()
+    if not titles_only:
+        hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
+        if scoped_type:
+            direct = hrid
+        else:
+            parts.append(Entity.objects.filter(hrid).values("pk"))
     if any(notebooks.is_entry(name) for name in type_names):
         parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
@@ -1276,8 +1291,22 @@ def result_page(
     """Read a search page. The exact HRID lookup uses the same filters, and the HRID
     itself already satisfies the text search."""
     candidates = queryset(user, search, with_text=False)
-    found = candidates.filter(_text_predicate(user, search))
-    return page(found, search, cursor, limit, candidates=candidates)
+    text = (search.q or "").strip()
+    if not looks_like_hrid(text):
+        found = candidates.filter(_text_predicate(user, search))
+        return page(found, search, cursor, limit)
+
+    prefix = text.upper()
+    ids = Q(hrid__startswith=prefix)
+    if search.sort == "hrid":
+        # LIKE uses the pattern index. Give the ordinary ordered index bounds
+        # too, so it can seek to either end. Only digits can follow the hyphen.
+        width = Entity._meta.get_field("hrid").max_length
+        assert width is not None  # noqa: S101 - the HRID column has a fixed maximum length
+        ids &= Q(hrid__gte=prefix, hrid__lte=prefix.ljust(width, "9"))
+    titles = _text_predicate(user, search, titles_only=True)
+    matches = (ids, titles) if titles else (ids,)
+    return page(candidates, search, cursor, limit, matches=matches)
 
 
 def page(
@@ -1286,7 +1315,7 @@ def page(
     cursor: str | None,
     limit: int,
     *,
-    candidates: QuerySet[Entity] | None = None,
+    matches: tuple[Q, ...] = (),
 ) -> tuple[list[Entity], str | None]:
     """One page of the search's results, and the cursor for the next (or None).
 
@@ -1295,25 +1324,38 @@ def page(
     first, not the newer ones that mention it, as search everything has it."""
     named = named_by(search.q)
     if named is None or limit < 2:
-        return _page(found, search, cursor, limit)
+        return _page(found, search, cursor, limit, matches)
     rest = found.exclude(named)
     if cursor:
-        return _page(rest, search, cursor, limit)
-    first = list(
-        (found if candidates is None else candidates).filter(named).order_by("pk")[: limit - 1]
-    )
+        return _page(rest, search, cursor, limit, matches)
+    first = list(found.filter(named).order_by("pk")[: limit - 1])
     if not first:
-        return _page(found, search, cursor, limit)
-    rows, after = _page(rest, search, None, limit - len(first))
+        return _page(found, search, cursor, limit, matches)
+    rows, after = _page(rest, search, None, limit - len(first), matches)
     return [*first, *rows], after
 
 
+def _take(ordered: QuerySet[Entity], count: int, matches: tuple[Q, ...]) -> QuerySet[Entity]:
+    """The first count visible rows, including the look-ahead row.
+
+    No row beyond that many in either branch can make the combined page.
+    Both inherit visibility, conditions, cursor and ordering before the cut.
+    IN removes overlap and the outer order breaks ties just as in each branch.
+    """
+    if not matches:
+        return ordered[:count]
+    if len(matches) == 1:
+        return ordered.filter(matches[0])[:count]
+    ids, titles = (ordered.filter(match).values("pk")[:count] for match in matches)
+    return ordered.filter(pk__in=ids.union(titles, all=True))[:count]
+
+
 def _page(
-    found: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+    found: QuerySet[Entity], search: Search, cursor: str | None, limit: int, matches: tuple[Q, ...]
 ) -> tuple[list[Entity], str | None]:
     form = form_of(search.type)
     if search.sort and search.then:
-        return _page_by_sorts(found, search, form, cursor, limit)
+        return _page_by_sorts(found, search, form, cursor, limit, matches)
     col = sort_column(form, search.sort) if search.sort else None
     key = search.sort, search.descending
     # Sorting by when entities were made is sorting by ID (UUIDv7), which is indexed.
@@ -1326,7 +1368,7 @@ def _page(
             ordered = (
                 ordered.filter(pk__lt=after[1]) if descending else ordered.filter(pk__gt=after[1])
             )
-        got = list(ordered[: limit + 1])
+        got = list(_take(ordered, limit + 1, matches))
         more = len(got) > limit
         got = got[:limit]
         last = got[-1] if got and more else None
@@ -1360,15 +1402,16 @@ def _page(
             else expression.asc(nulls_last=True)
         )
         valued = valued.order_by(order, "-pk" if search.descending else "pk")
+        selected = _take(valued, limit + 1, matches)
         if not _indexed(col):
-            _refuse_a_long_sort(valued[: limit + 1], col, form)
-        rows = list(valued[: limit + 1])
+            _refuse_a_long_sort(selected, col, form)
+        rows = list(selected)
     if nullable and len(rows) <= limit:
         # Then those without one, oldest first.
         blanks = ordered.filter(sort_value__isnull=True).order_by("pk")
         if in_blanks:
             blanks = blanks.filter(pk__gt=pk)
-        rows += list(blanks[: limit + 1 - len(rows)])
+        rows += list(_take(blanks, limit + 1 - len(rows), matches))
     more = len(rows) > limit
     rows = rows[:limit]
     last = rows[-1] if rows and more else None
@@ -1378,7 +1421,12 @@ def _page(
 
 
 def _page_by_sorts(
-    found: QuerySet[Entity], search: Search, form: Shape | None, cursor: str | None, limit: int
+    found: QuerySet[Entity],
+    search: Search,
+    form: Shape | None,
+    cursor: str | None,
+    limit: int,
+    matches: tuple[Q, ...],
 ) -> tuple[list[Entity], str | None]:
     """A page sorted by several fields: each in its direction, blanks last in each, then
     by ID. Keyset pages, as one sort's, past the row each ends with."""
@@ -1405,8 +1453,9 @@ def _page_by_sorts(
         ordered = ordered.filter(_past(names, [d for _, d in sorts], restored, pk))
     first = cols[0]
     assert first is not None  # noqa: S101 - checked by the search
-    _refuse_a_long_sort(ordered[: limit + 1], first, form)
-    rows = list(ordered[: limit + 1])
+    selected = _take(ordered, limit + 1, matches)
+    _refuse_a_long_sort(selected, first, form)
+    rows = list(selected)
     more = len(rows) > limit
     rows = rows[:limit]
     if not rows or not more:

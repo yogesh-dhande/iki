@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 from check_test_prerequisites import populated, story_assets
-from playwright.sync_api import Browser, expect
+from playwright.sync_api import Browser, Route, expect
 from test_browser import AXE, RUN_AXE, WCAG_22_AA, browser, playwright  # noqa: F401
 
 pytestmark = pytest.mark.built_web_app
@@ -36,6 +36,42 @@ def gallery_url() -> Iterator[str]:
         finally:
             server.shutdown()
             thread.join()
+
+
+#: Nothing when the page fits its window. Otherwise its width and the elements past the edge.
+TOO_WIDE = """() => {
+  const page = document.documentElement;
+  if (page.scrollWidth <= innerWidth) return null;
+  const past = [...document.querySelectorAll("body *")]
+    .map((e) => [Math.round(e.getBoundingClientRect().right), e.tagName, e.getAttribute("class")])
+    .filter(([right]) => right > innerWidth)
+    .sort((a, b) => b[0] - a[0]);
+  return { page: page.scrollWidth, window: innerWidth, past: past.slice(0, 8) };
+}"""
+
+
+@pytest.mark.parametrize("viewer", ["alignment-viewer", "sequence-viewer"])
+def test_a_viewer_is_first_drawn_with_its_styles(
+    browser: Browser, gallery_url: str, viewer: str
+) -> None:
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    try:
+        page = context.new_page()
+        held: list[Route] = []
+        page.route(f"**/{viewer}*.css", held.append)
+        page.goto(f"{gallery_url}/science/stories/{viewer}.html", wait_until="commit")
+        drawn = page.locator(f"iki-{viewer} button")
+        while not held:
+            page.wait_for_timeout(50)
+        # Long enough for a viewer that doesn't wait to be drawn.
+        page.wait_for_timeout(500)
+        expect(drawn).to_have_count(0)
+        for route in held:
+            route.continue_()
+        drawn.first.wait_for()
+        assert page.evaluate(TOO_WIDE) is None
+    finally:
+        context.close()
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -157,7 +193,12 @@ def test_standalone_story(
                 return fonts.length > 0 && fonts.every(font => font.status === 'loaded');
             }""")
 
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Rare and unexplained, so a failure names what's too wide, and whether it stays so.
+        if found := page.evaluate(TOO_WIDE):
+            page.wait_for_timeout(1000)
+            pytest.fail(
+                f"The page scrolls sideways: {found}. A second later: {page.evaluate(TOO_WIDE)}"
+            )
         page.add_script_tag(path=AXE)
         assert page.evaluate(RUN_AXE, WCAG_22_AA) == []
         override = "dark" if theme == "light" else "light"

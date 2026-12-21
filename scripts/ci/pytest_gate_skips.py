@@ -29,6 +29,9 @@ _RESIZE_REASON = "Only Chromium records layout shifts around a test resize"
 _REASONS_BY_TEST = {
     f"{_RESIZE_TEST}[firefox-viewport-confirmation]": {_RESIZE_REASON},
     f"{_RESIZE_TEST}[webkit-viewport-confirmation]": {_RESIZE_REASON},
+    "server/tests/test_62ao_drain_audit.py::test_kind_driver_controls_the_owner_guard": {
+        "Needs the kind standby rehearsal"
+    },
     "server/tests/test_api_idor.py::test_another_projects_objects_are_never_reached": {
         "names nothing of a project's"
     },
@@ -42,6 +45,9 @@ _REASONS_BY_TEST = {
     "spec/tests/test_actions.py::test_files_cant_be_symbolic_links": {"needs symbolic links"},
     "server/tests/test_run_results.py::test_workers_reach_the_store_at_their_own_address": {
         "the test store has no second name to reach it by"
+    },
+    "server/tests/test_plugin_migrations.py::test_release_across_recovery_standby": {
+        "The dev recovery exercise supplies two PostgreSQL instances"
     },
 }
 

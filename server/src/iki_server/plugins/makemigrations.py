@@ -53,7 +53,10 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from django.db.migrations.operations.fields import AlterField
 
 HISTORY = "_history"
 
@@ -163,6 +166,7 @@ def _autodetector() -> type:
     from django.db.migrations.state import ProjectState
 
     from iki_server.entities.fields import StateField
+    from iki_server.plugins.migration_effects import split_generated
     from iki_server.plugins.operations import (
         AddField,
         AppendOnly,
@@ -171,6 +175,7 @@ def _autodetector() -> type:
         RenameEntityType,
         RenameStateField,
         RetireStateField,
+        RewriteHistoryUnit,
         SyncStates,
     )
     from iki_server.plugins.physical import logical_state
@@ -294,6 +299,10 @@ def _autodetector() -> type:
                             migration.dependencies = [*migration.dependencies, needed]
                 if len(app_migrations) == 1 and not named:
                     _rename(app_migrations[0])
+                try:
+                    split_generated(app_migrations)
+                except ValueError as error:
+                    raise CommandError(str(error)) from error
             return changes
 
         def _with_history_rules(self, app_label: str, operations: Sequence[Any]) -> list[Any]:
@@ -371,7 +380,7 @@ def _autodetector() -> type:
                         self._check_history_type(app_label, op, old)
                     conversion = self._conversion(app_label, op, old)
                     if conversion is not None:
-                        out.append(conversion)
+                        out.extend(conversion)
                 if isinstance(op, migrations.CreateModel) and _is_history(op.name):
                     out.append(AppendOnly(op.name))
                 if isinstance(op, migrations.RenameModel) and not _is_derived(op.new_name):
@@ -457,17 +466,25 @@ def _autodetector() -> type:
                 "  Add a new field for the new values, and mark this one `removed: true`."
             )
 
-        def _conversion(self, app_label: str, op: Any, old: Any) -> Any:  # noqa: ANN401 - Django fields and operations
+        def _conversion(
+            self,
+            app_label: str,
+            op: AlterField,
+            old: Any,  # noqa: ANN401
+        ) -> list[Any]:
             before, after = _unit(old), _unit(op.field)
             if before is None or after is None or before == after:
-                return None
+                return []
             owner = self._describe(app_label, op.model_name, self.from_state)
             scale, offset = linear_conversion(before, after, f"`{op.name}` of {owner}")
             if _is_history(op.model_name):
                 # Recorded, for signatures of what history held before (ADR 0148).
                 part = _part(app_label, op.model_name)
-                return ConvertUnit(op.model_name, op.name, before, after, scale, offset, part=part)
-            return ConvertUnit(op.model_name, op.name, before, after, scale, offset)
+                return [
+                    RewriteHistoryUnit(op.model_name, op.name, before, after, scale, offset),
+                    ConvertUnit(op.model_name, op.name, before, after, scale, offset, part=part),
+                ]
+            return [ConvertUnit(op.model_name, op.name, before, after, scale, offset)]
 
     return PluginAutodetector
 

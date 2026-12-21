@@ -15,15 +15,9 @@ def fill(apps: Any, schema_editor: Any) -> None:  # noqa: ANN401
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_oauth", "0003_iki_worker")]
+    dependencies = [("iki_oauth", "0004_consent_grants_02_data")]
 
     operations = [
-        migrations.AddField(
-            model_name="consent",
-            name="grant",
-            field=models.UUIDField(editable=False, null=True),
-        ),
-        migrations.RunPython(fill, migrations.RunPython.noop),
         migrations.AlterField(
             model_name="consent",
             name="grant",

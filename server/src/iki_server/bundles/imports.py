@@ -46,6 +46,7 @@ from iki_server.bundles.models import (
     ImportPerson,
     ImportState,
 )
+from iki_server.core import standby_drain
 from iki_server.core.identity import deployment_id
 from iki_server.entities import access, identity, registry, requests, unique
 from iki_server.entities import services as entity_services
@@ -222,7 +223,9 @@ def plan_import(import_id: str) -> str:
         return hold
     try:
         return _plan(made)
-    except Exception:
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         # Not one it can explain: it says so, rather than seem to go on planning. The
         # task's record and the logs keep what went wrong.
         changed = BundleImport.objects.filter(pk=made.pk, state=ImportState.PLANNING).update(

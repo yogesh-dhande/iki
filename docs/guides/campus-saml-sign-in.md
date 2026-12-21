@@ -1,7 +1,7 @@
 # Connect a campus identity provider over SAML
 
-Start with the setup link from `iki-server setup_link` and choose **SAML
-2.0**. An existing installation uses `iki-server setup_link --recover`.
+Start with the setup link from `iki-server setup_link --operator "$USER"` and choose **SAML
+2.0**. An existing installation uses `iki-server setup_link --operator "$USER" --recover`.
 Iki keeps one sign-in provider. To serve collaborators from several
 institutions through a single provider, see [CILogon](cilogon-sign-in.md).
 

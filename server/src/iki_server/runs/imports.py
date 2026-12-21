@@ -175,9 +175,6 @@ def launch(
     creates: File,
     *,
     reason: str = "",
-    via: str | None = None,
-    client: str | None = None,
-    agent: Any = None,  # noqa: ANN401 - an Agent
 ) -> ActionRun:
     """A run of one of Iki's core actions, on its own tier (``server``), whose results are
     ``creates``' lines (ADR 0178): such as a spreadsheet's rows, as Iki read them. No worker
@@ -196,9 +193,9 @@ def launch(
         spec=asdict(action),
         project=project,
         requested_by=user,
-        via=via or audit.current_via(),
-        client=audit.current_oauth_client() if client is None else client,
-        agent=agent if agent is not None else audit.current_agent(),
+        via=audit.current_via(),
+        client=audit.current_oauth_client(),
+        agent=audit.current_agent(),
         reason=reason,
         tier=action.tier,
         environment=action.environment,
@@ -225,7 +222,6 @@ def launch(
     audit.record(
         "run.launched",
         actor=user,
-        agent=run.agent,
         target=run,
         project=project,
         data={"action": action.qualified_name, "tier": action.tier, "inputs": 0},
@@ -1026,7 +1022,10 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
 
     done = results.checked(run, document)
     try:
-        with transaction.atomic():
+        with (
+            transaction.atomic(),
+            audit.resume(via="run", client=run.client, agent=run.agent, credential=run.credential),
+        ):
             with connection.cursor() as cursor:
                 # Inline and matched effects come first. File lines can still fill their
                 # entries. Only effects made before the file's set-based insert, and
@@ -1457,6 +1456,8 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         "run": run.pk,
         "user": user.pk,
         "reason": run.change_reason,
+        "agent": run.agent_id,
+        "client": run.client,
         "project": project.pk,
         "registry": registry_of(project),
     }
@@ -1584,10 +1585,10 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             # (ADR 0138), as a create's does.
             cursor.execute(
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-                " via, client, reason, submitted, created_at, history_seen, date_rules)"
+                " via, client, agent_id, reason, submitted, created_at, history_seen, date_rules)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
-                "  %(user)s, 'run', '', %(reason)s, p.submitted, now(),"
+                "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, p.submitted, now(),"
                 "  (SELECT iki_history_seen()), s.date_rules"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
                 " LEFT JOIN iki_import_spelled p USING (line)"
@@ -1870,10 +1871,11 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
     names = sorted(n for p in form.parts if p.entry for n in p.fields)
     cursor.execute(
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-        " via, client, reason, project_id, created_at, history_seen)"
+        " via, client, agent_id, reason, project_id, created_at, history_seen)"
         " SELECT public.iki_uuidv7(), r.entry_id, 1, 'created',"
         "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(names)s) ORDER BY c),"
-        "  %(user)s, 'run', '', %(reason)s, %(project)s, now(), (SELECT iki_history_seen())"
+        "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, %(project)s, now(),"
+        "  (SELECT iki_history_seen())"
         f" {making} AND s.type = %(type)s"
         " ORDER BY s.line",
         {**params, "names": names, "type": type_name},

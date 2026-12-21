@@ -159,6 +159,9 @@ class BundleImport(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     planned_at = models.DateTimeField(null=True, blank=True)
     #: Who confirmed applying it, and why.
+    confirmation = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     applied_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -469,6 +472,9 @@ class Move(models.Model):
     #: project's import: ``csv`` and the file's ``name``. Empty: none.
     people_mapping = models.JSONField(default=dict, blank=True)
     #: Who last confirmed applying it, and why.
+    confirmation = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     applied_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )

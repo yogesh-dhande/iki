@@ -280,6 +280,9 @@ export const REFRESHES = {
   "POST /api/v1/batches/{ref}/cancel": () => [RUNS],
   "POST /api/v1/runs/{ref}/cancel": () => [RUNS],
   "POST /api/v1/runs/{ref}/reproduce": () => [RUNS],
+  // A run budget shows where it's set, and on the runs it covers.
+  "PUT /api/v1/run-preauthorisations/{credential}": () => [RUNS],
+  "DELETE /api/v1/run-preauthorisations/{credential}": () => [RUNS],
   "POST /api/v1/run-approvals/{approval_id}/approve": () => [RUNS],
   "POST /api/v1/run-approvals/{approval_id}/decline": () => [RUNS],
   "POST /api/v1/workflows/{name}/runs": () => [RUNS],

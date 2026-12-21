@@ -687,6 +687,19 @@ class Upgrade(install.ClusterTools):
                 f"The rollback database {target} must be empty and owned by {owner}. " + guidance
             )
         self.say(f"  A failed upgrade would restore its recovery point into {target}.")
+        # Before recording the attempt: stopping a recorded upgrade writes an
+        # audit event, even if the upgrade hasn't yet paused the installation.
+        self.say("Checking that Iki can reach the database from inside the cluster…")
+        path = self.paths.state_dir / "database-check-values.json"
+        try:
+            install.write_private(path, json.dumps(self.values(self.release)).encode())
+            self.check_database(
+                self.package / self.release["chart"], path, uris["app"], upgrade=True
+            )
+        except InstallError as error:
+            raise RefusedError(str(error)) from None
+        finally:
+            path.unlink(missing_ok=True)
 
     def check_release(self) -> None:
         """Iki's Helm release is deployed, as the installer last left it."""

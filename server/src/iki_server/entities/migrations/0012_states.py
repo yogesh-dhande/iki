@@ -50,7 +50,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunSQL(GUARD, "DROP FUNCTION IF EXISTS iki_locked_guard()"),
+        migrations.RunSQL(
+            GUARD,
+            "DROP FUNCTION IF EXISTS iki_locked_guard()",
+            hints={"iki_migration_kind": "schema"},
+        ),
         migrations.RemoveConstraint(
             model_name="revision",
             name="iki_revision_kind",

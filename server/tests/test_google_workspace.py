@@ -108,11 +108,15 @@ def test_operator_bootstrap_requires_and_enforces_workspace_domains(
     }
     path.write_text(json.dumps(config))
     with pytest.raises(CommandError, match="google_workspace_domains"):
-        call_command("operator_bootstrap", "--config", str(path), stdout=StringIO())
+        call_command(
+            "operator_bootstrap", "--operator", "Ada", "--config", str(path), stdout=StringIO()
+        )
     assert not IdentityProvider.objects.exists()
 
     path.write_text(json.dumps({**config, "google_workspace_domains": "example.edu"}))
-    call_command("operator_bootstrap", "--config", str(path), stdout=StringIO())
+    call_command(
+        "operator_bootstrap", "--operator", "Ada", "--config", str(path), stdout=StringIO()
+    )
     assert IdentityProvider.objects.get().google_workspace_domains == ["example.edu"]
     claims = {**CLAIMS, "sub": "operator-admin"}
     assert sign_in(Browser(), google, {**claims, "hd": "example.net"}).status_code == 403

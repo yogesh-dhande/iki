@@ -29,6 +29,11 @@ each artifact and where it came from.
   how, where and from which source commit it was built.
 - Each artifact ships a **CycloneDX SBOM** (software bill of materials: a
   machine-readable list of every component inside).
+- The release gate and `make live-due` use the same rule for AWS and
+  Google Cloud. When a covered lockfile changes, compare the resolved
+  packages for the image builds at both commits, including sources and
+  hashes. A developer tool alone does not invalidate a live test. An
+  unresolved build always requires a fresh pass or a corrected comparison.
 - CI runs **vulnerability and license scanning**.
 - An **admission policy** (Sigstore policy-controller or Kyverno) verifies
   signatures before Kubernetes runs any pod.

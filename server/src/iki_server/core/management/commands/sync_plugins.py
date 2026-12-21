@@ -6,9 +6,10 @@ alone to make them again outside a deploy. See :mod:`iki_server.plugins.sync`.
 
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery
 from iki_server.entities import constraints, narrowings, targets
 from iki_server.plugins import physical, sync
@@ -16,7 +17,7 @@ from iki_server.plugins.deploy import DeployError
 from iki_server.reviews import sync as reviews
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Make the installed plugins' triggers, HRID sequences, comments and analyst views."
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -33,6 +34,7 @@ class Command(BaseCommand):
             with recovery.deploy_lock(), audit.cli():
                 indexes = physical.prepare(sync.word_index_plan())
                 report = sync.sync(analyst, word_indexes=indexes)
+                audit.record("deployment.plugins_synced", data={"analyst": analyst})
         except (
             DeployError,
             constraints.Clash,

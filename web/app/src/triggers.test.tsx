@@ -8,7 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
-import { answer, calls, made, page, project, respond } from "./test-server";
+import { answer, calls, made, page, problem, project, respond } from "./test-server";
 import type { Schemas } from "@ikisci/sdk";
 
 const OFF: Schemas["ProjectTriggerOut"] = {
@@ -86,6 +86,7 @@ const NIGHTLY: Schemas["ProjectTriggerOut"] = {
 };
 
 const FIRING: Schemas["FiringOut"] = {
+  enabled_by: null,
   id: "00000000-0000-7000-8000-0000000000f1",
   trigger: OFF.name,
   label: OFF.label,
@@ -137,6 +138,8 @@ function onProject(
   answer(`GET /api/v1/projects/${KINASE.id}/calculations`, page(calculations));
   answer(`GET /api/v1/projects/${KINASE.id}/triggers`, page(triggers));
   answer(`GET /api/v1/projects/${KINASE.id}/trigger-firings`, page(firings));
+  answer("GET /api/v1/actions", page([]));
+  answer("GET /api/v1/run-preauthorisations", page([]));
 }
 
 describe("a project's triggers", () => {
@@ -153,7 +156,7 @@ describe("a project's triggers", () => {
     expect(within(must(first)).getByRole("button", { name: "Run as me" })).toBeInTheDocument();
     expect(second).toHaveTextContent(
       "A change to a protein structure’s coordinates or chains in Kinase Atlas starts a run of " +
-        "Relax structure, on the container tier: each waits for approval.",
+        "Relax structure, on the container tier: each waits for approval unless a run budget covers it.",
     );
     expect(within(must(second)).getByText("Off")).toBeInTheDocument();
   });
@@ -367,6 +370,28 @@ describe("a project's triggers", () => {
     expect(launched).toHaveTextContent(/Scheduled for .*since the run for/);
     expect(launched).not.toHaveTextContent("revision");
     expect(skipped).toHaveTextContent("Its last run hadn't finished.");
+  });
+
+  it("names the Admin each firing ran on, not whoever has the trigger now", async () => {
+    const alice = { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" };
+    const bruno = { id: "00000000-0000-7000-8000-00000000b20c", name: "Bruno Admin" };
+    onProject(
+      [{ ...ON, enabled_by: bruno }],
+      [
+        { ...FIRING, enabled_by: alice },
+        { ...FIRING, id: "f2", enabled_by: null },
+        { ...FIRING, id: "f3", enabled_by: null, state: "pending", run: null, fired_at: null },
+      ],
+    );
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    expect(await screen.findByText(/running as Bruno Admin/)).toBeInTheDocument();
+    const firings = await screen.findByRole("list", { name: "Firings" });
+    const [handedOver, unknown, pending] = within(firings).getAllByRole("listitem");
+    expect(handedOver).toHaveTextContent("RUN-000009 · on Alice Admin’s authority");
+    expect(handedOver).not.toHaveTextContent("Bruno");
+    expect(unknown).toHaveTextContent("RUN-000009 · the Admin who authorised it isn’t recorded");
+    expect(unknown).not.toHaveTextContent("Bruno");
+    expect(pending).not.toHaveTextContent(/authority|authorised/);
   });
 
   it("lists what they fired, and narrows it to one trigger", async () => {
@@ -621,5 +646,261 @@ describe("a project's calculations", () => {
       expect(calls("POST", path)).toHaveLength(1);
     });
     expect(made(must(calls("POST", path)[0]))).toEqual({ "If-Match": '"3"' });
+  });
+});
+
+describe("a trigger's run budget", () => {
+  const ALICE = { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" };
+  const RELAX_ON: Schemas["ProjectTriggerOut"] = {
+    ...RELAX,
+    enabled: true,
+    enabled_by: ALICE,
+    enabled_at: "2026-03-14T09:00:00Z",
+    can: { enable: false, disable: true },
+  };
+  const KEY = "trigger-00000000-0000-7000-8000-0000000000c1-1773478800.000000";
+  const PATH = `/api/v1/run-preauthorisations/${KEY}`;
+  const FREE: Schemas["RunCredentialOut"] = {
+    credential: KEY,
+    kind: "trigger",
+    label: RELAX.name,
+    client_id: null,
+    issued_at: "2026-03-14T09:00:00Z",
+    grant: null,
+    project: KINASE.id,
+    expires_at: null,
+    currency: "USD",
+    preauthorisation: null,
+  };
+  const BUDGET: Schemas["PreauthorisationOut"] = {
+    id: "00000000-0000-7000-8000-0000000000d1",
+    authorised_by: ALICE,
+    amount: 40,
+    currency: "USD",
+    kinds: ["container"],
+    expires_at: null,
+    month: "2026-03-01",
+    spent: 12.5,
+    reserved: 3,
+    remaining: 24.5,
+  };
+  const BUDGETED = { ...FREE, preauthorisation: BUDGET };
+
+  function withBudget(read: () => Schemas["RunCredentialOut"]) {
+    onProject([RELAX_ON]);
+    answer("GET /api/v1/run-preauthorisations", () => page([read()]));
+  }
+
+  async function section() {
+    return screen.findByRole("region", { name: /^Run budget/ });
+  }
+
+  it("sets one, agreeing to outside APIs only when chosen", async () => {
+    let current = FREE;
+    withBudget(() => current);
+    answer(`PUT ${PATH}`, (call: { body: { kinds: Schemas["PreauthorisationIn"]["kinds"] } }) => {
+      const saved = {
+        ...BUDGET,
+        amount: 40,
+        spent: 0,
+        reserved: 0,
+        remaining: 40,
+        kinds: call.body.kinds,
+      };
+      current = { ...FREE, preauthorisation: saved };
+      return saved;
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const budget = await section();
+    expect(budget).toHaveTextContent(
+      "No run budget, so each costly run it starts waits for your approval.",
+    );
+    await user.click(
+      within(budget).getByRole("button", {
+        name: "Set a run budget for “Relax changed structures”",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Set a run budget for “Relax changed structures”",
+    });
+    expect(dialog).toHaveTextContent("Iki reserves its estimated cost from the budget");
+    expect(dialog).toHaveTextContent("can be more or less than the estimate");
+    expect(within(dialog).getByRole("checkbox", { name: "Container runs" })).toBeChecked();
+    const apis = within(dialog).getByRole("checkbox", { name: "Priced outside APIs" });
+    expect(apis).not.toBeChecked();
+    expect(apis).toHaveAccessibleDescription(
+      "Choosing this agrees, for you, to send data to the outside APIs approved for Kinase Atlas, as each API’s statement says.",
+    );
+    await user.type(within(dialog).getByRole("textbox", { name: "Each month" }), "40");
+    await user.click(apis);
+    await user.click(within(dialog).getByRole("button", { name: "Set budget" }));
+    expect(
+      await screen.findByText("Set a run budget of $40.00 a month for “Relax changed structures”."),
+    ).toBeVisible();
+    expect(calls("PUT", PATH).at(-1)?.body).toEqual({
+      amount: "40",
+      kinds: ["container", "outside_api"],
+    });
+    expect(await section()).toHaveTextContent(/Remaining\$40\.00/);
+    expect(await section()).toHaveTextContent("Container runs and priced outside APIs");
+  });
+
+  it("shows this month's spending, and changes and revokes it", async () => {
+    let current: Schemas["RunCredentialOut"] = BUDGETED;
+    withBudget(() => current);
+    answer(`PUT ${PATH}`, () => {
+      const saved = { ...BUDGET, amount: 55.5, remaining: 40 };
+      current = { ...FREE, preauthorisation: saved };
+      return saved;
+    });
+    answer(`DELETE ${PATH}`, () => {
+      current = FREE;
+      return respond(204);
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const budget = await section();
+    for (const said of [
+      "Each month$40.00",
+      "This monthMarch 2026, in UTC",
+      "Spent$12.50",
+      "Reserved$3.00 for runs still working",
+      "Remaining$24.50",
+      "CoversContainer runs",
+      "Set byAlice Admin",
+      "EndsWhen it’s turned off",
+    ]) {
+      expect(budget).toHaveTextContent(said);
+    }
+    await user.click(
+      within(budget).getByRole("button", { name: "Change budget for “Relax changed structures”" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Run budget for “Relax changed structures”",
+    });
+    const amount = within(dialog).getByRole("textbox", { name: "Each month" });
+    expect(amount).toHaveValue("40.00");
+    await user.clear(amount);
+    await user.type(amount, "55.50");
+    await user.click(within(dialog).getByRole("button", { name: "Save budget" }));
+    expect(
+      await screen.findByText(
+        "Changed the run budget for “Relax changed structures” to $55.50 a month.",
+      ),
+    ).toBeVisible();
+    expect(calls("PUT", PATH).at(-1)?.body).toEqual({ amount: "55.50", kinds: ["container"] });
+
+    await user.click(
+      within(await section()).getByRole("button", {
+        name: "Revoke budget for “Relax changed structures”",
+      }),
+    );
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Revoke the run budget for “Relax changed structures”?",
+    });
+    expect(confirm).toHaveTextContent("each costly run it starts waits for your approval");
+    await user.click(within(confirm).getByRole("button", { name: "Revoke budget" }));
+    expect(
+      await screen.findByText(
+        "Revoked the run budget for “Relax changed structures”. Its costly runs wait for your approval again.",
+      ),
+    ).toBeVisible();
+    expect(calls("DELETE", PATH)).toHaveLength(1);
+    expect(await section()).toHaveTextContent("No run budget");
+  });
+
+  it("checks the amount and kinds, and says why the server refused", async () => {
+    withBudget(() => FREE);
+    answer(
+      `PUT ${PATH}`,
+      problem(403, "permission_denied", "You can’t start VM runs in Kinase Atlas."),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    await user.click(
+      within(await section()).getByRole("button", {
+        name: "Set a run budget for “Relax changed structures”",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Container runs" }));
+    await user.type(within(dialog).getByRole("textbox", { name: "Each month" }), "12.345");
+    await user.click(within(dialog).getByRole("button", { name: "Set budget" }));
+    expect(dialog).toHaveTextContent("Give it to the cent at most, such as 49.99.");
+    expect(dialog).toHaveTextContent("Choose at least one kind of run.");
+    expect(calls("PUT", PATH)).toHaveLength(0);
+    const amount = within(dialog).getByRole("textbox", { name: "Each month" });
+    await user.clear(amount);
+    await user.type(amount, "40");
+    await user.click(within(dialog).getByRole("checkbox", { name: "VM runs" }));
+    await user.click(within(dialog).getByRole("button", { name: "Set budget" }));
+    expect(
+      await within(dialog).findByText("You can’t start VM runs in Kinase Atlas."),
+    ).toBeVisible();
+    expect(calls("PUT", PATH).at(-1)?.body).toEqual({ amount: "40", kinds: ["vm"] });
+  });
+
+  it("says when the deployment has no prices, and offers none", async () => {
+    withBudget(() => ({ ...FREE, currency: null }));
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const budget = await section();
+    expect(budget).toHaveTextContent("This deployment has no prices yet");
+    expect(within(budget).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("says when one has ended, and sets a new one", async () => {
+    withBudget(() => ({
+      ...BUDGETED,
+      preauthorisation: { ...BUDGET, expires_at: "2026-03-01T00:00:00Z" },
+    }));
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const budget = await screen.findByRole("region", { name: "Run budget Ended" });
+    expect(budget).toHaveTextContent(
+      /This budget ended .*, so costly runs wait for your approval again\./,
+    );
+    expect(
+      within(budget).getByRole("button", {
+        name: "Set a new budget for “Relax changed structures”",
+      }),
+    ).toBeVisible();
+  });
+
+  it("says when the budgets can't be read", async () => {
+    onProject([RELAX_ON]);
+    answer(
+      "GET /api/v1/run-preauthorisations",
+      problem(403, "permission_denied", "Only you can see your run budgets, in the web app."),
+    );
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    expect(
+      await screen.findByText("Only you can see your run budgets, in the web app."),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: /^Run budget/ })).not.toBeInTheDocument();
+  });
+
+  it("says while the budgets load", async () => {
+    onProject([RELAX_ON]);
+    answer("GET /api/v1/run-preauthorisations", () => new Promise(() => undefined));
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    expect(await screen.findByText("Loading run budgets…")).toBeVisible();
+  });
+
+  it("isn't offered for a trigger whose runs cost nothing", async () => {
+    onProject([ON]);
+    answer("GET /api/v1/run-preauthorisations", page([{ ...FREE, label: ON.name }]));
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    await screen.findByRole("list", { name: "Triggers" });
+    await waitFor(() => {
+      expect(calls("GET", "/api/v1/run-preauthorisations")).toHaveLength(1);
+    });
+    expect(screen.queryByRole("region", { name: /^Run budget/ })).not.toBeInTheDocument();
+  });
+
+  it("says turning it off ends its budget", async () => {
+    withBudget(() => BUDGETED);
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    await section();
+    await user.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Its run budget ends with it. Turned on again, it needs a new one.",
+    );
   });
 });

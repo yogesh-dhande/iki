@@ -114,17 +114,21 @@ your data to FoldCloud (api.foldcloud.example): each Protein's sequence and
 the model param. Predicts protein structures with FoldCloud's hosted
 models." The web app's launch form shows it with a box to tick, and launching
 needs it: `consent: ["acme/hosted_models.foldcloud"]` in the request, or 409
-`consent_required` with the statements. The SDKs take `consent=` and raise
-with the statements. Each launch's consent is kept, append-only, with the
+`consent_required` with the statements. Each launch's consent is kept, append-only, with the
 statement as shown, who gave it and how (including the agent, ADR 0072), and
 every run, batch and workflow points to it. A workflow's launch consents for
 its steps; reproducing a run consents again.
 
-**Agents don't consent for people.** Through MCP, and from triggers, a
-launch whose action sends data outside waits for the person's approval, as
-costly tiers do (ADR 0050). The approval page shows the statement, and
-approving is the person's consent, recorded as theirs with the agent beside
-it. MCP's `run_action` says so outside the data fence.
+**A person authorises transfers.** The web app takes the person's
+agreement at launch, when they approve a waiting request, or when they
+include priced outside APIs in a monthly pre-authorisation (ADR 0050).
+For a covered run, Iki records the person's agreement, each statement
+and the agent alongside the run's pre-authorisation. Every API used
+must be approved for the project and priced for automatic coverage.
+Otherwise an approved destination still needs the person's agreement
+on the request. A token's launch uses these decisions even if the caller
+supplies API names. Workflow steps, calculations and reproductions use
+the same rule.
 
 ### The proxy calls the API, with the organization's key
 
@@ -196,7 +200,8 @@ its budgets or creating a cost record.
 
 Actions that use a priced API are costly as container and VM runs are: an enforced
 budget that's spent refuses their launches and holds their queued runs, on
-any tier, and an agent's runs of them wait for approval.
+any tier. A person approves each automatic launch or pre-authorises it
+within a monthly budget.
 
 ### A run waiting on a long job parks
 

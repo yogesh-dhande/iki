@@ -191,7 +191,7 @@ def as_app_role() -> Iterator[Callable[[str], None]]:
 
 
 def grant() -> None:
-    call_command("grant_app_privileges", "--role", APP_ROLE, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", APP_ROLE, stdout=StringIO())
 
 
 def problems() -> list[str]:

@@ -45,16 +45,7 @@ class BackupHealth(models.Model):
     latest_restorable_at = models.DateTimeField(null=True)
     failed_backups = models.PositiveIntegerField(null=True)
     file_replication_lag_seconds = models.PositiveIntegerField(null=True)
-    #: The database's copy in its other region: measured, missing, broken (a replica no
-    #: longer replicating) or unknown.
-    replica = models.CharField(max_length=16, default="unknown")
-    replica_restorable_at = models.DateTimeField(null=True)
-    #: AWS's automated backups replicated to the other region, read beside a read replica
-    #: there (ADR 0368): measured, missing or unknown.
-    backup_copy = models.CharField(max_length=16, default="unknown")
-    backup_copy_restorable_at = models.DateTimeField(null=True)
     recovery_window_days = models.PositiveIntegerField(null=True)
-    locked_backup_at = models.DateTimeField(null=True)
     locked_files_lag_seconds = models.PositiveIntegerField(null=True)
 
     class Meta:
@@ -112,6 +103,11 @@ class DeploymentMode(models.Model):
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     reason = models.CharField(max_length=1000, blank=True, default="")
+    authority_generation = models.CharField(max_length=128, blank=True, default="")
+    authority_checked_at = models.DateTimeField(null=True)
+    authority_readable = models.BooleanField(default=False)
+    authority_standby = models.JSONField(default=dict)
+    deposed_generation = models.CharField(max_length=128, blank=True, default="")
 
     class Meta:
         db_table = "iki_deployment_mode"
@@ -121,6 +117,29 @@ class DeploymentMode(models.Model):
 
     def __str__(self) -> str:
         return "Deployment"
+
+
+class RecoverySeedMarker(models.Model):
+    """Source-side evidence identifying each published quiet-window transaction."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    recorded_at = models.DateTimeField()
+    source_lsn = models.CharField(max_length=24)
+    source_xid = models.CharField(max_length=24)
+
+    class Meta:
+        db_table = "iki_recovery_seed_marker"
+
+
+class RecoveryHeartbeat(models.Model):
+    """The latest published source-clock observation and sequence allocation watermark."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    recorded_at = models.DateTimeField()
+    sequences = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = "iki_recovery_heartbeat"
 
 
 class UsageJournal(models.Model):

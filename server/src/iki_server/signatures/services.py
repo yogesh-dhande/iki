@@ -40,6 +40,7 @@ from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
 from iki_server.core.ids import uuid7
+from iki_server.core.postgresql import clock
 from iki_server.entities import registry, requests, states
 from iki_server.entities.consistency import type_not_installed
 from iki_server.entities.history import history_changes as history_changes
@@ -987,7 +988,7 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
             "Iki was updated while you were signing in, so it didn’t sign. Sign again.",
         )
     key, private = signing_keys.current()
-    signed_at = timezone.now()
+    signed_at = clock.now()
     signature_id = uuid7()
     document: dict[str, Any] = {
         "format": proof.DOCUMENT_FORMAT,
@@ -1806,13 +1807,12 @@ def missing(entity: Entity) -> list[str]:
     """The revisions that set a state with signatures that aren't there: gone from the
     database, or another record's or revision's. Empty, unless something outside Iki
     changed them."""
-    listed = [
-        (number, i)
-        for number, ids in Revision.objects.filter(
-            entity=entity, kind=RevisionKind.STATE_CHANGED
-        ).values_list("number", "signatures")
-        for i in ids or ()
-    ]
+    changes = (
+        Revision.objects.filter(entity=entity, kind=RevisionKind.STATE_CHANGED)
+        .order_by("number")
+        .values_list("number", "signatures")
+    )
+    listed = [(number, i) for number, ids in changes for i in ids or ()]
     present = {
         pk: (entity_id, revision)
         for pk, entity_id, revision in Signature.objects.filter(

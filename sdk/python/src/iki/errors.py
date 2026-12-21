@@ -165,9 +165,7 @@ def is_precondition_required(error: BaseException) -> bool:
 
 
 class ConsentRequired(Conflict):
-    """The action sends data to outside APIs (ADR 0130), and you didn't agree to it.
-    ``statements`` says what each sends, and where: read them, then start it again with
-    ``consent=`` naming each API."""
+    """The server needs a person's agreement in Iki to send data to outside APIs."""
 
     @property
     def statements(self) -> list[ConsentStatementOut]:
@@ -176,7 +174,7 @@ class ConsentRequired(Conflict):
 
     @property
     def apis(self) -> list[str]:
-        """What ``consent=`` names, to agree to every statement."""
+        """Which APIs the statements name."""
         return [s["api"] for s in self.statements]
 
 

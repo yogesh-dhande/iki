@@ -19,10 +19,11 @@ import environ
 import psycopg
 import structlog
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.db import close_old_connections
 
 from iki_server import health
+from iki_server.audit.commands import ServiceCommand
 from iki_server.core import recovery_mode
 from iki_server.observability.telemetry import configure_telemetry
 from iki_server.runs import provisioner, queue
@@ -42,7 +43,8 @@ EVERY = 10.0
 LOCK = 0x696B6970  # "ikip"
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-provision"
     help = "Start machines for container- and vm-tier runs, and tidy up after them."
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -190,7 +192,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             checks = health.readiness()
         finally:
             close_old_connections()
-        healthy = all(result == "ok" for result in checks.values())
+        healthy = health.ready(checks)
         self._answer(
             200 if healthy else 503, {"status": "ok" if healthy else "fail", "checks": checks}
         )

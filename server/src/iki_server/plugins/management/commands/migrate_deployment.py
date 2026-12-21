@@ -8,8 +8,9 @@ the three in one transaction (ADR 0134). See :mod:`iki_server.plugins.deploy`.
 from typing import Any
 
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
 from iki_server.core.postgresql import version
@@ -19,7 +20,7 @@ from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, Report, migrate
 from iki_spec import naming
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = (
         "Migrate the database to this build: reverse plugin migrations it lacks, migrate, "
         "sync the plugins and grant the app role its privileges, in one transaction."
@@ -126,6 +127,7 @@ class Command(BaseCommand):
             else:
                 with recovery.deploy_lock():
                     report = self._migrate(role, analyst, options)
+                    recovery.finish(None, "", word_indexes=report.synced.word_indexes)
         except (recovery.RecoveryError, version.UnsupportedPostgreSQLVersionError) as error:
             raise CommandError(str(error)) from error
         except DeployError as error:

@@ -12,7 +12,7 @@ your platform team can read and qualify every resource they make.
 | [`network`](modules/network)                           | A VPC with private subnets, Cloud NAT at fixed addresses, Google's APIs reached privately, firewalls denying all but what's listed        |
 | [`logs`](modules/logs)                                 | A log bucket of the deployment's own, encrypted, kept a year: audit, control-plane, flow, firewall and database logs                      |
 | [`cluster`](modules/cluster)                           | Regional GKE with private nodes, Dataplane V2, Workload Identity, shielded COS nodes: a system pool, and tainted pools for runs and GPUs  |
-| [`database`](modules/database)                         | Cloud SQL for PostgreSQL, regional, private IP only, TLS only, pgaudit, 35 days of point-in-time recovery, a replica in the DR region     |
+| [`database`](modules/database)                         | Cloud SQL for PostgreSQL, regional, private IP only, TLS only, pgaudit, 35 days of local point-in-time recovery                           |
 | [`storage`](modules/storage)                           | The files bucket: in two regions at once, versioned, customer-managed keys only, private, deletions recoverable for 35 days               |
 | [`secrets`](modules/secrets)                           | Secret Manager entries for Iki's secrets, each replica encrypted with its region's key, with no values in OpenTofu's state                |
 | [`access`](modules/access)                             | Google service accounts for the pods that call Google, bound by Workload Identity, each allowed only what it uses                         |
@@ -28,11 +28,10 @@ makes the service agents the keys are granted to, and makes the bucket and
 key its state is kept in, first.
 
 Where AWS copies to a DR region, Google Cloud mostly keeps both regions at
-once: the files bucket is a dual-region, each secret has a replica in
-each, and Cloud SQL keeps a cross-region replica. After losing a region,
-`production` stands Iki up again in the DR region by adopting the
-replica and the same bucket, with `recovery` set
-([production's README](production/README.md#recovering-from-a-lost-region)).
+once. The files bucket uses both regions and each secret has an encrypted
+replica in each. An independent recovery project owns the database standby.
+Follow the [standby runbook](../../docs/recovery-standby.md) for regional
+recovery.
 
 For a single owner, use the [personal bootstrap instructions](../../docs/operator-bootstrap.md#personal-passkey-setup)
 after the deployment has migrated. The usual organization setup uses OIDC
@@ -72,8 +71,7 @@ runbook runs them all.
   service account can only write logs and metrics and pull images. Nodes
   boot shielded, with secure boot and integrity monitoring.
 - NetworkPolicies are enforced (Dataplane V2).
-- The database reaches back 35 days to any minute, its backups are kept in
-  the DR region, and a replica there follows it. Its `postgres` password
+- The database reaches back 35 days to any minute, and local backups support point-in-time recovery. Its `postgres` password
   lives in Secret Manager, never in OpenTofu's state; people sign in with
   IAM.
 - Every file is in two regions, every version is kept, and a deleted one
@@ -119,7 +117,7 @@ IKI_GCP_PROJECT=<project> make check-gcp-live
 
 It follows the production runbook in that project, small (a regional
 cluster of two `e2-standard-4` nodes, the smallest database, no DR
-replica), served only by an internal load balancer; checks Iki's
+database), served only by an internal load balancer; checks Iki's
 readiness, the setup link, a project and entity, a file through signed
 URLs, a backend worker's run, the bucket and the database's private TLS;
 then always tears it down with `scripts/teardown.sh` and fails if anything
@@ -133,12 +131,15 @@ prices (`make gcp-live-cost` does again). Its settings, including
 `tests/test_gcp_live.py`; what it shares with the AWS one is in
 [`../live`](../live).
 
-It doesn't run on every commit. Run it when `make live-due` says Google
-Cloud is due: something it tests (`deploy/gcp/`, the chart, the images,
-the server's Google Cloud code, the harness; `live_runs.py` lists them)
-changed since its last passing run. A run that passes whole, of a clean
-tree, appends to `deploy/live-runs.json`: commit it. A release tag needs
-one, of a commit it descends from with nothing it tests changed since
+Run `make live-due` before planning a live test. For the managed standby,
+it checks each stage against its own pass in `deploy/live-standby-runs.json`.
+A covered lockfile change counts when shipped dependencies change or
+the comparison fails. The report explains which packages changed and
+which lockfiles it ignored.
+
+The original full test records clean passes in `deploy/live-runs.json`.
+Earlier releases use those receipts. The standby suite needs a current
+pass for each stage on both clouds
 ([the release gate](../../docs/supply-chain.md#before-a-release)).
 
 ## What to know before you rely on them

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from unittest import mock
 
@@ -6,9 +7,10 @@ from django.db import connections
 from django.db.backends.postgresql.base import DatabaseWrapper as DjangoPostgreSQL
 from django.db.migrations.executor import MigrationExecutor
 from django.test import AsyncClient
+from django.utils import timezone
 
 from iki_server import health
-from iki_server.core.postgresql import version
+from iki_server.core.postgresql import clock, version
 from iki_server.core.postgresql.base import DatabaseWrapper
 
 pytestmark = pytest.mark.django_db
@@ -110,3 +112,31 @@ def test_first_database_connection_refuses_an_unsupported_major(number: int, poo
     raw.close.assert_called_once_with()
     if pool is not None:
         pool.putconn.assert_called_once_with(raw)
+
+
+@pytest.mark.parametrize("offset", [-5, 5])
+async def test_clock_drift_warns_without_taking_a_pod_out_of_service(
+    async_client: AsyncClient, offset: int
+) -> None:
+    sample = datetime.now(UTC) + timedelta(seconds=offset)
+    with mock.patch.object(clock, "now", return_value=sample) as sampled:
+        response = await async_client.get(health.READY_PATH)
+    assert sampled.call_count == 2
+    assert response.status_code == 200
+    assert response.json()["checks"]["clock"] == "warn"
+    assert not health.ready({"migrations": "fail", "clock": "warn"})
+
+
+def test_clock_allows_the_round_trip_and_rechecks_transient_drift() -> None:
+    before = datetime.now(UTC)
+    after = before + timedelta(seconds=4)
+    with (
+        mock.patch.object(timezone, "now", side_effect=[before, after, after, after]),
+        mock.patch.object(clock, "now", side_effect=[before - timedelta(seconds=3), after]),
+    ):
+        assert not health._clock_warning()
+    with (
+        mock.patch.object(timezone, "now", side_effect=[before, after]),
+        mock.patch.object(clock, "now", return_value=after + health.CLOCK_TOLERANCE),
+    ):
+        assert not health._clock_warning()

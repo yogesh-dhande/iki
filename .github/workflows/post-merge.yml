@@ -72,11 +72,8 @@ jobs:
     name: Python ${{ matrix.python }} tests (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: shard-durations
     runs-on: ubuntu-24.04
-    # A guard against hangs, with room for a slow runner: a plain shard spends about 7
-    # minutes before its first test (installing, then collecting the suite), and one test,
-    # test_first_party_uninstall.py's, took about 14 minutes in the latest timed run
-    # on main. Leave room for contention with the other tests in its shard. And, for the browsers, room for a slow Ubuntu
-    # mirror before their packages are cached: that install alone has taken 17 minutes.
+    # Eight plain shards leave time for setup and slow runners, including when the
+    # last few cases are plugin migrations. The summary checks every test ran once.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -84,11 +81,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { python: "3.14", kind: plain, shard: 1, shards: 5 }
-          - { python: "3.14", kind: plain, shard: 2, shards: 5 }
-          - { python: "3.14", kind: plain, shard: 3, shards: 5 }
-          - { python: "3.14", kind: plain, shard: 4, shards: 5 }
-          - { python: "3.14", kind: plain, shard: 5, shards: 5 }
+          - { python: "3.14", kind: plain, shard: 1, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 2, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 3, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 4, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 5, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 6, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 7, shards: 8 }
+          - { python: "3.14", kind: plain, shard: 8, shards: 8 }
           - { python: "3.14", kind: worker, shard: 1, shards: 1 }
           - { python: "3.14", kind: browser, shard: 1, shards: 3 }
           - { python: "3.14", kind: browser, shard: 2, shards: 3 }
@@ -119,6 +119,11 @@ jobs:
           kind: ${{ matrix.kind }}
           uv-version: ${{ env.UV_VERSION }}
           helm-version: ${{ env.HELM_VERSION }}
+      - name: Prepare the disposable PostgreSQL service
+        if: matrix.kind == 'plain' || matrix.kind == 'browser'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/ci/prepare-test-postgres.sh
       - name: Build iki-worker
         if: matrix.kind == 'worker'
         working-directory: worker

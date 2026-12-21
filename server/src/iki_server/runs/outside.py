@@ -938,7 +938,7 @@ def _end_run(run: ActionRun, status: str, error: dict[str, Any] | None) -> None:
     locked.error = error
     locked.save(update_fields=["status", "finished_at", "error"])
     run.status, run.finished_at, run.error = locked.status, locked.finished_at, locked.error
-    endings.ended(locked)
+    endings.ended(locked, locked.jobs.order_by("-attempt").first())
     transaction.on_commit(partial(live.changed, locked.pk, locked.batch_id))
 
 
