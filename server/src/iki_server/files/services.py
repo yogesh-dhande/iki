@@ -678,13 +678,12 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
         delete_kept = locked.state == UploadState.CHECKING and locked.kind != UploadKind.FILE
         locked.error = "It wasn't finished in time."
         _end(locked, UploadState.EXPIRED)
-        with storage.cleanup_window():
-            if locked.multipart_id:
-                storage.abort_multipart(locked.staging_key, locked.multipart_id)
-            if storage.exists(locked.staging_key):
-                storage.delete(locked.staging_key)
-            if delete_kept:
-                storage.delete_for_good(storage.kept_key(locked.kind, locked.pk))
+        if locked.multipart_id:
+            storage.abort_multipart(locked.staging_key, locked.multipart_id)
+        if storage.exists(locked.staging_key):
+            storage.delete(locked.staging_key)
+        if delete_kept:
+            storage.delete_for_good(storage.kept_key(locked.kind, locked.pk))
         return True
 
     candidates = stale.order_by("pk").values_list("project_id", "pk")

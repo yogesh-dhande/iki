@@ -10,6 +10,7 @@ from unittest import mock
 
 import pytest
 import requests
+from botocore.exceptions import EndpointConnectionError
 from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -410,7 +411,11 @@ def test_maintenance_reports_failure_after_other_projects_and_later_steps(world:
 def test_a_store_outage_stops_after_three_single_failures_and_counts_the_rest(world: World) -> None:
     keys = expired_pair(world) + expired_pair(build_world("other-"), name="pod-2")
     with (
-        mock.patch.object(storage, "delete_for_good", side_effect=OSError("Offline")) as delete,
+        mock.patch.object(
+            storage,
+            "delete_for_good",
+            side_effect=EndpointConnectionError(endpoint_url="https://store.example"),
+        ) as delete,
         pytest.raises(CommandError, match=r"failed for 3 item.*and skipped 1") as error,
     ):
         call_command("maintain")

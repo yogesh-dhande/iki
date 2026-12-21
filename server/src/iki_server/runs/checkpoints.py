@@ -265,8 +265,7 @@ def delete_stale(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
             .filter(run__project_id=project, pk__in=batch)
             .order_by("created_at", "pk")
         )
-        with storage.cleanup_window():
-            _delete(doomed)
+        _delete(doomed)
         return len(doomed)
 
     return (cleanup or Cleanup()).run("checkpoint", project_batches(candidates, _BATCH), delete)

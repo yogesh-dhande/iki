@@ -9,20 +9,26 @@ from unittest import mock
 from uuid import UUID
 
 import pytest
+from botocore.exceptions import ClientError
 from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.db import OperationalError, connection, transaction
 from django.utils import timezone
+from google.api_core import exceptions as google_errors
 from org_world import World, build_world
 
 from iki_server.bundles import exports
 from iki_server.bundles.models import BundleExport
 from iki_server.entities import record_exports
 from iki_server.entities.models import RecordExport
-from iki_server.files import storage
+from iki_server.files import gcs, storage
 from iki_server.files.cleanup import Cleanup
 from iki_server.org import holds
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def gcs_failure(error: type[Exception]) -> storage.StorageError:
+    return gcs.error_from(error("Delete refused"))
 
 
 @pytest.fixture
@@ -128,7 +134,7 @@ def test_an_export_waits_for_retry_while_the_next_expires(world: World, kind: st
     def delete(key: str) -> int:
         assert storage.cleanup_timeout() is not None
         if key == blocked:
-            raise OSError("Retention lock")
+            raise gcs_failure(google_errors.Forbidden)
         return original(key)
 
     result = Cleanup()
@@ -206,7 +212,9 @@ def test_a_store_outage_limits_each_kind_of_export_independently(world: World) -
         for _ in range(5):
             ready(world, kind)
         with mock.patch.object(
-            storage, "delete_for_good", side_effect=OSError("Offline")
+            storage,
+            "delete_for_good",
+            side_effect=gcs_failure(google_errors.ServiceUnavailable),
         ) as delete:
             assert expire(kind, result) == 0
         assert delete.call_count == 3
@@ -230,10 +238,42 @@ def test_a_success_breaks_the_run_of_failures(world: World) -> None:
 
     def delete(key: str) -> int:
         if key not in keys[2::3]:
-            raise OSError("Retention lock")
+            raise gcs_failure(google_errors.TooManyRequests)
         return original(key)
 
     result = Cleanup()
     with mock.patch.object(storage, "delete_for_good", delete):
         assert record_exports.expire(cleanup=result) == 2
     assert (result.failures, result.skipped) == (4, 0)
+
+
+@pytest.mark.parametrize("backend", ["s3", "gcs"])
+def test_four_locked_objects_do_not_stop_the_next_deletion(world: World, backend: str) -> None:
+    keys = [ready(world, "bundle")[1] for _ in range(5)]
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key == keys[-1]:
+            return original(key)
+        if backend == "s3":
+            raise ClientError(
+                {
+                    "Error": {"Code": "AccessDenied", "Message": "Retention lock"},
+                    "ResponseMetadata": {
+                        "HTTPStatusCode": 403,
+                        "HTTPHeaders": {},
+                        "HostId": "test",
+                        "RequestId": "test",
+                        "RetryAttempts": 0,
+                    },
+                },
+                "DeleteObject",
+            )
+        raise gcs_failure(google_errors.Forbidden)
+
+    result = Cleanup()
+    with mock.patch.object(storage, "delete_for_good", delete):
+        assert exports.expire(cleanup=result) == 1
+    assert (result.failures, result.skipped) == (4, 0)
+    assert all(storage.exists(key) for key in keys[:-1])
+    assert not storage.exists(keys[-1])

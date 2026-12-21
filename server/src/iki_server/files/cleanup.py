@@ -15,8 +15,8 @@ from iki_server.org import holds
 
 logger = structlog.get_logger("iki.cleanup")
 
-# A single object can be locked by the store. Several failures in a row
-# suggest the store itself is down. Leave the rest of this kind for next time.
+# After repeated outages, leave the rest of this kind for the next pass.
+# Object-specific refusals show the store is answering and break the streak.
 _STOP_AFTER = 3
 
 
@@ -47,7 +47,7 @@ class Cleanup:
                 if len(batch) > 1:
                     # Recheck holds and the deadline in a fresh transaction per item.
                     return sum(attempt(project, (pk,)) for pk in batch)
-                consecutive += 1
+                consecutive = consecutive + 1 if storage.store_unavailable(exc) else 0
                 self.failures += 1
                 # Storage exceptions may contain file names and URLs.
                 logger.error(

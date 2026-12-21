@@ -276,6 +276,7 @@ def test_a_blocked_checkpoint_does_not_keep_its_neighbour(world: World) -> None:
     original = storage.delete_for_good
 
     def delete(key: str) -> int:
+        assert storage.cleanup_timeout() is None
         if key == blocked:
             raise OSError("Retention lock")
         return original(key)
