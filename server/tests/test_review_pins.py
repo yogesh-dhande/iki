@@ -563,6 +563,16 @@ def test_an_edit_from_before_the_send_is_refused_naming_the_send(world: World) -
     assert saved["ETag"] == '"3"'
 
 
+def test_list_additions_preserve_order_and_each_copy_of_an_item() -> None:
+    from iki_server.entities.corrections import preserves_items
+
+    old = ["a", "a", "b"]
+    assert preserves_items(old, ["new", "a", "a", "middle", "b", "last"])
+    assert not preserves_items(old, ["a", "b"])
+    assert not preserves_items(old, ["a", "b", "a"])
+    assert not preserves_items(old, None)
+
+
 def test_saved_values_and_archive_follow_the_records_own_flow(world: World) -> None:
     from test_api_entities import patch
 

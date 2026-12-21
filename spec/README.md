@@ -2700,6 +2700,18 @@ on it. The validator checks that:
 - inputs, created types and updated fields exist, and the fields aren't
   removed or `immutable`; updates reach inherited fields and fields this
   plugin adds to the type
+- each input under `effects.updates` declares the fields it may replace or
+  recompute in `fields` and the lists it only adds to in `appends`. Give at
+  least one of the two. For example, `plate: { fields: [preview], appends: [assignments] }`
+  lets a run reset a preview and add assignments. Only `type: list` fields
+  qualify (`appends-not-list`), and the same field cannot appear in both
+  (`updates-overlap`). Return the full list, preserving each saved item
+  unchanged and in order. Iki checks against the current list when it
+  commits the output and refuses the whole output if an item is lost,
+  changed or reordered. Use `require_unchanged: true` when the result
+  depends on the revision read. Regulated replacements need a reason at
+  launch for a saved value. An addition still needs one if the record was
+  reopened or a pending signature would lapse (ADR 0392).
 - every `derived_from` and `updates` names an input
 - an input `derived_from` another names an input of one entity, not itself, that isn't
   made from another (`derived-from-input`), and `effects.holds` holds only an input

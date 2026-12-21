@@ -56,6 +56,65 @@ def _facility_build(tmp_path: Path, database: str, *plugins: Path) -> Path:
     return build
 
 
+PRIORITY = ROOT / "examples" / "plugins" / "request_priority"
+
+
+def test_ranking_a_regulated_request_again_requires_a_reason(tmp_path: Path, database: str) -> None:
+    exercise = django(
+        _facility_build(tmp_path, database, PRIORITY),
+        database,
+        "-c",
+        "import django; django.setup(); from test_core_facility import exercise_ranking; "
+        "exercise_ranking()",
+    )
+    assert exercise.returncode == 0, exercise.stdout + exercise.stderr
+
+
+def exercise_ranking() -> None:
+    import importlib
+    import sys
+    from uuid import uuid4
+
+    from django.db import transaction
+    from django.utils import timezone
+    from iki_test_plugins import run_output
+
+    from iki_server.runs import catalog, queue, results
+    from iki_server.runs import services as runs
+    from iki_server.runs.models import ActionRun, Job
+    from iki_spec.compute import Binding
+
+    sys.path.insert(0, str(PRIORITY / "scripts"))
+    script = importlib.import_module("rank")
+    prefix = "acme/request_priority."
+    kind = prefix + "SequencingRequest"
+    world, asking = _facility(kind)
+    project = world.project
+    request = _make(world, REQUESTER, kind, asking, title="Sequence the control")
+    _send(world, request, REGULATED)
+    ranking = _make(
+        world, "admin", prefix + "ServedProject", project, project_slug=asking.slug, rank=1
+    )
+    _status(world, ranking, "admin", "agreed")
+    environment = prefix + "python"
+    catalog.compute().bindings[environment] = Binding(
+        environment=environment, templates=(("backend-small", 0),)
+    )
+    action = catalog.action(prefix + "rank_requests")
+    assert action is not None
+    inputs = {"requests": [request.pk]}
+    editor = world.users["editor"]
+    run = runs.launch(editor, action, project, inputs, {}, reuse_results=False)
+    job = Job.objects.get(run=run)
+    job.lease_token, job.lease_expires_at = uuid4(), timezone.now() + queue.LEASE_TTL
+    output = script.rank(script.iki.Run(queue.payload(job, run)))
+    with transaction.atomic():
+        results.commit(ActionRun.objects.select_for_update().get(pk=run.pk), run_output(output))
+    assert services.current_values_of([request])[request.pk]["project_rank"] == 1
+    with pytest.raises(Invalid, match="saved value"):
+        runs.launch(editor, action, project, inputs, {}, reuse_results=False)
+
+
 def test_a_core_keeps_its_work_and_returns_each_kind_of_deliverable(
     tmp_path: Path, database: str
 ) -> None:
@@ -630,11 +689,32 @@ def _qc_tube_delivery(world: World, asking: Project, api: Api) -> None:
         begin(world, "admin", str(deliverable.pk), "released", field="review")
 
     requester = world.users[REQUESTER]
-    services.update(requester, qc, {"tubes": [str(private_tube.pk)]}, expected_revision=qc.revision)
+    replacement = {"tubes": [str(private_tube.pk)]}
+    with pytest.raises(states.CorrectionReason, match="saved value"):
+        services.update(requester, qc, replacement, expected_revision=qc.revision)
+    saved = services.update(
+        requester,
+        qc,
+        replacement,
+        expected_revision=qc.revision,
+        reason="Use the reserve tube while we check the label.",
+    )
+    assert (
+        saved.revision and saved.revision.reason == "Use the reserve tube while we check the label."
+    )
     qc.refresh_from_db()
     with pytest.raises(Refused, match="must still be on the request"):
         begin(world, "viewer", str(deliverable.pk), "released", field="review")
-    services.update(requester, qc, {"tubes": [str(tube.pk)]}, expected_revision=qc.revision)
+    saved = services.update(
+        requester,
+        qc,
+        {"tubes": [str(tube.pk)]},
+        expected_revision=qc.revision,
+        reason="The label check confirmed the original tube.",
+    )
+    assert (
+        saved.revision and saved.revision.reason == "The label check confirmed the original tube."
+    )
     qc.refresh_from_db()
     release = _sign(world, "viewer", deliverable, "released")
     hall = api.get(f"/entities/{qc.pk}/request").json()

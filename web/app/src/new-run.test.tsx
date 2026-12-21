@@ -27,7 +27,7 @@ const FILE_ID = "00000000-0000-7000-8000-00000000f001";
 const COMPUTE: Schemas["ActionOut"] = {
   ...ACTION,
   description: "Weighs a protein from its sequence.",
-  updates: [{ input: "protein", fields: ["molecular_weight"] }],
+  updates: [{ input: "protein", fields: ["molecular_weight"], appends: [] }],
 };
 
 const PREDICT: Schemas["ActionOut"] = {
@@ -306,7 +306,7 @@ describe("starting a run", () => {
     });
 
     it("asks why for a chosen input the run changes", async () => {
-      onVerification({ updates: [{ input: "alignment", fields: ["verdict"] }] });
+      onVerification({ updates: [{ input: "alignment", fields: ["verdict"], appends: [] }] });
       answer(
         "GET /api/v1/entities",
         page([

@@ -71,6 +71,7 @@ from iki_server.runs.models import (
 from iki_spec.model import (
     Action,
     Condition,
+    Updates,
     Workflow,
     is_lab_role,
     plugin_to_dict,
@@ -92,6 +93,7 @@ __all__ = [
     "rerun",
     "spec_of",
     "start",
+    "updated_inputs",
     "visible",
     "why_not_decide",
     "workflow",
@@ -159,10 +161,11 @@ def may_cancel(user: User, run: WorkflowRun) -> bool:
     ) and permissions.can(user, permissions.Action.PROJECT_READ, run.project)
 
 
-def _updated_inputs(of: Workflow, steps: Mapping[str, Action | None]) -> dict[str, set[str]]:
+def updated_inputs(of: Workflow, steps: Mapping[str, Action | None]) -> list[Updates]:
     """The workflow's inputs some step changes, each with the fields its steps change: they
     must be ones the starter can edit, in those fields."""
-    out: dict[str, set[str]] = {}
+    fields: dict[str, set[str]] = {}
+    appends: dict[str, set[str]] = {}
     for step_id, step in of.steps.items():
         action = steps.get(step_id)
         if action is None:
@@ -170,8 +173,13 @@ def _updated_inputs(of: Workflow, steps: Mapping[str, Action | None]) -> dict[st
         for update in action.updates:
             root = _root(of, step.inputs.get(update.input, ""))
             if root is not None:
-                out.setdefault(root, set()).update(update.fields)
-    return out
+                fields.setdefault(root, set()).update(update.fields)
+                appends.setdefault(root, set()).update(update.appends)
+    # A replacement at any step requires a reason at launch for a saved value.
+    return [
+        Updates(name, tuple(sorted(names)), tuple(sorted(appends[name] - names)))
+        for name, names in fields.items()
+    ]
 
 
 def _root(of: Workflow, ref: str) -> str | None:
@@ -210,7 +218,7 @@ def start(
         project,
         inputs,
         errors,
-        updated=_updated_inputs(of, steps),
+        updated=updated_inputs(of, steps),
         change_reason=operator_change_reason(audit.current_via(), reason),
     )
     values = services.check_params(user, of, project, params, errors)
@@ -336,7 +344,7 @@ def rerun(
         project,
         given,
         errors,
-        updated=_updated_inputs(of, steps),
+        updated=updated_inputs(of, steps),
         change_reason=operator_change_reason(audit.current_via(), reason),
     )
     values = services.check_params(user, of, project, original.params, errors)

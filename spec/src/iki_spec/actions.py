@@ -163,7 +163,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
             for c in effects.get("creates", ())
         ),
         updates=tuple(
-            Updates(input=n, fields=tuple(u["fields"]))
+            Updates(input=n, fields=tuple(u.get("fields", ())), appends=tuple(u.get("appends", ())))
             for n, u in (effects.get("updates") or {}).items()
         ),
         holds=tuple(
@@ -1019,9 +1019,13 @@ class _Rules:
         for extension in self.plugin.extensions:
             if extension.adds_to in chain:
                 fields.update(extension.fields)
-        for index, name in enumerate(updates.fields):
+        for key, index, name in (
+            (key, index, name)
+            for key, names in (("fields", updates.fields), ("appends", updates.appends))
+            for index, name in enumerate(names)
+        ):
             f = fields.get(name)
-            where: Path = (*path, "fields", index)
+            where: Path = (*path, key, index)
             if f is None or f.removed:
                 self.add(
                     "unknown-field",
@@ -1032,6 +1036,20 @@ class _Rules:
                     hint=schemas._did_you_mean(
                         name, [n for n, x in fields.items() if not x.removed]
                     ),
+                )
+            elif key == "appends" and name in updates.fields:
+                self.add(
+                    "updates-overlap",
+                    f"List `{name}` in either `fields` or `appends`.",
+                    source,
+                    where,
+                )
+            elif key == "appends" and f.type != "list":
+                self.add(
+                    "appends-not-list",
+                    f"Only a list field can appear in `appends`. `{name}` is a {f.type} field.",
+                    source,
+                    where,
                 )
             elif f.made_by == "holds":
                 self.add(

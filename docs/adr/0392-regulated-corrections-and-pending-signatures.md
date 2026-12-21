@@ -20,6 +20,20 @@ restoring it each require a reason. Zero and false are saved values.
 An empty field or collection can be filled for the first time. A save
 that changes nothing makes no revision.
 
+For a typed list, additions are ordinary data entry wherever they go in
+the list. Each saved item, including each duplicate, must still occur in
+the same order. Removing, changing or reordering a saved item requires a
+reason. A JSON field is a single value even when it contains an array.
+
+Under `effects.updates`, an action declares each input's replacement
+fields in `fields` and the lists it only adds to in `appends`. At launch,
+replacing or recomputing a saved value needs a reason. A list declared in
+`appends` can be extended without one. At commit, Iki checks the full
+proposed list against the locked record. Removing, changing or reordering
+a saved item breaks the action's declaration and rejects the entire
+output, even with a reason. A workflow that can replace a field at any
+step declares it as a replacement.
+
 In any flow, an edit that would lapse a pending signature requires a
 reason, including an edit to the shared entry that signature covers.
 A withdrawn signature or one already carried by a transition imposes
@@ -31,6 +45,15 @@ record or to lift its hold. Agents can propose a change or request review.
 A token or service account cannot make either decision. Signed transitions
 continue through the signing ceremony. Research keeps its state and hold
 permissions.
+
+### Notebook templates
+
+A template draft is a document in preparation. Its author may revise or
+clear its contents without a correction reason. Independent approval
+controls each regulated edition, and published editions are immutable.
+Returning a submitted edition reopens its draft, so editing it requires
+a reason. The rules for pending signatures, archiving and restoring still
+apply.
 
 ### Notebook entries
 

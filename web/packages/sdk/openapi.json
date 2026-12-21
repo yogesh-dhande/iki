@@ -58706,7 +58706,16 @@
       },
       "UpdatesOut": {
         "properties": {
+          "appends": {
+            "description": "Lists the run may only add to. Every saved item must stay unchanged and in order. A pending signature or a reopened record still requires a reason.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Appends",
+            "type": "array"
+          },
           "fields": {
+            "description": "Fields the run may replace or recompute. Changing a saved regulated value requires a reason at launch.",
             "items": {
               "type": "string"
             },
@@ -58720,7 +58729,8 @@
         },
         "required": [
           "input",
-          "fields"
+          "fields",
+          "appends"
         ],
         "title": "UpdatesOut",
         "type": "object"
@@ -61754,6 +61764,13 @@
               }
             ],
             "title": "Unavailable Reason"
+          },
+          "updates": {
+            "items": {
+              "$ref": "#/components/schemas/UpdatesOut"
+            },
+            "title": "Updates",
+            "type": "array"
           }
         },
         "required": [
@@ -61762,6 +61779,7 @@
           "label",
           "description",
           "inputs",
+          "updates",
           "params",
           "params_schema",
           "steps",

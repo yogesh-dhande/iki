@@ -401,7 +401,7 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
                 # The step writers check each affected outcome under this same lock.
                 # A pending step has instructions but no outcome to correct.
                 previous = {k: v for k, v in previous.items() if k != protocols.STEPS}
-            corrections.check([entity], plan.kind, {entity.pk: previous})
+            corrections.check([entity], plan.kind, {entity.pk: previous}, plan.values)
         notebooks.validate_plan(plan)
         notebook_templates.validate_plan(plan)
         protocols.validate_plan(plan)
@@ -580,6 +580,7 @@ def commit_alike(
             records,
             RevisionKind.EDITED,
             {r.pk: {n: current[r.pk].get(n) for n in changed[r.pk]} for r in records},
+            values,
         )
     was = (
         {k: {n: v for n, v in row.items() if n in watched} for k, row in current.items()}

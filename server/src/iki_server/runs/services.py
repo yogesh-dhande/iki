@@ -996,7 +996,7 @@ def check_inputs(
     *,
     each: str | None = None,
     change_reason: str,
-    updated: Mapping[str, Iterable[str]] | None = None,
+    updated: Sequence[Updates] | None = None,
 ) -> dict[str, list[Entity]]:
     """The entities for each input of a run in `project`, checked; problems go in `errors`.
     The `each` input is one entity per run: it may be given several. Those of `updated`
@@ -1009,7 +1009,8 @@ def check_inputs(
     wanted = {i for name in action.inputs for i in given.get(name, ())}
     found = {e.pk: e for e in access.visible(user).filter(pk__in=wanted)}
     if updated is None:
-        updated = updated_fields(action.updates) if isinstance(action, Action) else {}
+        updated = action.updates if isinstance(action, Action) else ()
+    writes = {u.input: u.writes for u in updated}
     out: dict[str, list[Entity]] = {}
     for name, put in action.inputs.items():
         key = f"inputs/{name}"
@@ -1042,16 +1043,16 @@ def check_inputs(
                 problems.append(f"{entity.hrid} is archived.")
             elif not registry.is_a(entity.type, put.type):
                 problems.append(f"{entity.hrid} is a {entity.type}, not a {put.type}.")
-            elif name in updated and not access.can_edit(user, entity, acting_in=project):
+            elif name in writes and not access.can_edit(user, entity, acting_in=project):
                 problems.append(
                     f"This action changes {entity.hrid}, and you can't edit it in its project."
                     if requests.spec_of(entity.type) is None
                     else f"This action changes {entity.hrid}, and you can't edit it as "
                     f"{project.name}."
                 )
-            elif name in updated and (side := _other_side(user, entity, project, updated[name])):
+            elif name in writes and (side := _other_side(user, entity, project, writes[name])):
                 problems.append(side)
-            elif name in updated and (why := states.locked_why(entity)):
+            elif name in writes and (why := states.locked_why(entity)):
                 problems.append(f"This action changes it, but {why}")
             chosen.append(entity)
         if problems:
@@ -1062,10 +1063,12 @@ def check_inputs(
         from iki_server.entities import corrections
 
         targets: dict[UUID, set[str]] = {}
-        for name, fields in updated.items():
-            for entity in out.get(name, []):
-                targets.setdefault(entity.pk, set()).update(fields)
-        if why := corrections.launch([found[pk] for pk in targets], targets):
+        replacements: dict[UUID, set[str]] = {}
+        for update in updated:
+            for entity in out.get(update.input, []):
+                targets.setdefault(entity.pk, set()).update(update.writes)
+                replacements.setdefault(entity.pk, set()).update(update.fields)
+        if why := corrections.launch([found[pk] for pk in targets], targets, replacements):
             errors["reason"] = [why]
     _check_derived(user, action, project, out, errors)
     return out
@@ -1164,14 +1167,6 @@ def _plural(type_name: str, *, one: bool = False) -> str:
         return "record" if one else "records"
     label = found.label if one else (found.label_plural or f"{found.label}s")
     return label[:1].lower() + label[1:] if label[1:2].islower() else label
-
-
-def updated_fields(updates: Iterable[Updates]) -> dict[str, set[str]]:
-    """The fields each input's entities have changed by `updates`, by input."""
-    out: dict[str, set[str]] = {}
-    for update in updates:
-        out.setdefault(update.input, set()).update(update.fields)
-    return out
 
 
 def _other_side(user: User, entity: Entity, project: Project, fields: Iterable[str]) -> str:

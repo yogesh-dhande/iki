@@ -34199,7 +34199,15 @@ export interface components {
         };
         /** UpdatesOut */
         UpdatesOut: {
-            /** Fields */
+            /**
+             * Appends
+             * @description Lists the run may only add to. Every saved item must stay unchanged and in order. A pending signature or a reopened record still requires a reason.
+             */
+            appends: string[];
+            /**
+             * Fields
+             * @description Fields the run may replace or recompute. Changing a saved regulated value requires a reason at launch.
+             */
             fields: string[];
             /** Input */
             input: string;
@@ -35576,6 +35584,8 @@ export interface components {
             tiers: ("self_hosted" | "backend" | "container" | "vm")[];
             /** Unavailable Reason */
             unavailable_reason: string | null;
+            /** Updates */
+            updates: components["schemas"]["UpdatesOut"][];
         };
         /** WorkflowRunCan */
         WorkflowRunCan: {

@@ -12345,6 +12345,9 @@ class UnusedImageBindingOut(TypedDict):
 
 
 class UpdatesOut(TypedDict):
+    #: Lists the run may only add to. Every saved item must stay unchanged and in order. A pending signature or a reopened record still requires a reason.
+    appends: list[str]
+    #: Fields the run may replace or recompute. Changing a saved regulated value requires a reason at launch.
     fields: list[str]
     input: str
 
@@ -12986,6 +12989,7 @@ class WorkflowOut(TypedDict):
     #: The tiers its steps run on, from the least to the most a starter needs: starting it takes the role each needs in the project (`can.run` on a project).
     tiers: list[Literal['self_hosted', 'backend', 'container', 'vm']]
     unavailable_reason: str | None
+    updates: list[UpdatesOut]
 
 
 class WorkflowRunCan(TypedDict):
