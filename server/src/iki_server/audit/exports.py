@@ -222,7 +222,6 @@ def write(made: RecordExport, *, last: bool) -> str:
         made.refresh_from_db(fields=["state", "writer"])
         if made.state == RecordExportState.READY:
             return str(made.state)
-    selected.delete()
     return record_exports.failed(made, message)
 
 

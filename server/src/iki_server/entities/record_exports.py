@@ -425,7 +425,13 @@ def _attempt(export_id: str, *, last: bool) -> str:
     if made.state not in (RecordExportState.QUEUED, RecordExportState.WRITING):
         return str(made.state)
     # Redelivery after process loss. The store may already have aborted this ID.
-    _abort(made)
+    try:
+        _abort(made)
+    except Exception as error:
+        if not last or standby_drain.refusal(error):
+            raise
+        logger.exception("record_export_restart_failed", export=str(made.pk))
+        return failed(made, storage_failure(error))
     # It reads as the request would have: within the token's projects, scopes and agent.
     if made.limits is not None:
         limits = permissions.TokenLimits.restored(made.limits)
@@ -718,13 +724,33 @@ def _refusal(refused: dict[str, str]) -> str:
 
 
 def failed(made: RecordExport, message: str, *, refused: dict[str, str] | None = None) -> str:
-    _abort(made)
+    _mark_failed(made, message, refused=refused)
+    _clean_failed(made)
+    return str(made.state)
+
+
+def _mark_failed(
+    made: RecordExport, message: str, *, refused: dict[str, str] | None = None
+) -> None:
     made.state = RecordExportState.FAILED
     made.error = message
     made.refused = refused or {}
     made.finished_at = timezone.now()
     made.save(update_fields=["state", "error", "refused", "finished_at"])
-    return str(made.state)
+    if made.format == ACTIVITY:
+        from iki_server.audit.models import ActivityBatch
+
+        ActivityBatch.objects.filter(export=made).delete()
+
+
+def _clean_failed(made: RecordExport) -> None:
+    """Keep the receipt for maintenance until all storage cleanup succeeds."""
+    try:
+        _abort(made)
+    except Exception as error:
+        if standby_drain.refusal(error):
+            raise
+        logger.exception("record_export_cleanup_failed", export=str(made.pk))
 
 
 # --- Downloading ---------------------------------------------------------------------------------
@@ -815,10 +841,16 @@ def interrupted() -> int:
             made = stale.select_for_update(skip_locked=True).filter(pk=pk).first()
             if made is None:
                 continue
-            failed(made, "Writing it was interrupted, so no file was made: export again.")
-            ActivityBatch.objects.filter(export=made).delete()
+            _mark_failed(made, "Writing it was interrupted, so no file was made: export again.")
             logger.warning("record_export_interrupted", export=str(made.pk))
             count += 1
+    # No running writer owns these attempts. A failed abort leaves its receipt
+    # intact and cannot delay the state change of another interrupted request.
+    pending = RecordExport.objects.filter(
+        ~active_task("writer"), state=RecordExportState.FAILED, writer__has_key="upload"
+    )
+    for made in pending.only("id", "writer").iterator():
+        _clean_failed(made)
     return count
 
 

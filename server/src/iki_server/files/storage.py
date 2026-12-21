@@ -419,9 +419,11 @@ def upload_stream(
         receipts[number] = upload_part(key, upload, number, bytes(part))
         part.clear()
 
+    recorded = False
     try:
         if started is not None:
             started(upload)
+            recorded = True
         part = bytearray()
         for chunk in chunks:
             digest.update(chunk)
@@ -437,7 +439,10 @@ def upload_stream(
             send(part)
         complete_multipart(key, upload, receipts)
     except BaseException:
-        abort_multipart(key, upload)
+        # A durable receipt transfers cleanup to the caller. It must record the
+        # write failure before trying the store again, even when abort fails.
+        if not recorded:
+            abort_multipart(key, upload)
         raise
     return digest.hexdigest(), size
 

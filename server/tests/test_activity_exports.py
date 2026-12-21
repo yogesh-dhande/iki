@@ -461,3 +461,72 @@ def test_a_rolled_back_ready_event_releases_the_unpublished_file(
     assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
     assert not ActivityBatch.objects.exists()
     assert not storage.exists(storage.record_export_key(made.pk))
+
+
+def test_failed_writes_free_their_places_before_the_store_recovers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+    from iki_server.tasks.models import TaskRecord
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    log.record("project.created", project=world.project)
+    monkeypatch.setattr(record_exports, "INLINE", 0)
+    monkeypatch.setattr(record_exports, "MOST_WAITING", 2)
+    first = ask(auditor)
+    ask(auditor, action="project.created")
+    TaskRecord.objects.filter(
+        pk__in=[made.writer["task"] for made in RecordExport.objects.all()]
+    ).update(
+        attempts=record_exports.ATTEMPTS - 1,
+        worker_ids=["previous"] * (record_exports.ATTEMPTS - 1),
+    )
+
+    def timeout(key: str, multipart_id: str, number: int, body: bytes) -> str:
+        raise TimeoutError
+
+    abort = storage.abort_multipart
+    blocked: set[str] = set()
+
+    def unavailable(key: str, multipart_id: str) -> None:
+        made = RecordExport.objects.get(writer__upload=multipart_id)
+        assert made.state == "failed"
+        assert not ActivityBatch.objects.filter(export=made).exists()
+        blocked.add(multipart_id)
+        raise ConnectionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "upload_part", timeout)
+        patch.setattr(storage, "abort_multipart", unavailable)
+        assert Runner(queues=["default"]).run_ready() == 2
+        assert len(blocked) == 2
+        assert RecordExport.objects.filter(state="failed", writer__has_key="upload").count() == 2
+        page = auditor.get(first)
+        assert "The file store did not respond in time." in page.text
+        assert ask(auditor) != first
+        ask(auditor, action="project.created")
+    assert not ActivityBatch.objects.exists()
+
+    # One abort still fails. The next succeeds in the same maintenance pass.
+    attempted: list[str] = []
+
+    def recovering(key: str, multipart_id: str) -> None:
+        attempted.append(multipart_id)
+        if len(attempted) == 1:
+            raise ConnectionError
+        abort(key, multipart_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "abort_multipart", recovering)
+        record_exports.interrupted()
+    assert set(attempted) == blocked
+    assert RecordExport.objects.get(writer__has_key="upload").writer["upload"] == attempted[0]
+    record_exports.interrupted()
+    assert not RecordExport.objects.filter(writer__has_key="upload").exists()
+    assert (
+        not storage.client()
+        .list_multipart_uploads(Bucket=storage.bucket(), Prefix=storage.record_export_key(""))
+        .get("Uploads")
+    )

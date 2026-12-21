@@ -168,7 +168,10 @@ The file of records is spooled to disk and hashed during upload. A file past
 use the same multipart writer. It commits the upload ID before sending
 the first part. Redelivery aborts any previous unfinished transfer for
 that request. Maintenance releases transfers whose tasks have ended and
-interrupted inline attempts. Only a complete file becomes available.
+interrupted inline attempts. A failure releases the pending place and
+records the reason before storage cleanup. If the store is unavailable,
+the receipt stays with the failed export for maintenance to try again.
+Only a complete file becomes available.
 Bucket lifecycle rules also abort abandoned transfers (ADR 0109).
 
 ### A record that can't be written fails the export
