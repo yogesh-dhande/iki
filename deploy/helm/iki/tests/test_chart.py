@@ -187,7 +187,15 @@ def test_migrations_run_as_a_pre_upgrade_hook_that_never_retries() -> None:
     (wait,) = pod["initContainers"]
     assert wait["args"] == ["wait_for_database", "--timeout", "300"]
     (migrate,) = pod["containers"]
-    assert migrate["args"] == ["migrate_deployment", "--require-recovery"]
+    assert migrate["args"] == [
+        "migrate_deployment",
+        "--operator",
+        "iki-migrate",
+        "--require-recovery",
+    ]
+    refs = {e["name"]: e for e in migrate["env"]}
+    assert refs["IKI_MIGRATION_RELEASE"]["value"].endswith("/iki@1")
+    assert refs["IKI_MIGRATION_EXECUTION"]["valueFrom"]["fieldRef"]["fieldPath"] == "metadata.uid"
     env = {e["name"] for e in migrate["env"]}
     assert {"IKI_DATABASE_URL", "IKI_APP_DATABASE_URL"} <= env
     assert "IKI_DB_ANALYST_ROLE" not in env
@@ -209,6 +217,8 @@ def test_migrator_receives_only_the_reviewed_preflight_revisions() -> None:
     (migrate,) = job["spec"]["template"]["spec"]["containers"]
     assert migrate["args"] == [
         "migrate_deployment",
+        "--operator",
+        "iki-migrate",
         "--require-recovery",
         "--acknowledge-preflight",
         revisions[0],
@@ -2943,10 +2953,22 @@ def test_migration_rejects_incomplete_or_conflicting_recovery_values(
     assert "migrate.recovery" in render({"migrate": {"recovery": recovery}}, ok=False)
 
 
-def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
+@pytest.mark.parametrize("with_authority", [False, True])
+def test_provider_access_is_exclusive_to_the_backup_collector_and_authority(
+    with_authority: bool,
+) -> None:
     docs = manifests(
         {
-            "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+            "backupHealth": {
+                "provider": "aws",
+                "database": "iki-test",
+                "region": "eu-west-1",
+                "authority": (
+                    {"bucket": "recovery", "key": "authority", "generation": "one"}
+                    if with_authority
+                    else None
+                ),
+            },
             "networkPolicy": {
                 "egress": {"backupProvider": {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}]}}
             },
@@ -2960,7 +2982,19 @@ def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
     assert pod["serviceAccountName"] == "iki-backup-health"
     assert pod["containers"][0]["args"] == ["collect_backup_health"]
     policy = named(docs, "NetworkPolicy", "iki-backup-provider")["spec"]
-    assert policy["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == "backup-health"
+    components = ["backup-health", "recovery-authority"] if with_authority else ["backup-health"]
+    if with_authority:
+        authority = named(docs, "Deployment", "iki-recovery-authority")
+        env = authority["spec"]["template"]["spec"]["containers"][0]["env"]
+        database = next(item for item in env if item["name"] == "IKI_DATABASE_URL")
+        assert database["valueFrom"]["secretKeyRef"]["name"] == "iki-db-owner"
+        app = next(item for item in env if item["name"] == "IKI_APP_DATABASE_URL")
+        assert app["valueFrom"]["secretKeyRef"]["name"] == "iki-db-app"
+    assert policy["podSelector"]["matchExpressions"] == [
+        {"key": "app.kubernetes.io/name", "operator": "In", "values": ["iki"]},
+        {"key": "app.kubernetes.io/instance", "operator": "In", "values": ["iki"]},
+        {"key": "app.kubernetes.io/component", "operator": "In", "values": components},
+    ]
     assert policy["egress"] == [
         {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}], "ports": [{"protocol": "TCP", "port": 443}]}
     ]
@@ -2972,13 +3006,13 @@ def test_locked_copy_requires_a_matched_window_and_provider_identifiers() -> Non
         "database": "iki-test",
         "region": "eu-west-1",
         "replicaRegion": "eu-west-2",
-        "recoveryCopy": {"bucket": "recovery", "vault": "vault", "intervalSeconds": 3600},
+        "recoveryCopy": {"bucket": "recovery"},
     }
     values = {"backupHealth": backup}
     assert "at least 7" in render(values, ok=False)
     backup["recoveryWindowDays"] = 35
     assert "needs an observer role" in render(values, ok=False)
-    backup["recoveryCopy"].update(observer="observer", databaseArn="database")
+    backup["recoveryCopy"].update(observer="observer")
     job = named(manifests(values), "CronJob", "iki-backup-health")
     pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
@@ -2987,9 +3021,9 @@ def test_locked_copy_requires_a_matched_window_and_provider_identifiers() -> Non
     assert observed["recoveryWindowDays"] == 35
 
 
-def test_the_replica_target_is_left_to_the_provider_unless_a_deployment_sets_one() -> None:
+def test_the_standby_target_is_left_to_the_provider_unless_a_deployment_sets_one() -> None:
     """The server knows each provider's documented target for the database's copy in its
-    other region: 30 minutes on AWS, 5 on Google Cloud (ADR 0097, 0107)."""
+    other region: 30 minutes on AWS, 5 on Google Cloud (ADR 0377)."""
 
     def told(values: dict[str, Any]) -> dict[str, Any]:
         job = named(manifests(values), "CronJob", "iki-backup-health")
@@ -3004,53 +3038,8 @@ def test_the_replica_target_is_left_to_the_provider_unless_a_deployment_sets_one
         "fileReplicationMinutes": 15,
         "restoreDrillDays": 90,
     }
-    chosen = told({"backupHealth": {**aws, "targets": {"replicaMinutes": 20}}})
-    assert chosen["replicaMinutes"] == 20 and chosen["databaseMinutes"] == 5
-
-
-def test_an_aws_read_replica_is_named_to_the_collector_with_its_region() -> None:
-    """With the reference OpenTofu's database_replica, the collector reads the replica's lag
-    in the region its backups are copied to (ADR 0368); the replica needs that region."""
-    aws = {
-        "provider": "aws",
-        "database": "iki-production",
-        "region": "eu-west-1",
-        "replicaInstance": "iki-production-dr",
-    }
-    assert "needs backupHealth.replica" in render({"backupHealth": aws}, ok=False)
-    job = named(
-        manifests({"backupHealth": {**aws, "replica": "eu-central-1"}}),
-        "CronJob",
-        "iki-backup-health",
-    )
-    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
-    told = json.loads(env["IKI_BACKUP_HEALTH"])
-    assert (told["replica"], told["replicaInstance"]) == ("eu-central-1", "iki-production-dr")
-    assert "replicaMinutes" not in told["targets"]
-    # A target of its own for the replicated backups beside the replica, a whole number.
-    targets = {"databaseMinutes": 5, "backupCopyMinutes": 45}
-    job = named(
-        manifests({"backupHealth": {**aws, "replica": "eu-central-1", "targets": targets}}),
-        "CronJob",
-        "iki-backup-health",
-    )
-    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    env = {e["name"]: e.get("value") for e in pod["containers"][0]["env"]}
-    assert json.loads(env["IKI_BACKUP_HEALTH"])["targets"]["backupCopyMinutes"] == 45
-    assert "backupCopyMinutes" in render(
-        {"backupHealth": {**aws, "replica": "eu-central-1", "targets": {"backupCopyMinutes": 0}}},
-        ok=False,
-    )
-    # Not an RDS identifier: the schema refuses it.
-    assert "replicaInstance" in render(
-        {"backupHealth": {**aws, "replica": "eu-central-1", "replicaInstance": "Iki_DR"}},
-        ok=False,
-    )
-    google = {"provider": "gcp", "database": "iki-production", "project": "lab-project"}
-    assert "replicaInstance is AWS's" in render(
-        {"backupHealth": {**google, "replicaInstance": "iki-production-dr"}}, ok=False
-    )
+    chosen = told({"backupHealth": {**aws, "targets": {"standbyMinutes": 20}}})
+    assert chosen["standbyMinutes"] == 20 and chosen["databaseMinutes"] == 5
 
 
 def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:
@@ -3066,6 +3055,8 @@ def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() 
     (container,) = pod["containers"]
     assert container["args"] == [
         "operator_bootstrap",
+        "--operator",
+        "iki-operator-bootstrap",
         "--config",
         "/etc/iki-bootstrap/bootstrap.json",
     ]

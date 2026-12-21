@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+import real_server
 from asgiref.sync import async_to_sync
-from real_server import answer, app_role, free_port, manage, serve, server_env
+from real_server import answer, app_role, free_port, manage, run_tasks, serve, server_env
 
 from iki_spec import wasm
 
@@ -33,8 +34,6 @@ class FakeCollector:
 
 @pytest.fixture
 def collector() -> Iterator[FakeCollector]:
-    fake = FakeCollector(port=free_port())
-
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -46,7 +45,8 @@ def collector() -> Iterator[FakeCollector]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", fake.port), Handler)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    fake = FakeCollector(port=server.server_port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield fake
@@ -106,10 +106,9 @@ def test_server_serves_probes_logs_json_and_exports_traces(
         OTEL_METRIC_EXPORT_INTERVAL="100000",
     )
     # Static files are collected at image build time; do the same here.
-    collected = manage("collectstatic", "--noinput", env=env)
-    assert collected.returncode == 0, collected.stdout + collected.stderr
-    port = env["IKI_PORT"]
+    manage("collectstatic", "--noinput", env=env)
     with serve(env) as server:
+        port = server.env["IKI_PORT"]
         status, _ = get(f"http://127.0.0.1:{port}/healthz/live")
         assert status == 200
 
@@ -177,7 +176,30 @@ def test_server_starts_and_answers_liveness_without_a_database(tmp_path: Path) -
         IKI_DATABASE_URL=f"postgres://unused:unused@127.0.0.1:{free_port()}/unavailable",
         IKI_DB_POOL="false",
     )
-    url = f"http://127.0.0.1:{env['IKI_PORT']}"
-    with serve(env):
-        assert get(f"{url}/healthz/live") == (200, {"status": "ok", "checks": {}})
-        assert get(f"{url}/healthz/ready")[0] == 503
+    with serve(env) as server:
+        assert get(f"{server.url}/healthz/live") == (200, {"status": "ok", "checks": {}})
+        assert get(f"{server.url}/healthz/ready")[0] == 503
+
+
+def test_a_healthy_server_on_the_requested_port_is_never_ours(
+    role: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = server_env(role, tmp_path)
+    env["IKI_PUBLIC_URL"] = f"http://localhost:{env['IKI_PORT']}"
+    with serve(env) as other:
+        env = other.env.copy()
+        with serve(env) as web:
+            assert web.url != other.url
+            assert web.url == f"http://127.0.0.1:{env['IKI_PORT']}"
+            assert env["IKI_PUBLIC_URL"] == f"http://localhost:{env['IKI_PORT']}"
+            assert get(f"{web.url}/healthz/live")[0] == 200
+
+            # Force the same race for the runner, leaving the web server in use.
+            taken = [int(other.env["IKI_PORT"])]
+            monkeypatch.setattr(
+                real_server, "free_port", lambda: taken.pop() if taken else free_port()
+            )
+            with run_tasks(env) as runner:
+                assert runner.url not in (other.url, web.url)
+                assert get(f"{runner.url}/healthz/live") == (200, {"status": "ok"})
+                assert web.url == f"http://127.0.0.1:{env['IKI_PORT']}"

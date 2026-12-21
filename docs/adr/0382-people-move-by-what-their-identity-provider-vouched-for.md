@@ -112,7 +112,8 @@ one account. The ladder mirrors `accounts/linking.py`:
    verified it there, and it belongs to an active person here whose own
    address a provider here vouched for. It can also match a placeholder
    whose address is claimable, as described under claiming below.
-5. **`mapping`**: the reviewed email mapping says who they are.
+5. **`mapping`**: the reviewed mapping confirms a matching address, or names
+   the address that can claim a placeholder.
 6. Otherwise the person becomes a **placeholder**.
 
 **An unverified address never matches on its own.** A personal install's
@@ -127,9 +128,11 @@ hasn't verified the account's address.
 
 **Ambiguity links nobody.** If two accounts answer to one rule, no rule
 below it is tried and the plan says so, as linking does. Only the mapping
-can name the person then, because an admin reviewed it. Name rules
-(`user_name`, `email`) never match a deactivated account, because a
-deactivated person's address or name may now be a colleague's.
+can name the person then, because an admin reviewed it: it confirms an
+account with their address, or says which address can claim their
+placeholder. Name rules (`user_name`, `email`) never match a deactivated
+account, because a deactivated person's address or name may now be a
+colleague's.
 
 A service account matches the service account with the same address. Its
 address is generated, so only the same account can have it. A service
@@ -189,10 +192,14 @@ applied, so the admin's review stays explicit:
 - the line contradicts a stronger rule. If a person's provider ID says
   they're Ana here, the mapping can't make them Ben.
 
-A target that has no account here yet is not a problem. The person's
-placeholder is claimed by that address instead (see claiming below). This
-serves deployments without SCIM, where people get accounts at their first
-sign-in.
+A reviewed mapping can confirm an existing account when its address
+matches the source person's address. For a different address or a new
+account, the import keeps the person's records and signatures under a
+placeholder. The mapping names its claim address. Claiming still requires
+the evidence below. While that address belongs to another account, the two
+stay separate, and the address can't claim the placeholder. Someone new here
+who signs in or is provisioned with an ID the source knew them by can, if
+this deployment's provider gave it. The plan says so when they can.
 
 The plan says what each line did. The mapping is kept with the import:
 its entries, who gave it, when, and the file's name. Uploading it is audited
@@ -262,14 +269,16 @@ in two cases:
 ### A personal install moves to a server
 
 The laptop owner's line has `email_typed`, so they never match by address.
-The owner can still be matched to their account here in three ways:
+What the mapping says decides whose their records are here:
 
-- The admin names them in the mapping, with the account their institute's
-  provider knows them by. Their records point to that account. When they
-  sign in through the provider, the records are theirs.
-- The mapping can name an address that has no account yet. Their
+- If they typed the address their account here has, the mapping can confirm
+  it. Their records point to that account.
+- The mapping can name a different address that has no account yet. Their
   placeholder becomes that address's, and the person claims it when they
   first sign in with the address verified, or when SCIM provisions them.
+- If the different address already has an account here, the two stay
+  separate. A placeholder keeps their records and signatures, and the
+  address can't claim it while it belongs to that account.
 - With no mapping, they land as a placeholder that nothing claims by
   address. The admin should name them in the mapping before applying the
   import.
@@ -281,7 +290,8 @@ The owner can still be matched to their account here in three ways:
 - A person who changed address or provider between deployments keeps their
   records:
   - by their ID at the same provider;
-  - or by one reviewed CSV line.
+  - or by one reviewed CSV line that names the address that can claim
+    their placeholder.
 
   Every decision is in the plan with its reason, and in the audit log.
 
@@ -305,4 +315,7 @@ The owner can still be matched to their account here in three ways:
 
 - The plan, its people page and the import's page show each person's rule,
   reason and suggestion. The import's page takes the mapping as a CSV
-  upload.
+  upload. It says which address each placeholder is reserved for. Once
+  someone claims a placeholder the mapping named, the page says it was
+  claimed since: the mapping never confirmed that account. The reason the
+  plan gave is then shown as what was planned.

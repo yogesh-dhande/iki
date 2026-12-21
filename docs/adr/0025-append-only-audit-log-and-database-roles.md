@@ -35,6 +35,18 @@ just its revision.
   send one, and an unauthenticated caller must not be able to grow the
   audit log.
 
+**A run has one final outcome in the audit log.** The same transaction
+records the outcome and ends the run. An action run names its launcher,
+final attempt and worker where present, error code and reproduction verdict.
+A retry keeps the run open. Reuse can finish a run without an attempt.
+An imported outcome identifies its bundle. The log excludes worker messages
+and reproduction differences. Workflow runs record their own outcome.
+
+Automatic approval decisions, move retries and inventory reconciliation
+starts identify the work they concern. A setup role grant and its completion
+share the grant identifier. Purge completion preserves the requester and
+reason alongside the executing service.
+
 **Nobody can change or delete audit events.**
 
 - **Grants:** the app's database role may only INSERT and SELECT audit rows.
@@ -42,6 +54,10 @@ just its revision.
   the table's owner. Removing it takes a migration, which is reviewed and
   recorded like any other change.
 - **Retention:** events are kept for as long as the installation exists.
+
+Every table declared `APPEND_ONLY` has both row and truncate triggers.
+Amount movements allow one specific update under ADR 0378. An import can
+fill an empty link once when its target arrives. All other values stay fixed.
 
 **Events and revisions reach the `iki.audit` log stream on commit.**
 This includes plugin data migrations. A set-based SQL insert emits one
@@ -153,3 +169,16 @@ the affected records in the audit log.
   audit log.
 - **Auditing failed callbacks too:** turns the audit log into something an
   anonymous caller can flood. The request logs keep them.
+
+## Amendment, 2026-12-19. Operator and service attribution
+
+Commands that change deployment settings or access carry the responsible
+person or service in the audit context, including nested operations.
+`--operator` is a declared identity. An investigator can correlate it
+with the authenticated access logs of the host or cluster. Scheduled
+maintenance and background services use their service names.
+
+The Helm migration Job identifies the release by namespace, name and
+revision, and the execution by its Pod UID. These references accompany
+migration evidence including first installation, unchanged deployments
+and emergency overrides. An override also keeps the person authorising it.

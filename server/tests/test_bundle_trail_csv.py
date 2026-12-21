@@ -59,7 +59,7 @@ def test_the_trail_csv_holds_what_happened_before_it_came_here(
         discussed(world, prep)
         return [prep]
 
-    moved(world, tmp_path, made_there)
+    done = moved(world, tmp_path, made_there)
     prep = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
     # Here, the project's Admin reopens the thread, and the author adds to it.
     thread = CommentThread.objects.get(pin__entity=prep)
@@ -91,7 +91,14 @@ def test_the_trail_csv_holds_what_happened_before_it_came_here(
     assert (opened["Who"], opened["Email"]) == ("Maria Chen", "maria.chen@lab-a.example")
     assert opened["Project"] == world.project.name
     assert '"anchor": "record"' in opened["After"]
-    # Nothing that happened here claims a source.
-    here = [r for r in rows if r["Of"] != BEFORE]
+    assert {r["Source deployment"] for r in rows[:revisions]} == {SOURCE}
+    assert {r["Bundle import"] for r in rows} == {""}
+    viewer = Api(world.browser("viewer"))
+    first = viewer.get(f"/entities/{prep.pk}/revisions/1").json()
+    assert first["source_deployment"] == SOURCE
+    assert first["bundle_import"] is None and first["import_project_slug"] is None
+    admin = trail(Api(world.browser("admin")), str(prep.pk))
+    assert {r["Bundle import"] for r in admin[:revisions]} == {done["id"]}
+    here = [r for r in rows if r["Of"] == "Discussion"]
     assert {(r["Source deployment"], r["Source event"]) for r in here} == {("", "")}
     assert NOTED in rows[-1]["After"]

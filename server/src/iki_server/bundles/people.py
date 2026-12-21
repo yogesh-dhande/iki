@@ -14,7 +14,7 @@ ladder :mod:`iki_server.accounts.linking` signs people in by, strongest first:
 4. ``email``: the source's provider verified their address, and it's the address of an
    active person here whose provider verified it too (or a placeholder's that a verified
    address or an admin's mapping claims);
-5. ``mapping``: the reviewed email mapping names who they are here, or the address whose
+5. ``mapping``: the reviewed mapping confirms a matching address, or names the address whose
    verified owner takes over their placeholder when they first sign in;
 6. otherwise a placeholder. Someone here with their address, whom no rule matched (the
    address wasn't verified on both sides), is suggested: the admin confirms it by naming
@@ -431,14 +431,15 @@ class People:
         else:
             row.why = (
                 f"Nobody here is them, and {nobody_vouched}, so it claims nothing: a "
-                "placeholder stands for them. Name them in the mapping to give their records "
-                "to their account here."
+                "placeholder stands for them. Name them in the mapping to say which address "
+                "can claim it."
             )
 
     def _ambiguous(self, person: _Person, what: str) -> None:
         person.row.why = (
-            f"More than one person here answers to their {what}, so nobody is matched: name "
-            "them in the mapping, or a placeholder stands for them."
+            f"More than one person here answers to their {what}, so nobody is matched, and a "
+            "placeholder stands for them. The mapping can confirm a matching address, or say "
+            "which address can claim the placeholder."
         )
 
     def _matched(self, person: _Person, user: User, matched_by: str, why: str) -> None:
@@ -520,7 +521,11 @@ class People:
                         f"{said} maps {person.email} to {target}, but an earlier import made "
                         f"them {self._who(row.user)} here."
                     )
-                elif row.user.is_placeholder and user is not None:
+                elif (
+                    row.user.is_placeholder
+                    and user is not None
+                    and row.claimable_by.lower() != target.lower()
+                ):
                     self.problems.append(
                         f"{said} maps {person.email} to {target}, but their records from an "
                         "earlier import are under a placeholder, and Iki doesn't merge "
@@ -531,18 +536,34 @@ class People:
                     row.claimable_by = target
                     row.why = (
                         f"An earlier import from {self.source} named them: their placeholder "
-                        f"here, which becomes {target}'s when they first sign in with it "
-                        "verified, or are provisioned, as the mapping says."
+                        + (
+                            f"here, which becomes {target}'s when they first sign in with it "
+                            "verified, or are provisioned, as the mapping says."
+                            if user is None
+                            else f"here. {target} already has an account here, so that address "
+                            "can't claim it while it belongs to that account."
+                            + self._claimed_by_id(
+                                row.user.imported_identity.get("identities") or []
+                            )
+                        )
                     )
                 continue
             if row.user is not None:
                 continue  # the mapping agrees with the rule that matched them
             row.suggested = None
             row.matched_by = "mapping"
-            if user is not None:
+            if user is not None and user.email.lower() == person.email.lower():
                 row.user = user
                 row.claimable_by = ""
-                row.why = f"The mapping says they're {self._who(user)}."
+                row.why = f"The mapping confirms their address here, {user.email}."
+            elif user is not None:
+                row.claimable_by = target
+                row.why = (
+                    f"{target} already has an account here, but the bundle gives their address "
+                    f"as {person.email}. Iki doesn't merge the two: a placeholder keeps their "
+                    f"records and signatures. {target} can't claim it while it belongs to "
+                    "that account." + self._claimed_by_id(person.identities)
+                )
             else:
                 row.claimable_by = target
                 row.why = (
@@ -550,6 +571,16 @@ class People:
                     "stands for them, and becomes theirs when they first sign in with that "
                     "address verified, or are provisioned."
                 )
+
+    def _claimed_by_id(self, identities: list[dict[str, Any]]) -> str:
+        """Who else can claim a placeholder whose address someone here has: whoever has an ID
+        its source knew them by, if this deployment's provider gave it."""
+        if not linking.known_at(self.issuer_here, identities):
+            return ""
+        return (
+            " Someone new here who signs in or is provisioned with the same identity provider "
+            "ID can."
+        )
 
     @staticmethod
     def _unmappable(user: User) -> str:

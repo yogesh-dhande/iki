@@ -26,12 +26,8 @@ PROTECTED_DATA = {
     "aws_s3_bucket_server_side_encryption_configuration",
 }
 DATABASE_KEYS = ("kms_key_id", "performance_insights_kms_key_id")
-#: The databases whose deletion protection a teardown turns off: the database, and its read
-#: replica in the DR region (database_replica).
-DATABASES = (
-    "module.database.aws_db_instance.this",
-    "module.database_replica[0].aws_db_instance.this",
-)
+#: The source database whose deletion protection a production teardown turns off.
+DATABASES = ("module.database[0].aws_db_instance.this",)
 SSE_KEYS = ("sse_algorithm", "kms_master_key_id")
 
 
@@ -126,14 +122,6 @@ def changes_allowed(plan: dict[str, Any], *, destroy: bool) -> None:
         if not before or resource_type not in PROTECTED_DATA:
             continue
         if "delete" in actions:
-            # A read replica still replicating holds only a copy of the database, and goes
-            # when database_replica is turned off. Once promoted, it may be the only copy.
-            if (
-                resource_type == "aws_db_instance"
-                and actions == ["delete"]
-                and before.get("replicate_source_db")
-            ):
-                continue
             raise ReadinessError(
                 f"{address} would remove or replace existing data. Use a verified cutover."
             )
@@ -171,39 +159,22 @@ def _verify_recovery(plan: dict[str, Any], keys: dict[str, str], region: str) ->
     recovery = plan.get("variables", {}).get("recovery", {}).get("value")
     if not recovery:
         return
-    if (expected := keys.get("database")) and recovery.get("promoted_replica"):
-        # The lost deployment's read replica here, promoted: no longer a replica, and
-        # encrypted with the key the restored database is given.
-        identifier = f"{recovery['name']}-dr"
+    if database := recovery.get("database"):
         [instance] = _aws(
-            region, "rds", "describe-db-instances", "--db-instance-identifier", identifier
-        )["DBInstances"]
-        if instance.get("ReadReplicaSourceDBInstanceIdentifier"):
-            raise ReadinessError(f"Promote {identifier} before restoring from it.")
-        if instance.get("KmsKeyId") != expected:
-            raise ReadinessError(f"{identifier} does not use the supplied database key.")
-        if not instance.get("LatestRestorableTime"):
-            raise ReadinessError(f"{identifier} has no restorable time yet: wait for its backup.")
-    elif expected:
-        arn = recovery["database_backups_arn"]
-        if arn.split(":")[3] != region:
-            raise ReadinessError("Restore from backups in the Region receiving the database.")
-        result = _aws(
             region,
             "rds",
-            "describe-db-instance-automated-backups",
-            "--db-instance-automated-backups-arn",
-            arn,
-        )
-        matches = [
-            item
-            for item in result.get("DBInstanceAutomatedBackups", [])
-            if item["DBInstanceAutomatedBackupsArn"] == arn
-        ]
-        if len(matches) != 1 or matches[0].get("KmsKeyId") != expected:
-            raise ReadinessError(
-                "The selected automated backups do not use the supplied database key."
-            )
+            "describe-db-instances",
+            "--db-instance-identifier",
+            database["identifier"],
+        )["DBInstances"]
+        if (
+            instance.get("DBInstanceArn") != database["arn"]
+            or instance.get("Endpoint", {}).get("Address") != database["address"]
+            or instance.get("DBInstanceStatus") != "available"
+            or instance.get("PubliclyAccessible") is not False
+            or not instance.get("StorageEncrypted")
+        ):
+            raise ReadinessError("Attach the available recovery database on its private endpoint.")
     if expected := keys.get("files"):
         bucket = _outputs(plan["planned_values"], "files_bucket")
         result = _aws(region, "s3api", "get-bucket-encryption", "--bucket", bucket)

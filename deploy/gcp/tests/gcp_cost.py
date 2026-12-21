@@ -123,7 +123,7 @@ SKUS: dict[str, tuple[str, str]] = {
         "Cloud Key Management Service (KMS)",
         r"(?i)^Active software symmetric key versions$",
     ),
-    # The DR region's replica (database_replica): a zonal instance of the same tier.
+    # Zonal Cloud SQL pricing for a recovery standby before promotion.
     "sql_zonal_vcpu": (
         "Cloud SQL",
         r"^Cloud SQL for PostgreSQL: Zonal - Enterprise Plus N vCPU in ",

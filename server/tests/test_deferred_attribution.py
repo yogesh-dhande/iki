@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import test_bulk_imports as bulk
 import test_bundle_imports as bundles
+import test_bundle_people as people
 import test_moves as moves
 import test_spreadsheet_imports as sheets
 from org_world import World
@@ -20,6 +21,7 @@ from workbook_files import xlsx
 
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
+from iki_server.bundles import export, reading
 from iki_server.entities.models import Revision
 from iki_server.files.models import File, Upload
 from iki_server.org.models import OrgRole, OrgRoleAssignment
@@ -202,12 +204,18 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
         body = {"plan": status["plan"]}
         actions = {"move.confirmed", "bundle.imported", "move.project_applied", "move.completed"}
     else:
-        settings.IKI_BUNDLE_TRUSTED_KEYS = {"test": (bundles.PUBLIC,)}
-        archive = bundles.bundle_of(world, tmp_path, lambda: [bundles.protein(world, "MKREASON")])
+        settings.IKI_BUNDLE_TRUSTED_KEYS = {bundles.SOURCE: (bundles.PUBLIC,)}
+        archive = bundles.bundle_of(
+            world,
+            tmp_path,
+            lambda: [people.made_by(world, world.users["editor"], "Kinase", "MKREASON")],
+            source=bundles.SOURCE,
+        )
         status = bundles.upload(api, world.project, archive)
         path = f"/imports/{status['id']}/apply"
         body = {"planned_at": status["planned_at"]}
         actions = {"bundle.import_confirmed", "bundle.imported"}
+    before = list(Revision.objects.values_list("pk", flat=True))
     client, tokens = signed_in_token(world, "admin", scope="read write admin")
     response = bearer(tokens["access_token"], "POST", path, {**body, "reason": "Reviewed"})
     assert response.status_code == 202, response.content
@@ -218,5 +226,97 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
         assert (event.actor, event.via) == (admin, "api")
         assert event.agent and event.agent.client_id == client.client_id and event.agent.grant
         assert event.oauth_client == event.agent.label()
-    assert Revision.objects.exists()
-    assert not Revision.objects.filter(agent__isnull=False).exists()
+    confirmation = events.get(action="move.confirmed" if move else "bundle.import_confirmed")
+    revisions = list(Revision.objects.exclude(pk__in=before).select_related("bundle_import"))
+    assert revisions
+    for revision in revisions:
+        # The source author owns the edit. Its import identifies who confirmed it here.
+        assert revision.agent is None
+        imported = revision.bundle_import
+        assert imported and imported.confirmation == confirmation and imported.applied_by == admin
+        if not move:
+            assert str(imported.pk) == status["id"]
+            assert revision.user and revision.user.is_placeholder
+            assert revision.user.imported_identity["source_id"] == str(world.users["editor"].pk)
+
+    # A project takes its own evidence with it. A move's confirmation covers
+    # the whole manifest, so a single project carries only its own outcome.
+    project = events.filter(action="bundle.imported").earliest("occurred_at").project
+    assert project is not None
+    out = tmp_path / "onward.tar.gz"
+    export.write(project, None, out, by=admin, reason="Move onward", selection="Whole project")
+    carried = {e["action"] for e in reading.read(out, {}, limit=1024**3).lines("audit.ndjson")}
+    assert "bundle.imported" in carried
+    assert "move.confirmed" not in carried
+    assert ("move.project_applied" if move else "bundle.import_confirmed") in carried
+
+
+@pytest.mark.django_db(transaction=True)
+def test_upgrade_returns_in_flight_plans_to_review(world: World) -> None:
+    """The reviewed input survives. Only a fresh confirmation can start the work."""
+    from django.db import connection, transaction
+    from django.db.migrations.executor import MigrationExecutor
+    from test_scan_consumers import received
+
+    from iki_server.bundles import applying
+    from iki_server.bundles.models import BundleImport
+    from iki_server.files.models import Blob, UploadKind
+    from iki_server.plugins import sync
+    from iki_server.spreadsheets import services
+
+    upload = received(world, UploadKind.BUNDLE)
+    admin = world.users["admin"]
+    blob = Blob.objects.create(sha256="b" * 64, size=1, storage_uri="s3://test/sheet")
+    workbook = File.objects.create(
+        blob=blob, project=world.project, name="sheet.csv", media_type="text/csv"
+    )
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            sync.drop_views(cursor)
+        before = [
+            ("iki_audit", "0006_via_calculation"),
+            ("iki_bundles", "0014_moves"),
+            ("iki_spreadsheets", "0005_import_headers"),
+        ]
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        old = executor.loader.project_state(before).apps
+        bundle = old.get_model("iki_bundles", "BundleImport").objects.create(
+            project_id=world.project.pk,
+            requested_by_id=admin.pk,
+            applied_by_id=admin.pk,
+            via="web",
+            upload_id=upload.pk,
+            size=upload.size,
+            sha256=upload.sha256,
+            plan={"applicable": True},
+            state="applying",
+        )
+        sheet = old.get_model("iki_spreadsheets", "SpreadsheetImport").objects.create(
+            project_id=world.project.pk,
+            requested_by_id=admin.pk,
+            file_id=workbook.pk,
+            type=sheets.SAMPLE,
+            creates_id=workbook.pk,
+            via="api",
+            client="Importer",
+            state="committing",
+        )
+        # Finish the inserts' foreign key checks before altering the tables.
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        executor = MigrationExecutor(connection)
+        executor.migrate(
+            [
+                ("iki_bundles", "0015_deferred_attribution_02_data"),
+                ("iki_spreadsheets", "0006_deferred_attribution_02_data"),
+            ]
+        )
+        assert applying.apply_import.func(str(bundle.pk)) == "planned"
+        assert services.committing(str(sheet.pk)) == "done"
+        plan = BundleImport.objects.get(pk=bundle.pk)
+        assert plan.confirmation_id is None and plan.plan == bundle.plan
+        preview = SpreadsheetImport.objects.get(pk=sheet.pk)
+        assert preview.state == "previewed" and preview.file_id == workbook.pk
+        assert preview.confirmation_id is None and preview.creates_id is None
+        transaction.set_rollback(True)

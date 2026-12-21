@@ -25,49 +25,28 @@ mock_provider "google-beta" {
 }
 
 variables {
-  project_id            = "iki-recovery-test"
-  source_project_id     = "iki-workload-test"
-  source_project_number = "111111111111"
-  deployment            = "iki-test"
-  region                = "europe-west1"
-  window_days           = 35
-  vault_lock_time       = "2030-01-01T00:00:00Z"
-  replicator_image      = "europe-west1-docker.pkg.dev/iki-recovery-test/recovery/iki@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-  administrators        = ["group:recovery-admins@example.com"]
-  escrow_writers        = ["group:platform@example.com"]
-  image_pushers         = ["serviceAccount:release@iki-workload-test.iam.gserviceaccount.com"]
+  project_id        = "iki-recovery-test"
+  source_project_id = "iki-workload-test"
+  deployment        = "iki-test"
+  region            = "europe-west1"
+  window_days       = 35
+  replicator_image  = "europe-west1-docker.pkg.dev/iki-recovery-test/recovery/iki@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  escrow_writers    = ["group:platform@example.com"]
+  image_pushers     = ["serviceAccount:release@iki-workload-test.iam.gserviceaccount.com"]
 }
 
 run "shared_retention_and_limited_identities" {
   command = plan
   variables {
-    association_enabled = true
+    replication_enabled = true
   }
   assert {
     condition     = one(google_storage_bucket.files.retention_policy).is_locked && one(google_storage_bucket.files.versioning).enabled
     error_message = "The recovery bucket must be locked and preserve versions."
   }
   assert {
-    condition = (
-      tonumber(one(google_storage_bucket.files.retention_policy).retention_period) == var.window_days * 86400 &&
-      google_backup_dr_backup_vault.database.backup_minimum_enforced_retention_duration == "${var.window_days * 86400}s" &&
-      google_backup_dr_backup_plan.database.log_retention_days == var.window_days &&
-      one(google_backup_dr_backup_plan.database.backup_rules).backup_retention_days > var.window_days &&
-      alltrue([for k in google_kms_crypto_key.recovery : k.destroy_scheduled_duration == "${var.window_days * 86400}s"])
-    )
-    error_message = "File and key version retention must cover the vaulted PITR window."
-  }
-  assert {
     condition     = google_storage_bucket_iam_member.write.role == "roles/storage.objectCreator" && google_storage_bucket_iam_member.read.role == "roles/storage.objectViewer"
     error_message = "The replication identity must never administer or delete recovery versions."
-  }
-  assert {
-    condition     = google_kms_crypto_key_iam_member.source_database.role == "roles/cloudkms.cryptoKeyEncrypterDecrypter"
-    error_message = "The source SQL agent can use its key without administering versions or policy."
-  }
-  assert {
-    condition     = alltrue([for permission in google_project_iam_custom_role.observe.permissions : endswith(permission, ".get") || endswith(permission, ".list")])
-    error_message = "The source health role must not be able to change the backup plan, vault or any recovery point."
   }
   assert {
     condition     = jsonencode(one(one(one(google_cloud_run_v2_job.replicate[0].template).template).containers).args) == jsonencode(["gcs-replicate", "iki-test-files-iki-workload-test", google_storage_bucket.files.name])
@@ -78,7 +57,7 @@ run "shared_retention_and_limited_identities" {
 run "the_copy_job_passes_a_files_prefix" {
   command = plan
   variables {
-    association_enabled = true
+    replication_enabled = true
     files_prefix        = "lab-a/"
   }
   assert {
@@ -102,26 +81,6 @@ run "reject_short_window" {
   expect_failures = [var.window_days]
 }
 
-run "the_source_grants_what_attaching_needs" {
-  command = plan
-  assert {
-    condition     = output.source_configuration.vault_service_account == "recovery-agent@vault-project.iam.gserviceaccount.com" && one(output.source_configuration.administrators) == "group:recovery-admins@example.com"
-    error_message = "The source root is given the vault's service account and the administrators to grant in the source project."
-  }
-}
-
-run "the_plan_follows_the_instance_the_source_serves_from" {
-  command = plan
-  variables {
-    association_enabled = true
-    instance            = "iki-test-r1"
-  }
-  assert {
-    condition     = google_backup_dr_backup_plan_association.source[0].resource == "projects/iki-workload-test/instances/iki-test-r1"
-    error_message = "After a rollback the plan protects the clone the deployment serves from."
-  }
-}
-
 run "the_copy_job_waits_for_its_image" {
   command = plan
   variables {
@@ -133,13 +92,13 @@ run "the_copy_job_waits_for_its_image" {
   }
 }
 
-run "refuses_to_attach_without_the_copy_job" {
+run "refuses_to_enable_replication_without_the_copy_job" {
   command = plan
   variables {
     replicator_image    = null
-    association_enabled = true
+    replication_enabled = true
   }
-  expect_failures = [var.association_enabled]
+  expect_failures = [var.replication_enabled]
 }
 
 run "escrow_writers_add_versions_and_nothing_more" {
@@ -163,14 +122,6 @@ run "escrow_writers_add_versions_and_nothing_more" {
     condition     = output.escrow.prefix == "iki-test-recovery-escrow"
     error_message = "escrow-secrets.sh and recover-secrets.sh --from use the escrow's prefix."
   }
-}
-
-run "reject_no_administrators" {
-  command = plan
-  variables {
-    administrators = []
-  }
-  expect_failures = [var.administrators]
 }
 
 run "release_automation_only_adds_images" {

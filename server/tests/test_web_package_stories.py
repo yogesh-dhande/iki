@@ -38,6 +38,18 @@ def gallery_url() -> Iterator[str]:
             thread.join()
 
 
+#: Nothing when the page fits its window. Otherwise its width and the elements past the edge.
+TOO_WIDE = """() => {
+  const page = document.documentElement;
+  if (page.scrollWidth <= innerWidth) return null;
+  const past = [...document.querySelectorAll("body *")]
+    .map((e) => [Math.round(e.getBoundingClientRect().right), e.tagName, e.getAttribute("class")])
+    .filter(([right]) => right > innerWidth)
+    .sort((a, b) => b[0] - a[0]);
+  return { page: page.scrollWidth, window: innerWidth, past: past.slice(0, 8) };
+}"""
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("story", STORIES)
 def test_standalone_story(
@@ -157,7 +169,12 @@ def test_standalone_story(
                 return fonts.length > 0 && fonts.every(font => font.status === 'loaded');
             }""")
 
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Rare and unexplained, so a failure names what's too wide, and whether it stays so.
+        if found := page.evaluate(TOO_WIDE):
+            page.wait_for_timeout(1000)
+            pytest.fail(
+                f"The page scrolls sideways: {found}. A second later: {page.evaluate(TOO_WIDE)}"
+            )
         page.add_script_tag(path=AXE)
         assert page.evaluate(RUN_AXE, WCAG_22_AA) == []
         override = "dark" if theme == "light" else "light"

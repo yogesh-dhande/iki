@@ -746,6 +746,9 @@ class Revision(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     entity = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="revisions")
+    bundle_import = models.ForeignKey(
+        "iki_bundles.BundleImport", null=True, on_delete=models.PROTECT, related_name="+"
+    )
     #: 1 for the entity's creation, then 2, 3, ...
     number = models.PositiveIntegerField()
     kind = models.CharField(max_length=16, choices=RevisionKind.choices)

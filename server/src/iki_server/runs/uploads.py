@@ -47,7 +47,7 @@ def start(
             raise Refused(f"{run.requested_by.name} can no longer add files to the project.")
         if RunUpload.objects.filter(run=run).count() >= MAX_UPLOADS:
             raise Refused(f"A run can upload at most {MAX_UPLOADS:,} files.")
-        with audit.resume(via="run", client=run.client, agent=run.agent):
+        with audit.resume(via="run", client=run.client, agent=run.agent, credential=run.credential):
             upload = files.start(
                 run.requested_by,
                 run.project,

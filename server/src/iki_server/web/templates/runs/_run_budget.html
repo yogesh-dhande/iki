@@ -1,0 +1,46 @@
+{# One credential's monthly run budget (ADR 0050): this month's spending, and Set, Change and Revoke. Takes budget, title, level (its heading's), empty (said when it has none) and currency. #}
+<section class="run-budget" id="{{ budget.anchor }}" aria-labelledby="{{ budget.anchor }}-title">
+  <h{{ level }} class="run-budget-title" id="{{ budget.anchor }}-title">{{ title }}{% if budget.ended %} <span class="badge badge-bad">Ended</span>{% endif %}</h{{ level }}>
+  {% if budget.row %}
+  {% if budget.ended %}<p>This budget ended <time datetime="{{ budget.row.expires_at|date:'c' }}">{{ budget.row.expires_at|date:"j M Y, H:i T" }}</time>, so costly runs wait for approval again.</p>{% endif %}
+  <dl class="summary">
+    <dt>Each month</dt><dd>{{ budget.amount }}</dd>
+    <dt>This month</dt><dd>{{ budget.month }}, in UTC</dd>
+    <dt>Spent</dt><dd>{{ budget.spent }}</dd>
+    <dt>Reserved</dt><dd>{{ budget.reserved }} <span class="muted">for runs still working</span></dd>
+    <dt>Remaining</dt><dd>{{ budget.remaining }}</dd>
+    <dt>Covers</dt><dd>{{ budget.covers }}</dd>
+    <dt>Set by</dt><dd>{{ budget.row.authorised_by.get_full_name }}</dd>
+    <dt>Ends</dt><dd>{% if budget.row.expires_at %}<time datetime="{{ budget.row.expires_at|date:'c' }}">{{ budget.row.expires_at|date:"j M Y, H:i T" }}</time>{% else %}When its access ends{% endif %}</dd>
+  </dl>
+  {% elif budget.revoked %}
+  <p class="muted">Its own budget was revoked, so its costly runs wait for approval, even when the app’s budget has room.</p>
+  {% else %}
+  <p class="muted">{{ empty }}</p>
+  {% endif %}
+  {% if budget.other %}
+  <p class="muted">{{ budget.other.get_full_name }} set this budget. Only they can change or revoke it.</p>
+  {% elif not currency %}
+  <p class="muted">This deployment has no prices yet, so Iki can’t estimate what runs cost or keep a run budget. Each costly run waits for approval.</p>
+  {% else %}
+  <details class="run-budget-form"{% if budget.open %} open{% endif %}>
+    <summary>{% if budget.row and not budget.ended %}Change budget{% elif budget.row or budget.revoked %}Set a new budget{% else %}Set a run budget{% endif %}</summary>
+    {% include "web/_errors.html" with form=budget.form %}
+    <form method="post" data-busy-form novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="credential" value="{{ budget.credential.key }}">
+      {% include "web/_field.html" with field=budget.form.amount %}
+      {% include "web/_field.html" with field=budget.form.kinds %}
+      <p class="muted">While a run works, Iki reserves its estimated cost from the budget. Once it finishes, its actual cost counts instead, and that can be more or less than the estimate.</p>
+      <button class="button button-primary" type="submit" name="action" value="set_budget" data-busy-text="Saving…">{% if budget.row %}Save budget{% else %}Set budget{% endif %}</button>
+    </form>
+  </details>
+  {% if budget.row %}
+  <form method="post" class="actions">
+    {% csrf_token %}
+    <input type="hidden" name="credential" value="{{ budget.credential.key }}">
+    <button class="button button-quiet button-danger" type="submit" name="action" value="revoke_budget">Revoke budget</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>

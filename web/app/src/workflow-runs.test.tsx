@@ -7,8 +7,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
-import { ACTION, run, stepInfo, WORKFLOW_ID, workflowRun } from "./run-fixtures";
-import { answer, calls, FakeEventSource, page } from "./test-server";
+import { ACTION, AGENT, run, stepInfo, WORKFLOW_ID, workflowRun } from "./run-fixtures";
+import { answer, calls, FakeEventSource, ME, page } from "./test-server";
 
 const EVENTS = "/api/v1/workflow-runs/WF-000001/events";
 
@@ -328,6 +328,53 @@ describe("a workflow run's page", () => {
     expect(screen.getByRole("list", { name: "Steps in order" })).toHaveTextContent(
       "carried over from WF-000001",
     );
+  });
+
+  it("says its agent's grant was revoked, what stays, and that no later step starts", async () => {
+    onWorkflow(() =>
+      workflowRun({
+        via: "mcp",
+        client: "Claude (c-81f3)",
+        agent: AGENT,
+        grant_restriction: { narrowed: false, at: "2026-03-14T09:00:40Z" },
+        can: { cancel: true, rerun: false },
+      }),
+    );
+    await renderApp("/workflow-runs/WF-000001/");
+    const summary = screen.getByRole("region", { name: "Running" });
+    const note = within(summary).getByRole("status");
+    expect(note).toHaveTextContent(
+      `Grant revoked${ME.name}’s grant to Claude was revoked 14 Mar 2026. Steps that ran keep their results, under ${ME.name} through Claude, and a step that’s running finishes and records its results. No later step starts, and the workflow can’t be re-run under that grant. To run it again, start a new workflow run.`,
+    );
+    expect(within(note).getByText("14 Mar 2026")).toHaveAttribute(
+      "datetime",
+      "2026-03-14T09:00:40Z",
+    );
+    expect(screen.queryByRole("button", { name: "Re-run failed steps" })).not.toBeInTheDocument();
+  });
+
+  it("says its agent's grant was narrowed, once the workflow has ended", async () => {
+    const [translate, properties] = workflowRun().steps;
+    if (!translate || !properties) throw new Error("The fixture has two steps");
+    onWorkflow(() =>
+      workflowRun({
+        status: "failed",
+        finished_at: "2026-03-14T09:02:00Z",
+        via: "mcp",
+        client: "Claude (c-81f3)",
+        agent: AGENT,
+        error: { code: "step_failed", message: "Properties failed.", step: "properties" },
+        grant_restriction: { narrowed: true, at: "2026-03-14T09:00:40Z" },
+        can: { cancel: false, rerun: false },
+        steps: [translate, { ...properties, state: "failed", run: null }],
+      }),
+    );
+    await renderApp("/workflow-runs/WF-000001/");
+    const note = await screen.findByText("Grant narrowed");
+    expect(note.closest("[role=status]")).toHaveTextContent(
+      `${ME.name}’s grant to Claude was narrowed 14 Mar 2026, so it allows less than when this workflow was started. Steps that ran keep their results, under ${ME.name} through Claude. The workflow can’t be re-run under that grant. To run it again, start a new workflow run.`,
+    );
+    expect(screen.queryByRole("button", { name: "Re-run failed steps" })).not.toBeInTheDocument();
   });
 
   it("says when there's no such workflow run", async () => {

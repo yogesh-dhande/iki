@@ -65,4 +65,6 @@ DROP FUNCTION iki_transition_record_lock(uuid, varchar[], varchar[], boolean);
 
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0057_imported_step_work")]
-    operations = [migrations.RunSQL(TRANSITION, REVERSE)]
+    operations = [
+        migrations.RunSQL(TRANSITION, REVERSE, hints={"iki_migration_kind": "schema"}),
+    ]

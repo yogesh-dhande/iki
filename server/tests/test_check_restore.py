@@ -250,14 +250,10 @@ def test_recovery_manifest_requires_an_actual_version(world: World) -> None:
     assert not seen
 
 
-def test_recovery_manifest_hashes_the_pinned_version(world: World) -> None:
-    client = storage.client()
-    client.put_bucket_versioning(
-        Bucket=storage.bucket(), VersioningConfiguration={"Status": "Enabled"}
-    )
+def test_recovery_manifest_hashes_the_pinned_version(world: World, versioned_s3: Any) -> None:
     file = stored(world, pin=True)
     key = storage.blob_key(file.blob.sha256)
-    client.put_object(Bucket=storage.bucket(), Key=key, Body=b"?" * len(PDB))
+    versioned_s3.put_object(Bucket=storage.bucket(), Key=key, Body=b"?" * len(PDB))
     seen: list[tuple[restore.Stored, str]] = []
     check = restore.files(
         sample=None, hashes=True, external=True, keep_version=lambda f, v: seen.append((f, v))

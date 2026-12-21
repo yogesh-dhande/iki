@@ -1806,13 +1806,12 @@ def missing(entity: Entity) -> list[str]:
     """The revisions that set a state with signatures that aren't there: gone from the
     database, or another record's or revision's. Empty, unless something outside Iki
     changed them."""
-    listed = [
-        (number, i)
-        for number, ids in Revision.objects.filter(
-            entity=entity, kind=RevisionKind.STATE_CHANGED
-        ).values_list("number", "signatures")
-        for i in ids or ()
-    ]
+    changes = (
+        Revision.objects.filter(entity=entity, kind=RevisionKind.STATE_CHANGED)
+        .order_by("number")
+        .values_list("number", "signatures")
+    )
+    listed = [(number, i) for number, ids in changes for i in ids or ()]
     present = {
         pk: (entity_id, revision)
         for pk, entity_id, revision in Signature.objects.filter(

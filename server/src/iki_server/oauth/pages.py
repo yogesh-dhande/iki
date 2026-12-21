@@ -21,6 +21,7 @@ from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.org.views import _user, page, refusals
+from iki_server.runs.preauthorisation_pages import RunBudgets
 from iki_server.web import timezones
 
 
@@ -117,6 +118,11 @@ def my_apps(request: HttpRequest) -> HttpResponse:
             )
         return redirect(request.path)
     everything = list(consents)
+    # Each app that may start runs: its grant's monthly run budget, in brief (ADR 0050).
+    grants = [c for c in RunBudgets.of(me) if c.key.startswith("grant-")]
+    by_grant = {b.credential.grant: b for b in RunBudgets(request, me, grants).shown()}
+    for consent in everything:
+        consent.run_budget = by_grant.get(consent.grant)  # type: ignore[attr-defined]
     return render(
         request,
         "oauth/my_apps.html",
@@ -212,10 +218,12 @@ DEFAULT_DELEGATION_DAYS = 30
 GRANT_PAGE = 50
 
 
-@page("GET")
+@page("GET", "POST")
+@refusals
 def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
     """What an app did for the person with one of their grants (ADR 0072), revoked or
-    not: their own events only."""
+    not: their own events only. While it may start runs, its monthly run budget, and each
+    of its current tokens' (ADR 0050)."""
     from iki_server.audit import activity
     from iki_server.audit.log import ACTIONS
     from iki_server.audit.models import Agent, AuditEvent
@@ -228,6 +236,13 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
     changes = activity.revisions().filter(user=me, agent__grant=grant)
     if current is None and not events.exists() and not changes.exists():
         raise Http404  # not theirs, or it never did anything
+    runs = current is not None and "run" in current.scope_list
+    budgets = RunBudgets(request, me, [c for c in RunBudgets.of(me) if runs and c.grant == grant])
+    if request.method == "POST":
+        answer = budgets.post()
+        if answer is not None or not budgets.refused:
+            return answer or redirect(request.path)
+    listed = budgets.shown()
     if current is not None:
         app = current.client.display_name()
     else:
@@ -248,6 +263,10 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
                 "app": app,
                 "grant": grant,
                 "current": current is not None,
+                "runs": runs,
+                "grant_budget": next((b for b in listed if b.kind == "grant"), None),
+                "token_budgets": [b for b in listed if b.kind == "token"],
+                "currency": budgets.currency,
                 "events": [
                     (e, ACTIONS.get(e.action, activity.ACTIONS.get(e.action, e.action)))
                     for e in shown

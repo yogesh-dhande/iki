@@ -607,7 +607,9 @@ def _as_calculation() -> Iterator[None]:
         with audit.via(Via.CALCULATION):
             yield
         return
-    with audit.resume(via=Via.CALCULATION, client=run.client, agent=run.agent):
+    with audit.resume(
+        via=Via.CALCULATION, client=run.client, agent=run.agent, credential=run.credential
+    ):
         yield
 
 

@@ -89,3 +89,23 @@ They're recorded the same way, with their delegation as the grant.
   vouches for.
 - Negative: on MCP 2026-07-28 there's no session to group a conversation's
   changes by.
+
+## Amendment, 2026-12-19. When a grant changes during a run
+
+A worker already executing an attempt finishes recording its results under
+the original person and agent. Iki keeps the data and reports the first
+revocation or narrowing after launch and its time on the run and workflow.
+A run that reuses or reproduces another shows the original run’s restriction
+separately, and only to readers who can see that original.
+
+Revocation or narrowing ends permission to start work from that launch.
+This includes held and queued runs, retries, later workflow steps, workflow
+re-runs and exact reproductions. Removing a scope, reducing project access
+or shortening a delegation counts as narrowing. A later expansion applies
+to fresh launches. It cannot revive work that stopped.
+
+Iki serializes start decisions with changes to consent. Each restriction
+links the stable grant ID to the audit event, even when a credential change
+ends several delegations. The append-only index uses the database clock
+that dates runs. A grant can change many times while keeping its ID, so
+checking current access alone cannot settle whether a run may continue.

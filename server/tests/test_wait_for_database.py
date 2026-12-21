@@ -56,5 +56,5 @@ def test_migration_refuses_an_unsupported_major_before_waiting_for_the_app_role(
         pytest.raises(CommandError, match=r"PostgreSQL 16.*17 and 18"),
     ):
         cursor.return_value.__enter__.return_value.fetchone.return_value = (160012,)
-        call_command("migrate_deployment", "--role", "iki_app")
+        call_command("migrate_deployment", "--operator", "Ada", "--role", "iki_app")
     wait_for.assert_not_called()

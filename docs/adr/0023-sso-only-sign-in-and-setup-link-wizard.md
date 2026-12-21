@@ -152,3 +152,13 @@ manual setup and break-glass paths remain available to operators.
 - **Allauth's built-in app table:** stores client secrets in plain text.
 - **Linking accounts by verified email:** convenient, but a known account
   takeover path when more than one identity source exists.
+
+## Amendment, 2026-12-19. Provider saves
+
+Each save that enables, changes or disables a live provider writes
+`identity_provider.changed` in the same transaction. Its provider ID,
+protocol, enabled state and list of changed field names identify the
+change. Credentials, certificates, metadata and setting values stay out
+of the event. A wizard save references the setup operation, including
+during recovery before sign-in. This is the identifier of the issued link,
+never its token. Completion separately names the person who signed in.

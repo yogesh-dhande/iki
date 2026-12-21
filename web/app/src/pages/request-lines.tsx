@@ -15,7 +15,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { memo, useCallback, useId, useMemo, useState } from "react";
 
 import { iki, problemOf, useApiMutation } from "../api";
 import { ENTITIES, type Entity } from "../entities";
@@ -183,6 +183,58 @@ function StateText({ line }: { line: Pick<Line, "state" | "reason"> }) {
   );
 }
 
+/** One sample's line. Memoised, as a page has 100 of them, each with links: choosing one, or a
+ * press anywhere on the page (useSteady), draws only the lines it changes. */
+const LineRow = memo(function LineRow({
+  line,
+  refs,
+  serving,
+  chosen,
+  onChoose,
+}: {
+  line: Line;
+  refs: Record<string, Ref>;
+  serving: boolean;
+  chosen: boolean;
+  onChoose: (line: string, on: boolean) => void;
+}) {
+  const name = refs[line.sample]?.hrid ?? `sample ${String(line.number)}`;
+  return (
+    <tr>
+      {serving ? (
+        <td>
+          <input
+            type="checkbox"
+            className="line-pick"
+            aria-label={`Choose ${name}`}
+            checked={chosen}
+            onChange={(event) => {
+              onChoose(line.id, event.target.checked);
+            }}
+          />
+        </td>
+      ) : null}
+      <td>{line.number}</td>
+      <th scope="row">
+        <RecordName id={line.sample} refs={refs} unread="A sample you can’t open" />
+      </th>
+      <td>
+        <SentAs line={line} refs={refs} />
+      </td>
+      <td>
+        <StateText line={line} />
+        <span className="muted line-when">
+          {" · "}
+          <RelativeTime value={line.updated_at} />
+        </span>
+      </td>
+      <td>
+        <Results line={line} refs={refs} />
+      </td>
+    </tr>
+  );
+});
+
 function tally(counts: Record<string, number>, total: number): string {
   const parts = (Object.keys(REQUEST_LINE_STATE) as LineState[])
     .filter((s) => (counts[s] ?? 0) > 0)
@@ -218,7 +270,23 @@ export function RequestLines({ entity }: { entity: Entity }) {
   // A refresh can change a row's height (a reason under its state) or the tally's, above
   // rows that can be pressed: drawn as it was while a press is on, and as it came once
   // it's let go, so no box moves under a press (steady.ts).
-  const pages = useSteady(lines.data)?.pages ?? [];
+  const steady = useSteady(lines.data);
+  const pages = steady?.pages ?? [];
+  // The same while the lines are, so a line drawn from them needn't be drawn again.
+  const refs = useMemo(
+    () => Object.assign({}, ...(steady?.pages ?? []).map((p) => p.refs)) as Record<string, Ref>,
+    [steady],
+  );
+  // From what's chosen when it's drawn next, not when this was: a box pressed as a change is
+  // sent, or as its refresh is drawn, isn't lost.
+  const toggle = useCallback((line: string, on: boolean) => {
+    setChosen((now) => {
+      const next = new Set(now);
+      if (on) next.add(line);
+      else next.delete(line);
+      return next;
+    });
+  }, []);
   const items = pages.flatMap((p) => p.items);
   const first = pages[0];
   if (lines.error) {
@@ -233,10 +301,6 @@ export function RequestLines({ entity }: { entity: Entity }) {
   }
   if (!first) return <Loading label="Finding its samples…" />;
   if (items.length === 0 && !lines.hasNextPage) return null;
-  const refs: Record<string, Ref> = Object.assign({}, ...pages.map((p) => p.refs)) as Record<
-    string,
-    Ref
-  >;
   const total = Object.values(first.counts).reduce((a, b) => a + b, 0);
   const fromStep = first.from_step;
   const fromEntry = fromStep ? refs[fromStep.entry] : undefined;
@@ -272,16 +336,6 @@ export function RequestLines({ entity }: { entity: Entity }) {
         },
       },
     );
-  };
-  // From what's chosen when it's drawn next, not when this was: a box pressed as a change is
-  // sent, or as its refresh is drawn, isn't lost.
-  const toggle = (line: string, on: boolean) => {
-    setChosen((now) => {
-      const next = new Set(now);
-      if (on) next.add(line);
-      else next.delete(line);
-      return next;
-    });
   };
   const action = ACTIONS.find((a) => a.state === asking);
   const count = sending ?? picked.length;
@@ -355,43 +409,16 @@ export function RequestLines({ entity }: { entity: Entity }) {
             </tr>
           </thead>
           <tbody>
-            {items.map((line) => {
-              const name = refs[line.sample]?.hrid ?? `sample ${String(line.number)}`;
-              return (
-                <tr key={line.id}>
-                  {serving ? (
-                    <td>
-                      <input
-                        type="checkbox"
-                        className="line-pick"
-                        aria-label={`Choose ${name}`}
-                        checked={chosen.has(line.id)}
-                        onChange={(event) => {
-                          toggle(line.id, event.target.checked);
-                        }}
-                      />
-                    </td>
-                  ) : null}
-                  <td>{line.number}</td>
-                  <th scope="row">
-                    <RecordName id={line.sample} refs={refs} unread="A sample you can’t open" />
-                  </th>
-                  <td>
-                    <SentAs line={line} refs={refs} />
-                  </td>
-                  <td>
-                    <StateText line={line} />
-                    <span className="muted line-when">
-                      {" · "}
-                      <RelativeTime value={line.updated_at} />
-                    </span>
-                  </td>
-                  <td>
-                    <Results line={line} refs={refs} />
-                  </td>
-                </tr>
-              );
-            })}
+            {items.map((line) => (
+              <LineRow
+                key={line.id}
+                line={line}
+                refs={refs}
+                serving={serving}
+                chosen={chosen.has(line.id)}
+                onChoose={toggle}
+              />
+            ))}
           </tbody>
         </table>
       </div>
