@@ -121,6 +121,7 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	IKI_GATE=1 uv run --locked pytest $(PYTEST_PARALLEL) --durations=10 \
 	  server/tests/test_api_access.py \
 	  server/tests/test_token_reach.py \
+	  deploy/dev/tests/test_journey_fields.py \
 	  deploy/live/test_live_runs.py \
 	  server/tests/test_org_access.py::test_every_org_audit_and_settings_url_is_in_the_matrix \
 	  server/tests/test_principals.py \
