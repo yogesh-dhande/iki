@@ -144,3 +144,25 @@ def test_configured_worker_binary_must_be_executable(tmp_path: Path) -> None:
     for kind in ("missing", "directory", "nonexecutable"):
         assert f"IKI_WORKER_BIN={tmp_path / kind / 'iki-worker'}" in output, output
     assert "cargo build --locked -p iki-worker" in output, output
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_failures_print_once_before_the_summary_and_again_in_it(
+    tmp_path: Path, workers: str
+) -> None:
+    (tmp_path / "test_live.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\ndef broken(): raise RuntimeError('fixture failed')\n"
+        "def test_setup(broken): pass\n"
+        "def test_call(): assert 1 == 2\n"
+    )
+    for gate in ("IKI_GATE", "PYTEST_CURRENT_TEST"):
+        run = run_suite(tmp_path, "-n", workers, gate=gate)
+        assert run.returncode == 1, run.stdout
+        live, header, summary = run.stdout.partition(" ERRORS ")
+        assert header, run.stdout
+        for detail in ("RuntimeError: fixture failed", "assert 1 == 2"):
+            assert detail in summary
+            assert (detail in live) == (gate == "IKI_GATE")
+        for item in ("test_live.py::test_setup (setup)", "test_live.py::test_call (call)"):
+            assert live.splitlines().count(item) == int(gate == "IKI_GATE")
