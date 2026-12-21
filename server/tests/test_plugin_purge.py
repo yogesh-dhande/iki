@@ -2,22 +2,28 @@
 
 import datetime as dt
 import re
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 from django.core.exceptions import PermissionDenied
+from django.db import connection, transaction
 from django.utils import timezone
 from org_world import World, build_world, post
 from test_signatures import lab, lot, signed
 
 from iki_server.accounts.models import User
-from iki_server.audit.models import AuditEvent
+from iki_server.audit import log as audit
+from iki_server.audit.models import AuditEvent, Via
+from iki_server.entities import holds as rule_holds
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity, Tombstone
 from iki_server.org import holds
 from iki_server.org.services import Refused
-from iki_server.plugins import purge
+from iki_server.plugins import purge, sync
+from iki_server.plugins.deploy import DeployError
 from iki_server.plugins.models import PluginPurge, PluginState
 
 pytestmark = pytest.mark.django_db
@@ -36,19 +42,23 @@ def world() -> World:
 def deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     """Installs the fixture plugins as a lockfile would, some of them detached."""
 
-    def deploy(*detached: str) -> None:
+    @transaction.atomic
+    def deploy(*detached: str, version: str = "1.0.0") -> None:
+        rule_holds.lock_rule_deploy(shared=False)
         found = {
             "plugins": [
                 {
                     "name": name,
                     "state": "detached" if name in detached else "active",
-                    "version": "1.0.0",
+                    "version": version,
                     "sha": "a" * 40,
                 }
                 for name in PLUGINS
             ]
         }
         monkeypatch.setattr(registry, "installed", lambda: found)
+        with audit.cli():
+            sync._states()
 
     return deploy
 
@@ -510,6 +520,166 @@ def due(world: World, deployed: Callable[..., None]) -> tuple[list[Any], PluginP
     return made, scheduled
 
 
+def test_reattaching_cancels_the_wait_and_a_new_purge_reviews_the_signatures(
+    lab: World, deployed: Callable[..., None]
+) -> None:
+    ref = lot(lab)["id"]
+    plugin = "acme/protein"
+    admin = lab.users["org_admin"]
+    deployed(plugin)
+    scheduled = asked(admin, plugin, "Retired", plugin)
+    deployed()
+    scheduled.refresh_from_db()
+    assert scheduled.cancelled_at is not None and scheduled.cancelled_by is None
+    event = AuditEvent.objects.get(action="plugin.purge_cancelled")
+    assert event.target_id == str(scheduled.pk)
+    assert event.data == {"plugin": plugin, "reason": "Its plugin was attached again"}
+    assert event.via == Via.CLI and event.actor_id is None
+    approve(lab, ref)
+    deployed(plugin)
+    PluginPurge.objects.filter(pk=scheduled.pk).update(run_after=timezone.now())
+    assert purge.tombstone_due() == 0
+    assert not Tombstone.objects.exists()
+    assert Entity.objects.get(pk=ref).purged_at is None
+    page = lab.browser("org_admin").get(f"/admin/plugins/{plugin}/").content.decode()
+    assert "Schedule the purge" in page and SIGNED_BOX in page
+    again = purge.request(admin, plugin, "Retired", plugin, shown=shown(page), acknowledge=True)
+    assert again.pk != scheduled.pk and again.run_after > timezone.now()
+    assert again.report["signed_records"] == again.report["locked_records"] == 1
+
+
+def test_a_rolled_back_reattachment_keeps_the_request(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    _, scheduled = due(world, deployed)
+    with transaction.atomic():
+        deployed()
+        assert purge.pending(scheduled.plugin) is None
+        transaction.set_rollback(True)
+    assert purge.pending(scheduled.plugin) == scheduled
+    assert PluginState.objects.get(name=scheduled.plugin).state == "detached"
+    assert not AuditEvent.objects.filter(action="plugin.purge_cancelled").exists()
+
+
+@pytest.mark.parametrize("state", ["active", "detached"])
+def test_maintenance_cancels_a_request_from_an_earlier_detachment(
+    world: World, deployed: Callable[..., None], state: str
+) -> None:
+    _, scheduled = due(world, deployed)
+    # Reproduce a deploy that didn't withdraw the request, even with a maintenance
+    # process still using the lockfile that scheduled it.
+    PluginState.objects.filter(name=scheduled.plugin).update(
+        state=state, changed_at=scheduled.requested_at + dt.timedelta(seconds=1)
+    )
+    assert purge.tombstone_due() == purge.tombstone_due() == 0
+    scheduled.refresh_from_db()
+    assert scheduled.cancelled_at is not None and scheduled.tombstoned_at is None
+    assert not Tombstone.objects.exists()
+    event = AuditEvent.objects.get(action="plugin.purge_cancelled")
+    assert event.target_id == str(scheduled.pk)
+    assert event.data == {"plugin": scheduled.plugin, "reason": "Its plugin was attached again"}
+
+
+def test_updating_a_continuously_detached_plugin_keeps_the_request(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    _, scheduled = due(world, deployed)
+    deployed(*PLUGINS, version="1.1.0")
+    assert purge.tombstone_due() == 4
+    assert Tombstone.objects.filter(purge=scheduled).count() == 4
+
+
+def test_between_batches_a_hold_pauses_work_but_the_purge_cannot_be_cancelled(
+    world: World, deployed: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, scheduled = due(world, deployed)
+    monkeypatch.setattr(purge, "BATCH", 1)
+    assert purge.tombstone_due(limit=1) == 1
+    admin = world.users["org_admin"]
+    with pytest.raises(Refused) as refused:
+        purge.cancel(admin, scheduled)
+    assert str(refused.value) == (
+        "Iki has started deleting acme/dna’s records, so this purge can’t be cancelled."
+    )
+    scheduled.refresh_from_db()
+    assert scheduled.pending and scheduled.tombstoned_at is None
+    assert not AuditEvent.objects.filter(action="plugin.purge_cancelled").exists()
+    hold = holds.place(admin, world.project, "Case 24-117")
+    assert purge.tombstone_due() == 0
+    assert Tombstone.objects.filter(purge=scheduled).count() == 1
+    holds.release(admin, hold, reason="Resolved")
+    assert purge.tombstone_due() == 3
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("reattach", [True, False], ids=["deploy", "admin"])
+@pytest.mark.parametrize("batch_first", [True, False], ids=["batch-first", "cancel-first"])
+def test_the_first_batch_and_cancellation_are_serialised(
+    world: World,
+    deployed: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    reattach: bool,
+    batch_first: bool,
+) -> None:
+    _, scheduled = due(world, deployed)
+    monkeypatch.setattr(purge, "BATCH", 1)
+
+    def cancel() -> None:
+        if reattach:
+            deployed()
+        else:
+            purge.cancel(world.users["org_admin"], scheduled)
+
+    def batch() -> None:
+        # Maintenance can already have read the due list before either side starts.
+        purge._tombstone_batch(scheduled)
+
+    first, second = (batch, cancel) if batch_first else (cancel, batch)
+
+    def compete() -> None:
+        try:
+            second()
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            first()
+            waiting = pool.submit(compete)
+            deadline = time.monotonic() + 15
+            with connection.cursor() as cursor:
+                while True:
+                    cursor.execute(
+                        "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+                        "AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                    )
+                    if cursor.fetchone()[0]:
+                        break
+                    assert not waiting.done() and time.monotonic() < deadline
+                    time.sleep(0.01)
+        if batch_first:
+            if reattach:
+                with pytest.raises(DeployError) as failure:
+                    waiting.result(timeout=15)
+                assert str(failure.value) == (
+                    "acme/dna can’t be attached again: Iki has started deleting its records."
+                )
+            else:
+                with pytest.raises(Refused, match="started deleting"):
+                    waiting.result(timeout=15)
+        else:
+            waiting.result(timeout=15)
+    scheduled.refresh_from_db()
+    assert scheduled.pending == batch_first
+    assert scheduled.tombstoned_at is None
+    assert Tombstone.objects.filter(purge=scheduled).count() == int(batch_first)
+    assert AuditEvent.objects.filter(action="plugin.purge_cancelled").count() == int(
+        not batch_first
+    )
+    state = PluginState.objects.get(name=scheduled.plugin)
+    assert state.state == ("active" if reattach and not batch_first else "detached")
+
+
 def test_each_entity_leaves_a_tombstone_that_proves_what_it_was(
     world: World, deployed: Callable[..., None]
 ) -> None:
@@ -526,7 +696,7 @@ def test_each_entity_leaves_a_tombstone_that_proves_what_it_was(
     assert scheduled.tombstoned_at is not None
     event = AuditEvent.objects.get(action="plugin.purge_tombstoned")
     assert event.data == {"plugin": "acme/dna", "entities": 4}
-    with pytest.raises(Refused, match="already purged"):
+    with pytest.raises(Refused, match="started deleting"):
         purge.cancel(world.users["org_admin"], scheduled)
 
 

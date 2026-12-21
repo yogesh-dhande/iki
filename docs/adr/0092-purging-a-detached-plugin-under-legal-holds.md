@@ -74,12 +74,20 @@ the page was opened, nothing is scheduled: the page shows the new report,
 keeps the reason and asks for the rest again (ADR 0207). The audit log
 keeps the SHA-256 beside the counts.
 
-**Then it waits.** A confirmed purge is scheduled. By default it runs
-after 30 days (`IKI_PURGE_WAIT`, at least 7 days), as AWS schedules a key
-for deletion, and an Org Admin can cancel it until then. A hold placed
-in the meantime stops it again. When the wait is over, the lockfile's
-`state: purged` lets the next deploy carry it out. A purge isn't
-something one click does in an afternoon.
+**Reattaching a plugin cancels its scheduled purge.** The plugin must
+stay detached throughout the wait (30 days by default, at least 7 days
+with `IKI_PURGE_WAIT`). The deploy records the cancellation and reattachment
+in one transaction. Detaching the plugin again requires a fresh report,
+confirmation and wait. A version or commit update that keeps the plugin
+detached preserves the start of its detachment in `PluginState.changed_at`.
+
+**The first tombstone commits the purge.** Until then an Org Admin can
+cancel it or a deploy can reattach the plugin. Maintenance takes the
+shared deploy lock and locks the request for each batch. It checks that
+the plugin has been detached since the request and cancels a request
+from an earlier detachment before deleting any records. Once the first
+tombstone exists, Iki refuses both cancellation and reattachment. A legal
+hold pauses the remaining batches until the last applicable hold ends.
 
 **Each entity leaves a tombstone.** Its core row stays, with its ID,
 HRID, type, owner project and creation, so references, runs and lineage

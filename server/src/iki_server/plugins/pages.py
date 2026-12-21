@@ -154,6 +154,7 @@ def plugin(request: HttpRequest, name: str) -> HttpResponse:
             "report": report,
             "report_sha256": report_sha256,
             "scheduled": scheduled,
+            "started": scheduled is not None and purge.started(scheduled),
             "why_not": None if scheduled else purge.why_not(name),
             "form": form,
             "wait_days": settings.IKI_PURGE_WAIT // 86400,

@@ -35,6 +35,7 @@ from iki_server.entities import services as entities
 from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant
 from iki_server.plugins import purge
+from iki_server.plugins.models import PluginState
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -84,6 +85,7 @@ def shot(page: Page, name: str) -> None:
 def lots(world: World, *labels: str) -> list[str]:
     """Lots, and people to sign for them. The plugin is detached only in the server's
     process, so they can be made and signed for in this one."""
+    PluginState.objects.create(name=PLUGIN, state="detached", version="1.0.0", sha="a" * 40)
     ready(world)
     # Granted here, not through the API: its test client can't run beside Playwright's loop.
     for who, role in (("editor", ANALYST), ("admin", REVIEWER), ("viewer", QA)):

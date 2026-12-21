@@ -12,6 +12,7 @@ from iki_server.audit import log as audit
 from iki_server.core import recovery
 from iki_server.entities import constraints, narrowings, targets
 from iki_server.plugins import physical, sync
+from iki_server.plugins.deploy import DeployError
 from iki_server.reviews import sync as reviews
 
 
@@ -33,6 +34,7 @@ class Command(BaseCommand):
                 indexes = physical.prepare(sync.word_index_plan())
                 report = sync.sync(analyst, word_indexes=indexes)
         except (
+            DeployError,
             constraints.Clash,
             narrowings.Unfit,
             targets.Mismatch,

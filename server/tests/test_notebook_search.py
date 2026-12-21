@@ -671,7 +671,7 @@ def test_purged_results_take_their_captured_values_with_them(
 
     from iki_server.entities import registry
     from iki_server.entities.models import NotebookSearchValue
-    from iki_server.plugins import purge
+    from iki_server.plugins import purge, sync
     from iki_server.plugins.models import PluginPurge
 
     _, _, result = shared_capture(world)
@@ -690,6 +690,7 @@ def test_purged_results_take_their_captured_values_with_them(
         ]
     }
     monkeypatch.setattr(registry, "installed", lambda: lockfile)
+    sync._states()
     # The search index goes with the records: it isn't among what refers to them, so
     # rebuilding it doesn't change the report someone confirms.
     assert NotebookSearchValue.objects.filter(record__type__startswith="acme/protein.").exists()
