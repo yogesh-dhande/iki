@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import test_bulk_imports as bulk
 import test_bundle_imports as bundles
+import test_bundle_people as people
 import test_moves as moves
 import test_spreadsheet_imports as sheets
 from org_world import World
@@ -203,12 +204,18 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
         body = {"plan": status["plan"]}
         actions = {"move.confirmed", "bundle.imported", "move.project_applied", "move.completed"}
     else:
-        settings.IKI_BUNDLE_TRUSTED_KEYS = {"test": (bundles.PUBLIC,)}
-        archive = bundles.bundle_of(world, tmp_path, lambda: [bundles.protein(world, "MKREASON")])
+        settings.IKI_BUNDLE_TRUSTED_KEYS = {bundles.SOURCE: (bundles.PUBLIC,)}
+        archive = bundles.bundle_of(
+            world,
+            tmp_path,
+            lambda: [people.made_by(world, world.users["editor"], "Kinase", "MKREASON")],
+            source=bundles.SOURCE,
+        )
         status = bundles.upload(api, world.project, archive)
         path = f"/imports/{status['id']}/apply"
         body = {"planned_at": status["planned_at"]}
         actions = {"bundle.import_confirmed", "bundle.imported"}
+    before = list(Revision.objects.values_list("pk", flat=True))
     client, tokens = signed_in_token(world, "admin", scope="read write admin")
     response = bearer(tokens["access_token"], "POST", path, {**body, "reason": "Reviewed"})
     assert response.status_code == 202, response.content
@@ -219,8 +226,18 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
         assert (event.actor, event.via) == (admin, "api")
         assert event.agent and event.agent.client_id == client.client_id and event.agent.grant
         assert event.oauth_client == event.agent.label()
-    assert Revision.objects.exists()
-    assert not Revision.objects.filter(agent__isnull=False).exists()
+    confirmation = events.get(action="move.confirmed" if move else "bundle.import_confirmed")
+    revisions = list(Revision.objects.exclude(pk__in=before).select_related("bundle_import"))
+    assert revisions
+    for revision in revisions:
+        # The source author owns the edit. Its import identifies who confirmed it here.
+        assert revision.agent is None
+        imported = revision.bundle_import
+        assert imported and imported.confirmation == confirmation and imported.applied_by == admin
+        if not move:
+            assert str(imported.pk) == status["id"]
+            assert revision.user and revision.user.is_placeholder
+            assert revision.user.imported_identity["source_id"] == str(world.users["editor"].pk)
 
     # A project takes its own evidence with it. A move's confirmation covers
     # the whole manifest, so a single project carries only its own outcome.

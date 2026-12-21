@@ -677,8 +677,9 @@ Alternatives considered:
   manifest and the read-only source are later slices of 62am. _Amended by
   [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):
   the people these members name are matched by what their identity provider
-  vouched for, or by a reviewed email mapping; what the members recorded
-  about them is never rewritten._ ADR 0380 moves a deployment's projects
+  vouched for; a reviewed email mapping can confirm a matching address, or
+  say which address can claim a placeholder; what the members recorded about
+  them is never rewritten._ ADR 0380 moves a deployment's projects
   under one signed move, and gives each deployment an ID: a bundle's
   source, imported events and signing keys are matched by it, not by the
   environment's name.

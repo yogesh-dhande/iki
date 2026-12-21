@@ -11,7 +11,7 @@
         "iki_audit": "0007_deferred_attribution",
         "iki_bundles": "0015_deferred_attribution_02_data",
         "iki_core": "0013_retire_replica_observations",
-        "iki_entities": "0059_append_only",
+        "iki_entities": "0060_revision_bundle_import",
         "iki_files": "0018_collection_worker_names",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0005_alter_notification_kind_and_more",

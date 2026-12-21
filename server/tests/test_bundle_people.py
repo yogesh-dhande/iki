@@ -222,6 +222,7 @@ def test_a_laptop_owners_typed_address_is_a_suggestion_until_the_mapping_names_h
     priya = person(api, remapped, PRIYA_HERE)
     assert priya["matched_by"] == "mapping" and priya["user"]["id"] == str(here.pk)
     assert priya["placeholder"] is False and priya["suggested"] is None
+    assert priya["why"] == f"The mapping confirms their address here, {PRIYA_HERE}."
     # The plan the admin reviewed before the mapping can't be applied.
     stale = api.post(
         f"/imports/{made['id']}/apply", {"reason": "Moving her assays", "planned_at": reviewed}
@@ -232,6 +233,9 @@ def test_a_laptop_owners_typed_address_is_a_suggestion_until_the_mapping_names_h
     assert done["state"] == "applied", done
     assert Entity.objects.filter(created_by=here, owner_project=world.project).exists()
     assert not User.objects.filter(imported_from=LAPTOP).exists()
+    # Confirmed, never claimed: the import names no address a placeholder is reserved for.
+    confirmed = person(api, made, PRIYA_HERE)
+    assert confirmed["placeholder"] is False and confirmed["claimable_by"] == ""
     event = AuditEvent.objects.get(action="bundle.imported")
     assert event.data["people_mapping"]["entries"] == [{"source": PRIYA_HERE, "target": PRIYA_HERE}]
     assert event.data["people_mapping"]["mapped"] == [
@@ -321,7 +325,11 @@ def test_two_accounts_answering_to_one_id_match_nobody(world: World, tmp_path: P
     api = Api(world.browser("admin"))
     mira = person(api, upload(api, world.project, path), "m.okafor@lab-a.example.org")
     assert mira["user"] is None and mira["matched_by"] is None
-    assert "More than one person here answers to their ID" in mira["why"]
+    assert mira["why"] == (
+        "More than one person here answers to their ID at their identity provider, so nobody is "
+        "matched, and a placeholder stands for them. The mapping can confirm a matching "
+        "address, or say which address can claim the placeholder."
+    )
 
 
 # --- The mapping ------------------------------------------------------------------------------
@@ -394,13 +402,61 @@ def test_a_mapping_to_someone_not_here_yet_makes_a_placeholder_their_address_cla
     assert linking.placeholder_for(okta, ["00u1priya"], PRIYA_HERE, False) is None
 
 
+@pytest.mark.parametrize("known", ["", KEYCLOAK])
+def test_only_a_freed_address_claims_a_placeholder_with_no_id_at_the_provider_here(
+    world: World, tmp_path: Path, known: str
+) -> None:
+    """She has no ID where she's from, or only one at a provider this deployment doesn't use,
+    and someone here has the address the mapping names: the plan names no other way to claim
+    her placeholder, and there is none."""
+    okta = identity_provider(OKTA)
+    if known:
+        keycloak = identity_provider(KEYCLOAK, enabled=False)
+
+        def make() -> tuple[list[Any], User]:
+            priya = User.objects.create_user(PRIYA_TYPED, "Priya Sharma", id=PRIYA_ID)
+            SocialAccount.objects.create(user=priya, provider=keycloak.provider_id, uid="kc-1")
+            ProjectMembership.objects.create(
+                project=world.project, user=priya, role=ProjectRole.ADMIN
+            )
+            return [made_by(world, priya, "ABL1 SH3 domain")], priya
+
+        path = bundle_from(world, tmp_path, LAPTOP, make)
+    else:
+        path = bundle_from(world, tmp_path, LAPTOP, her_assays(world))
+    provisioned(PRIYA_HERE, "Priya Sharma")
+    api = Api(world.browser("admin"))
+    csv = f"source,target\n{PRIYA_TYPED},{PRIYA_HERE}\n"
+    made = mapped(api, upload(api, world.project, path), csv)
+    cant = "can't claim it while it belongs to that account."
+    planned = person(api, made, PRIYA_TYPED)
+    assert planned["claimable_by"] == PRIYA_HERE
+    assert planned["why"].endswith(f"their records and signatures. {PRIYA_HERE} {cant}")
+    assert applied(api, made)["state"] == "applied"
+    identities = User.objects.get(imported_from=LAPTOP).imported_identity.get("identities", [])
+    ids = [one for identity in identities for one in identity["ids"]]
+    assert ids == (["kc-1"] if known else [])
+    assert linking.placeholder_for(okta, ids, "someone.new@example.org", True) is None
+
+    again = mapped(api, upload(api, world.project, path), csv)
+    assert person(api, again, PRIYA_TYPED)["why"].endswith(
+        f"{PRIYA_HERE} already has an account here, so that address {cant}"
+    )
+
+
 def test_without_a_mapping_a_typed_address_holds_and_claims_nothing(
     world: World, tmp_path: Path
 ) -> None:
     okta = identity_provider(OKTA)
     path = bundle_from(world, tmp_path, LAPTOP, her_assays(world))
     api = Api(world.browser("admin"))
-    done = applied(api, upload(api, world.project, path))
+    made = upload(api, world.project, path)
+    assert person(api, made, PRIYA_TYPED)["why"] == (
+        f"Nobody here is them, and {PRIYA_TYPED} was typed on a personal install and never "
+        "verified, so it claims nothing: a placeholder stands for them. Name them in the "
+        "mapping to say which address can claim it."
+    )
+    done = applied(api, made)
     assert done["state"] == "applied", done
     placeholder = User.objects.get(imported_from=LAPTOP)
     assert placeholder.email.endswith("@" + PLACEHOLDER_DOMAIN)
@@ -502,7 +558,7 @@ def signed_at_lab_a(world: World) -> Any:
     return make
 
 
-@pytest.mark.parametrize("how", ["external_id", "mapping"])
+@pytest.mark.parametrize("how", ["external_id", "mapping", "occupied", "occupied_id"])
 def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_claims_it(
     world: World, tmp_path: Path, how: str
 ) -> None:
@@ -520,9 +576,26 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
     address = "e.lindqvist@institute.example.org"
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
-    if how == "mapping":
+    occupied = how.startswith("occupied")
+    # Keycloak gave her an ID there, and it's the provider here: whoever has it claims her
+    # placeholder too, though someone else here has the address the mapping names.
+    cant = (
+        "can't claim it while it belongs to that account. Someone new here who signs in or is "
+        "provisioned with the same identity provider ID can."
+    )
+    if occupied:
+        other = User.objects.create_user(address, "Another scientist", email_verified_by=keycloak)
+    if how != "external_id":
         made = mapped(api, made, f"source,target\n{editor.email},{address}\n")
-        assert person(api, made, editor.email)["claimable_by"] == address
+        planned = person(api, made, editor.email)
+        assert planned["matched_by"] == "mapping" and planned["placeholder"] is True
+        assert planned["claimable_by"] == address
+    if occupied:
+        assert planned["why"] == (
+            f"{address} already has an account here, but the bundle gives their address as "
+            f"{editor.email}. Iki doesn't merge the two: a placeholder keeps their records and "
+            f"signatures. {address} {cant}"
+        )
     done = applied(api, made)
     assert done["state"] == "applied", done
     placeholder = User.objects.get(imported_from=SOURCE, name=editor.name)
@@ -532,8 +605,28 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
     for signature in signatures:
         assert all(check.ok for check in signature_services.verify(signature)), signature
 
+    if occupied:
+        assert not Signature.objects.filter(signer=other).exists()
+        assert placeholder.is_placeholder and placeholder.email != address
+        assert placeholder.imported_identity["claimable_by"] == address
+        # Imported again, the plan says why the address can't claim it yet.
+        again = mapped(
+            api, upload(api, world.project, path), f"source,target\n{editor.email},{address}\n"
+        )
+        planned = person(api, again, editor.email)
+        assert planned["matched_by"] == "imported" and planned["claimable_by"] == address
+        assert planned["why"].endswith(
+            f"their placeholder here. {address} already has an account here, so that address {cant}"
+        )
+    if how == "occupied":
+        other.delete()
+    elif how == "occupied_id":
+        address = "elin.lindqvist@institute.example.org"
     token = tokens.create(by=world.users["org_admin"])
-    extra = {"externalId": f"uid-{editor.email.partition('@')[0]}"} if how == "external_id" else {}
+    by_id = how in {"external_id", "occupied_id"}
+    extra = {"externalId": f"uid-{editor.email.partition('@')[0]}"} if by_id else {}
+    before = person(api, made, editor.email)
+    assert before["placeholder"] is True
     claimed = scim_provision(token, address, "Elin Lindqvist", **extra)
     assert claimed == str(placeholder.pk)
     placeholder.refresh_from_db()
@@ -548,6 +641,13 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         document = json.loads(signature.document)
         assert document["signer"]["email"] == editor.email
         assert all(check.ok for check in signature_services.verify(signature)), signature
+    # The applied import still says whom the mapping named, and that it isn't a placeholder now.
+    assert person(api, made, editor.email) == {
+        **before,
+        "placeholder": False,
+        "user": {**before["user"], "name": "Elin Lindqvist"},
+    }
+    assert bool(before["claimable_by"]) == (how != "external_id")
     # Who the bundle said made them is kept as it said.
     recorded = ImportPerson.objects.get(bundle_import_id=made["id"], user=placeholder)
     assert (recorded.email, recorded.name) == (editor.email, editor.name)
