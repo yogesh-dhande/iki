@@ -16,7 +16,7 @@ ARG RUST_IMAGE=rust:1.93.0-slim-trixie@sha256:760ad1d638d70ebbd0c61e06210e1289cb
 # amd64 artifact job supplies these modules and both native Wasmtime artifacts.
 ARG WASM_BUILD_PLATFORM=linux/amd64
 
-FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # --- Build the digest-pinned worker artifact on its canonical compiler host ------
 FROM --platform=$WASM_BUILD_PLATFORM ${RUST_IMAGE} AS dna-annotation
