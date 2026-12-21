@@ -8,7 +8,13 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { problemOf } from "../api";
-import { revisionAuthor, type EntityType, type Revision, type RevisionDetail } from "../entities";
+import {
+  revisionAuthor,
+  revisionProject,
+  type EntityType,
+  type Revision,
+  type RevisionDetail,
+} from "../entities";
 import { entryRevisionQuery } from "../registries";
 import { Button, buttonClass, Loading, ProblemAlert, RelativeTime } from "../ui";
 import { Value } from "./entity-value";
@@ -114,10 +120,13 @@ export function EntryRevisionRow({
   entry,
   revision,
   type,
+  projects,
 }: {
   /** The entry's ID. */
   entry: string;
   revision: Revision;
+  /** The reader's projects with a record of it, as they're named now. */
+  projects: readonly { id: string; name: string }[];
   type: EntityType | undefined;
 }) {
   const [open, setOpen] = useState(false);
@@ -125,6 +134,7 @@ export function EntryRevisionRow({
   const changed = revision.changed_fields.map((n) => labels.get(n) ?? n);
   const what = KIND[revision.kind] ?? revision.kind;
   const disclosed = revision.created_at !== null;
+  const project = revisionProject(revision, projects);
   return (
     <li className="row row-stacked">
       <div className="row-main">
@@ -139,7 +149,7 @@ export function EntryRevisionRow({
         {revision.created_at ? (
           <span className="row-meta">
             <RelativeTime value={revision.created_at} /> <Via revision={revision} />
-            {revision.recorded_project_name ? ` · in ${revision.recorded_project_name}` : ""}
+            {project ? ` · in ${project}` : ""}
             {changed.length ? ` · ${changed.join(", ")}` : ""}
           </span>
         ) : (

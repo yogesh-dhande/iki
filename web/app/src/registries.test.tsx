@@ -994,6 +994,15 @@ describe("an entry's page", () => {
           created_at: "2026-11-12T09:00:00Z",
         }),
         revision({
+          number: 4,
+          kind: "edited",
+          entry: true,
+          changed_fields: ["length"],
+          recorded_user_name: ALICE.name,
+          project_id: KINASE.id,
+          recorded_project_name: "ABL1 Atlas",
+        }),
+        revision({
           number: 2,
           kind: "edited",
           entry: true,
@@ -1011,8 +1020,10 @@ describe("an entry's page", () => {
       "Revision 3: Facts changed by Maurice H. F. Wilkins (current name: Maurice Wilkins)",
     );
     expect(rows[0]).toHaveTextContent("in the web app · in Structural Biology · UniProt ID");
-    expect(rows[1]).toHaveTextContent("Revision 2: Set Length");
-    expect(rows[1]).not.toHaveTextContent(/current|Someone|web app|by | in /);
+    // One of the reader's projects with a record of it, renamed since.
+    expect(rows[1]).toHaveTextContent(` · in ABL1 Atlas (current name: ${KINASE.name})`);
+    expect(rows[2]).toHaveTextContent("Revision 2: Set Length");
+    expect(rows[2]).not.toHaveTextContent(/current|Someone|web app|by | in /);
   });
 
   it("adds it to another of the reader's projects in its registry", async () => {

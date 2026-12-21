@@ -14,6 +14,7 @@ import {
   recordedName,
   recordSearch,
   revisionAuthor,
+  revisionProject,
   type Entity,
   type Revision,
 } from "../entities";
@@ -141,10 +142,12 @@ export function RevisionFacts({
   reasonId?: string;
 }) {
   const changed = revision.changed_fields.map((n) => labels.get(n) ?? n);
-  // The project it was made in, as it was named then: said where that isn't the record's
-  // own project as it's named now.
-  const project = revision.recorded_project_name;
-  const elsewhere = project && project !== entity?.owner_project?.name ? project : null;
+  // The project it was made in, as it was named then: said where that's another project than
+  // the record's own, or its own under an earlier name.
+  const own = entity?.owner_project;
+  const project = revisionProject(revision, own ? [own] : []);
+  const same = !revision.project_id || revision.project_id === own?.id;
+  const elsewhere = same && project === own?.name ? null : project;
   return (
     <>
       <p className="trail-meta">

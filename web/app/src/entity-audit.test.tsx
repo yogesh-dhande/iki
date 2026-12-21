@@ -533,6 +533,31 @@ describe("a record's audit trail, as the names were then", () => {
     expect(created).not.toHaveTextContent(" · in Kinase Atlas");
   });
 
+  it("gives today's name only for the record's own project, matched by ID", async () => {
+    onPlasmid();
+    answer(
+      "GET /api/v1/entities/PLS-000001/revisions",
+      page([
+        // Its own project, renamed since.
+        revision({ number: 4, project_id: KINASE.id, recorded_project_name: "ABL1 Atlas" }),
+        // Its own project, as it's named now: nothing to add.
+        revision({ number: 3, project_id: KINASE.id, recorded_project_name: KINASE.name }),
+        // Another project that had the name this one has now.
+        revision({ number: 2, project_id: ELSEWHERE_ID, recorded_project_name: KINASE.name }),
+        // Another project: today's name isn't known here.
+        revision({ number: 1, project_id: ELSEWHERE_ID, recorded_project_name: "Cloning Core" }),
+      ]),
+    );
+    await renderApp("/entities/PLS-000001/audit/");
+    const row = async (number: number) =>
+      (await screen.findByText(new RegExp(`^Revision ${String(number)}:`))).closest("li");
+    expect(await row(4)).toHaveTextContent(` · in ABL1 Atlas (current name: ${KINASE.name})`);
+    expect(await row(3)).not.toHaveTextContent(KINASE.name);
+    expect(await row(2)).toHaveTextContent(` · in ${KINASE.name}`);
+    expect(await row(1)).toHaveTextContent(" · in Cloning Core");
+    expect(await row(1)).not.toHaveTextContent("current name:");
+  });
+
   it("names who last set a field as recorded, by field and in its history", async () => {
     renamed();
     const { user } = await renderApp("/entities/PLS-000001/");
@@ -548,6 +573,7 @@ describe("a record's audit trail, as the names were then", () => {
   });
 });
 
+const ELSEWHERE_ID = "00000000-0000-7000-8000-00000000e15e";
 const BOSTON_IMPORT = "00000000-0000-7000-8000-00000000b0a1";
 
 /** One event of the deployment the plasmid came from, as its bundle signed it. */

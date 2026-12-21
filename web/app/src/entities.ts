@@ -862,6 +862,17 @@ export function revisionAuthor(
   );
 }
 
+/** The project a revision was made in, by the name recorded with it, then today's if it's
+ * one of ``known`` and was renamed since. Null where no name is told. */
+export function revisionProject(
+  revision: Pick<Revision, "project_id" | "recorded_project_name">,
+  known: readonly { id: string; name: string }[],
+): string | null {
+  const { project_id: id, recorded_project_name: recorded } = revision;
+  if (!recorded) return null;
+  return recordedName(recorded, id ? known.find((p) => p.id === id)?.name : null);
+}
+
 /** A label inside a sentence: "Protein structures" → "protein structures"; "DNA" stays. */
 export function inSentence(label: string): string {
   const second = label.charAt(1);
