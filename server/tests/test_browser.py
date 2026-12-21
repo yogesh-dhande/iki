@@ -244,11 +244,8 @@ IN_FLIGHT: dict[Page, dict[Any, tuple[float, str]]] = {}
 #: Where each page has been: each address it loaded or the app moved it to.
 VISITED: dict[Page, list[str]] = {}
 
-#: What WebKit says of a fetch or a live-update stream's connection it refuses. It refuses one
-#: that fails a CORS check, and any a document starts once it's being left: that one it never
-#: sends, so no request is made or fails. It reports either as an uncaught error, which
-#: Playwright splits at the first colon, the scheme's, leaving "/127.0.0.1:…/api/v1/… due to
-#: access control checks." as its message.
+#: WebKit reports a failed access check as a console error, with the whole URL.
+#: A load stopped before it starts during navigation can be silent.
 _REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to access control checks\.")
 
 # Firefox reports NS_BINDING_ABORTED (0x804B0002) as a console error for a font load.
@@ -257,17 +254,6 @@ _FIREFOX_FONT_ABORT = re.compile(
     r'\(font-family: "(?P<family>[^"\n]+)" [^\n]*\): '
     r'status=2152398850 source: (?P<url>\S+)"\]'
 )
-
-
-def _said(error: Any) -> str:
-    """A WebKit page error's first line, as WebKit said it."""
-    return (error.stack or "").split("\n", 1)[0] or f"{error.name}:/{error.message}"
-
-
-def refused(error: Any) -> str | None:
-    """The address of the load a WebKit page error says it refused, if that's what it says."""
-    found = _REFUSED.fullmatch(_said(error))
-    return found[1] if found else None
 
 
 def watch(page: Page) -> Page:
@@ -312,13 +298,6 @@ def watch(page: Page) -> Page:
         # what it read arrives and react-aria places it again, above its button.
         if str(error) == "ResizeObserver loop completed with undelivered notifications.":
             return
-        # Still an error when the page was leaving: its reads stop as a navigation away
-        # begins (page-reads.ts), so one started then is one that should have waited.
-        url = refused(error)
-        if url:
-            when = " as the page was being left" if leaving else ""
-            errors.append(f"WebKit refused a load of {url}{when}: {error.stack or _said(error)}")
-            return
         errors.append(str(error))
 
     page.on("pageerror", thrown)
@@ -331,6 +310,12 @@ def watch(page: Page) -> Page:
             and (abort := _FIREFOX_FONT_ABORT.fullmatch(message.text))
             and abort["url"] in fonts_at_navigation
         ):
+            return
+        # A reported refusal is an error even during navigation. Keep the original
+        # diagnostic and say whether the page was leaving when it arrived.
+        if refusal := _REFUSED.fullmatch(message.text):
+            when = " as the page was being left" if leaving else ""
+            errors.append(f"WebKit refused a load of {refusal[1]}{when}: {message.text}")
             return
         errors.append(message.text)
 
@@ -5770,29 +5755,25 @@ def test_a_member_reads_a_project_s_starters(open_as: Any, world: World) -> None
     page.context.close()
 
 
-def test_a_fetch_webkit_refuses_a_leaving_page_is_an_error_that_says_so(
-    open_as: Any, server: Server, browser_name: str
-) -> None:
-    """A page's reads stop as a navigation away begins (page-reads.ts). One started after that
-    is a page error in WebKit, which refuses it unsent, so no request fails to tell of it:
-    the error says what was refused, and that the page was leaving."""
+def test_a_fetch_started_at_pagehide(open_as: Any, server: Server, browser_name: str) -> None:
+    """Exercise a raw fetch outside page-reads.ts. WebKit can stop it before sending
+    a request or reporting an error. Check the handler actually started the fetch."""
     page: Page = open_as("admin", "/account/apps/")
+    url = f"{server.url}/api/v1/me?pagehide"
+    sent: list[str] = []
+    page.on("request", lambda request: sent.append(request.url))
     page.evaluate(
-        """() => addEventListener("pagehide", () => {
-          fetch("/api/v1/me").catch(() => undefined);
-        })"""
+        """url => addEventListener("pagehide", () => {
+          fetch(url).catch(() => undefined);
+          sessionStorage.setItem("pagehide-fetch", url);
+        }, { once: true })""",
+        url,
     )
     page.goto("/projects/")
     shown(page)
+    assert page.evaluate("sessionStorage.getItem('pagehide-fetch')") == url
     if browser_name == "webkit":
-        url = f"{server.url}/api/v1/me"
-        said = (
-            f"WebKit refused a load of {url} as the page was being left: Fetch API cannot load"
-            f" {url} due to access control checks.\n"
-        )
-        errors = PAGE_ERRORS[page]
-        assert len(errors) == 1 and errors[0].startswith(said), what_happened(page)
-        errors.clear()
+        assert url not in sent, what_happened(page)
     assert_clean(page)
 
 
@@ -5800,10 +5781,9 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
     open_as: Any,
 ) -> None:
     """A page's live-update stream closes once a navigation away begins, as its reads stop,
-    not only at pagehide. WebKit refuses a load the departing document starts in between and
-    logged one as "EventSource cannot load …/api/v1/events due to access control checks.":
-    the browser's own reconnection of a stream that had ended (issue #456). Here the stream
-    ends every tenth of a second and the next page is held, so the old one stays."""
+    before pagehide. The browser can silently stop a reconnection (issue #456).
+    Here the stream ends every tenth of a second and the next page is held, so the
+    old one stays. Check the app closes the stream itself."""
     page: Page = open_as("admin", "/projects/")
     events = re.compile(r"/api/v1/events$")
     elsewhere = re.compile(r"/account/apps/$")
@@ -5837,6 +5817,19 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
         page.wait_for_timeout(100)
     assert len(asked) >= 3, (asked, what_happened(page))
 
+    # Check the app called close by the end of beforeunload, even if the browser
+    # would itself have stopped the next connection before we could observe it.
+    page.evaluate(
+        """() => {
+          const close = EventSource.prototype.close;
+          let closed;
+          EventSource.prototype.close = function() {
+            if (new URL(this.url).pathname === "/api/v1/events") closed = this.url;
+            return close.call(this);
+          };
+          addEventListener("beforeunload", () => sessionStorage.setItem("closed-stream", closed));
+        }"""
+    )
     held: list[Route] = []
     page.route(elsewhere, lambda route: held.append(route))
     with page.expect_request(elsewhere):
@@ -5849,35 +5842,56 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
     page.wait_for_url(elsewhere)
     shown(page)
     assert while_leaving == [], what_happened(page)
-    # In flight as the page began to leave, a load is cancelled, which isn't an error; one
-    # the page started then, WebKit refuses, which is (watch).
+    assert page.evaluate("sessionStorage.getItem('closed-stream')") == asked[-1]
     assert_clean(page)
     page.context.close()
 
 
-def test_webkits_refusals_are_read_from_how_playwright_splits_them() -> None:
-    """Playwright splits WebKit's uncaught error at its first colon, the scheme's: a refusal
-    with a stack is read from that, one without (a failed CORS check, a live-update stream's
-    connection) from the split."""
+@pytest.mark.parametrize("browser", ["webkit"], indirect=True)
+@pytest.mark.parametrize("api", ["Fetch API", "EventSource"])
+def test_webkit_reports_a_real_access_control_failure(
+    browser: Browser, server: Server, api: str
+) -> None:
+    """A live page reads a real endpoint on another port without CORS permission.
+    Even if the caller handles the failure, the browser's diagnostic must fail the test."""
+    with browser.new_context() as context:
+        context.add_init_script(WATCH_CSP)
+        page = watch(context.new_page())
+        # Serve only the document here. The cross-origin request goes to Iki.
+        origin = "http://127.0.0.1/"
+        page.route(
+            origin,
+            lambda route: route.fulfill(content_type="text/html", body="<title>Test</title>"),
+        )
+        page.goto(origin)
+        url = f"{server.url}/healthz/live"
+        with page.expect_event("requestfailed", predicate=lambda request: request.url == url):
+            if api == "Fetch API":
+                assert (
+                    page.evaluate("url => fetch(url).then(() => null, e => e.name)", url)
+                    == "TypeError"
+                )
+            else:
+                page.evaluate(
+                    """url => new Promise(resolve => {
+                      const stream = new EventSource(url);
+                      stream.onerror = () => { stream.close(); resolve(); };
+                    })""",
+                    url,
+                )
+        said = f"{api} cannot load {url} due to access control checks."
+        assert f"WebKit refused a load of {url}: {said}" in PAGE_ERRORS[page], what_happened(page)
+        assert page.evaluate("window.__cspViolations") == []
+        with pytest.raises(AssertionError):
+            assert_no_page_errors(page)
 
-    class Split:
-        def __init__(self, text: str, stack: str) -> None:
-            self.name, _, rest = text.partition(":")
-            self.message, self.stack = rest[1:], stack
-
-    other = "http://localhost:9/api/v1/me"
-    cors = Split(f"Fetch API cannot load {other} due to access control checks.", "")
-    assert cors.message == "/localhost:9/api/v1/me due to access control checks."
-    assert refused(cors) == other
-    left = "Fetch API cannot load http://127.0.0.1:8/a?b=1 due to access control checks."
-    assert refused(Split(left, left + "\n    at unknown (http://127.0.0.1:8/x:1:2)")) == (
-        "http://127.0.0.1:8/a?b=1"
-    )
-    stream = (
-        "EventSource cannot load http://127.0.0.1:8/api/v1/events due to access control checks."
-    )
-    assert refused(Split(stream, "")) == "http://127.0.0.1:8/api/v1/events"
-    assert refused(Split("TypeError: Load failed", "")) is None
+        # Replay the same diagnostic during navigation. WebKit need not emit one
+        # at pagehide, but one it does report must keep the timing and the URL.
+        page.evaluate("text => addEventListener('pagehide', () => console.error(text))", said)
+        page.reload()
+        assert PAGE_ERRORS[page][-1] == (
+            f"WebKit refused a load of {url} as the page was being left: {said}"
+        )
 
 
 def test_firefox_font_abort_is_ignored_only_for_a_font_the_page_was_loading() -> None:
@@ -5954,9 +5968,8 @@ def test_a_name_axe_and_a_locator_both_work_out_leaves_the_page_running(open_as:
 
 
 def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> None:
-    """A page's reads stop once a navigation away begins, not only at pagehide: WebKit
-    refuses a fetch the departing document starts in between, and raised an access-control
-    error for it. Here the starters arrive just after the Admin heads elsewhere, and the
+    """A page's reads stop once a navigation away begins, before pagehide.
+    Here the starters arrive just after the Admin heads elsewhere, and the
     card they draw would ask for the selected result type’s flow."""
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/starters/")
     result_flow = re.compile(r"/api/v1/entity-types/.*PurityCheck/flow(\?|$)")
@@ -5978,6 +5991,18 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     assert not card.is_visible()
     asked: list[str] = []
     page.on("request", lambda r: asked.append(r.url) if result_flow.search(r.url) else None)
+    page.evaluate(
+        """pattern => {
+          const flow = new RegExp(pattern);
+          const send = window.fetch;
+          window.fetch = (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (flow.test(url)) sessionStorage.setItem("started-flow", url);
+            return send(input, init);
+          };
+        }""",
+        result_flow.pattern,
+    )
 
     # The next page waits too, so the old one stays while the starters come.
     page.route(elsewhere, hold("elsewhere"))
@@ -5986,7 +6011,7 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     # Chromium keeps the old page's loads until the next page arrives, so it draws the card
     # from the starters and its effects start the card's reads. Firefox and WebKit cut the
     # old page's loads off as the navigation begins, and a query would try one again after a
-    # second's wait: WebKit reports each read begun meanwhile.
+    # second's wait. Observe fetch itself too, as WebKit can stop it silently.
     with contextlib.suppress(Exception):
         held["starters"].fallback()
     page.wait_for_timeout(2500)
@@ -5994,6 +6019,7 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     page.wait_for_url(elsewhere)
     shown(page)
     assert asked == []
+    assert page.evaluate("sessionStorage.getItem('started-flow')") is None
     assert_clean(page)
     page.context.close()
 
