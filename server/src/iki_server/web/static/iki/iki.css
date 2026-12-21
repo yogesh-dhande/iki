@@ -1135,6 +1135,27 @@ input[type="date"] {
   border-radius: var(--radius-sm);
 }
 
+/* Asking for a CSV, its state, and the files of the last week. */
+.export-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+.export-state p {
+  margin: 0 0 0.35rem;
+}
+
+.export-state > .actions {
+  margin-top: 0.75rem;
+}
+
+.export-older {
+  margin: 0 0 1.5rem;
+}
+
 .event-details summary {
   cursor: pointer;
   color: var(--muted);

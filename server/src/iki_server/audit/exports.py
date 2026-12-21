@@ -8,7 +8,7 @@ from uuid import UUID
 import structlog
 from django.contrib.postgres.expressions import ArraySubquery
 from django.db import transaction
-from django.db.models import Func, QuerySet, UUIDField
+from django.db.models import Func, Q, QuerySet, UUIDField
 from django.db.models.functions import Cast
 from django.http import QueryDict
 
@@ -30,6 +30,9 @@ from iki_server.org.services import Refused
 from iki_server.web import timezones
 
 logger = structlog.get_logger("iki.activity_exports")
+
+#: The most of a person's files the log lists.
+LISTED = 50
 
 
 def _utc(at: datetime) -> str:
@@ -205,6 +208,25 @@ def _details(made: RecordExport) -> dict[str, object]:
         "size": made.size,
         "sha256": made.sha256,
     }
+
+
+def kept(by: User, *, but: RecordExport | None = None) -> list[RecordExport]:
+    """The files ``by`` can still download, and those asked for in the last week that are
+    being prepared or failed, newest first: how they find one again."""
+    since = clock.now() - record_exports.KEPT
+    found = (
+        RecordExport.objects.defer("references")
+        .filter(
+            Q(state=RecordExportState.READY) | Q(created_at__gte=since),
+            requested_by=by,
+            format=record_exports.ACTIVITY,
+        )
+        .exclude(state=RecordExportState.EXPIRED)
+        .order_by("-created_at")
+    )
+    if but is not None:
+        found = found.exclude(pk=but.pk)
+    return list(found[:LISTED])
 
 
 def held_past_expiry(made: RecordExport) -> bool:
