@@ -323,6 +323,9 @@ print("To:", ", ".join(t["Address"] for t in m["To"]))
 print("Subject:", m["Subject"])
 print()
 print(m["Text"])'
+  echo "--- the test message as sent, base64"
+  curl -fsS "http://$db_host:$mail_tls_api/api/v1/message/latest/raw" | base64 -w 0
+  echo
   echo "---"
 }
 
