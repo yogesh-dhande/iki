@@ -29,7 +29,7 @@ from iki_server.bundles import members, reading
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
-from iki_server.entities import notebook_search
+from iki_server.entities import notebook_search, notebooks
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.signatures import proof
 
@@ -98,6 +98,7 @@ def _here(entities: list[str]) -> dict[str, list[_Edit]]:
 def _plan(context: members.Planning) -> dict[str, Any]:
     names = _ledgers.Names(context)
     section = {"entries": 0, "add": 0, "here": 0, "left": 0, "diverged": 0, "edits": 0}
+    missing = set(context.notebook_bodies)
     seen: set[str] = set()
     for batch in batched(_entries(context.lines()), BATCH):
         here = _here([entity for entity, _ in batch])
@@ -112,6 +113,8 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                 )
                 continue
             seen.add(entity)
+            if entity in missing and context.notebook_bodies[entity].issubset(e[3] for e in edits):
+                missing.remove(entity)
             if fate is None:
                 context.problems.append(
                     f"The bundle has notebook edits of {label}, which it doesn't carry. Export "
@@ -148,6 +151,12 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                 "after": len(mine),
                 "edits": added,
             }
+    for entity in sorted(missing):
+        context.problems.append(
+            f"{names.of(entity)}'s notebook content in the bundle is missing some or all of its "
+            "edits, so its history is incomplete and nothing was imported. "
+            "Export it again from Iki."
+        )
     return section
 
 
@@ -176,11 +185,16 @@ def _apply(context: members.Applying) -> dict[str, int]:
             )
     ids = {str(old): str(new) for old, new in context.renamed.items()}
     written = 0
+    checkpoints: dict[uuid.UUID, int] = {}
     for batch in batched(_coming(context.lines(), adding), WRITE):
         NotebookEdit.objects.bulk_create(_row(context, line, ids) for line in batch)
+        for line in batch:
+            if line["revision"] is not None:
+                checkpoints[uuid.UUID(line["entity"])] = line["revision"]
         written += len(batch)
     # Searched by its latest checkpoint, as a checkpoint here would index it.
     notebook_search.rebuild_many([uuid.UUID(e) for e in sorted(adding)], force=True)
+    notebooks.require_checkpoints(checkpoints)
     return {"entries": len(adding), "edits": written}
 
 

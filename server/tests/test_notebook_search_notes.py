@@ -406,3 +406,70 @@ def test_a_whole_id_names_its_record_first_on_the_first_page_only(entries_world:
         )
     )
     assert prefix["items"][0]["id"] == mentions[-1]["id"]
+
+
+def test_a_batch_keeps_notes_and_captured_rows_with_their_entries(protocols_world: World) -> None:
+    from test_notebook_amendments import release
+    from test_notebook_search_backfill import captured
+
+    from iki_server.entities.models import NotebookEdit, NotebookSearchPassage, NotebookSearchValue
+
+    world = protocols_world
+    editor = Api(world.browser("editor"))
+    _, ref = protocol(world)
+    approve(world, ref)
+    response(publish(world, ref))
+    for outcome in (
+        {"status": "skipped", "reason": "No pellet"},
+        {"status": "done_with_deviation", "performed": "Two passes", "reason": "High yield"},
+    ):
+        url = run_url(response(start_with(world, ref, title=outcome["reason"]), 201))
+        run = response(editor.get(url))
+        step = run["steps"][0]["block_id"]
+        response(editor.put(f"{url}/steps/{step}", outcome, headers=seen(run["revision"])))
+
+    roles(world, admin=(REVIEWER,), viewer=(QA,))
+    for label in ("A", "B"):
+        captured(world, f"Plate {label}", f"Retain {label}")
+    source, proof = release(world)
+    amendment = response(
+        editor.post(
+            draft_path(source) + "/amendments",
+            {"title": "Addendum", "reason": "Wrong dilution", "body": [prose("Recalculated")]},
+            headers=seen(proof.revision + 1),
+        ),
+        201,
+    )
+    url = draft_path(amendment)
+    checkpoint(editor, url, response(editor.get(url + "/draft")))
+
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    entry = make(world, title="ELISA", protocol_id="SOP-7", protocol_revision="2")
+    url = draft_path(entry)
+    draft = response(save(editor, url, response(editor.get(url + "/draft")), [prose("1.92")]))
+    checkpoint(editor, url, draft, "submit")
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    signed(world, "admin", entry["id"], "recorded", field="review", reason="Repeat assay")
+
+    def projection() -> list[list[dict[str, Any]]]:
+        return [
+            [dict(row) for row in model.objects.order_by("pk").values()]
+            for model in (
+                NotebookSearchDocument,
+                NotebookSearchPassage,
+                NotebookSearchNote,
+                NotebookSearchValue,
+            )
+        ]
+
+    expected = projection()
+    assert {row["kind"] for row in expected[2]} == {"deviation", "skip", "amendment", "return"}
+    assert len({row["document_id"] for row in expected[3]}) == 2
+    edits = [
+        NotebookEdit.objects.get(entity_id=doc.entity_id, sequence=doc.sequence)
+        for doc in NotebookSearchDocument.objects.order_by("-pk")
+    ]
+    NotebookSearchDocument.objects.all().delete()
+    notebook_search.index(edits)
+    assert projection() == expected
