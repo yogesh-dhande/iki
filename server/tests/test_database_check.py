@@ -1,0 +1,280 @@
+"""The installer's database probe against real servers (ADR 0393): a primary, its physical
+replica, a server started from a copy of its storage, and PgBouncer in front of it in each
+of the modes a lab may run it in. A fake of any of these would only repeat our own idea of
+what a session is."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+import pytest
+from conftest import POSTGRES_IMAGE
+
+from iki_server import database_check
+
+PGBOUNCER_IMAGE = (
+    "ghcr.io/cloudnative-pg/pgbouncer:1.26.2-trixie"
+    "@sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28"
+)
+PRIMARY, REPLICA, COPY = 5432, 5433, 5434
+#: PgBouncer's port, by the mode it runs in; ``plain`` refuses the options Iki sends.
+POOLERS = {"session": 6432, "transaction": 6433, "statement": 6434, "one": 6435, "plain": 6436}
+
+SERVERS = """
+set -eu
+install -d -o postgres /servers /tls
+install -o postgres -m 600 /fixture/server.key /fixture/server.crt /tls/
+bin=$(pg_config --bindir)
+run() { gosu postgres "$@"; }
+tls="-c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key"
+printf %s "$PASSWORD" > /tls/password && chown postgres /tls/password
+run "$bin/initdb" -D /servers/primary -U dba --pwfile=/tls/password -A scram-sha-256 >/dev/null
+echo "host all all all scram-sha-256" >> /servers/primary/pg_hba.conf
+echo "host replication all all scram-sha-256" >> /servers/primary/pg_hba.conf
+run "$bin/pg_ctl" -w -D /servers/primary -o "-p 5432 -c listen_addresses=* $tls" start
+export PGPASSWORD=$PASSWORD
+run "$bin/psql" -q -h 127.0.0.1 -U dba postgres -v ON_ERROR_STOP=1 \
+  -c "CREATE ROLE iki_runtime LOGIN PASSWORD '$PASSWORD'" -c "CREATE DATABASE iki_lab"
+from="host=127.0.0.1 user=dba password=$PASSWORD"
+run "$bin/pg_basebackup" -d "$from" -D /servers/replica -c fast -R -X stream
+run "$bin/pg_basebackup" -d "$from" -D /servers/copy -c fast -X stream
+run "$bin/pg_ctl" -w -D /servers/replica -o "-p 5433 -c listen_addresses=* $tls" start
+run "$bin/pg_ctl" -w -D /servers/copy -o "-p 5434 -c listen_addresses=* $tls" start
+echo "The servers are ready"
+sleep infinity
+"""
+
+POOLER = """
+set -eu
+for mode in session:6432 transaction:6433 statement:6434 one:6435 plain:6436; do
+  name=${mode%:*} size=5 pool=${mode%:*} ignored=options
+  if [ "$name" = one ]; then size=1 pool=transaction; fi
+  if [ "$name" = plain ]; then pool=session ignored=extra_float_digits; fi
+  cat > "/tmp/$name.ini" <<INI
+[databases]
+* = host=127.0.0.1 port=5432
+[pgbouncer]
+listen_addr = *
+listen_port = ${mode#*:}
+unix_socket_dir =
+pool_mode = $pool
+default_pool_size = $size
+auth_type = plain
+auth_file = /fixture/users.txt
+ignore_startup_parameters = $ignored
+client_tls_sslmode = require
+client_tls_cert_file = /fixture/server.crt
+client_tls_key_file = /fixture/server.key
+INI
+  pgbouncer -q "/tmp/$name.ini" &
+done
+wait
+"""
+
+
+@dataclass(frozen=True)
+class Servers:
+    ca: Path
+    password: str
+    port: Callable[[int], int]
+
+    def uri(self, port: int, role: str = "iki_runtime", password: str | None = None) -> str:
+        login = f"{role}:{password or self.password}"
+        return f"postgresql://{login}@localhost:{self.port(port)}/iki_lab"
+
+
+@pytest.fixture(scope="module")
+def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
+    from testcontainers.core.container import DockerContainer
+
+    fixture = tmp_path_factory.mktemp("servers")
+    password = secrets.token_hex(16)
+    subprocess.run(  # noqa: S603 - fixed argv
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",  # noqa: S607
+         "-nodes", "-days", "2", "-subj", "/CN=localhost",
+         "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+         "-keyout", str(fixture / "server.key"), "-out", str(fixture / "server.crt")],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    (fixture / "users.txt").write_text(f'"iki_runtime" "{password}"\n')
+    for path in (fixture, *fixture.iterdir()):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    postgres = (
+        DockerContainer(POSTGRES_IMAGE)
+        .with_env("PASSWORD", password)
+        .with_volume_mapping(str(fixture), "/fixture", "ro")
+        .with_exposed_ports(PRIMARY, REPLICA, COPY, *POOLERS.values())
+        .with_kwargs(entrypoint=["bash", "-c", SERVERS])
+    )
+    with postgres:
+        network = f"container:{postgres.get_wrapped_container().id}"
+        pooler = (
+            DockerContainer(PGBOUNCER_IMAGE)
+            .with_volume_mapping(str(fixture), "/fixture", "ro")
+            .with_kwargs(entrypoint=["sh", "-c", POOLER], network_mode=network)
+        )
+        with pooler:
+            found = Servers(
+                fixture / "server.crt", password, lambda port: int(postgres.get_exposed_port(port))
+            )
+            wait_until_ready(found)
+            yield found
+
+
+def wait_until_ready(servers: Servers) -> None:
+    deadline = time.monotonic() + 90
+    for port in (COPY, POOLERS["session"], POOLERS["transaction"], POOLERS["one"]):
+        while True:
+            try:
+                database_check.connect(servers.uri(port), str(servers.ca)).close()
+                break
+            except psycopg.Error:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+
+
+@pytest.fixture
+def probe(servers: Servers, monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+    monkeypatch.setattr(database_check, "wait_for_policy", lambda _: None)
+    monkeypatch.setenv("IKI_DB_SSLROOTCERT", str(servers.ca))
+
+    def run(port: int, **others: str) -> str:
+        monkeypatch.setenv("IKI_DATABASE_URL", servers.uri(port))
+        for variable, uri in others.items():
+            monkeypatch.setenv(variable, uri)
+        return database_check.check("10.42.0.2")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("port", "expected"),
+    [
+        pytest.param(PRIMARY, "ok", id="primary"),
+        pytest.param(REPLICA, "replica", id="physical-replica"),
+        # Whether it's Iki's own database is for the lock and the marker to tell.
+        pytest.param(COPY, "ok", id="copy-of-the-storage"),
+        pytest.param(POOLERS["session"], "ok", id="session-pooler"),
+        pytest.param(POOLERS["transaction"], "pooler", id="transaction-pooler"),
+        pytest.param(POOLERS["statement"], "pooler", id="statement-pooler"),
+        pytest.param(POOLERS["plain"], "pooler", id="pooler-that-refuses-options"),
+    ],
+)
+def test_iki_needs_a_writable_server_and_its_own_sessions(
+    probe: Callable[..., str], port: int, expected: str
+) -> None:
+    assert probe(port) == expected
+
+
+def test_a_transaction_pooler_with_one_session_doesnt_hang_the_check(
+    probe: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deadline = database_check.deadline
+    monkeypatch.setattr(database_check, "deadline", lambda _: deadline(2))
+    assert probe(POOLERS["one"]) == "pooler"
+
+
+def test_a_checked_pooler_is_left_without_the_checks_locks(
+    probe: Callable[..., str], servers: Servers
+) -> None:
+    probe(POOLERS["transaction"])
+    with database_check.connect(servers.uri(PRIMARY), str(servers.ca)) as connection:
+        held = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
+        assert database_check.one(connection, held) == 0
+
+
+def test_each_role_is_tried_and_named(probe: Callable[..., str], servers: Servers) -> None:
+    good = servers.uri(PRIMARY)
+    wrong = servers.uri(PRIMARY, "iki_owner", "not-the-password")
+    assert probe(PRIMARY, IKI_DATABASE_MIGRATOR_URL=good, IKI_DATABASE_PREFLIGHT_URL=good) == "ok"
+    assert probe(PRIMARY, IKI_DATABASE_MIGRATOR_URL=wrong) == "migrator auth"
+
+
+@pytest.fixture
+def hold(servers: Servers) -> Iterator[Callable[..., tuple[str, int]]]:
+    running = []
+
+    def start(*uris: str) -> tuple[str, int]:
+        key = secrets.randbits(62)
+        environment = {f"IKI_HOLD_URL_{n}": uri for n, uri in enumerate(uris)}
+        process = subprocess.Popen(  # noqa: S603 - fixed argv
+            [sys.executable, "-m", "iki_server.database_check", "hold", str(key)],
+            env=os.environ | environment | {"IKI_DB_SSLROOTCERT": str(servers.ca)},
+            stdout=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        running.append(process)
+        assert process.stdout is not None
+        return process.stdout.readline().strip(), key
+
+    yield start
+    for process in running:
+        process.kill()
+        process.communicate()
+
+
+def free(servers: Servers, port: int, key: int) -> bool:
+    """Whether nobody holds the lock where this port leads."""
+    with (
+        database_check.connect(servers.uri(port), str(servers.ca)) as connection,
+        connection.transaction(),
+    ):
+        return bool(database_check.one(connection, "SELECT pg_try_advisory_xact_lock(%s)", key))
+
+
+def test_a_held_lock_shows_in_the_same_database_and_in_no_copy(
+    servers: Servers, hold: Callable[..., tuple[str, int]]
+) -> None:
+    said, key = hold(servers.uri(PRIMARY))
+    assert said == "held 0"
+    assert not free(servers, PRIMARY, key)
+    # Another way to the same server: a new name for it, or a pooler in front of it.
+    assert not free(servers, POOLERS["session"], key)
+    # The copy's system identifier is the same, as its storage was.
+    identifiers = set()
+    for port in (PRIMARY, COPY):
+        with database_check.connect(servers.uri(port), str(servers.ca)) as connection:
+            identifiers.add(
+                database_check.one(
+                    connection, "SELECT system_identifier::text FROM pg_control_system()"
+                )
+            )
+    assert len(identifiers) == 1
+    assert free(servers, COPY, key)
+
+
+def test_a_lock_held_through_a_transaction_pooler_stays_held(
+    servers: Servers, hold: Callable[..., tuple[str, int]]
+) -> None:
+    said, key = hold(servers.uri(POOLERS["transaction"]))
+    assert said == "held 0"
+    for _ in range(5):
+        assert free(servers, POOLERS["transaction"], secrets.randbits(62))
+    assert not free(servers, PRIMARY, key)
+
+
+def test_the_first_login_that_still_works_holds_the_lock(
+    servers: Servers, hold: Callable[..., tuple[str, int]]
+) -> None:
+    expired = servers.uri(PRIMARY, password="last-quarters-password")
+    said, key = hold(expired, servers.uri(PRIMARY))
+    assert said == "held 1"
+    assert not free(servers, PRIMARY, key)
+    dropped = servers.uri(PRIMARY).replace("/iki_lab", "/iki_dropped")
+    said, _ = hold(expired, dropped, servers.uri(REPLICA))
+    assert said == "none auth no_database replica"
+
+
+def test_a_database_that_isnt_there_is_told_apart(
+    probe: Callable[..., str], servers: Servers
+) -> None:
+    dropped = servers.uri(PRIMARY).replace("/iki_lab", "/iki_dropped")
+    assert probe(PRIMARY, IKI_DATABASE_MIGRATOR_URL=dropped) == "migrator no_database"

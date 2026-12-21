@@ -270,6 +270,20 @@ class Tee:
         self.log.flush()
 
 
+@contextlib.contextmanager
+def detached(terminal: IO[str], path: Path) -> Iterator[IO[str]]:
+    """Output for a command that carries on if its terminal goes away: to both, and kept in
+    the log at ``path``."""
+    log = path.open("a", encoding="utf-8")
+    path.chmod(0o600)
+    hangup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        yield cast("IO[str]", Tee(terminal, log))
+    finally:
+        signal.signal(signal.SIGHUP, hangup)
+        log.close()
+
+
 def drill_faults() -> Any:  # noqa: ANN401 - the drill's module, when present
     """The drill's fault injection, only where the drill put it beside this package. Releases
     never ship it (scripts/ci/package_installer.py)."""
@@ -437,7 +451,8 @@ class Upgrade(install.ClusterTools):
         if kept.is_file():
             return kept
         if self.settings.tls == "provided" and self.settings.object_store == "bundled":
-            found = self.get("secret", "-n", NAMESPACE, "iki-files-ca")
+            name = self.state.secret_name("iki-files-ca")
+            found = self.get("secret", "-n", NAMESPACE, name)
             if found is not None:
                 path = self.directory / "ca.pem"
                 install.write_private(path, base64.b64decode(found["data"]["ca.crt"]))
@@ -458,6 +473,11 @@ class Upgrade(install.ClusterTools):
             raise InstallError("Run the upgrade as root, for example with sudo.")
         with install.exclusive(self.paths.lock, out=self.terminal):
             self.state = self.load()
+            if self.state.change:
+                raise RefusedError(
+                    "A change of settings didn't finish. Run install.py change-settings from "
+                    f"Iki {self.source['tag']}'s package to finish or undo it, then upgrade."
+                )
             if self.state.upgrade:
                 self.record = self.state.upgrade
                 self.planned = [Change(**c) for c in self.record.get("planned", [])]
@@ -468,16 +488,12 @@ class Upgrade(install.ClusterTools):
     @contextlib.contextmanager
     def logged(self) -> Iterator[None]:
         """Log to the upgrade's directory, and keep going if the terminal goes away."""
-        log = (self.directory / "upgrade.log").open("a", encoding="utf-8")
-        Path(log.name).chmod(0o600)
-        self.out = Tee(self.terminal, log)  # type: ignore[assignment]
-        hangup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        try:
-            yield
-        finally:
-            signal.signal(signal.SIGHUP, hangup)
-            self.out = self.terminal
-            log.close()
+        with detached(self.terminal, self.directory / "upgrade.log") as out:
+            self.out = out
+            try:
+                yield
+            finally:
+                self.out = self.terminal
 
     def upgrade(self) -> int:
         current = self.check()
@@ -703,31 +719,10 @@ class Upgrade(install.ClusterTools):
 
     def check_release(self) -> None:
         """Iki's Helm release is deployed, as the installer last left it."""
-        found = self.helm("status", RELEASE, "-n", NAMESPACE, "-o", "json", check=False)
-        if found.returncode != 0:
-            raise RefusedError("Iki's Helm release is missing. Investigate before upgrading.")
-        status = json.loads(found.stdout)["info"]["status"]
-        if status != "deployed":
-            raise RefusedError(
-                f"Iki's Helm release is {status}, not deployed. Investigate before upgrading: "
-                "helm history shows what happened."
-            )
-        current = json.loads(
-            self.helm("get", "values", RELEASE, "-n", NAMESPACE, "-o", "json").stdout
-        )
-        migrate = current.get("migrate", {})
-        migrate.pop("preflightSecret", None)
-        migrate.get("recovery", {}).pop("evidenceSecret", None)
-        expected = self.values(self.source)
-        if install.canonical(current) != install.canonical(expected):
-            raise RefusedError(
-                "Iki's Helm release was changed outside the installer. Investigate before "
-                "upgrading: helm get values iki -n iki shows its settings."
-            )
-
-    @staticmethod
-    def lock_name(image: str) -> str:
-        return f"iki-stock-lock-{image.split('@', 1)[1].removeprefix('sha256:')[:12]}"
+        try:
+            self.deployed_revision(self.values(self.source), "upgrading")
+        except InstallError as error:
+            raise RefusedError(str(error)) from None
 
     def values(
         self,
@@ -737,13 +732,7 @@ class Upgrade(install.ClusterTools):
         evidence: str | None = None,
     ) -> dict[str, Any]:
         """The chart values the installer gives this release, as the install gave its own."""
-        # The install made this Secret exactly when Iki's pods trust a CA of its own.
-        file_ca = self.get("secret", "-n", NAMESPACE, "iki-files-ca") is not None
-        keys = self.backups().key_versions()
-        lock = self.lock_name(release["server_image"])
-        values = install.iki_values(
-            self.settings, release, lock, file_ca, keys, install.database_ports(self.state)
-        )
+        values = self.release_values(self.state, release, self.backups().key_versions())
         if report:
             values["migrate"]["preflightSecret"] = report
         if evidence:
@@ -850,9 +839,10 @@ class Upgrade(install.ClusterTools):
         """The read-only role the check connects as, made by installs since this release; an
         external database's operator made it, and the install kept its URI."""
         if self.settings.database != "bundled":
-            if self.get("secret", "-n", NAMESPACE, install.PREFLIGHT_SECRET) is None:
+            name = self.state.secret_name(install.PREFLIGHT_SECRET)
+            if self.get("secret", "-n", NAMESPACE, name) is None:
                 raise RefusedError(
-                    f"The {install.PREFLIGHT_SECRET} Secret, the read-only connection the "
+                    f"The {name} Secret, the read-only connection the "
                     "upgrade check uses, is missing. Check the installation. Nothing was changed."
                 )
             return
@@ -954,7 +944,10 @@ class Upgrade(install.ClusterTools):
         for entry in env:
             if entry["name"] == "IKI_DATABASE_URL":
                 entry["valueFrom"] = {
-                    "secretKeyRef": {"name": install.PREFLIGHT_SECRET, "key": "uri"}
+                    "secretKeyRef": {
+                        "name": self.state.secret_name(install.PREFLIGHT_SECRET),
+                        "key": "uri",
+                    }
                 }
         container["env"] = env
         return {
@@ -1687,7 +1680,7 @@ class Upgrade(install.ClusterTools):
                 ("iki-db-migrator", uris["migrator"].to(target)),
                 (install.PREFLIGHT_SECRET, self.preflight_uri().to(target)),
             ):
-                moved = install.secret(name, {"uri": uri.encode()})
+                moved = install.secret(self.state.secret_name(name), {"uri": uri.encode()})
                 self.kubectl("apply", "-f", "-", stdin=json.dumps(moved).encode())
         rollback |= {"database": "restored", "into": target, "failed": self.record["database"]}
         self.save()
@@ -1695,11 +1688,12 @@ class Upgrade(install.ClusterTools):
                  "left it.")  # fmt: skip
 
     def preflight_uri(self) -> Any:  # noqa: ANN401 - install.DatabaseURI
-        found = self.get("secret", "-n", NAMESPACE, install.PREFLIGHT_SECRET)
+        name = self.state.secret_name(install.PREFLIGHT_SECRET)
+        found = self.get("secret", "-n", NAMESPACE, name)
         if found is None:
-            raise InstallError(f"The {install.PREFLIGHT_SECRET} Secret is missing.")
+            raise InstallError(f"The {name} Secret is missing.")
         uri = base64.b64decode(found["data"]["uri"]).decode().strip()
-        return install.database_uri(uri, f"{install.PREFLIGHT_SECRET} Secret's URI")
+        return install.database_uri(uri, f"{name} Secret's URI")
 
     def start_previous(self) -> None:
         revision = self.record.get("helm_revision")
@@ -1760,8 +1754,9 @@ class Upgrade(install.ClusterTools):
             self.psql(f"DROP DATABASE IF EXISTS {FAILED_DATABASE}", database="postgres")
         candidate = self.record["candidate"]["server_image"]
         if candidate != self.record["source"]["server_image"]:
-            self.kubectl("-n", NAMESPACE, "delete", "configmap", self.lock_name(candidate),
-                         "--ignore-not-found", check=False)  # fmt: skip
+            lock = install.stock_lock_name(candidate)
+            self.kubectl("-n", NAMESPACE, "delete", "configmap", lock, "--ignore-not-found",
+                         check=False)  # fmt: skip
 
     # -- the database --
 

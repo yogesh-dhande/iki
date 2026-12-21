@@ -1,0 +1,162 @@
+# 0393. One command changes the settings of external services
+
+- Status: Accepted
+- Date: 2026-12-21
+- Refines: [ADR 0360](0360-a-signed-installer-runs-iki-on-one-machine.md)
+
+## Context
+
+A lab's server can use the institution's PostgreSQL, its S3 store and a
+certificate it issued. Passwords are rotated, certificates end, and servers
+move. The installer read those settings once, and refused a rerun with
+others. The way to change one was to edit Secrets by hand, which the next
+upgrade would undo or refuse, and which nothing checked or recorded.
+
+The old settings may already be dead when the change is made. A DBA rotates
+a password, and Iki's administrator hears about it from the outage.
+
+## Decision
+
+`install.py change-settings` changes any of them: the external database's
+address, three logins, CA and networks, the external store's endpoint,
+region, key, CA and networks, and Iki's own HTTPS certificate and its CA. It
+takes the install's own options, any number together, and runs from the
+installed release's package. `--check` stops after the checks. Role names
+and the bucket stay as installed.
+
+There is one path for every setting. The installer changes a copy of the
+installation record, puts changed credentials in new Secrets beside the ones
+in use, checks the copy, and gives Helm the chart values that the copy
+produces. Upgrades, backups and restore tests read the same record, so they
+follow without steps of their own. A new service adds options, what they
+change in the record, and its checks.
+
+### New Secrets, then one Helm upgrade
+
+A changed Secret gets a name of its own, `iki-db-runtime-<change>`. The
+record maps the name an install gives to the current one. Nothing overwrites
+a Secret that Iki uses, so going back never needs a password: Helm returns
+to the previous revision, whose Secrets still exist. The old Secrets are
+deleted last, after the new settings are recorded and a recovery point has
+been attempted with them.
+
+The switch is one `helm upgrade` of the same chart without its hooks, since
+there is nothing to migrate. It changes the web pods, the task runner and
+the network policies together. The bundled store's Ingress is the
+installer's own, so the installer gives it a new HTTPS certificate just
+before.
+
+New pods start before the old ones stop, as in the chart. The last section
+gives what that needs on the smallest supported server.
+
+### The checks
+
+Before Iki changes, a pod built like Iki's web pod runs with the new
+settings, under the network policies they produce. The installer's database
+check confirms the connection, the certificate, all three logins, a
+supported PostgreSQL version, and a server that accepts writes. Then
+`iki-server check_settings` confirms the schema's release, the extension,
+what each role may do, and that the store keeps versions, can be written and
+holds the latest files at the versions Iki recorded. It answers with codes,
+never a server's own message.
+
+A pooler has to keep one server session for each connection. Iki listens for
+notifications and holds session locks, and a pooler in transaction mode
+breaks both without an error. The check takes a session lock and looks for
+it after another connection has held a transaction open. PgBouncer in
+session mode passes. Transaction and statement modes are refused, in the
+install and upgrades as well.
+
+The certificate for Iki's own addresses is checked on the machine first: its
+key, chain, names and dates. One that ends within 30 days is accepted with a
+warning.
+
+### The same database
+
+A change of address must reach the database Iki uses now. Pointing Iki at a
+copy would lose what people write, without an error. The deployment ID in
+the database can't tell, because a copy has it too.
+
+A second pod has Iki's present connections and network policies. If one of
+the present logins works, or a new login works at the present address, it
+takes an advisory lock in an open transaction, which also holds through a
+pooler. The new connection has to see that lock. No copy or replica can show
+it.
+
+If none works, the old database can't be asked. The installer then uses two
+other facts, and refuses when they don't settle it:
+
+| Latest recovery point | New database                                             | Result   |
+| --------------------- | -------------------------------------------------------- | -------- |
+| Known                 | Has the point's marker                                   | Accepted |
+| Known                 | Lacks it                                                 | Refused  |
+| None                  | Same address, database, system identifier, deployment ID | Accepted |
+| None                  | Anything else                                            | Refused  |
+
+- The marker is a row that each recovery point writes. An older copy lacks
+  it. A database moved by dump and restore has it, although its PostgreSQL
+  system identifier is new, so a known marker decides alone.
+- Without a recovery point, the system identifier decides, for an unchanged
+  address only. A server started from a copy of the storage has the same
+  identifier, so it proves nothing about another address. The install
+  records the identifier, and hosted PostgreSQL that hides it is refused in
+  this case.
+- The deployment ID never decides alone.
+- The old database also counts as gone when its server says that the
+  database doesn't exist or takes no connections, or that the server is now
+  a read-only replica. Any other error from it is a refusal to try again
+  later.
+
+What remains possible is a copy made after the latest recovery point, while
+the old database runs but refuses every login Iki has. A lab with hourly
+points has at most an hour of such copies. An operator who has made one
+knows, and the runbook says to shut the old server down first.
+
+A planned move follows from the same rules. While the old server answers,
+the new one is refused with the steps to take: stop Iki, finish the move,
+shut the old server down, and run the command.
+
+### Failure and interruption
+
+The change's phase is written to the installation record before each step.
+Whatever fails before the new settings are recorded puts the old ones back.
+When Iki already didn't answer before the change, going back doesn't wait
+for it to answer.
+
+An interrupted change is settled by the next run. Before the new settings
+are recorded, it's undone; after, it's finished. A run that brings settings
+of its own doesn't wait for the old ones to work first, so a rerun recovers
+even when neither the settings Iki had nor the ones it was getting work any
+more. An upgrade refuses to start on an unfinished change.
+
+### Secrets and records
+
+Passwords and keys come from files that only root reads. They go to
+Kubernetes on standard input, never on a command line, and no message quotes
+what Kubernetes says about a Secret. The installation record, a receipt for
+each change, and the audit events `deployment.settings_changed` and
+`deployment.settings_change_rolled_back` say who changed which setting and
+when, host names and networks before and after, certificates and CAs by
+fingerprint, how the database was recognized, and how long Iki didn't
+answer. For a login they say only that it was replaced.
+
+## Alternatives
+
+- **Rerunning the install with other options.** It would have to tell a
+  change from a mistake in every step, and it has no rollback.
+- **Updating Secrets in place.** Running pods keep the old values until they
+  restart, and going back would need a copy of the old password somewhere.
+- **A maintenance pause around every change.** It makes each change an
+  outage, and protects nothing that the lock and the checks don't.
+- **An option to accept a database that can't be recognized.** Not added.
+  The refusal names what would settle it: a login that works at the old
+  address.
+
+## Consequences
+
+Moving the data to another database or bucket stays with the services' own
+tools. The command only changes where Iki looks.
+
+Sign-in through an identity provider and the backup target have commands of
+their own already: `iki-server setup_link --recover` and
+`install.py backup configure`. Email settings will use this command.

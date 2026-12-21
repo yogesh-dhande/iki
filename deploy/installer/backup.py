@@ -16,7 +16,6 @@ import argparse
 import base64
 import bz2
 import contextlib
-import copy
 import fcntl
 import ipaddress
 import json
@@ -682,32 +681,16 @@ class Backups(install.ClusterTools):
         web = self.get("deployment", "-n", NAMESPACE, f"{install.RELEASE}-web")
         if web is None:
             raise InstallError("Iki's web Deployment is missing. Check the installation.")
-        spec = copy.deepcopy(web["spec"]["template"]["spec"])
-        spec.pop("initContainers", None)
-        spec.pop("topologySpreadConstraints", None)
-        spec |= {
-            "restartPolicy": "Never",
-            "terminationGracePeriodSeconds": 5,
-            "activeDeadlineSeconds": 12 * 3600,
-        }
-        [container] = [c for c in spec["containers"] if c["name"] == "web"]
-        for field in ("ports", "startupProbe", "livenessProbe", "readinessProbe", "lifecycle"):
-            container.pop(field, None)
-        container["command"], container["args"] = ["sleep"], ["43200"]
-        spec["volumes"] = [v for v in spec.get("volumes", []) if v["name"] not in drop]
-        spec["volumes"].append({"name": "work", "emptyDir": {"sizeLimit": "4Gi"}})
-        mounts = [m for m in container.get("volumeMounts", []) if m["name"] not in drop]
-        container["volumeMounts"] = [*mounts, {"name": "work", "mountPath": "/work"}]
-        if env:
-            kept = [e for e in container.get("env", []) if e["name"] not in env]
-            container["env"] = kept + [{"name": k, "value": v} for k, v in env.items() if v]
-        spec["containers"] = [container]
-        return {
-            "apiVersion": "v1",
-            "kind": "Pod",
-            "metadata": {"name": name, "namespace": namespace, "labels": labels},
-            "spec": spec,
-        }
+        pod = install.idle_pod(
+            web["spec"]["template"]["spec"],
+            {"name": name, "namespace": namespace, "labels": labels},
+            env=[{"name": k, "value": v} for k, v in (env or {}).items()],
+            drop=drop,
+        )
+        pod["spec"]["volumes"].append({"name": "work", "emptyDir": {"sizeLimit": "4Gi"}})
+        [container] = pod["spec"]["containers"]
+        container["volumeMounts"].append({"name": "work", "mountPath": "/work"})
+        return pod
 
     def start_pod(self, pod: dict[str, Any]) -> None:
         self.kubectl("create", "-f", "-", stdin=json.dumps(pod).encode())
@@ -759,7 +742,8 @@ class Backups(install.ClusterTools):
     def database_uris(self) -> dict[str, install.DatabaseURI]:
         """The external database's schema owner and app role, as Iki connects as them."""
         found = {}
-        for what, name in (("migrator", "iki-db-migrator"), ("app", "iki-db-runtime")):
+        for what, installed in (("migrator", "iki-db-migrator"), ("app", "iki-db-runtime")):
+            name = self.state.secret_name(installed)
             data = (self.get("secret", "-n", NAMESPACE, name) or {}).get("data", {})
             if "uri" not in data:
                 raise InstallError(f"The {name} Secret is missing. Check the installation.")
@@ -814,7 +798,8 @@ class Backups(install.ClusterTools):
         }
         self.kubectl("create", "-f", "-", stdin=json.dumps(install.secret(name, uris)).encode())
         try:
-            self.start_pod(database_client(name, image, labels))
+            ca = self.state.secret_name("iki-db-ca")
+            self.start_pod(database_client(name, image, labels, ca))
             yield Database(self, name, "postgres", external=True)
         finally:
             self.kubectl("-n", NAMESPACE, "delete", "pod", name, "--ignore-not-found",
@@ -972,7 +957,7 @@ class Backups(install.ClusterTools):
         """Copy this verified package where the timers run it from."""
         names = (
             "install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py",
-            "release.json", "dependencies.json", "iki-release-manifest.json",
+            "change_settings.py", "release.json", "dependencies.json", "iki-release-manifest.json",
         )  # fmt: skip
         if self.copy.exists():
             shutil.rmtree(self.copy)
@@ -1454,6 +1439,22 @@ class Backups(install.ClusterTools):
             known = dict(json.loads(self.cache(configuration, "points.json").read_bytes()))
         taken = sorted(p["taken_at"] for p in known.values())
         return {"points": len(known), "oldest_point_at": taken[0] if taken else None}
+
+    def latest_marker(self) -> dict[str, str] | None:
+        """The latest point's ID, time and recovery marker, as the last run recorded them,
+        or as the target holds them. None without backups, or when neither can be read."""
+        if not self.state.backup:
+            return None
+        configuration = self.configuration
+        known: dict[str, dict[str, Any]] = {}
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            known = dict(json.loads(self.cache(configuration, "points.json").read_bytes()))
+        latest = max(known.values(), key=lambda p: str(p["taken_at"]), default=None)
+        if latest is None or "marker" not in latest:
+            latest = None
+            with contextlib.suppress(install.InstallError, OSError, ValueError, KeyError):
+                latest = self.latest_point(configuration)
+        return {k: str(latest[k]) for k in ("id", "taken_at", "marker")} if latest else None
 
     def latest_point(self, configuration: Configuration) -> dict[str, Any] | None:
         found = self.snapshots(configuration, "point")
@@ -1960,12 +1961,18 @@ class Backups(install.ClusterTools):
         )
         container = pod["spec"]["containers"][0]
         pod["spec"]["serviceAccountName"] = "default"
-        allowed = {*KEYS, "iki-db-runtime", "iki-db-ca", "iki-object-credentials"}
-        refs = {
-            e["valueFrom"]["secretKeyRef"]["name"]
-            for e in container["env"]
-            if "secretKeyRef" in e.get("valueFrom", {})
-        } | {v["secret"]["secretName"] for v in pod["spec"]["volumes"] if "secret" in v}
+        services = ("iki-db-runtime", "iki-db-ca", "iki-object-credentials")
+        # The copy's own database and store are in Secrets of the names an install gives.
+        installed = {self.state.secret_name(service): service for service in services}
+        refs = set()
+        for holder, key in [
+            *((e["valueFrom"]["secretKeyRef"], "name") for e in container["env"]
+              if "secretKeyRef" in e.get("valueFrom", {})),
+            *((v["secret"], "secretName") for v in pod["spec"]["volumes"] if "secret" in v),
+        ]:  # fmt: skip
+            holder[key] = installed.get(holder[key], holder[key])
+            refs.add(holder[key])
+        allowed = {*KEYS, *services}
         if refs - allowed:
             raise InstallError(
                 "Iki's web pod reads Secrets the restore test doesn't know: "
@@ -2157,7 +2164,9 @@ class Database:
 HOME = "/tmp"  # noqa: S108 - the pod's own emptyDir, mounted there
 
 
-def database_client(name: str, image: str, labels: dict[str, str]) -> dict[str, Any]:
+def database_client(
+    name: str, image: str, labels: dict[str, str], ca_secret: str
+) -> dict[str, Any]:
     """A pod with PostgreSQL's own client programs, of the database's major, connecting as
     Iki's schema owner with the URIs in its Secret; it idles until the installer is done."""
     ca_directory = str(Path(install.DATABASE_CA_PATH).parent)
@@ -2208,7 +2217,7 @@ def database_client(name: str, image: str, labels: dict[str, str]) -> dict[str, 
                 }
             ],
             "volumes": [
-                {"name": "ca", "secret": {"secretName": "iki-db-ca", "defaultMode": 0o444}},
+                {"name": "ca", "secret": {"secretName": ca_secret, "defaultMode": 0o444}},
                 {"name": "home", "emptyDir": {"sizeLimit": "64Mi"}},
             ],
         },
@@ -2219,6 +2228,9 @@ def summary_of(point: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": point["id"],
         "taken_at": point["taken_at"],
+        # Iki wrote it in its database as the point began: a database without it is an
+        # older copy, or another one (change_settings.py).
+        "marker": point["marker"],
         "database": point["database"]["snapshot"],
         "files": point["files"].get("snapshots", []),
     }

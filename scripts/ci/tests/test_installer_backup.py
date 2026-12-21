@@ -291,7 +291,7 @@ def package(tmp_path: Path) -> Path:
     (directory / "release.json").write_text(json.dumps(RELEASE))
     for name in (
         "dependencies.json", "install.py", "preflight.py", "backup.py", "backup_pod.py",
-        "upgrade.py",
+        "upgrade.py", "change_settings.py",
     ):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
@@ -831,6 +831,7 @@ def test_retention_drops_points_and_whatever_only_they_needed(tmp_path: Path) ->
     subject.remember_point(
         subject.configuration,
         {"id": "P1", "taken_at": "2026-12-02T00:00:00Z", "snapshot": "p1",
+         "marker": "0193a2b4-7c1d-7e2f-9a3b-4c5d6e7f8091",
          "database": {"snapshot": "db1"}, "files": {"snapshots": ["files1"]}},
     )  # fmt: skip
     assert subject.apply_retention(subject.configuration) == {
@@ -1189,6 +1190,18 @@ def test_the_verifier_runs_the_same_build_against_the_copy(tmp_path: Path) -> No
     cluster.on("get", "deployment")(json.dumps(web_deployment("iki-oidc-client")))
     with pytest.raises(install.InstallError, match="iki-oidc-client"):
         subject.restore_pod("iki-restore-verify", versions)
+
+
+def test_a_restore_test_after_a_change_of_settings_uses_the_copys_own(tmp_path: Path) -> None:
+    """Iki's Secrets have the change's names, and the copy's have the ones they always had."""
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    changed = "iki-db-runtime-20261214t081500z-41c0de"
+    subject.state.secret_names = {"iki-db-runtime": changed}
+    deployment = web_deployment("iki-db-runtime")
+    cluster.on("get", "deployment")(json.dumps(deployment).replace("iki-db-runtime", changed))
+    pod = subject.restore_pod("iki-restore-verify", {})
+    assert changed not in json.dumps(pod) and '"iki-db-runtime"' in json.dumps(pod)
 
 
 def test_the_copy_runs_on_its_own_database_and_store(tmp_path: Path) -> None:
