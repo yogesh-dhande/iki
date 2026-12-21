@@ -94,27 +94,14 @@ report() {
   fi
   printf '%s\n' "$found"
 }
-# The digest of the image the server container runs, in the pod named $1 or, with -l, in a
-# running pod of the web Deployment.
-image_of() {
-  local id
-  if [[ "$1" == -l ]]; then
-    id=$(kc get pods -l app.kubernetes.io/component=web --field-selector=status.phase=Running \
-      -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}')
-  else
-    id=$(kc get pod "$1" -o jsonpath='{.status.containerStatuses[?(@.name=="web")].imageID}')
-  fi
-  echo "sha256:${id##*sha256:}"
-}
 
 echo "Iki release exercise: upgrade fixtures/compound_stocks 1.0.0 to 1.1.0, then roll back"
 kc get deployment fake-lims >/dev/null 2>&1 ||
   fail "the release exercise needs dev-ci's fixture plugins (IKI_DEV_FIXTURES=1)"
 kc rollout status deploy/iki-web --timeout=180s >/dev/null
 v1_ref=$(kc get deployment iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}')
-v1_digest=$(image_of -l)
+v1_digest=$(web_digest) || fail "could not identify the running server image"
 digest=$v1_digest
-[[ "$v1_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "could not identify the running server image"
 v1_image="iki-server@$v1_digest"
 
 # 1.1.0's image builds meanwhile, as a deployment builds its own: the same server image with
@@ -220,7 +207,8 @@ building=""
 # Its digest as the cluster names it, as for 1.0.0's: from a pod running it.
 "$here/ops-pod.sh" "$OPS2" "$v2_ref"
 kc label pod "$OPS2" "iki.dev/release-exercise=$suffix" >/dev/null
-v2_digest=$(image_of "$OPS2")
+image_id=$(kc get pod "$OPS2" -o jsonpath='{.status.containerStatuses[?(@.name=="web")].imageID}')
+v2_digest="sha256:${image_id##*sha256:}"
 [[ "$v2_digest" =~ ^sha256:[a-f0-9]{64}$ && "$v2_digest" != "$v1_digest" ]] ||
   fail "1.1.0's image didn't load as an image of its own"
 pass "built 1.1.0's server image, as a deployment builds its own"
@@ -257,7 +245,7 @@ retag "$v1_ref" "$v2_ref"
 for name in $moved; do
   if [[ "$name" == deployment/* ]]; then kc rollout status "$name" --timeout=300s >/dev/null; fi
 done
-[[ "$(image_of -l)" == "$v2_digest" ]] || fail "the web pods don't run 1.1.0's image"
+[[ "$(web_digest)" == "$v2_digest" ]] || fail "the web pods don't run 1.1.0's image"
 pass "the deployment serves 1.1.0"
 
 # 4. Work under 1.1.0, then the check that finds its defect.
@@ -422,7 +410,7 @@ server "$OPS" iki recovery_mode disable --operator "$OPERATOR" "${accept[@]}" \
 pass "the deployment serves the restored database with 1.0.0's image, recovery reconciled"
 
 # 6. What was recovered.
-[[ "$(image_of -l)" == "$(jq -r .source.image_digest "$work/point.json")" ]] ||
+[[ "$(web_digest)" == "$(jq -r .source.image_digest "$work/point.json")" ]] ||
   fail "the web pods don't run the source image the record names"
 lab "$OPS" iki snapshot "$before_at" | report history >"$work/after.json"
 jq -e --slurpfile before "$work/before.json" --slurpfile point "$work/point.json" '
