@@ -15,7 +15,6 @@ from iki_server.audit import log
 from iki_server.entities.models import NotebookEdit
 from iki_server.files.models import File, FileUse, Upload, UploadState
 from iki_server.org import holds
-from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.runs.models import RunFile
 
@@ -160,13 +159,7 @@ def prune() -> int:
     count = 0
     for pk, project_id in candidates:
         with transaction.atomic():
-            # A concurrent legal hold must take a foreign-key lock on this project.
-            if (
-                not Project.objects.select_for_update(skip_locked=True)
-                .filter(pk=project_id)
-                .exists()
-            ):
-                continue
+            holds.lock_projects([project_id], shared=True)
             # Recheck uses in a fresh statement after acquiring the upload lock. A record
             # or run could have committed its first use since the initial candidate query.
             upload = (

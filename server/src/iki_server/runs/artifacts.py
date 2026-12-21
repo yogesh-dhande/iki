@@ -119,21 +119,9 @@ def delete_expired(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int
         .order_by("expires_at", "pk")
         .values_list("run__project_id", "pk")[:limit]
     )
-    cleanup = cleanup or Cleanup()
-    deleted = 0
-    for project, batch in project_batches(candidates, _BATCH):
-        with cleanup.batch("artifact", project, len(batch)):
-            try:
-                deleted += _delete_batch(project, batch)
-            except TimeoutError:
-                if len(batch) == 1:
-                    raise
-                # A slow store can exceed the shared deadline on every pass.
-                # Give each artifact a fresh transaction and check for a waiting hold.
-                for pk in batch:
-                    with cleanup.batch("artifact", project):
-                        deleted += _delete_batch(project, (pk,))
-    return deleted
+    return (cleanup or Cleanup()).run(
+        "artifact", project_batches(candidates, _BATCH), _delete_batch
+    )
 
 
 @transaction.atomic

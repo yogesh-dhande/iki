@@ -1,8 +1,11 @@
 """Discarded draft files stay recoverable until maintenance retires them."""
 
+from collections.abc import Iterable
 from datetime import timedelta
 from io import StringIO
 from typing import Any
+from unittest import mock
+from uuid import UUID
 
 import pytest
 from django.core.management import call_command
@@ -12,7 +15,7 @@ from test_files import PDB, add, api_as, world
 from test_notebook_entries import world as notebook_world
 
 from iki_server.audit.models import AuditEvent
-from iki_server.files import storage
+from iki_server.files import drafts, storage
 from iki_server.files.models import File, Upload
 from iki_server.org import holds
 
@@ -179,3 +182,22 @@ def test_a_replaced_file_blocks_earlier_file_is_kept_with_the_block(
     response(save(api, url, replaced, replaced["body"][:-1]))
     assert api.get(f"/files/{second}").json()["unused"] is True
     assert api.get(f"/files/{first}").json()["unused"] is False
+
+
+def test_a_hold_after_selection_preserves_a_discarded_draft(world: World, s3: Any) -> None:
+    api = api_as(world)
+    draft = add(api, world, PDB, draft=True)
+    Upload.objects.filter(pk=draft["id"]).update(
+        discarded_at=timezone.now() - drafts.grace() - timedelta(seconds=1)
+    )
+    lock = holds.lock_projects
+
+    def compete(ids: Iterable[UUID], *, shared: bool) -> None:
+        if shared:
+            holds.place(world.users["org_admin"], world.project, "Inspection")
+        lock(ids, shared=shared)
+
+    with mock.patch.object(holds, "lock_projects", compete):
+        assert drafts.prune() == 0
+    assert holds.is_held(world.project)
+    assert Upload.objects.get(pk=draft["id"]).pruned_at is None

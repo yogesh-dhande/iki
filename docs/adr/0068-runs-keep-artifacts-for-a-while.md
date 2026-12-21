@@ -57,10 +57,13 @@ can't refer to it. A result an entity needs is a file field, as before.
 - Each batch covers one project and up to 20 artifacts. It records
   `run.artifacts_deleted` once per run in the batch, with the number of
   artifacts, their size in bytes and their paths. Each batch commits
-  independently. If a batch runs out of time, maintenance retries each
-  artifact in its own transaction. A storage failure leaves the batch
-  due for the next pass. Maintenance continues with the other batches
-  and steps, then reports failure.
+  independently. If storage fails, maintenance retries each artifact
+  in its own transaction. An object the store refuses stays due for
+  retry while the rest go ahead. After three consecutive connection
+  failures, timeouts, rate limits or server errors on individual items,
+  maintenance leaves the remaining artifacts for the next pass. It
+  continues with the other steps and reports how many items failed
+  and how many it skipped.
 - The artifact's record stays: its path, size, SHA-256, and when it was
   deleted. Downloading it then answers 410.
 
