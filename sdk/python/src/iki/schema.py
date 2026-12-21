@@ -4136,6 +4136,8 @@ class ImportedEventOut(TypedDict):
     import_project_slug: str | None
     #: When it happened there.
     occurred_at: str
+    recorded_actor_name: NotRequired[str | None]
+    recorded_project_name: NotRequired[str | None]
     target: ImportedTarget
     via: str
 
@@ -6271,6 +6273,7 @@ class OrganizationEventOut(TypedDict):
     id: str
     occurred_at: str
     project: ProjectRef
+    recorded_project_name: NotRequired[str | None]
     via: str
 
 
@@ -8035,7 +8038,15 @@ class ProjectChangeOut(TypedDict):
     import_project_slug: NotRequired[str | None]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
+    #: The project name at the change, if recorded.
+    recorded_project_name: NotRequired[str | None]
+    #: Their email at the change, if recorded.
+    recorded_user_email: NotRequired[str | None]
+    #: Their name at the change, if recorded.
+    recorded_user_name: NotRequired[str | None]
     #: The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record.
     run: NotRequired[RunRefOut | None]
     #: A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.
@@ -8046,7 +8057,7 @@ class ProjectChangeOut(TypedDict):
     state: RevisionStateOut | None
     #: A record's first revision, of a registry entry its identity found (ADR 0138): its identity's values as they were given, where they're spelled other than the entry's, such as a plasmid from another origin or on its other strand. Features given along it were placed along the entry's.
     submitted: NotRequired[dict[str, Any] | None]
-    #: Who, or for a run, who launched it.
+    #: The person’s stable ID and current profile.
     user: UserOut | None
     #: How: web, api, mcp, run, …
     via: str
@@ -9518,7 +9529,15 @@ class RevisionDetailOut(TypedDict):
     people: NotRequired[dict[str, PersonOut]]
     #: The records its lists of rows pinned at a revision (ADR 0189) that you can read, each as it was at that revision, as a record's own read has them.
     pinned: NotRequired[list[PinnedOut]]
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
+    #: The project name at the change, if recorded.
+    recorded_project_name: NotRequired[str | None]
+    #: Their email at the change, if recorded.
+    recorded_user_email: NotRequired[str | None]
+    #: Their name at the change, if recorded.
+    recorded_user_name: NotRequired[str | None]
     #: The entities its values and changes refer to that you can read, by ID.
     refs: dict[str, RefOut]
     #: The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record.
@@ -9533,7 +9552,7 @@ class RevisionDetailOut(TypedDict):
     submitted: NotRequired[dict[str, Any] | None]
     #: What it was called at this revision: its type's display title then, or its HRID.
     title: str
-    #: Who, or for a run, who launched it.
+    #: The person’s stable ID and current profile.
     user: UserOut | None
     #: Every field's value as it was at this revision. References to entities you can't read are shown as `unreadable`.
     values: dict[str, Any]
@@ -9559,7 +9578,15 @@ class RevisionOut(TypedDict):
     import_project_slug: NotRequired[str | None]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
+    #: The project name at the change, if recorded.
+    recorded_project_name: NotRequired[str | None]
+    #: Their email at the change, if recorded.
+    recorded_user_email: NotRequired[str | None]
+    #: Their name at the change, if recorded.
+    recorded_user_name: NotRequired[str | None]
     #: The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record.
     run: NotRequired[RunRefOut | None]
     #: A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.
@@ -9570,7 +9597,7 @@ class RevisionOut(TypedDict):
     state: RevisionStateOut | None
     #: A record's first revision, of a registry entry its identity found (ADR 0138): its identity's values as they were given, where they're spelled other than the entry's, such as a plasmid from another origin or on its other strand. Features given along it were placed along the entry's.
     submitted: NotRequired[dict[str, Any] | None]
-    #: Who, or for a run, who launched it.
+    #: The person’s stable ID and current profile.
     user: UserOut | None
     #: How: web, api, mcp, run, …
     via: str

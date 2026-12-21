@@ -546,6 +546,103 @@ describe("a record's audit trail", () => {
   });
 });
 
+describe("a record's audit trail, as the names were then", () => {
+  /** Ada was Ada Byron when she made revision 3 in a project then called ABL1 Atlas, and
+   * revision 2 was recorded before names were kept with revisions. */
+  function renamed(): void {
+    onPlasmid();
+    const edited = revision({
+      number: 3,
+      kind: "edited",
+      changed_fields: ["resistance"],
+      user: ADA,
+      recorded_user_name: "Ada Byron",
+      recorded_user_email: "ada.byron@example.com",
+      recorded_project_name: "ABL1 Atlas",
+      reason: "Confirmed from the GenBank record.",
+      created_at: "2026-11-19T16:40:00Z",
+    });
+    answer(`GET /api/v1/entities/PLS-000001/provenance`, { resistance: edited });
+    answer(
+      "GET /api/v1/entities/PLS-000001/revisions",
+      page([
+        edited,
+        revision({
+          number: 2,
+          kind: "edited",
+          changed_fields: ["topology"],
+          user: ADA,
+          recorded_user_name: null,
+          recorded_user_email: null,
+        }),
+        revision({
+          number: 1,
+          changed_fields: ["name", "bases"],
+          recorded_user_name: ALICE.name,
+          recorded_project_name: "Kinase Atlas",
+        }),
+      ]),
+    );
+  }
+
+  it("names who made each revision as recorded, and marks today's name current", async () => {
+    renamed();
+    await renderApp("/entities/PLS-000001/audit/");
+    expect(
+      await screen.findByText("Revision 3: Edited by Ada Byron (current name: Ada Lovelace)"),
+    ).toBeInTheDocument();
+    // Recorded before names were kept: today's name, saying so.
+    expect(screen.getByText("Revision 2: Edited by Ada Lovelace (current name)")).toBeVisible();
+    // Unchanged since: the name alone.
+    expect(screen.getByText(`Revision 1: Created by ${ALICE.name}`)).toBeVisible();
+    // The project it was made in, as it was named then, where that isn't the record's now.
+    const edited = screen.getByText(/^Revision 3:/).closest("li");
+    expect(edited).toHaveTextContent("in the web app · in ABL1 Atlas · Resistance");
+    const created = screen.getByText(/^Revision 1:/).closest("li");
+    expect(created).not.toHaveTextContent(" · in Kinase Atlas");
+  });
+
+  it("gives today's name only for the record's own project, matched by ID", async () => {
+    onPlasmid();
+    answer(
+      "GET /api/v1/entities/PLS-000001/revisions",
+      page([
+        // Its own project, renamed since.
+        revision({ number: 4, project_id: KINASE.id, recorded_project_name: "ABL1 Atlas" }),
+        // Its own project, as it's named now: nothing to add.
+        revision({ number: 3, project_id: KINASE.id, recorded_project_name: KINASE.name }),
+        // Another project that had the name this one has now.
+        revision({ number: 2, project_id: ELSEWHERE_ID, recorded_project_name: KINASE.name }),
+        // Another project: today's name isn't known here.
+        revision({ number: 1, project_id: ELSEWHERE_ID, recorded_project_name: "Cloning Core" }),
+      ]),
+    );
+    await renderApp("/entities/PLS-000001/audit/");
+    const row = async (number: number) =>
+      (await screen.findByText(new RegExp(`^Revision ${String(number)}:`))).closest("li");
+    expect(await row(4)).toHaveTextContent(` · in ABL1 Atlas (current name: ${KINASE.name})`);
+    expect(await row(3)).not.toHaveTextContent(KINASE.name);
+    expect(await row(2)).toHaveTextContent(` · in ${KINASE.name}`);
+    expect(await row(1)).toHaveTextContent(" · in Cloning Core");
+    expect(await row(1)).not.toHaveTextContent("current name:");
+  });
+
+  it("names who last set a field as recorded, by field and in its history", async () => {
+    renamed();
+    const { user } = await renderApp("/entities/PLS-000001/");
+    await user.click(await screen.findByRole("button", { name: "History of Resistance" }));
+    const history = await screen.findByRole("dialog", { name: "History of Resistance" });
+    expect(history).toHaveTextContent("WhoAda Byron (current name: Ada Lovelace)How");
+    await user.click(within(history).getByRole("link", { name: "Resistance in the audit trail" }));
+    await user.click(await screen.findByRole("button", { name: "By field" }));
+    const table = await screen.findByRole("table", { name: "Each field’s last change" });
+    expect(within(table).getByRole("row", { name: /^Resistance/ })).toHaveTextContent(
+      "Ada Byron (current name: Ada Lovelace)in the web app",
+    );
+  });
+});
+
+const ELSEWHERE_ID = "00000000-0000-7000-8000-00000000e15e";
 const BOSTON_IMPORT = "00000000-0000-7000-8000-00000000b0a1";
 
 /** One event of the deployment the plasmid came from, as its bundle signed it. */
@@ -603,7 +700,11 @@ describe("a record's history before it came here", () => {
                 },
                 via: "mcp",
               }),
-              importedEvent(),
+              // The name and project the source recorded.
+              importedEvent({
+                recorded_actor_name: "Ada Byron",
+                recorded_project_name: "Plasmid Core",
+              }),
             ]),
             next_cursor: "older",
           },
@@ -625,12 +726,12 @@ describe("a record's history before it came here", () => {
       "Created an entity",
     ]);
     expect(items[0]).toHaveTextContent(
-      "By r.franklin@bostonbio.example, who is Rosalind Franklin here, through Claude Code · " +
-        "20 Oct 2026, 16:30 UTC · by an AI assistant (MCP)",
+      "By r.franklin@bostonbio.example, who is Rosalind Franklin here (current name), through " +
+        "Claude Code · 20 Oct 2026, 16:30 UTC · by an AI assistant (MCP)",
     );
     expect(items[1]).toHaveTextContent(
-      "By ada.lovelace@bostonbio.example, who is Ada Lovelace here · 2 Oct 2026, 14:05 UTC · " +
-        "in the web app",
+      "By Ada Byron, who is Ada Lovelace here (current name) · 2 Oct 2026, 14:05 UTC · " +
+        "in the web app · in Plasmid Core",
     );
     expect(
       within(items[1] ?? before).getByRole("link", { name: "Open the import" }),

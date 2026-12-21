@@ -573,6 +573,9 @@ def record(
     event = AuditEvent.objects.create(
         action=action,
         actor=user,
+        actor_name=user.name if user else "",
+        project_name=project.name if project else "",
+        team_name=team.name if team else "",
         actor_label=getattr(user, "email", "") if user is not None else context.actor_label,
         via=context.via,
         target_type=(target._meta.model_name or "") if target is not None else "",

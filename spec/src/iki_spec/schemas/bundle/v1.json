@@ -427,6 +427,7 @@
       "type": "object",
       "required": ["id", "kind", "email", "name"],
       "properties": {
+        "current": { "type": "boolean" },
         "id": {
           "$ref": "#/$defs/uuid"
         },
@@ -575,6 +576,8 @@
         "request_id"
       ],
       "properties": {
+        "actor_name": { "type": "string", "maxLength": 200 },
+        "project_name": { "type": "string", "maxLength": 100 },
         "id": { "$ref": "#/$defs/uuid" },
         "occurred_at": { "$ref": "#/$defs/time" },
         "action": {
@@ -970,6 +973,9 @@
         "created_at"
       ],
       "properties": {
+        "user_name": { "type": "string", "maxLength": 200 },
+        "user_email": { "type": "string", "maxLength": 254 },
+        "project_name": { "type": "string", "maxLength": 100 },
         "id": {
           "$ref": "#/$defs/uuid"
         },

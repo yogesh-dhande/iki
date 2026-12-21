@@ -107,7 +107,13 @@ def test_comments_arrive_with_their_history_and_go_on_here(world: World, tmp_pat
     assert "comment.reopened" not in {e["action"] for e in history(admin, str(prep.pk))}
 
 
-def test_an_inspection_pack_reads_imported_comments(world: World, tmp_path: Path) -> None:
+def test_an_inspection_pack_reads_imported_comments(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timedelta
+
+    from iki_server.core.postgresql import clock
+
     def made_there() -> list[Any]:
         prep = plasmid(world)
         discussed(world, prep)
@@ -116,6 +122,9 @@ def test_an_inspection_pack_reads_imported_comments(world: World, tmp_path: Path
     moved(world, tmp_path, made_there)
     prep = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
     api = Api(world.browser("admin"))
+    # The receiving clock is behind the one that dated the discussion.
+    here = clock.now() - timedelta(hours=1)
+    monkeypatch.setattr(clock, "now", lambda: here)
     started = api.post(
         f"/projects/{world.project.pk}/inspection-exports",
         {
@@ -133,6 +142,7 @@ def test_an_inspection_pack_reads_imported_comments(world: World, tmp_path: Path
     archive = tmp_path / "pack.tar.gz"
     archive.write_bytes(requests.get(link, timeout=30).content)
     (copy,) = reading.read(archive, {}, limit=1024**3).lines("inspection.ndjson")
+    assert all(datetime.fromisoformat(c["at"]) > here for c in copy["comments"])
     said = [(c["action"], c["actor"], c["body"], c.get("imported_from")) for c in copy["comments"]]
     assert said == [
         ("comment.opened", "maria.chen@lab-a.example", QUESTION, SOURCE),

@@ -96,6 +96,7 @@ def test_only_committed_revisions_reach_the_stream(
         assert isinstance(record, Entity)
         change = Revision.objects.get(entity=record, number=2)
         assert before <= change.created_at <= event.occurred_at <= clock.now()
+        assert change.project_name == event.project_name == world.project.name
         assert [m["audit_id"] for m in logged if "audit_id" in m] == [str(event.pk)]
         assert [m["count"] for m in logged if m["event"] == "revision.inserted"] == [1]
     elif operation == "bulk":
@@ -108,6 +109,13 @@ def test_only_committed_revisions_reach_the_stream(
                 Revision.objects.filter(via="run", entity__registry__isnull=not summary["entry"])
                 .order_by("pk")
                 .values_list("pk", flat=True)
+            )
+            assert (
+                not Revision.objects.filter(pk__in=ids)
+                .exclude(
+                    project_name=world.project.name, user_email=user.email, user_name=user.name
+                )
+                .exists()
             )
             assert summary["count"] == len(ids) == len(bulk.KINASES)
             assert summary["run_id"] == run["id"]
@@ -124,6 +132,7 @@ def test_only_committed_revisions_reach_the_stream(
         assert line["data"]["changed_fields"] == ["name"]
         if operation == "migration":
             event = AuditEvent.objects.get(action="entity.migrated")
+            assert change.project_name == event.project_name == world.project.name
             assert before <= change.created_at <= event.occurred_at <= clock.now()
             assert [m.get("audit_id") for m in logged if m["event"] == event.action] == [
                 str(event.pk)
@@ -207,7 +216,7 @@ def test_a_revision_reads_as_what_was_done_to_which_record_beside_an_event(world
     assert f"<dt>Revision ID</dt><dd><code>{revision.pk}</code></dd>" in log
     assert f"<dt>Event ID</dt><dd><code>{event.pk}</code></dd>" in log
     # Who, through what, the same for both.
-    through = f"{admin.email}, through {client.display_name()}"
+    through = f"{admin.name} ({admin.email}), through {client.display_name()}"
     assert log.count(through) == Revision.objects.filter(agent__grant=grant).count() + 1
     # Its own kind is one to filter by, apart from events.
     only = world.browser("auditor").get(
@@ -220,3 +229,36 @@ def test_a_revision_reads_as_what_was_done_to_which_record_beside_an_event(world
     assert edit in mine
     assert changed in mine
     assert mine.count("says it’s claude-opus-5-5") == log.count(through)
+
+
+def test_the_audit_log_names_people_and_projects_as_they_were_then(world: World) -> None:
+    """After a rename, a row names who did it and the project by the names recorded then.
+    Its details give today's, marked current, and the person's ID, which stays the same.
+    A person's grant history gives the project's current name beside its recorded one."""
+    admin = world.users["admin"]
+    client, tokens = signed_in_token(world, "admin")
+    grant = Consent.objects.get(user=admin, client=client).grant
+    made = create(world, tokens["access_token"])
+    describe(world, tokens["access_token"], "Kinases")
+    then = f"{admin.name} ({admin.email}), through {client.display_name()}"
+    project = world.project.name
+    admin.name, admin.email = "Admin Renamed", "renamed@example.com"
+    admin.save(update_fields=["name", "email"])
+    world.project.name = "Kinase Atlas Renamed"
+    world.project.save(update_fields=["name"])
+
+    log = world.browser("auditor").get("/admin/audit/", {"grant": str(grant)}).content.decode()
+    # The revisions, the record's and its registry entry's made through the project, and
+    # the project's event alike.
+    rows = Revision.objects.filter(agent__grant=grant).count() + 1
+    assert rows == 3
+    assert log.count(then) == rows
+    assert log.count(f"· {project}\n") == rows
+    assert log.count("<dt>Current name</dt><dd>Admin Renamed</dd>") == rows
+    assert log.count("<dt>Current email</dt><dd>renamed@example.com</dd>") == rows
+    assert log.count("<dt>Current project</dt><dd>Kinase Atlas Renamed</dd>") == rows
+    assert log.count(f"<dt>Person ID</dt><dd><code>{admin.pk}</code></dd>") == rows
+
+    mine = world.browser("admin").get(f"/account/apps/grants/{grant}/").content.decode()
+    assert made["hrid"] in mine
+    assert mine.count(f"· {project} (current name: Kinase Atlas Renamed)") == rows

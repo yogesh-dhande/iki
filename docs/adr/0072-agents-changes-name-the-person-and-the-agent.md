@@ -76,6 +76,12 @@ the same filters.
 with the `act` claim, come next, in their own ADR.
 They're recorded the same way, with their delegation as the grant.
 
+Inspection packs resolve the agents named by the selected revisions,
+files, discussion and audit events in `agents.ndjson`. Each revision and
+audit line identifies the person, channel and agent independently. The
+copy can therefore name the client a person used and distinguish the
+client's own software and model claims from its registered identity.
+
 ## Consequences
 
 - Positive: a lab can say, for every change, which person is responsible

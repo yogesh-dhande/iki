@@ -31,6 +31,7 @@ import {
   makingQuery,
   bundleOriginsQuery,
   personName,
+  revisionAuthor,
   recordOverviewQuery,
   recordSearch,
   revisionQuery,
@@ -629,7 +630,7 @@ function LastChange({
         {revision.created_at ? (
           <>
             <dt>Who</dt>
-            <dd>{personName(revision.user)}</dd>
+            <dd>{revisionAuthor(revision)}</dd>
             <dt>How</dt>
             <dd>
               <Via revision={revision} />
