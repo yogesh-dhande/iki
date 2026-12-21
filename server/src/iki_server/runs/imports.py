@@ -1715,10 +1715,12 @@ def _notebook_checkpoints(table: str, type_name: str) -> None:
         revisions = Revision.objects.filter(entity_id__in=list(documents), number=1).select_related(
             "entity", "user", "agent"
         )
+        entries = []
         for revision in revisions:
             body = documents[revision.entity_id]
             assert body is not None  # noqa: S101 - filtered above
-            notebooks.write_checkpoint(revision.entity, revision, body, [], "checkpoint")
+            entries.append(notebooks.Checkpoint(revision.entity, revision, body))
+        notebooks.write_checkpoints(entries)
         notebooks.require_checkpoints(dict.fromkeys(documents, 1))
 
 

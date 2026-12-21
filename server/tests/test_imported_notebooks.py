@@ -1,5 +1,6 @@
 """A notebook written by a run has the same first checkpoint as one written by hand."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,8 @@ import test_bundle_imports as bundles
 import test_moves as moves
 import test_triggers as firing
 from api_client import Api
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from org_world import World
 from test_api_entities import api_as
 from test_bundle_imports import world
@@ -70,7 +73,7 @@ def launch(world: World, by: str) -> ActionRun:
     return run
 
 
-def uploaded(world: World, by: str) -> ActionRun:
+def uploaded(world: World, by: str, *, extra: int = 0) -> ActionRun:
     run = launch(world, by)
     pod = worker(world)
     job = pod.lease().json()
@@ -88,6 +91,14 @@ def uploaded(world: World, by: str) -> ActionRun:
             "values": {"title": "Unstarted"},
             "origin": {"source": "Lab book", "id": "N2"},
         },
+        *(
+            {
+                "type": notebooks.ENTRY,
+                "values": {"title": f"Notes {n}", "body": [prose(f"Fraction {n}")]},
+                "origin": {"source": "Lab book", "id": f"F{n}"},
+            }
+            for n in range(extra)
+        ),
     )
     done(pod, job, output(creates_file=bulk.upload(pod, job, data)))
     assert RunImport.objects.get(run=run).job_id == run.jobs.get(worker_id=pod.credential).pk
@@ -156,15 +167,47 @@ def test_a_signed_import_carries_the_first_checkpoint(world: World, tmp_path: Pa
     assert NotebookSearchDocument.objects.filter(entity_id=first["entity"], sequence=1).exists()
 
 
+def test_a_batch_writes_many_first_checkpoints_with_the_queries_of_one(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = uploaded(world, "agent", extra=32)
+    write = notebooks.write_checkpoints
+    batches: list[tuple[int, int]] = []
+
+    def count(entries: Sequence[notebooks.Checkpoint]) -> None:
+        with CaptureQueriesContext(connection) as queries:
+            write(entries)
+        batches.append((len(entries), len(queries)))
+
+    monkeypatch.setattr(notebooks, "write_checkpoints", count)
+    assert bulk.finished(world, {"id": str(run.pk)})["status"] == "succeeded"
+    (many, first), (one, last) = batches
+    assert (many, one) == (32, 1)
+    assert first == last
+    assert (
+        NotebookEdit.objects.filter(sequence=1, agent=run.agent, user=run.requested_by).count()
+        == 33
+    )
+    assert NotebookSearchDocument.objects.filter(sequence=1, revision=1).count() == 33
+    for entity_id in NotebookEdit.objects.values_list("entity_id", flat=True):
+        assert notebook_search.verify(entity_id)
+
+
 @pytest.mark.parametrize("step", ["numbered edit", "search document"])
 def test_skipping_a_checkpoint_step_rolls_back_the_file(
     world: World, monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
-    run = uploaded(world, "person")
+    run = uploaded(world, "person", extra=32)
     target = (
-        (notebooks, "write_checkpoint") if step == "numbered edit" else (notebook_search, "index")
+        (notebooks, "write_checkpoints") if step == "numbered edit" else (notebook_search, "index")
     )
-    monkeypatch.setattr(*target, lambda *args: None)
+    original = getattr(*target)
+
+    def skip_last(entries: Sequence[Any]) -> None:
+        if len(entries) > 1:
+            original(entries)
+
+    monkeypatch.setattr(*target, skip_last)
     with pytest.raises(RuntimeError, match=f"Notebook .* revision 1 has no {step}"):
         imports._advance(RunImport.objects.get(run=run).pk)
     assert not Entity.objects.filter(type=notebooks.ENTRY).exists()
