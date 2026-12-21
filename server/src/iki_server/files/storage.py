@@ -17,15 +17,18 @@ from __future__ import annotations
 import functools
 import hashlib
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from functools import cache
+from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 
 if TYPE_CHECKING:
@@ -189,26 +192,68 @@ def uri(key: str) -> str:
     return f"{scheme()}://{bucket()}/{key}"
 
 
-def _client(endpoint: str, region: str = "") -> S3Client:
+# A hold can be waiting for the current cleanup transaction. All its deletes
+# share one budget, including staging objects, versions and multipart aborts.
+CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
+_CLEANUP_SECONDS = 3.0
+_cleanup_deadline: ContextVar[float | None] = ContextVar("cleanup_deadline", default=None)
+
+
+@contextmanager
+def cleanup_window() -> Iterator[None]:
+    deadline = monotonic() + _CLEANUP_SECONDS
+    token = _cleanup_deadline.set(deadline)
+    try:
+        yield
+    except CLEANUP_ERRORS as error:
+        # The last request can exhaust the remaining budget within the client.
+        if monotonic() >= deadline and not isinstance(error, TimeoutError):
+            raise TimeoutError("Storage cleanup took too long.") from error
+        raise
+    finally:
+        _cleanup_deadline.reset(token)
+
+
+def cleanup_timeout() -> float | None:
+    """Limit individual store requests and stop starting them when the batch is out of time."""
+    deadline = _cleanup_deadline.get()
+    if deadline is None:
+        return None
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Storage cleanup took too long.")
+    return min(remaining, 1.0)
+
+
+def _client(endpoint: str, region: str = "", *, cleanup: bool = False) -> S3Client:
+    config = Config(
+        signature_version="s3v4",
+        # S3-compatible stores are reached by path; AWS by the bucket's own host name.
+        s3={"addressing_style": "path" if endpoint else "virtual"},
+        retries={"mode": "standard", "max_attempts": 5},
+    )
+    if cleanup:
+        config = config.merge(
+            Config(connect_timeout=1, read_timeout=1, retries={"total_max_attempts": 1})
+        )
     return boto3.client(
         "s3",
         region_name=region or settings.IKI_FILES_REGION,
         endpoint_url=endpoint or None,
         # A store with an internal CA's certificate names that CA; otherwise the public ones.
         verify=settings.IKI_FILES_CA_BUNDLE or None,
-        config=Config(
-            signature_version="s3v4",
-            # S3-compatible stores are reached by path; AWS by the bucket's own host name.
-            s3={"addressing_style": "path" if endpoint else "virtual"},
-            retries={"mode": "standard", "max_attempts": 5},
-        ),
+        config=config,
     )
 
 
 @cache
+def _bucket_client(cleanup: bool) -> S3Client:
+    return _client(settings.IKI_FILES_ENDPOINT_URL, cleanup=cleanup)
+
+
 def client() -> S3Client:
     """For the server's own requests to the store."""
-    return _client(settings.IKI_FILES_ENDPOINT_URL)
+    return _bucket_client(cleanup_timeout() is not None)
 
 
 def _endpoint_for(*, workers: bool) -> str:
@@ -264,7 +309,7 @@ def signer_for(bucket_name: str, *, workers: bool = False) -> S3Client:
 
 def reset() -> None:
     """Forgets the clients, after settings or credentials change (tests)."""
-    for cached in (client, _signer, region_of, _regional, _s3_upload_origin):
+    for cached in (_bucket_client, _signer, region_of, _regional, _s3_upload_origin):
         cached.cache_clear()
     from iki_server.files import gcs
 
@@ -559,17 +604,16 @@ def delete(key: str) -> None:
 def delete_for_good(key: str) -> int:
     """Deletes every version of the object, so a versioned bucket keeps none of it. Returns
     how many it deleted."""
-    s3 = client()
-    found = s3.list_object_versions(Bucket=bucket(), Prefix=key)
+    found = client().list_object_versions(Bucket=bucket(), Prefix=key)
     doomed = [
         {"Key": v["Key"], "VersionId": v["VersionId"]}
         for v in [*found.get("Versions", []), *found.get("DeleteMarkers", [])]
         if v["Key"] == key
     ]
     for item in doomed:
-        s3.delete_object(Bucket=bucket(), Key=item["Key"], VersionId=item["VersionId"])
+        client().delete_object(Bucket=bucket(), Key=item["Key"], VersionId=item["VersionId"])
     if not doomed:
-        s3.delete_object(Bucket=bucket(), Key=key)
+        client().delete_object(Bucket=bucket(), Key=key)
     return len(doomed)
 
 

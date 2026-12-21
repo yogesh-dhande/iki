@@ -25,11 +25,27 @@ for compliance, and the people it covers aren't told.
 **An Org Admin puts a project on legal hold, for a matter.** The hold
 names the matter, such as a case, an inspection or a request, and can
 carry a note. A project can be under several holds, one per matter. While
-any is on, nothing in the project is deleted:
+any is on, Iki preserves the following material:
 
-- run artifacts stay past their retention;
-- no plugin can be purged while any of its data is owned by the project
-  or shared into it.
+- project records and files, including discarded draft files;
+- run artifacts past their retention;
+- record and bundle exports for the project, including inspection copies;
+- uploaded bundle archives, even after the unapplied plan is discarded.
+  Maintenance revisits discarded archives after the last hold is released.
+
+Checkpoints, spreadsheet previews and unfinished transfer staging are temporary.
+The uploaded workbook stays. A multi-project export follows the hold on
+the project for which it was made.
+
+A hold also protects against deletion through plugin removal.
+No plugin can be purged while any of its data is owned by the project
+or shared into it.
+
+Artifact and discarded archive cleanup take a shared transaction lock for
+the project. Placing a hold takes it exclusively. Cleanup checks for holds
+again after taking the lock and records the change before deleting bytes.
+A waiting hold can take effect between batches. Storage requests share a
+short deadline. Ordinary edits and audit events proceed during deletion.
 
 People keep working in the project as usual. Archiving still works,
 since an archived project keeps everything.
@@ -44,6 +60,11 @@ Org Admin asks for one on the Plugins page. First, a dry run lists what
 would go:
 
 - each type's entity count;
+- the counts of distinct signed records and currently locked records.
+  A record can count in both groups. Signatures stay, but removing their
+  record history prevents verification. If either count is positive the
+  Org Admin must acknowledge this effect. Iki keeps that decision with
+  the report and allows the purge;
 - the projects they're in, and any of those on hold;
 - what still refers to them: other plugins' entities, collections, saved
   views, apps and runs.
@@ -52,12 +73,27 @@ A hold refuses the purge outright. Otherwise, the Org Admin gives a
 reason and types the plugin's name, as GitHub has you type a repository's
 name before deleting it.
 
-**Then it waits.** A confirmed purge is scheduled. By default it runs
-after 30 days (`IKI_PURGE_WAIT`, at least 7 days), as AWS schedules a key
-for deletion, and an Org Admin can cancel it until then. A hold placed
-in the meantime stops it again. When the wait is over, the lockfile's
-`state: purged` lets the next deploy carry it out. A purge isn't
-something one click does in an afternoon.
+**The confirmation is for the report they read.** The form carries the
+report's SHA-256, and the request makes the report again in its own
+transaction. If anything in it has changed, such as a record signed since
+the page was opened, nothing is scheduled: the page shows the new report,
+keeps the reason and asks for the rest again (ADR 0207). The audit log
+keeps the SHA-256 beside the counts.
+
+**Reattaching a plugin cancels its scheduled purge.** The plugin must
+stay detached throughout the wait (30 days by default, at least 7 days
+with `IKI_PURGE_WAIT`). The deploy records the cancellation and reattachment
+in one transaction. Detaching the plugin again requires a fresh report,
+confirmation and wait. A version or commit update that keeps the plugin
+detached preserves the start of its detachment in `PluginState.changed_at`.
+
+**The first tombstone commits the purge.** Until then an Org Admin can
+cancel it or a deploy can reattach the plugin. Maintenance takes the
+shared deploy lock and locks the request for each batch. It checks that
+the plugin has been detached since the request and cancels a request
+from an earlier detachment before deleting any records. Once the first
+tombstone exists, Iki refuses both cancellation and reattachment. A legal
+hold pauses the remaining batches until the last applicable hold ends.
 
 **Each entity leaves a tombstone.** Its core row stays, with its ID,
 HRID, type, owner project and creation, so references, runs and lineage
@@ -93,8 +129,7 @@ deleted and when.
 
 - Positive: a lab can retire a plugin's data for good, through one
   reviewed, audited, delayed, reversible-until-late path.
-- Positive: legal holds protect what a matter covers from every deletion
-  Iki does, not just purge.
+- Positive: legal holds preserve evidence across routine cleanup and purge.
 - Positive: tombstones keep lineage, HRIDs and proof of what existed.
 - Negative: purging takes at least a week and a deploy, by design.
 - Negative: a hold on a busy project keeps every artifact in it, so

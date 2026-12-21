@@ -3,8 +3,9 @@
 An Org Admin asks for a purge of a detached plugin. :func:`report` says what would go:
 each type's entities, the projects they're in (and any on legal hold), and what else in
 Iki refers to them. :func:`request` records the request once they give a reason and type
-the plugin's name, to run after ``IKI_PURGE_WAIT``; :func:`cancel` withdraws it. The purge
-itself is the deploy's, once the wait is over and the lockfile says ``purged``.
+the plugin's name, if the report they were shown (its :func:`digest`) still holds. It runs
+after ``IKI_PURGE_WAIT``; :func:`cancel` withdraws it. The purge itself is the deploy's,
+once the wait is over and the lockfile says ``purged``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.entities import holds as rule_holds
 from iki_server.entities import registry, services, standing
 from iki_server.entities.models import (
     Entity,
@@ -36,9 +38,13 @@ from iki_server.org import holds, permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.plugins.models import PluginPurge
+from iki_server.plugins.models import PluginPurge, PluginState
 
 MAX_REASON = 2000
+CHANGED = (
+    "What this deletes has changed since you opened the page. Check the report above, then "
+    "confirm again."
+)
 #: Entities tombstoned in one transaction.
 BATCH = 500
 
@@ -64,6 +70,8 @@ def report(plugin: str) -> dict[str, Any]:
     return {
         "plugin": plugin,
         "entities": sum(counts.values()),
+        "signed_records": records.filter(signatures__isnull=False).distinct().count(),
+        "locked_records": records.exclude(locked_by=[]).count(),
         "entries": entities.filter(registry__isnull=False).count(),
         "types": [
             {
@@ -76,10 +84,16 @@ def report(plugin: str) -> dict[str, Any]:
         ],
         "projects": [
             {"id": str(p.pk), "name": p.name, "team": p.team.name, "held": p.pk in held}
-            for p in in_projects.order_by("team__name", "name")
+            for p in in_projects.order_by("team__name", "name", "pk")
         ],
         "references": _references(plugin, found),
     }
+
+
+def digest(found: dict[str, Any]) -> str:
+    """SHA-256 of a :func:`report`: which one a person was shown. A report has only counts
+    and names, no times, so it's the same until what a purge would delete changes."""
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
 
 
 def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any]]:
@@ -98,6 +112,8 @@ def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any
             getattr(field.remote_field, "parent_link", False)
             # The graph's edges (ADR 0123) are kept from the rows counted here.
             or model in (ProjectLink, Revision, Edge)
+            # The search index is rebuilt in the background, and goes with the entities.
+            or model in (NotebookSearchDocument, NotebookSearchValue)
             or model._meta.app_label == plugin
             # A record's entry, and the entry that superseded another, are the plugin's own.
             or (model is Entity and field.name in ("entry", "superseded_by"))
@@ -138,22 +154,44 @@ def why_not(plugin: str) -> str | None:
     return None
 
 
-def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
-    """Schedules the purge, once ``by`` has given a reason and typed the plugin's name."""
+def request(
+    by: User, plugin: str, reason: str, confirm: str, *, shown: str, acknowledge: bool = False
+) -> PluginPurge:
+    """Schedules the purge, once ``by`` has given a reason and typed the plugin's name.
+    ``shown`` is the :func:`digest` of the report they confirmed: it's refused if a purge
+    would delete anything else now."""
     permissions.require(by, Action.ORG_MANAGE)
-    why = why_not(plugin)
-    if why:
-        raise Refused(why)
-    reason = reason.strip()
-    if not reason:
-        raise Refused("Say why its data is being purged, for the audit log.", field="reason")
-    if len(reason) > MAX_REASON:
-        raise Refused(f"Keep it to {MAX_REASON:,} characters.", field="reason")
-    if confirm.strip() != plugin:
-        raise Refused(f"Type {plugin} to confirm.", field="confirm")
-    snapshot = report(plugin)
     try:
         with transaction.atomic():
+            # The deploy takes this exclusively before changing plugin tables or state.
+            # A web pod can still be serving the previous lockfile during a rollout.
+            rule_holds.lock_rule_deploy(shared=True)
+            why = why_not(plugin)
+            if why:
+                raise Refused(why)
+            if not PluginState.objects.filter(
+                name=plugin, state=PluginState.State.DETACHED
+            ).exists():
+                raise Refused(CHANGED)
+            snapshot = report(plugin)
+            report_sha256 = digest(snapshot)
+            if shown != report_sha256:
+                raise Refused(CHANGED)
+            reason = reason.strip()
+            if not reason:
+                raise Refused(
+                    "Say why its data is being purged, for the audit log.", field="reason"
+                )
+            if len(reason) > MAX_REASON:
+                raise Refused(f"Keep it to {MAX_REASON:,} characters.", field="reason")
+            if confirm.strip() != plugin:
+                raise Refused(f"Type {plugin} to confirm.", field="confirm")
+            if (snapshot["signed_records"] or snapshot["locked_records"]) and not acknowledge:
+                raise Refused(
+                    "Tick the box to confirm that this deletes signed or locked records.",
+                    field="acknowledge",
+                )
+            snapshot["acknowledged"] = acknowledge
             purge = PluginPurge.objects.create(
                 plugin=plugin,
                 reason=reason,
@@ -169,6 +207,10 @@ def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
                     "plugin": plugin,
                     "reason": reason,
                     "entities": snapshot["entities"],
+                    "signed_records": snapshot["signed_records"],
+                    "locked_records": snapshot["locked_records"],
+                    "report_sha256": report_sha256,
+                    "acknowledged": acknowledge,
                     "run_after": purge.run_after.isoformat(),
                 },
             )
@@ -177,24 +219,53 @@ def request(by: User, plugin: str, reason: str, confirm: str) -> PluginPurge:
     return purge
 
 
+def started(purge: PluginPurge) -> bool:
+    """The first tombstone commits the purge, even between batches."""
+    return Tombstone.objects.filter(purge=purge).exists()
+
+
+def _cancel(purge: PluginPurge, by: User | None = None) -> None:
+    """The caller holds the purge row lock and has checked for tombstones."""
+    purge.cancelled_at = timezone.now()
+    purge.cancelled_by = by
+    purge.save(update_fields=["cancelled_at", "cancelled_by"])
+    data = {"plugin": purge.plugin}
+    if by is None:
+        data["reason"] = "Its plugin was attached again"
+    audit.record("plugin.purge_cancelled", actor=by, target=purge, data=data)
+
+
 def cancel(by: User, purge: PluginPurge) -> PluginPurge:
     """Withdraws a purge that hasn't run. Nothing was deleted."""
     permissions.require(by, Action.ORG_MANAGE)
     with transaction.atomic():
         purge = PluginPurge.objects.select_for_update().get(pk=purge.pk)
-        if not purge.pending:
-            return purge
-        if purge.tombstoned_at is not None:
+        if started(purge):
             raise Refused(
-                f"{purge.plugin}’s entities were already purged: only their tombstones are left."
+                f"Iki has started deleting {purge.plugin}’s records, "
+                "so this purge can’t be cancelled."
             )
-        purge.cancelled_at = timezone.now()
-        purge.cancelled_by = by
-        purge.save(update_fields=["cancelled_at", "cancelled_by"])
-        audit.record(
-            "plugin.purge_cancelled", actor=by, target=purge, data={"plugin": purge.plugin}
-        )
+        if purge.pending:
+            _cancel(purge, by)
     return purge
+
+
+def reattaching(plugin: str) -> None:
+    """Called in the deploy transaction that makes the plugin writable again."""
+    from iki_server.plugins.deploy import DeployError
+
+    purge = (
+        PluginPurge.objects.select_for_update()
+        .filter(plugin=plugin, cancelled_at__isnull=True, done_at__isnull=True)
+        .first()
+    )
+    if purge is None:
+        return
+    if started(purge):
+        raise DeployError(
+            f"{plugin} can’t be attached again: Iki has started deleting its records."
+        )
+    _cancel(purge)
 
 
 # --- Once the wait is over ---------------------------------------------------------------
@@ -227,26 +298,52 @@ def tombstone_due(limit: int = 20 * BATCH) -> int:
         tombstoned_at__isnull=True,
         run_after__lte=timezone.now(),
     ).order_by("run_after"):
-        if why_not(scheduled.plugin) is not None:
-            continue  # reattached, or a hold came: it waits, and the page says why
         while done < limit:
             made = _tombstone_batch(scheduled)
-            done += made
             if made == 0:
-                _finish_tombstones(scheduled)
                 break
+            done += made
     return done
+
+
+def on_hold(entities: QuerySet[Entity]) -> bool:
+    """A hold in any project owning or sharing these entities pauses the whole purge."""
+    in_projects = Q(pk__in=entities.values("owner_project")) | Q(
+        pk__in=ProjectLink.objects.filter(entity__in=entities.values("pk")).values("project")
+    )
+    return holds.held_projects().filter(in_projects).exists()
 
 
 def _tombstone_batch(scheduled: PluginPurge) -> int:
     with transaction.atomic():
+        # Take the shared deploy lock before any row locks or reads of plugin tables.
+        # Only the migrator can lock PluginState. The purge row orders us against
+        # manual cancellation and other maintenance jobs.
+        rule_holds.lock_rule_deploy(shared=True)
+        scheduled = PluginPurge.objects.select_for_update().get(pk=scheduled.pk)
+        if not scheduled.pending or scheduled.tombstoned_at is not None:
+            return 0
+        if not PluginState.objects.filter(
+            name=scheduled.plugin,
+            state=PluginState.State.DETACHED,
+            changed_at__lte=scheduled.requested_at,
+        ).exists():
+            if not started(scheduled):
+                _cancel(scheduled)
+            return 0
+        if scheduled.plugin not in registry.detached():
+            return 0
+        entities = entities_of(scheduled.plugin)
+        if on_hold(entities):
+            return 0
+        remaining = entities.filter(purged_at__isnull=True)
         batch = list(
-            entities_of(scheduled.plugin)
-            .filter(purged_at__isnull=True)
-            .select_for_update(skip_locked=True, no_key=True)
-            .order_by("pk")[:BATCH]
+            remaining.select_for_update(skip_locked=True, no_key=True).order_by("pk")[:BATCH]
         )
         if not batch:
+            # A skipped row still needs a tombstone. Finish under the same purge lock.
+            if not remaining.exists():
+                _finish_tombstones(scheduled)
             return 0
         values = services.current_values_of(batch)
         now = timezone.now()
@@ -272,17 +369,13 @@ def _tombstone_batch(scheduled: PluginPurge) -> int:
 
 
 def _finish_tombstones(scheduled: PluginPurge) -> None:
-    with transaction.atomic():
-        locked = PluginPurge.objects.select_for_update().get(pk=scheduled.pk)
-        if locked.tombstoned_at is not None:
-            return
-        locked.tombstoned_at = timezone.now()
-        locked.save(update_fields=["tombstoned_at"])
-        audit.record(
-            "plugin.purge_tombstoned",
-            target=locked,
-            data={
-                "plugin": locked.plugin,
-                "entities": Tombstone.objects.filter(purge=locked).count(),
-            },
-        )
+    scheduled.tombstoned_at = timezone.now()
+    scheduled.save(update_fields=["tombstoned_at"])
+    audit.record(
+        "plugin.purge_tombstoned",
+        target=scheduled,
+        data={
+            "plugin": scheduled.plugin,
+            "entities": Tombstone.objects.filter(purge=scheduled).count(),
+        },
+    )

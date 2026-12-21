@@ -6,21 +6,28 @@ stay."""
 import hashlib
 from datetime import datetime, timedelta
 from typing import Any
+from unittest import mock
 
 import pytest
 import requests
+from cleanup_fixtures import place_during_cleanup, refused_cleanup
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
-from org_world import World
+from org_world import World, build_world
 from test_api_entities import api_as
 from test_files import run_tasks, send
 from test_run_results import done, output
 from test_runs import launch, protein, world
 from test_workers import WorkerClient, keep_connection, worker
 
+from iki_server.amounts import stock_alerts
 from iki_server.audit.models import AuditEvent
+from iki_server.files import cleanup, storage
 from iki_server.files import services as files
-from iki_server.files import storage
 from iki_server.files.models import Upload, UploadState
 from iki_server.org import holds
 from iki_server.runs import artifacts
@@ -39,13 +46,15 @@ def storage_(s3: Any) -> Any:
     return s3
 
 
-def aligning(world: World) -> tuple[WorkerClient, dict[str, Any], dict[str, Any]]:
+def aligning(
+    world: World, *, name: str = "pod-1"
+) -> tuple[WorkerClient, dict[str, Any], dict[str, Any]]:
     """An align_pair run, leased."""
     editor = api_as(world)
     a, b = protein(editor, world.project, "abl1"), protein(editor, world.project, "src")
     run = launch(editor, world.project, {"query": a["id"], "target": b["id"]}, ALIGN)
     assert run.status_code == 201, run.content
-    pod = worker(world)
+    pod = worker(world, name=name)
     job = pod.lease().json()
     return pod, run.json(), job
 
@@ -220,7 +229,14 @@ def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: 
         expires_at=timezone.now() - timedelta(seconds=1)
     )
 
-    assert artifacts.delete_expired() == 1
+    with refused_cleanup(RunArtifact):
+        artifacts.delete_expired()
+    assert storage.exists(key)
+    with CaptureQueriesContext(connection) as queries:
+        assert artifacts.delete_expired() == 1
+    locks = [q["sql"] for q in queries if "FOR UPDATE OF" in q["sql"]]
+    assert locks
+    assert all('"iki_project"' not in sql.split("FOR UPDATE OF")[1] for sql in locks)
     assert artifacts.delete_expired() == 0
 
     assert (
@@ -259,3 +275,132 @@ def test_a_legal_hold_keeps_them_past_their_retention(world: World) -> None:
     assert RunArtifact.objects.get().deleted_at is None
     holds.release(world.users["org_admin"], hold, reason="Matter resolved")
     assert artifacts.delete_expired() == 1
+
+
+def test_artifact_expiry_rechecks_holds_after_locking(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pod, _, job = aligning(world)
+    key = storage.artifact_key(kept(pod, job, "alignment.txt"))
+    done(pod, job, output(metrics={"score": 1.0}))
+    RunArtifact.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+    # The candidate statement sees the snapshot just before hold placement.
+    original = holds.held_projects
+
+    def before_hold() -> Any:
+        monkeypatch.setattr(holds, "held_projects", original)
+        holds.place(world.users["org_admin"], world.project, "Inspection")
+        return original().exclude(pk=world.project.pk)
+
+    monkeypatch.setattr(holds, "held_projects", before_hold)
+    assert artifacts.delete_expired() == 0
+    assert storage.exists(key)
+    assert not AuditEvent.objects.filter(action="run.artifacts_deleted").exists()
+
+
+def expired_pair(world: World, *, name: str = "pod-1") -> tuple[str, str]:
+    pod, _, job = aligning(world, name=name)
+    first = kept(pod, job, "alignment.txt")
+    second = kept(pod, job, "alignment.fasta")
+    done(pod, job, output(metrics={"score": 1.0}))
+    now = timezone.now()
+    RunArtifact.objects.filter(upload_id=first).update(expires_at=now - timedelta(days=2))
+    RunArtifact.objects.filter(upload_id=second).update(expires_at=now - timedelta(days=1))
+    return storage.artifact_key(first), storage.artifact_key(second)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_waiting_hold_stops_the_next_artifact_batch(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = expired_pair(world)
+    monkeypatch.setattr(artifacts, "_BATCH", 1)
+    place_during_cleanup(world, artifacts.delete_expired)
+    assert not storage.exists(first) and storage.exists(second)
+    assert artifacts.delete_expired() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_storage_failure_preserves_committed_artifact_batches(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = expired_pair(world)
+    monkeypatch.setattr(artifacts, "_BATCH", 1)
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key == second:
+            raise OSError("Store offline")
+        return original(key)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "delete_for_good", delete)
+        assert artifacts.delete_expired() == 1
+    assert not storage.exists(first) and storage.exists(second)
+    assert RunArtifact.objects.get(path="alignment.txt").deleted_at is not None
+    assert RunArtifact.objects.get(path="alignment.fasta").deleted_at is None
+    assert AuditEvent.objects.get(action="run.artifacts_deleted").data["count"] == 1
+    assert artifacts.delete_expired() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("during_request", [False, True], ids=["between-requests", "in-client"])
+def test_a_slow_store_can_finish_one_artifact_at_a_time(
+    world: World, monkeypatch: pytest.MonkeyPatch, during_request: bool
+) -> None:
+    first, second = expired_pair(world)
+    original = storage.delete_for_good
+    now = 0.0
+    calls = []
+
+    def slow(key: str) -> int:
+        nonlocal now
+        calls.append(key)
+        now += 2
+        if during_request and len(calls) == 2:
+            raise storage.StorageError(504, "DeadlineExceeded", "Request timed out")
+        return original(key)
+
+    monkeypatch.setattr(storage, "monotonic", lambda: now)
+    monkeypatch.setattr(storage, "delete_for_good", slow)
+    result = cleanup.Cleanup()
+    assert artifacts.delete_expired(cleanup=result) == 2
+    assert result.failures == 0
+    assert calls == [first, second, first, second]
+    assert not storage.exists(first) and not storage.exists(second)
+    assert AuditEvent.objects.filter(action="run.artifacts_deleted").count() == 2
+    assert artifacts.delete_expired() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_maintenance_reports_failure_after_other_projects_and_later_steps(world: World) -> None:
+    first, second = expired_pair(world)
+    other = expired_pair(build_world("other-"), name="pod-2")
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key == first:
+            raise OSError(f"Cannot delete {key}")
+        return original(key)
+
+    with (
+        mock.patch.object(storage, "delete_for_good", delete),
+        mock.patch.object(cleanup, "logger") as logger,
+        mock.patch.object(stock_alerts, "send_alerts", return_value=0) as alerts,
+        pytest.raises(CommandError, match="Storage cleanup failed") as error,
+    ):
+        call_command("maintain")
+    assert error.value.returncode == 1
+    alerts.assert_called_once_with()
+    logger.error.assert_called_once_with(
+        "storage_cleanup_failed",
+        kind="artifact",
+        project=str(world.project.pk),
+        count=2,
+        error="OSError",
+    )
+    assert storage.exists(first) and storage.exists(second)
+    assert all(not storage.exists(key) for key in other)
+    call_command("maintain")
+    assert not storage.exists(first) and not storage.exists(second)
+    assert not RunArtifact.objects.filter(deleted_at__isnull=True).exists()
