@@ -766,6 +766,36 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     expect(screen.queryByRole("group", { name: "Correction" })).not.toBeInTheDocument();
   });
 
+  it("asks why a recorded outcome changes, whatever reason was given for the writing", async () => {
+    onEntry(STEPS, PINNED, null, { archive_reason_required: true }, REGULATED);
+    // Given for a correction to the text since the last checkpoint.
+    answer(`GET ${DRAFT}`, {
+      id: ENTRY_ID,
+      revision: 3,
+      edit: 4,
+      pending: true,
+      pending_reason: "Corrected the buffer's pH",
+      body: STEPS,
+      correction: null,
+      can: { archive_reason_required: true },
+    });
+    answer(`GET ${RUN}`, run(["skipped", "pending"]));
+    answer(`PUT ${RUN}/steps/${P1}`, () =>
+      needsReason("recorded_content", "This changes content in the saved revision."),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const thaw = "Thaw one vial of HEK293 on ice";
+    await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    expect(
+      within(dialog).getByRole("textbox", { name: "Your reason for these changes" }),
+    ).toHaveValue("");
+    expect(calls("PUT", `${RUN}/steps/${P1}`).map((c) => c.body)).toEqual([
+      { status: "done", reason: "", performed: "" },
+    ]);
+  });
+
   it("marks the rest done with the reason a pending signature's lapse needs", async () => {
     onEntry(STEPS, PINNED, null, { edit_reason_required: true, archive_reason_required: true });
     runs([[`POST ${RUN}/finish-steps`, run(["done", "done"])]]);

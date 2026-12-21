@@ -126,9 +126,10 @@ function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftContr
     /** Why every outcome needs a reason, or null: changing a recorded one can need one too,
      * which Iki says when it refuses it. */
     why,
-    /** The reason the person gave for their changes, sent with an outcome that needs one, or
-     * that replaces one recorded. A first outcome otherwise has nothing to explain. */
-    reasonFor: (status: StepOutcome["status"]) => (why || status !== "pending" ? draft.reason : ""),
+    /** The reason the person gave for their changes, sent while every outcome needs one. One
+     * given for their writing says nothing of why a recorded outcome changed: Iki refuses
+     * that change without a reason, and the page asks for its own. */
+    reason: why ? draft.reason : "",
     needsReason: why !== null && !draft.reason.trim(),
     step: (step: StepOutcome, status: Status, reason: string, performed: string) =>
       send(async (revision) =>
@@ -181,11 +182,7 @@ function OutcomeDialog({
   const { say } = useMessages();
   const [performed, setPerformed] = useState(status === step.status ? (step.performed ?? "") : "");
   const [reason, setReason] = useState(
-    status === step.status
-      ? (step.reason ?? "")
-      : status === "done"
-        ? recorder.reasonFor(step.status)
-        : "",
+    status === step.status ? (step.reason ?? "") : status === "done" ? recorder.reason : "",
   );
   const [missing, setMissing] = useState(false);
   const record = useApiMutation(async () => {
@@ -302,9 +299,7 @@ export function StepActions({
   const [asking, setAsking] = useState<Status | null>(null);
   // Iki refused a press of Done for want of a reason: the dialog asks for one, saying why.
   const [refused, setRefused] = useState<Refusal>();
-  const done = useApiMutation(() =>
-    recorder.step(step, "done", recorder.reasonFor(step.status), ""),
-  );
+  const done = useApiMutation(() => recorder.step(step, "done", recorder.reason, ""));
   const pressDone = () => {
     setRefused(undefined);
     if (recorder.needsReason) {
@@ -590,7 +585,7 @@ function FinishDialog({
 }) {
   const { say } = useMessages();
   const recorder = useRecord(entity.id, writing.draft, writing.controller);
-  const [reason, setReason] = useState(recorder.reasonFor("pending"));
+  const [reason, setReason] = useState(recorder.reason);
   const [missing, setMissing] = useState(false);
   const finish = useApiMutation(async (asks: boolean) => {
     if (recorder.why) writing.controller.giveReason(reason);
