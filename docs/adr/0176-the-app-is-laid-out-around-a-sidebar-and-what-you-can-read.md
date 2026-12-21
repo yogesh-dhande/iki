@@ -367,7 +367,8 @@ No page loads fonts or scripts from outside the deployment.
 - **The export is the whole trail.** `GET /entities/{ref}/revisions.csv`
   writes one row per changed field, the record's revisions and then its
   entry's, with who, how, when (UTC), the reason, the signatures and any
-  holds. The file includes each readable audit event about the record
+  holds. The first row of each revision gives its reason (ADR 0392).
+  The file includes each readable audit event about the record
   through the download cutoff, including requests to sign, unsuccessful
   attempts, signatures, withdrawals and checks of date rules. Folder and
   discussion rows keep their own detail. A stable person ID ties events

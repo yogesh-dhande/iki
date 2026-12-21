@@ -189,9 +189,12 @@ def _draft_causes(
             check_writer(path, newer)
 
 
-def checkpoint_reason(entry: Entity) -> str:
+def checkpoint_reason(entry: Entity, supplied: str) -> str:
     """Keep the reasons for this draft together. Each edit keeps its own attribution."""
     reasons = (
         _pending(entry).exclude(reason="").order_by("sequence").values_list("reason", flat=True)
     )
-    return "\n".join(dict.fromkeys(reasons))
+    unique = dict.fromkeys(reasons)
+    if supplied.strip():
+        unique[supplied.strip()] = None
+    return "\n".join(unique)

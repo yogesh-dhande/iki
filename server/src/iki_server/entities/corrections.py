@@ -7,6 +7,8 @@ from uuid import UUID
 
 from iki_server.entities.models import Entity, RevisionKind
 
+KINDS = (RevisionKind.EDITED, RevisionKind.ARCHIVED, RevisionKind.RESTORED)
+
 
 @dataclass(frozen=True)
 class Reasons:
@@ -58,7 +60,7 @@ def check(records: Sequence[Entity], kind: str, previous: Mapping[Any, Mapping[s
     Changes to a shared entry commit on that entry, under its own lock."""
     from iki_server.entities import states
 
-    if kind not in (RevisionKind.EDITED, RevisionKind.ARCHIVED, RevisionKind.RESTORED):
+    if kind not in KINDS:
         return
     for key, rule in rules(records).items():
         if rule.reopened and kind == RevisionKind.EDITED:

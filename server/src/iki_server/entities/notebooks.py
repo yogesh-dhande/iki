@@ -325,7 +325,8 @@ def autosave(
             actor=user,
             target=locked,
             project=project,
-            data={"edit": saved.sequence, "blocks": saved.changes, "reason": reason.strip()},
+            # The edit keeps its reason. The numbered revision publishes it once.
+            data={"edit": saved.sequence, "blocks": saved.changes},
         )
 
 
@@ -343,22 +344,19 @@ def checkpoint(
     if pending or (
         kind in notebook_references.SIGNING_CHECKPOINTS and notebook_references.has_blocks(body)
     ):
+        given = notebook_corrections.checkpoint_reason(locked, reason) if pending else reason
         if not reason.strip():
             rule = corrections.rules([locked])[locked.pk]
-            given = (
-                notebook_corrections.checkpoint_reason(locked) if pending and rule.regulated else ""
-            )
             recorded = _current(locked) if pending else body
             notebook_corrections.check(
                 locked, rule, recorded, recorded, body, explained=bool(given)
             )
-            reason = given
         services.update(
             user,
             locked,
             {BODY: body},
             expected_revision=revision,
-            reason=reason,
+            reason=given,
             _notebook_checkpoint=kind,
             _notebook_draft=previous if pending else None,
         )

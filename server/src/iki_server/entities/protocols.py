@@ -757,7 +757,6 @@ def record_step(
         data={
             "step": block_id,
             "status": status,
-            "reason": reason,
             "performed": performed,
             "revision": saved.revision.number,
         },

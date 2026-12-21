@@ -343,8 +343,9 @@ async def test_even_a_reason_keeps_submitted_cells_intact(world: World, editor: 
     assert (await editor.write(saved))["body"] == saved["body"]
 
 
+@pytest.mark.parametrize("supplied", ["", WHY])
 async def test_pending_reason_follows_the_reader_and_ends_at_checkpoint(
-    world: World, editor: Editor
+    world: World, editor: Editor, supplied: str
 ) -> None:
     draft = await initial(world, [prose("Recorded text")])
     assert draft["pending_reason"] == "" and "correction_reason_required" not in draft["can"]
@@ -362,7 +363,7 @@ async def test_pending_reason_follows_the_reader_and_ends_at_checkpoint(
     else:
         reloaded = browser
     assert reloaded["pending_reason"] == WHY
-    stored = await editor.write(reloaded)
+    stored = await editor.write(reloaded, reason=supplied)
     assert stored["pending_reason"] == ""
     assert response(await sync_to_async(other.api.get)(path))["pending_reason"] == ""
     revision = await Revision.objects.aget(entity_id=draft["id"], number=stored["revision"])
@@ -416,3 +417,9 @@ async def test_mcp_protocol_outcomes_are_recorded_at_once(world: World) -> None:
         )
     )
     assert corrected["steps"][0]["status"] == "done"
+    revision = await Revision.objects.aget(entity_id=ref, number=corrected["revision"])
+    assert revision.reason == WHY
+    event = await AuditEvent.objects.aget(
+        action="notebook.protocol_step_recorded", target_id=ref, data__revision=revision.number
+    )
+    assert "reason" not in event.data

@@ -51,6 +51,11 @@ leaves both intact. Every autosave records the writer, time and changes.
 At a checkpoint, Iki compares the draft with the numbered document and
 accepts the reasons already recorded on its autosaves. An idle checkpoint
 can file them together. Each reason remains with the edit that supplied it.
+The autosave event names the edit and the affected blocks. The numbered
+revision publishes each distinct reason once, including a reason supplied
+at the checkpoint. The first numbered edit of an imported notebook is
+recorded content under the same rule.
+
 The next revision starts a new draft. A pending signature or a lifted lock
 still requires a reason on each save and checkpoint. Submitted results keep
 their protections.
@@ -75,6 +80,12 @@ author. Web, REST, MCP and run writers share this check. Clients can ask
 for the reason using the record's edit, correction and archive permissions.
 The server checks again at save time because another person can sign
 between opening the form and saving it.
+
+The activity log, its CSV, the audit stream and the inspection copy carry
+the reason with the revision it explains. A record's trail CSV gives the
+reason on the first row of that revision. An inspection copy uses the
+history selected at request time and the names recorded on each revision.
+A legal hold protects the copy from expiry.
 
 Before starting work, a run checks the saved values of the fields it
 declares it will update. Batch and workflow launches check all their
