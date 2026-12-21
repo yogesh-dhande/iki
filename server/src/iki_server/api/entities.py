@@ -3824,8 +3824,17 @@ def _invalid(error: Invalid) -> Problem:
     """A 422 for invalid values: each field's problems, and each broken rule's (ADR 0127)
     on its own, naming the rule and whether a reason would save it anyway."""
     from iki_server.amounts.services import Wrong
+    from iki_server.entities import notebook_corrections
     from iki_server.storage.services import Wrong as Unplaced
 
+    if isinstance(error, notebook_corrections.ReasonRequired):
+        return Problem(
+            422,
+            "Give a reason for this notebook change.",
+            code="notebook_reason_required",
+            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
+            extensions={"causes": error.causes},
+        )
     if isinstance(error, states.CorrectionReason):
         return Problem(
             422,

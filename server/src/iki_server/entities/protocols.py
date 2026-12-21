@@ -685,6 +685,25 @@ def run_at(
     )
 
 
+def _check_outcomes(user: User, entry: Entity, steps: Sequence[dict[str, Any]]) -> None:
+    """Each outcome is a numbered value from its first save. Identify the copied
+    blocks in the entry, including runs created before step links were stored."""
+    from iki_server.entities import corrections, notebook_corrections
+
+    rule = corrections.rules([entry])[entry.pk]
+    affected = {row["block_id"] for row in steps}
+    recorded = {row["block_id"] for row in steps if row["status"] != "pending"}
+    if not (rule.reopened or rule.pending or (rule.regulated and recorded)):
+        return
+    run = run_at(user, entry, entry.revision)
+    assert run is not None  # noqa: S101 - checked the pinned protocol under the entry lock
+    ids = {row["block_id"]: row["entry_block_id"] for row in run.steps}
+    causes = notebook_corrections.entry_causes(rule, {ids[key] for key in affected})
+    if rule.regulated and recorded:
+        causes["recorded_content"] = {ids[key] for key in recorded}
+    raise notebook_corrections.ReasonRequired(causes)
+
+
 @transaction.atomic
 def record_step(
     user: User,
@@ -706,8 +725,6 @@ def record_step(
     if row is None or not row["required"] or not values.get(SOURCE):
         raise Http404("No such step in this notebook entry's protocol.")
     reason, performed = reason.strip(), performed.strip()
-    if status != "done" and not reason:
-        raise Invalid({"reason": ["Say why you deviated from or skipped the published step."]})
     if status == "done_with_deviation" and not performed:
         raise Invalid({"performed": ["Describe what you did in place of the published step."]})
     if performed and status != "done_with_deviation":
@@ -723,6 +740,10 @@ def record_step(
     }
     if all(row.get(key) == value for key, value in outcome.items()):
         return locked.revision
+    if not reason:
+        _check_outcomes(user, locked, [row])
+        if status != "done":
+            raise Invalid({"reason": ["Say why you deviated from or skipped the published step."]})
     row.update(outcome, at=timezone.now())
     saved = services.update(
         user, locked, {}, expected_revision=revision, reason=reason, _protocol_steps=rows
@@ -756,6 +777,8 @@ def finish_steps(user: User, entry: Entity, *, revision: int, reason: str = "") 
     pending = [row for row in rows if row["required"] and row["status"] == "pending"]
     if not pending:
         return locked.revision
+    if not reason.strip():
+        _check_outcomes(user, locked, pending)
     now = timezone.now()
     for row in pending:
         row.update(status="done", by=user.pk, at=now, reason=None, performed=None)

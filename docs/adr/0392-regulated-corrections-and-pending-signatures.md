@@ -32,6 +32,41 @@ A token or service account cannot make either decision. Signed transitions
 continue through the signing ceremony. Research keeps its state and hold
 permissions.
 
+### Notebook entries
+
+In a regulated notebook, match each block to the last numbered document by
+its stable block ID. Match a result cell by row ID and column. Changing or
+clearing recorded text, a file, a measurement or another non-empty value
+needs a reason. So does removing a block that contains recorded values.
+Adding a block or filling a blank value is ordinary data entry. Moving a
+block unchanged leaves its values alone. The edit history records the move.
+
+A writer may revise a value they have added to the pending draft until it
+has stood unchanged for 24 hours. From that instant, changing or removing
+it needs a reason. Changing or removing another person's draft value needs
+one immediately. Iki uses the server clock and the time and author of the
+edit that last changed that value. A later save elsewhere in the document
+leaves both intact. Every autosave records the writer, time and changes.
+
+At a checkpoint, Iki compares the draft with the numbered document and
+accepts the reasons already recorded on its autosaves. An idle checkpoint
+can file them together. Each reason remains with the edit that supplied it.
+The next revision starts a new draft. A pending signature or a lifted lock
+still requires a reason on each save and checkpoint. Submitted results keep
+their protections.
+
+The draft returns the reader's latest non-empty reason since the last
+checkpoint as `pending_reason`. A person and each agent acting for them
+have separate reasons. This field is empty when the reader has supplied
+none in the pending draft. The editor asks for a regulated correction on
+the server's refusal, so the draft omits `can.correction_reason_required`.
+
+Protocol outcomes are numbered immediately. Marking a pending step Done
+or finishing the remaining steps fills blank outcomes. Changing an
+outcome in a regulated entry is a recorded correction. Its refusal names
+the corresponding block in the entry. Deviations and skips still require
+a reason. Only unrecorded document edits use draft authorship and age.
+
 ## Consequences
 
 The revision pipeline checks the locked records before writing, including
@@ -49,7 +84,12 @@ workflow step cannot supply that reason.
 
 The edit flag includes signatures that cover facts shared through a
 registry entry. A change to a project-only field leaves signatures on
-other projects' records alone. On a notebook entry the same rules apply
-to changes saved in the draft and to checkpoints. A signing checkpoint
-that only pins references leaves the author's text unchanged. Reasons
-for a returned entry or a pending signature still apply.
+other projects' records alone. A signing checkpoint that only pins
+references leaves the author's text unchanged.
+
+The notebook editor sends the proposed document to Iki. A missing reason
+returns HTTP 422 with `notebook_reason_required`, a pointer to `#/reason`
+and every applicable cause with the IDs of the affected saved blocks.
+The refusal leaves the revision and edit number unchanged. The editor
+can send the same change with a reason. An intervening save still makes
+the edit stale and an intervening revision still changes its ETag.

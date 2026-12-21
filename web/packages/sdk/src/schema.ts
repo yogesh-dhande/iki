@@ -19727,7 +19727,7 @@ export interface components {
             edit: number;
             /**
              * Reason
-             * @description Required after an entry's lock is lifted.
+             * @description Send a reason on each edit after an unlock or with a pending signature. For regulated edits, a 422 notebook_reason_required means the document changes protected content. Supply the reason and retry with the same edit number.
              * @default
              */
             reason: string;
@@ -19768,6 +19768,11 @@ export interface components {
              * @description Whether autosaves are waiting for a checkpoint.
              */
             pending: boolean;
+            /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
             /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
@@ -19937,7 +19942,7 @@ export interface components {
             kind: "checkpoint" | "idle" | "submit" | "sign";
             /**
              * Reason
-             * @description Required after an entry's lock is lifted.
+             * @description Required after an unlock or to lapse a pending signature. A regulated checkpoint keeps the reasons on its autosaves when this is empty.
              * @default
              */
             reason: string;
@@ -20061,6 +20066,11 @@ export interface components {
              * @description Whether autosaves are waiting for a checkpoint.
              */
             pending: boolean;
+            /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
             /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
@@ -20425,6 +20435,38 @@ export interface components {
              * @constant
              */
             selection: "current_effective";
+        };
+        NotebookReasonCause: {
+            /** @description Affected saved blocks, including removed ones. New blocks have no ID until saved. */
+            block_ids: string[];
+            /**
+             * @description Draft age applies at 24 hours since the value last changed.
+             * @enum {string}
+             */
+            cause: "recorded_content" | "other_author" | "draft_age" | "pending_signature" | "reopened";
+        };
+        /** @description `notebook_reason_required` (422): Give a reason and retry the same edit. Each cause names the blocks it affects. */
+        NotebookReasonRequiredProblem: {
+            causes: components["schemas"]["NotebookReasonCause"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "notebook_reason_required";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 422;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
         };
         /** NotebookRecordPin */
         NotebookRecordPin: {
@@ -24751,7 +24793,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -24775,7 +24817,7 @@ export interface components {
         /** @description A 415 problem: one of these codes. */
         Problem415: components["schemas"]["Plain415Problem"];
         /** @description A 422 problem: one of these codes. */
-        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
+        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
         /** @description A 428 problem: one of these codes. */
         Problem428: components["schemas"]["Plain428Problem"];
         /** @description A 429 problem: one of these codes. */

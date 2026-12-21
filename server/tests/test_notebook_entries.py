@@ -423,14 +423,11 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
     assert lifted["revision"] == returned["revision"]
     assert returned["correction"]["reason"] == ""
 
-    body = [prose("Plate 3 read 1.92 at 450 nm."), prose("Lane 3: positive control 1.88.")]
+    body = [*returned["body"], prose("Lane 3: positive control 1.88.")]
     refused = save(author, url, returned, body, reason="  ")
-    assert problem(refused, 422, "validation_failed")["errors"] == [
-        {
-            "pointer": "#/reason",
-            "detail": "Give a reason for editing this entry after lifting its lock.",
-        }
-    ]
+    failure = problem(refused, 422, "notebook_reason_required")
+    assert failure["errors"][0]["pointer"] == "#/reason"
+    assert failure["causes"] == [{"cause": "reopened", "block_ids": []}]
     why = "Added the positive control review asked for"
     again = response(save(author, url, returned, body, reason=why))
     # The author's editor reads the reason back, for their next save in this round.
@@ -441,10 +438,10 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
         {"edit": again["edit"], "kind": "submit", "reason": ""},
         headers=seen(again["revision"]),
     )
-    assert problem(blank, 422, "validation_failed")["errors"] == [
+    assert problem(blank, 422, "notebook_reason_required")["errors"] == [
         {
             "pointer": "#/reason",
-            "detail": "Give a reason for editing this record after its lock was lifted.",
+            "detail": "Give a reason for editing this entry after lifting its lock.",
         }
     ]
     stored = response(
@@ -887,14 +884,13 @@ def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
     )
 
 
-def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World) -> None:
+def regulated_run(world: World) -> tuple[dict[str, Any], str]:
     from test_notebook_protocols import (
         APPROVER,
         PUBLISHER,
         approve,
         protocol,
         publish,
-        run_url,
         start_with,
         step,
     )
@@ -912,23 +908,48 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
         flow="approval",
         binding={"author": AUTHOR, "approver": APPROVER},
     )
-    version = protocol(world, "1", body=[step("Record the display", required=True)])[1]
+    version = protocol(
+        world, "1", body=[step("Record the display"), step("Confirm the calibration")]
+    )[1]
     approve(world, version)
     response(publish(world, version))
-    entry = response(start_with(world, version), 201)
+    return response(start_with(world, version), 201), version
+
+
+def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World) -> None:
+    from test_notebook_protocols import run_url
+
+    entry, version = regulated_run(world)
     author = Api(world.browser("editor"))
     run = response(author.get(run_url(entry)))
-    (done,) = run["steps"]
+    done, remaining = run["steps"]
     assert run["can"]["correction_reason_required"]
     path = f"{run_url(entry)}/steps/{done['block_id']}"
-    for refused in (
-        author.put(path, {"status": "done"}, headers=seen(run["revision"])),
-        author.post(run_url(entry) + "/finish-steps", {}, headers=seen(run["revision"])),
-    ):
-        assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+    first = response(author.put(path, {"status": "done"}, headers=seen(run["revision"])))
+    assert [s["status"] for s in first["steps"]] == ["done", "pending"]
+    finished = response(
+        author.post(run_url(entry) + "/finish-steps", {}, headers=seen(first["revision"]))
+    )
+    assert [s["status"] for s in finished["steps"]] == ["done", "done"]
+    assert finished["steps"][0] == first["steps"][0]
+    assert finished["steps"][1]["block_id"] == remaining["block_id"]
+    skipped = response(
+        author.put(
+            path,
+            {"status": "skipped", "reason": "Display failed"},
+            headers=seen(finished["revision"]),
+        )
+    )
+    refused = author.put(path, {"status": "done"}, headers=seen(skipped["revision"]))
+    failure = problem(refused, 422, "notebook_reason_required")
+    assert failure["errors"][0]["pointer"] == "#/reason"
+    assert failure["causes"] == [
+        {"cause": "recorded_content", "block_ids": [done["entry_block_id"]]}
+    ]
+    assert response(author.get(run_url(entry))) == skipped
     why = "Recorded the display after calibration"
     saved = response(
-        author.put(path, {"status": "done", "reason": why}, headers=seen(run["revision"]))
+        author.put(path, {"status": "done", "reason": why}, headers=seen(skipped["revision"]))
     )
     assert Revision.objects.get(entity_id=entry["id"], number=saved["revision"]).reason == why
     signed_entry = signed(world, "editor", entry["id"], "submitted", field="review").signature
@@ -955,28 +976,33 @@ def test_notebook_saves_ask_before_a_correction_or_signature_lapse(
     draft = response(author.get(url + "/draft"))
     can = draft["can"]
     assert can["archive_reason_required"]
-    assert bool(can.get("correction_reason_required")) == regulated
+    assert "correction_reason_required" not in can
     assert bool(can.get("edit_reason_required")) != regulated
     body = [prose("Updated observation")]
     refused = save(author, url, draft, body, reason=" ")
-    assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+    failure = problem(refused, 422, "notebook_reason_required")
+    assert failure["errors"][0]["pointer"] == "#/reason"
+    assert failure["causes"] == [
+        {
+            "cause": "recorded_content" if regulated else "pending_signature",
+            "block_ids": [draft["body"][0]["block_id"]],
+        }
+    ]
     assert response(author.get(url + "/draft"))["edit"] == draft["edit"]
     why = "Corrected the sample number"
     saved = response(save(author, url, draft, body, reason=why))
     assert saved["can"] == can
-    for reason, status in (("", 422), (why, 200)):
-        answer = author.post(
+    if not regulated:
+        blank = author.post(
+            url + "/checkpoints", {"edit": saved["edit"]}, headers=seen(saved["revision"])
+        )
+        assert problem(blank, 422, "notebook_reason_required")["errors"][0]["pointer"] == "#/reason"
+    stored = response(
+        author.post(
             url + "/checkpoints",
-            {"edit": saved["edit"], "reason": reason},
+            {"edit": saved["edit"], "reason": "" if regulated else why},
             headers=seen(saved["revision"]),
         )
-        if status == 422:
-            assert (
-                problem(answer, status, "validation_failed")["errors"][0]["pointer"] == "#/reason"
-            )
-        else:
-            stored = response(answer)
-            assert (
-                Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
-            )
-            assert not stored["can"].get("edit_reason_required")
+    )
+    assert Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
+    assert not stored["can"].get("edit_reason_required")
