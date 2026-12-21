@@ -9,7 +9,7 @@
         "iki_accounts": "0011_people_across_providers",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0008_event_time",
-        "iki_bundles": "0015_deferred_attribution_02_data",
+        "iki_bundles": "0016_archive_cleanup",
         "iki_core": "0013_retire_replica_observations",
         "iki_entities": "0060_revision_bundle_import",
         "iki_files": "0018_collection_worker_names",

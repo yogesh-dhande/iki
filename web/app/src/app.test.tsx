@@ -1749,7 +1749,13 @@ describe("an import", () => {
     const made = onImport();
     answer(`DELETE /api/v1/imports/${made.id}`, respond(204));
     const { user } = await renderApp(PATH);
-    await user.click(await screen.findByRole("button", { name: "Discard import" }));
+    const discard = await screen.findByRole("button", { name: "Discard import" });
+    expect(
+      screen.getByText(
+        "Discards the plan and imports nothing. The uploaded bundle is removed under this project’s retention rules. The record of this import stays.",
+      ),
+    ).toBeVisible();
+    await user.click(discard);
     const dialog = screen.getByRole("alertdialog", { name: `Discard ${made.name}?` });
     expect(calls("DELETE")).toEqual([]);
     answer(`GET /api/v1/imports/${made.id}`, planned({ state: "discarded" }));

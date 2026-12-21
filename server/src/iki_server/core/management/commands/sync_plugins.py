@@ -13,6 +13,7 @@ from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery
 from iki_server.entities import constraints, narrowings, targets
 from iki_server.plugins import physical, sync
+from iki_server.plugins.deploy import DeployError
 from iki_server.reviews import sync as reviews
 
 
@@ -35,6 +36,7 @@ class Command(OperatorCommand):
                 report = sync.sync(analyst, word_indexes=indexes)
                 audit.record("deployment.plugins_synced", data={"analyst": analyst})
         except (
+            DeployError,
             constraints.Clash,
             narrowings.Unfit,
             targets.Mismatch,

@@ -201,7 +201,7 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
 def test_recovery_pauses_maintenance_before_any_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     from iki_server.runs import artifacts
 
-    monkeypatch.setattr(artifacts, "delete_expired", lambda: pytest.fail("cleanup ran"))
+    monkeypatch.setattr(artifacts, "delete_expired", lambda *, cleanup: pytest.fail("cleanup ran"))
     enable()
     call_command("maintain")
 

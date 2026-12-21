@@ -54,8 +54,13 @@ can't refer to it. A result an entity needs is a file field, as before.
 - `iki-server maintain` deletes artifacts whose retention is over, every
   version of each object, so a versioned bucket keeps none of them. The
   pods' role needs `s3:DeleteObjectVersion` and `s3:ListBucketVersions`.
-- Each deletion is audited once per run, as `run.artifacts_deleted`, with
-  how many, how many bytes, and their paths.
+- Each batch covers one project and up to 20 artifacts. It records
+  `run.artifacts_deleted` once per run in the batch, with the number of
+  artifacts, their size in bytes and their paths. Each batch commits
+  independently. If a batch runs out of time, maintenance retries each
+  artifact in its own transaction. A storage failure leaves the batch
+  due for the next pass. Maintenance continues with the other batches
+  and steps, then reports failure.
 - The artifact's record stays: its path, size, SHA-256, and when it was
   deleted. Downloading it then answers 410.
 

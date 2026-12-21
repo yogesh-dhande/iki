@@ -306,12 +306,8 @@ def test_upgrade_returns_in_flight_plans_to_review(world: World) -> None:
         with connection.cursor() as cursor:
             cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
         executor = MigrationExecutor(connection)
-        executor.migrate(
-            [
-                ("iki_bundles", "0015_deferred_attribution_02_data"),
-                ("iki_spreadsheets", "0006_deferred_attribution_02_data"),
-            ]
-        )
+        # The retried tasks below use the current models.
+        executor.migrate(executor.loader.graph.leaf_nodes())
         assert applying.apply_import.func(str(bundle.pk)) == "planned"
         assert services.committing(str(sheet.pk)) == "done"
         plan = BundleImport.objects.get(pk=bundle.pk)

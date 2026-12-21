@@ -38,6 +38,7 @@ from iki_server.core.sizes import human_size
 from iki_server.entities import access, registry
 from iki_server.files import acquired, scan_state, scanner, storage
 from iki_server.files import metadata as stated
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import (
     ACQUIRED,
     MEDIA_TYPE,
@@ -663,25 +664,27 @@ def _end(upload: Upload, state: UploadState) -> None:
     )
 
 
-def expire() -> int:
+def expire(*, cleanup: Cleanup | None = None) -> int:
     """Cancels uploads left unfinished past their time. Returns how many."""
     stale = Upload.objects.filter(
         state__in=[UploadState.PENDING, UploadState.CHECKING], expires_at__lt=timezone.now()
     )
+    cleanup = cleanup or Cleanup()
     count = 0
     for upload in stale:
-        with transaction.atomic():
+        with cleanup.batch("upload", upload.project_id), transaction.atomic():
             locked = Upload.objects.select_for_update(skip_locked=True).filter(pk=upload.pk).first()
             if locked is None or locked.state not in (UploadState.PENDING, UploadState.CHECKING):
                 continue
+            delete_kept = locked.state == UploadState.CHECKING and locked.kind != UploadKind.FILE
+            locked.error = "It wasn't finished in time."
+            _end(locked, UploadState.EXPIRED)
             if locked.multipart_id:
                 storage.abort_multipart(locked.staging_key, locked.multipart_id)
             if storage.exists(locked.staging_key):
                 storage.delete(locked.staging_key)
-            if locked.state == UploadState.CHECKING and locked.kind != UploadKind.FILE:
+            if delete_kept:
                 storage.delete_for_good(storage.kept_key(locked.kind, locked.pk))
-            locked.error = "It wasn't finished in time."
-            _end(locked, UploadState.EXPIRED)
             count += 1
     return count
 
