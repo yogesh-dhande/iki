@@ -17,13 +17,15 @@ import statistics
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, cast
 
 import pytest
 from api_client import Api
-from django.db import connection, models, transaction
+from django.db import OperationalError, connection, models, transaction
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
+from psycopg.errors import QueryCanceled
 
 from iki_server.entities import identity, registry, search
 from iki_server.entities import services as entities
@@ -223,14 +225,55 @@ def fill(template: Entity, rows: int) -> None:
     print(f"the database is {size}", flush=True)  # noqa: T201
 
 
+@contextmanager
+def _explain_timeout(body: dict[str, Any]) -> Iterator[None]:
+    """Save the cancelled statement until the API has rolled its transaction back."""
+    cancelled: list[tuple[str, Any]] = []
+
+    def capture(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        try:
+            return execute(sql, params, many, context)
+        except OperationalError as error:
+            if isinstance(error.__cause__, QueryCanceled):
+                cancelled.append((sql, params))
+            raise
+
+    with connection.execute_wrapper(capture):
+        yield
+    for sql, params in cancelled:
+        # Just the plan. ANALYZE would run the timed-out query again.
+        with (
+            search.time_limit(indexed_joins=body.get("project") is not None),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute("EXPLAIN (SETTINGS) " + sql, params)
+            print("\n".join(row[0] for row in cursor.fetchall()), flush=True)  # noqa: T201
+
+
+def test_a_grid_timeout_prints_its_plan_after_rollback(capsys: pytest.CaptureFixture[str]) -> None:
+    with (
+        _explain_timeout({"project": "one"}),
+        pytest.raises(search.TooSlow),
+        search.time_limit(10),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute("SELECT pg_sleep(%s)", [1])
+    plan = capsys.readouterr().out
+    assert "Result" in plan
+    assert "enable_hashjoin = 'off'" in plan
+    assert "actual time" not in plan
+
+
 def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
-    answer = client.call("POST", "/entities/search", body)
+    with _explain_timeout(body):
+        answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, (body, answer.content[:300])
     took = []
     for _ in range(5):
         began = time.perf_counter()
-        again = client.call("POST", "/entities/search", body)
+        with _explain_timeout(body):
+            again = client.call("POST", "/entities/search", body)
         took.append(time.perf_counter() - began)
         assert again.status_code == 200, (body, again.content[:300])
     return statistics.median(took), answer.json()
@@ -238,7 +281,7 @@ def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
 
 def _plans_of(client: Api, body: dict[str, Any], fragment: str) -> list[dict[str, Any]]:
     """Explain the page's queries containing ``fragment`` in the search's own settings."""
-    with CaptureQueriesContext(connection) as ran:
+    with _explain_timeout(body), CaptureQueriesContext(connection) as ran:
         answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, answer.content[:300]
     statements = [q["sql"] for q in ran.captured_queries if fragment in q["sql"]]
