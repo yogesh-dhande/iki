@@ -367,7 +367,7 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
     matrix = strategy["matrix"]["include"]
     assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
         (kind, str(shard), str(count))
-        for kind, count in (("plain", 3), ("browser", 2), ("worker", 1))
+        for kind, count in (("plain", 6), ("browser", 4), ("worker", 1))
         for shard in range(1, count + 1)
     )
     run = next(step for step in postgres["steps"] if "pytest server/tests" in step.get("run", ""))
@@ -378,7 +378,18 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
     assert upload["with"]["name"] == (
         "nightly-${{ github.run_attempt }}-postgres-17-${{ matrix.kind }}-${{ matrix.shard }}"
     )
-    assert "postgres-17" in jobs["report"]["needs"]
+    assert postgres["timeout-minutes"] == "75"
+    assert {row["python"] for row in matrix} == {"3.14"}
+    assert '--shard-report "$RUNNER_TEMP/shard"' in run["run"]
+    reports = postgres["steps"][-2]["with"]
+    assert reports["name"] == "pg17-shard-${{ matrix.kind }}-${{ matrix.shard }}"
+    assert reports["overwrite"] == "true"
+    summary = jobs["postgres-17-summary"]
+    assert summary["needs"] == "postgres-17"
+    assert summary["steps"][1]["with"]["pattern"] == "pg17-shard-*"
+    assert "shard_summary.py" in summary["steps"][-1]["run"]
+    assert "--job postgres-17" in summary["steps"][-1]["run"]
+    assert {"postgres-17", "postgres-17-summary"} <= set(jobs["report"]["needs"])
 
 
 @pytest.mark.parametrize(
