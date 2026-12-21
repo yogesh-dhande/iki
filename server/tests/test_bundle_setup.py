@@ -24,13 +24,14 @@ from django.utils import timezone
 from org_world import World
 from test_bundle_history import plasmid
 from test_bundle_imports import SOURCE, applied, made_at, run_tasks, same_people, upload, world
-from test_spreadsheet_imports import change, committed, previewed, seen, started
+from test_oauth import bearer, signed_in_token
+from test_spreadsheet_imports import change, previewed, seen, settle, started
 from workbook_files import xlsx
 
 from iki_server.accounts import service_accounts
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, reading
-from iki_server.bundles.models import BundleImport
+from iki_server.bundles.models import BundleImport, ImportedEvent
 from iki_server.entities import dashboards, hrids
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import AppDraft, Entity, ProjectDashboard
@@ -162,7 +163,20 @@ def primer_order(world: World) -> dict[str, Any]:
     )
     assert saved.status_code == 201, saved.content
     fresh = Api(world.browser("editor")).get(f"/spreadsheet-imports/{imported['id']}").json()
-    done = committed(world, previewed(world, fresh), reason="Primers for the pKD46 rebuild")
+    preview = previewed(world, fresh)
+    # The editor starts on the web, then confirms through an app.
+    _, tokens = signed_in_token(world)
+    path = f"/spreadsheet-imports/{imported['id']}"
+    asked = bearer(
+        tokens["access_token"],
+        "POST",
+        path + "/commit",
+        {"reason": "Primers for the pKD46 rebuild"},
+        seen(preview),
+    )
+    assert asked.status_code == 202, asked.content
+    settle()
+    done: dict[str, Any] = Api(world.browser("editor")).get(path).json()
     assert done["state"] == "imported", done
     return done
 
@@ -310,6 +324,13 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
     carried = {r["id"] for r in bundle.lines("runs.ndjson")}
     assert {str(r) for r in source["runs"]} <= carried
     assert source["import"]["run"]["id"] in carried
+    (workbook,) = bundle.lines("spreadsheets.ndjson")
+    assert workbook["via"] == "api" and workbook["client"]
+    assert workbook["agent"] is None  # started on the web
+    (confirmation,) = [
+        e for e in bundle.lines("audit.ndjson") if e["action"] == "spreadsheet.confirmed"
+    ]
+    assert confirmation["agent"] and confirmation["target"]["id"] == workbook["id"]
 
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
@@ -386,6 +407,12 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
     )
     assert str(sheet.file_id) == source["import"]["file"]["id"]
     assert str(sheet.run_id) == source["import"]["run"]["id"]
+    # The source's confirmation is evidence. It cannot authorize work here.
+    assert sheet.confirmation_id is None and sheet.agent_id is None
+    evidence = ImportedEvent.objects.get(event_id=confirmation["id"])
+    assert sheet.run and sheet.run.agent and sheet.run.agent == evidence.agent
+    assert sheet.run.requested_by == evidence.actor == editor
+    assert (sheet.run.via, sheet.run.client) == (workbook["via"], workbook["client"])
     assert sheet.applied_mapping is not None and sheet.rows_cleared
     assert Entity.objects.filter(type=PRIMER, owner_project=project).count() == 24
     # The draft was the editor's preview at Lab A, and stayed there.

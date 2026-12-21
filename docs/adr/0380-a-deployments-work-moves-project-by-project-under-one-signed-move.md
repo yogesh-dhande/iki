@@ -246,6 +246,9 @@ it.
 | `move.abandoned` | `move.import_abandoned`                         |
 
 Each `bundle.imported` event also names the `source_deployment`.
+The receiving deployment keeps the move and its `move.confirmed` event
+together. The confirmation covers the reviewed plans across the move,
+so it stays with that deployment when a single project travels again.
 
 ### Trusting the source on an installed server
 

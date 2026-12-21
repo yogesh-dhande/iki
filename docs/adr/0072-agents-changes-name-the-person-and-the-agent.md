@@ -43,6 +43,13 @@ Each distinct agent is stored once, append-only, like the audit log
 uploads and registered files point to it. Changes made in the web app, by
 the CLI's commands on the server, and by the system point to none.
 
+**Work that runs later** uses the identity stored when the person launched
+or confirmed it. A run carries its launcher into results, bulk inserts and
+uploads. A spreadsheet, bundle or move keeps the confirmation event beside
+the plan. Each attempt restores its channel, client and agent for the
+confirming person, even when another request prepared the plan or a scan
+resumes it. Imported history keeps its source authors.
+
 **MCP sessions.** Clients on MCP versions before 2026-07-28 start with
 `initialize`. Iki answers it with an `Mcp-Session-Id` that it signs. The ID
 carries the session and the `clientInfo` the client gave, and is bound to

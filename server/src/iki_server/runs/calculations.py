@@ -48,7 +48,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.audit.models import Agent, Via
+from iki_server.audit.models import Via
 from iki_server.entities import registry
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.values import Invalid, shape, subtypes
@@ -607,25 +607,9 @@ def _as_calculation() -> Iterator[None]:
         with audit.via(Via.CALCULATION):
             yield
         return
-    agent: Agent | None = run.agent
-    info = (
-        audit.AgentInfo(
-            client_id=agent.client_id,
-            client_name=agent.client_name,
-            grant=agent.grant,
-            session=agent.session,
-            software=agent.software,
-            model=agent.model,
-        )
-        if agent is not None
-        else None
-    )
-    context = audit.Context(
-        via=Via.CALCULATION, credential=run.credential, oauth_client=run.client, agent=info
-    )
-    if info is not None and agent is not None:
-        context.stored[info.key()] = agent
-    with audit.using(context):
+    with audit.resume(
+        via=Via.CALCULATION, client=run.client, agent=run.agent, credential=run.credential
+    ):
         yield
 
 

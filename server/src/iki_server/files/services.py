@@ -20,7 +20,7 @@ import datetime as dt
 import re
 import unicodedata
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import timedelta
 from typing import Any, NamedTuple
 from uuid import uuid4
@@ -569,14 +569,15 @@ def _add_file(upload: Upload, blob: Blob, read: _FileFacts) -> None:
         instrument_collection.finish(file, upload)
     if made is None:
         triggers.file_added(file)
-    log.record(
-        "file.added",
-        actor=upload.created_by,
-        agent=upload.agent,
-        target=file,
-        project=upload.project,
-        data={"sha256": blob.sha256, "size": blob.size, "media_type": file.media_type},
-    )
+    with log.via("run") if made is not None else nullcontext():
+        log.record(
+            "file.added",
+            actor=upload.created_by,
+            agent=upload.agent,
+            target=file,
+            project=upload.project,
+            data={"sha256": blob.sha256, "size": blob.size, "media_type": file.media_type},
+        )
 
 
 def scan_released(source: Upload) -> None:

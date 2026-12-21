@@ -739,7 +739,9 @@ def _launch(
         if access.project_reference_ids(run.project, named) != named:
             raise included.Unavailable()
         params = _params(run, declared.params)
-        with audit.using(_context(run)):
+        with audit.resume(
+            via=run.via, client=run.client, agent=run.agent, credential=run.credential
+        ):
             if declared.each is None:
                 launched = [
                     services.launch(
@@ -1161,28 +1163,6 @@ def _params(run: WorkflowRun, given: Mapping[str, Any]) -> dict[str, Any]:
         else:
             out[name] = literal(value)
     return out
-
-
-def _context(run: WorkflowRun) -> audit.Context:
-    """The audit context its steps are launched in: as the workflow was started."""
-    agent = run.agent
-    if agent is None:
-        return audit.Context(via=run.via, credential=run.credential, oauth_client=run.client)
-    info = audit.AgentInfo(
-        client_id=agent.client_id,
-        client_name=agent.client_name,
-        grant=agent.grant,
-        session=agent.session,
-        software=agent.software,
-        model=agent.model,
-    )
-    return audit.Context(
-        via=run.via,
-        credential=run.credential,
-        oauth_client=run.client,
-        agent=info,
-        stored={agent.key: agent},
-    )
 
 
 def _next_hrid() -> str:

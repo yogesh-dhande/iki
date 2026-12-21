@@ -78,7 +78,7 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 | 33   | Run artifacts with retention; checkpointed runs resume                                                            | done     | `40e395e` `fefae69`                     |
 | 34   | What runs cost, and budgets that warn and can stop spending                                                       | done     | `98b21ff` `a2f3304`                     |
 | 34b  | Tests run in parallel                                                                                             | done     | `34b2610`                               |
-| 34c  | An agent's changes name both the person and the agent                                                             | done     | `6ca056c`                               |
+| 34c  | An agent's changes name both the person and the agent, including work that runs later                             | done     | `6ca056c`                               |
 | 34d  | Unattended agents act for a person by delegation (RFC 8693 token exchange)                                        | done     | `c4ef170`                               |
 | 35   | VM tier: AWS EC2, ephemeral and persistent; spot interruptions resume from checkpoints                            | done     | `94b2a39`                               |
 | 36   | Managed volumes on Kubernetes: setup builds, snapshots, read-only copies for runs, data versions in provenance    | done     | `66eaeb7`                               |
