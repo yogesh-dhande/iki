@@ -572,7 +572,7 @@ def pretty(value: Any, indent: int = 0, lead: int = 0, trail: int = 0, width: in
 
 def git(*args: str, repo: Path = REPO) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - argv built here
-        ["git", "-C", str(repo), *args],  # noqa: S607 - git from the PATH
+        [*live_dependencies.GIT, "-C", str(repo), *args],
         capture_output=True,
         text=True,
         check=False,

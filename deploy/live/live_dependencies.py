@@ -30,6 +30,9 @@ RUST = "worker/Cargo.lock"
 WEB = "pnpm-lock.yaml"
 LOCKS = (PYTHON, RUST, WEB)
 
+# These commands produce data even when CI forces colour on captured streams.
+GIT = ("git", "-c", "color.ui=never", "-c", "color.diff=never")
+
 
 class Package(NamedTuple):
     target: str
@@ -123,7 +126,16 @@ def _python(root: Path, docker: str, result: Resolution) -> None:
         selections.add(tuple(flags))
     for selection in selections:
         export = _run(
-            root, "uv", "export", "--offline", "--frozen", "--format", "pylock.toml", *selection
+            root,
+            "uv",
+            "export",
+            "--color",
+            "never",
+            "--offline",
+            "--frozen",
+            "--format",
+            "pylock.toml",
+            *selection,
         )
         packages = tomllib.loads(export.decode())["packages"]
         for arch in _architectures(root):
@@ -210,6 +222,8 @@ def _cargo(root: Path, docker: str, result: Resolution) -> None:
             root / "worker",
             "cargo",
             "tree",
+            "--color",
+            "never",
             "--locked",
             "--target",
             triple,
@@ -329,7 +343,7 @@ def _resolve(repo: Path, commit: str, path: str) -> Resolution:
         ],
         WEB: ["*package.json", ".github/workflows/publish.yml"],
     }
-    archive = _run(repo, "git", "archive", commit, "--", path, "server/Dockerfile", *inputs[path])
+    archive = _run(repo, *GIT, "archive", commit, "--", path, "server/Dockerfile", *inputs[path])
     result = Resolution()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -398,7 +412,7 @@ def only_requirement_versions(repo: Path, tested: str, head: str, path: str) -> 
         return False
 
     def manifest(commit: str) -> dict[str, Any]:
-        data = tomllib.loads(_run(repo, "git", "show", f"{commit}:{path}").decode())
+        data = tomllib.loads(_run(repo, *GIT, "show", f"{commit}:{path}").decode())
         for table in [data, data.get("workspace", {}), *data.get("target", {}).values()]:
             for key in ("dependencies", "build-dependencies", "dev-dependencies"):
                 for name, spec in table.get(key, {}).items():

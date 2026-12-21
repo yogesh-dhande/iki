@@ -826,6 +826,38 @@ def record_standby_passes(repo: Path, files: dict[str, str]) -> None:
     commit(repo, {"deploy/live-standby-runs.json": json.dumps(entries)}, "record the stages")
 
 
+def test_forced_colour_does_not_change_the_resolved_sets(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI sets FORCE_COLOR even when capturing stdout for a machine reader.
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("CARGO_TERM_COLOR", "always")
+    git(repo, "config", "color.ui", "always")
+    git(repo, "config", "color.diff", "always")
+    before, after = build_pair(repo, monkeypatch, "proptest")
+    python = python_build()
+    before["server/Dockerfile"] += python["server/Dockerfile"]
+    record_standby_passes(repo, {**python, **before})
+    commit(
+        repo,
+        {
+            "uv.lock": python_build("django-stubs")["uv.lock"],
+            "worker/Cargo.lock": after["worker/Cargo.lock"],
+            "worker/crates/worker/Cargo.toml": after["worker/crates/worker/Cargo.toml"],
+        },
+        "update Python and Rust development tools",
+    )
+    monkeypatch.setattr(live_runs, "REPO", repo)
+    verdicts = live_runs.due()
+    assert len(verdicts) == 10
+    for verdict in verdicts:
+        assert not verdict.due, verdict.text()
+        assert "django-stubs" in verdict.text()
+        if verdict.label.endswith(" B"):
+            assert "proptest" in verdict.text()
+
+
 @pytest.mark.parametrize(
     ("bump", "watchers", "due"),
     [
