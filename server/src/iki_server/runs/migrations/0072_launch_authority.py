@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("iki_audit", "0006_via_calculation"),
-        ("iki_runs", "0070_versioned_run_specs"),
+        ("iki_runs", "0071_append_only"),
     ]
 
     operations = [
