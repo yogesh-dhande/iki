@@ -7,11 +7,10 @@ Every table that holds a project's work is here, in one of four classes, each wi
 - :data:`DEPLOYMENT`: the deployment's own, which doesn't move;
 - :data:`NOT_YET`: a project's work that no bundle carries yet, for a later slice.
 
-Which tables: each model with a foreign key or one-to-one to an entity, revision, run or
-project (:data:`ROOTS`), and each model with one to a model that has, and so on. A table
-reached only through another belongs to the same work: a comment's messages hang off its
-thread, an attempt's log off its job. So classifying a new table is a decision, not a
-default, wherever it hangs (``test_bundle_coverage`` fails until it's made).
+Which tables: each model with a foreign key or one-to-one to an entity, revision, run,
+project or record export (:data:`ROOTS`), and each model with one to a model that has, and
+so on. A comment's messages hang off its thread, an attempt's log off its job.
+Each new table needs an explicit classification (``test_bundle_coverage`` fails until it's made).
 
 Plugins' tables aren't here: a plugin's app holds only the tables Iki generates from its
 types (their values, entries, extensions, lists and history), which ``entities.ndjson`` and
@@ -33,7 +32,14 @@ from django.db import models
 from iki_spec.naming import plugin_of_label
 
 #: What a project's work hangs off.
-ROOTS = ("iki_entities.Entity", "iki_entities.Revision", "iki_runs.ActionRun", "iki_org.Project")
+ROOTS = (
+    "iki_entities.Entity",
+    "iki_entities.Revision",
+    "iki_runs.ActionRun",
+    "iki_org.Project",
+    # Its projects are UUIDs in an array, so follow its children explicitly.
+    "iki_entities.RecordExport",
+)
 
 CARRIED: dict[str, str] = {
     "iki_entities.Entity": "entities.ndjson: each entity of the project, by its ID",

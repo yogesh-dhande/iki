@@ -191,7 +191,9 @@ def run(*args: str) -> tuple[str, str]:
     return out.getvalue(), err.getvalue()
 
 
-def test_setup_storage_sets_cors_and_lifecycle_and_checks_versions_and_keys(bucket: Any) -> None:
+def test_setup_storage_sets_cors_and_lifecycle_and_checks_versions_and_keys(
+    bucket: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     theirs = {"origin": ["https://bi.example.com"], "method": ["GET"]}
     bucket.cors = [theirs]
     missing = "missing: CORS for browsers' uploads and reads; lifecycle rules"
@@ -215,7 +217,8 @@ def test_setup_storage_sets_cors_and_lifecycle_and_checks_versions_and_keys(buck
     }
     assert run("--check")[0].startswith(f"Bucket {bucket.name} is ready")
 
-    bucket.versioning, bucket.kms_key = False, ""
+    bucket.versioning = False
+    monkeypatch.setattr(bucket, "kms_key", "")
     _, err = run()
     assert "doesn't keep versions" in err and "has no customer-managed key" in err
     assert not bucket.versioning
