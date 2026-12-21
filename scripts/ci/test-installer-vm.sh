@@ -36,14 +36,14 @@
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
-#                                  external-18 and move (the default: all five; move isn't
+#                                  external-18, external-published and move (move isn't
 #                                  native, since it needs two machines)
 #   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 native=0
-scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 move}
+scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 external-published move}
 if [[ ${1:-} == --native && $# == 1 ]]; then
   if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
         ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
@@ -139,6 +139,8 @@ start_database() {
     bind=$host
   else
     host=10.0.2.2
+    # QEMU's default guest address. The negative fixture runs inside the guest.
+    if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
     bind=127.0.0.1
   fi
   db_port=$(python3 -IB - "$bind" <<'PYTHON'
@@ -172,6 +174,12 @@ ALTER ROLE iki_check SET default_transaction_read_only = on;
 CREATE DATABASE iki_lab OWNER iki_owner;
 CREATE DATABASE iki_rollback OWNER iki_owner;
 SQL
+  printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
+    "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
+  if [[ ${2:-} == published ]]; then
+    echo "published_image=${postgres_images[$major]}" >> "$work/db.env"
+    return
+  fi
   database=iki-installer-drill-postgres-$major-$$
   # Bind PostgreSQL itself to the advertised endpoint. Docker port publishing
   # translates the destination before k3s checks the pod's egress policy.
@@ -189,8 +197,6 @@ SQL
   done
   docker exec "$database" psql -qtAX -p "$db_port" -U postgres -c 'SHOW server_version' |
     grep -E "^$major\." >/dev/null
-  printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
-    "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
   echo "PostgreSQL $major for the drill answers at $host:$db_port"
 }
 
@@ -236,6 +242,9 @@ elif scenario.startswith("external-"):
         "db-ca.crt": Path("db-ca.crt"),
         "db.env": Path("db.env"),
     }
+    if scenario == "external-published":
+        for fixture in ("server.crt", "server.key", "roles.sql"):
+            files[f"db/{fixture}"] = Path("db") / fixture
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]"
 elif scenario == "server":
     files |= {
@@ -431,6 +440,7 @@ for scenario in $scenarios; do
   fi
   case "$scenario" in
     server | personal) ;;
+    external-published) start_database 18 published ;;
     external-17 | external-18) start_database "${scenario#external-}" ;;
     *) echo "Unknown drill scenario: $scenario" >&2; exit 2 ;;
   esac

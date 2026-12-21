@@ -32,7 +32,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
-from base64 import b64encode, urlsafe_b64encode
+from base64 import b64decode, b64encode, urlsafe_b64encode
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
@@ -882,6 +882,13 @@ class State:
         data |= data.pop("later")
         write_private(path, json.dumps(data, indent=2).encode() + b"\n")
 
+    def refuse_changed_plan(self) -> Never:
+        raise InstallError(
+            f"This machine holds Iki installation {self.installation_id}, started with "
+            "other settings or another release. Run the same command that started it; "
+            "changing an installation is an upgrade."
+        )
+
     def event(self, kind: str, **detail: Any) -> None:  # noqa: ANN401 - JSON values
         self.events.append({"at": stamp(), "event": kind, **detail})
 
@@ -1730,6 +1737,149 @@ def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
 # --- The installer ------------------------------------------------------------------------------
 
 
+DATABASE_CHECK_MESSAGES = {
+    "refused": (
+        "Iki can't reach the database at {host}:{port} from inside the cluster: the "
+        "connection was refused. Check that PostgreSQL is listening on that address and "
+        "port, and that no firewall rejects connections from this machine. If PostgreSQL "
+        "runs in Docker on this machine, see “PostgreSQL in Docker on the same machine” in "
+        "docs/installer.md."
+    ),
+    "timeout": (
+        "Iki can't reach the database at {host}:{port} from inside the cluster: there was "
+        "no answer. Check that --database-network includes the database's address, and that "
+        "routes and firewalls allow connections from this machine."
+    ),
+    "dns": (
+        "Iki can't find {host} from inside the cluster. Check the name, and that the "
+        "cluster's DNS can look it up. If you use an IP address instead, the database's "
+        "certificate must include it."
+    ),
+    "chain": (
+        "The database's certificate isn't signed by the CA you gave. Check "
+        "--database-ca-file, and that the server sends any intermediate certificates."
+    ),
+    "dates": (
+        "The database's certificate has expired or isn't valid yet. Renew it, and check the "
+        "clocks on both machines."
+    ),
+    "name": (
+        "The database's certificate doesn't include {host}. Use a name or address it does "
+        "include, or have it reissued."
+    ),
+    "no_tls": (
+        "The database doesn't accept TLS connections. Turn on TLS in PostgreSQL: Iki always "
+        "connects with it."
+    ),
+    "auth": (
+        "The database refused the role {role}. Check its name and password in "
+        "--database-app-uri-file, and that pg_hba.conf lets it connect to {database} from "
+        "this machine."
+    ),
+    "chart": (
+        "Iki couldn't prepare its database connection check, so it hasn't tested the connection."
+    ),
+    "start": (
+        "Iki couldn't start its database connection check, so it hasn't tested the connection."
+    ),
+    "run": (
+        "Iki's database connection check stopped before it finished, so the connection "
+        "isn't confirmed."
+    ),
+    "cleanup": (
+        "Iki reached the database, but couldn't remove its connection check from the cluster."
+    ),
+    "code": (
+        "The database connection check failed for a reason Iki doesn't recognize "
+        "(PostgreSQL error {code})."
+    ),
+    "unexpected": ("The database connection check failed for a reason Iki doesn't recognize."),
+    "also": ("Iki also couldn't remove its connection check from the cluster."),
+}
+
+UPGRADE_CHECK_MESSAGES = {
+    "timeout": (
+        "Iki can't reach the database at {host}:{port} from inside the cluster: there was no "
+        "answer. Check that the database still has the address Iki was installed with, and that "
+        "routes and firewalls allow connections from this machine."
+    ),
+    "chain": (
+        "The database's certificate isn't signed by the CA Iki was installed with. Check "
+        "whether the certificate has changed, and that the server sends any intermediate "
+        "certificates."
+    ),
+    "auth": (
+        "The database refused the role {role}. Check that its name and password haven't changed "
+        "since Iki was installed, and that pg_hba.conf lets it connect to {database} from this "
+        "machine."
+    ),
+}
+
+CHECK_RELEASE = "iki-db-check"
+CHECK_LABEL = "installer.ikisci.org/job"
+
+
+def database_check_pod(template: dict[str, Any]) -> dict[str, Any]:
+    """Keep the web pod's policy selectors, image, runtime Secret reference and CA.
+    It needs neither the release's service account nor any other credentials.
+    """
+    spec = template["spec"]
+    web = next(c for c in spec["containers"] if c["name"] == "web")
+    container = {k: web[k] for k in ("name", "image", "imagePullPolicy", "securityContext")}
+    container.update(
+        command=["sleep", "1000"],
+        env=[e for e in web["env"] if e["name"] in {"IKI_DATABASE_URL", "IKI_DB_SSLROOTCERT"}],
+        volumeMounts=[v for v in web["volumeMounts"] if v["name"] == "db-ca"],
+    )
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+            "name": CHECK_RELEASE,
+            "namespace": NAMESPACE,
+            "labels": template["metadata"]["labels"] | {CHECK_LABEL: CHECK_RELEASE},
+        },
+        "spec": {
+            "restartPolicy": "Never",
+            "automountServiceAccountToken": False,
+            "enableServiceLinks": False,
+            "activeDeadlineSeconds": 1000,
+            "terminationGracePeriodSeconds": 2,
+            "securityContext": spec["securityContext"],
+            "containers": [container],
+            "volumes": [v for v in spec["volumes"] if v["name"] == "db-ca"],
+        },
+    }
+
+
+def database_check_error(result: str, app: DatabaseURI, *, upgrade: bool) -> str:
+    kind, _, code = result.partition(" ")
+    if kind not in {
+        "refused",
+        "timeout",
+        "dns",
+        "chain",
+        "dates",
+        "name",
+        "no_tls",
+        "auth",
+        "unexpected",
+    }:
+        return DATABASE_CHECK_MESSAGES["run"]
+    if kind == "unexpected" and re.fullmatch("[A-Z0-9]{5}", code):
+        kind = "code"
+    message = DATABASE_CHECK_MESSAGES[kind]
+    if upgrade:
+        message = UPGRADE_CHECK_MESSAGES.get(kind, message)
+    return message.format(
+        host=app.host.rsplit(":", 1)[0],
+        port=app.port,
+        role=app.role,
+        database=app.database,
+        code=code,
+    )
+
+
 class ClusterTools:
     """kubectl and Helm for this machine's cluster, shared by the install and its backups."""
 
@@ -1767,6 +1917,101 @@ class ClusterTools:
                 "HELM_DATA_HOME": str(home / "data"),
             },
         )
+
+    def dns_listener(self) -> str:
+        """The pinned k3s CoreDNS metrics endpoint. Use the pod IP so a
+        service cannot route the control and the check to different pods."""
+        pods = self.get("pods", "-n", "kube-system", "-l", "k8s-app=kube-dns")
+        for pod in (pods or {}).get("items", []):
+            address = pod["status"].get("podIP")
+            if address and pod["status"]["phase"] == "Running":
+                socket.create_connection((address, 9153), timeout=2).close()
+                return str(address)
+        raise InstallError(DATABASE_CHECK_MESSAGES["run"])
+
+    def remove_database_check(self) -> None:
+        # The installer lock serializes attempts. Remove only our marked resources,
+        # including any left by an interrupted attempt, and keep the policy until
+        # the pod is gone.
+        for kind in ("pod", "networkpolicy"):
+            self.kubectl(
+                "-n", NAMESPACE, "delete", kind, "--selector",
+                f"{CHECK_LABEL}={CHECK_RELEASE},app.kubernetes.io/instance={CHECK_RELEASE}",
+                "--ignore-not-found", "--wait", "--timeout=90s", timeout=100,
+            )  # fmt: skip
+
+    def check_database(
+        self, chart: Path, path: Path, app: DatabaseURI, *, upgrade: bool, resumed: bool = False
+    ) -> None:
+        # A separate release name isolates the rendered selectors from a running
+        # installation. An upgrade must neither inherit nor extend its old policy.
+        def render(file: str) -> bytes:
+            return self.helm(
+                "template", CHECK_RELEASE, str(chart), "--namespace", NAMESPACE,
+                "--values", str(path), "--show-only", f"templates/{file}.yaml",
+            ).stdout  # fmt: skip
+
+        stage = "start"
+        problem = ""
+        try:
+            self.remove_database_check()
+            stage = "chart"
+            policies = render("networkpolicy")
+            expected = self.kubectl(
+                "-n", NAMESPACE, "create", "--dry-run=client", "-o", "name", "-f", "-",
+                stdin=policies,
+            ).stdout.splitlines()  # fmt: skip
+            # label --local writes one document per object. Its YAML output
+            # lacks separators, so a reader sees only the last policy.
+            marked = self.kubectl(
+                "label", "--local", "-f", "-", f"{CHECK_LABEL}={CHECK_RELEASE}", "-o", "json",
+                stdin=policies,
+            ).stdout  # fmt: skip
+            web = self.kubectl(
+                "create", "--dry-run=client", "-o", "json", "-f", "-",
+                stdin=render("web-deployment"),
+            ).stdout  # fmt: skip
+            pod = database_check_pod(json.loads(web)["spec"]["template"])
+            stage = "start"
+            created = self.kubectl(
+                "-n", NAMESPACE, "create", "-o", "name", "-f", "-", stdin=marked
+            ).stdout.splitlines()
+            if not expected or sorted(created) != sorted(expected):
+                raise InstallError(DATABASE_CHECK_MESSAGES["start"])
+            self.kubectl("create", "-f", "-", stdin=json.dumps(pod).encode())
+            self.kubectl(
+                "-n", NAMESPACE, "wait", "--for=condition=Ready", f"pod/{CHECK_RELEASE}",
+                "--timeout=900s", timeout=960,
+            )  # fmt: skip
+            stage = "run"
+            resolver = self.dns_listener()
+            command = self.kubectl(
+                "-n", NAMESPACE, "exec", CHECK_RELEASE, "--", "python", "-IB", "-m",
+                "iki_server.database_check", resolver, timeout=100,
+            )  # fmt: skip
+            result = command.stdout.decode().strip()
+            if result == "ok" and self.dns_listener() != resolver:
+                result = "run"
+            if result != "ok":
+                problem = database_check_error(result, app, upgrade=upgrade)
+        except (InstallError, ValueError, KeyError, StopIteration, TypeError, OSError):
+            problem = DATABASE_CHECK_MESSAGES[stage]
+        finally:
+            try:
+                self.remove_database_check()
+            except InstallError:
+                if problem:
+                    problem += " " + DATABASE_CHECK_MESSAGES["also"]
+                else:
+                    problem = DATABASE_CHECK_MESSAGES["cleanup"]
+        if problem:
+            if upgrade:
+                problem += " The database wasn't changed. Fix this and run the upgrade again."
+            else:
+                if not resumed:
+                    problem += " Nothing was installed in the database."
+                problem += " Fix this and run the install again."
+            raise InstallError(problem)
 
     def apply(self, *objects: dict[str, Any]) -> None:
         document = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
@@ -1924,11 +2169,15 @@ class Installer(ClusterTools):
         fingerprint = sha256_bytes(canonical({"settings": settings, "release": self.release}))
         state = State.load(self.paths.state)
         if state is not None and state.fingerprint != fingerprint:
-            raise InstallError(
-                f"This machine holds Iki installation {state.installation_id}, started with "
-                "other settings or another release. Run the same command that started it; "
-                "changing an installation is an upgrade."
-            )
+            previous = settings | {"database_networks": state.settings.get("database_networks")}
+            if not (
+                self.settings.database == "external"
+                and not state.completed_at
+                and ("database" not in state.steps or state.steps["database"].get("pending"))
+                and state.fingerprint
+                == sha256_bytes(canonical({"settings": previous, "release": self.release}))
+            ):
+                state.refuse_changed_plan()
         if state is not None and state.completed_at:
             if self.args.backup_target:
                 from . import backup
@@ -1960,6 +2209,8 @@ class Installer(ClusterTools):
             state.event("started", operator=operator(), checks=checks)
             self.save()
         else:
+            if self.settings.database == "external":
+                self.retry_database(state, settings, fingerprint)
             state.event("resumed", operator=operator(), checks=checks)
             self.save()
         self.say(
@@ -2430,28 +2681,51 @@ class Installer(ClusterTools):
         self.helm_install("cnpg", "cnpg-system", reference, version, chart_digest, values)
         return {"operator": pins["version"]}
 
-    def external_database(self) -> dict[str, Any]:
-        """The institution's database, through Secrets; and the operator its restore tests
-        need. The preflight role's URI is the upgrade check's connection, as the bundled
-        database's read-only role is."""
+    def external_database_inputs(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Validate the complete set before replacing any of it."""
         uris = self.external_uris()
         ca = read_public_file(self.args.database_ca_file, "database CA")
-        for name, data in (
-            ("iki-db-runtime", {"uri": uris["app"].encode()}),
-            ("iki-db-migrator", {"uri": uris["migrator"].encode()}),
-            (PREFLIGHT_SECRET, {"uri": uris["preflight"].encode()}),
-            ("iki-db-ca", {"ca.crt": ca}),
-        ):
-            self.kubectl("apply", "-f", "-", stdin=json.dumps(secret(name, data)).encode())
-        operator = self.install_database_operator()
-        ports = sorted({database_uri(uri, what).port for what, uri in uris.items()})
-        return {
+        objects = [
+            secret("iki-db-runtime", {"uri": uris["app"].encode()}),
+            secret("iki-db-migrator", {"uri": uris["migrator"].encode()}),
+            secret(PREFLIGHT_SECRET, {"uri": uris["preflight"].encode()}),
+            secret("iki-db-ca", {"ca.crt": ca}),
+        ]
+        return objects, {
             "ca_sha256": sha256_bytes(ca),
             "networks": list(self.settings.database_networks),
-            # Iki's egress to the database allows these ports alone (iki_values).
-            "ports": ports,
-            **operator,
+            "ports": sorted({database_uri(uri, what).port for what, uri in uris.items()}),
         }
+
+    def write_database_secrets(self, objects: list[dict[str, Any]]) -> None:
+        for obj in objects:
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(obj).encode())
+
+    def external_database(self) -> dict[str, Any]:
+        objects, detail = self.external_database_inputs()
+        self.write_database_secrets(objects)
+        return detail | self.install_database_operator() | {"pending": True}
+
+    def retry_database(self, state: State, settings: dict[str, Any], fingerprint: str) -> None:
+        # A retry may repair the whole set until the first Iki Helm attempt.
+        # Compare against the Secrets themselves, never store credential hashes.
+        step = state.steps.get("database")
+        if step is not None:
+            objects, detail = self.external_database_inputs()
+            if all(step.get(k) == v for k, v in detail.items()) and all(
+                (self.get("secret", "-n", NAMESPACE, obj["metadata"]["name"]) or {}).get("data")
+                == obj["data"]
+                for obj in objects
+            ):
+                return
+            if not step.get("pending"):
+                state.refuse_changed_plan()
+            self.write_database_secrets(objects)
+            step.update(detail)
+        elif state.fingerprint == fingerprint:
+            return
+        state.settings, state.plan, state.fingerprint = settings, self.plan, fingerprint
+        state.event("database_settings_replaced")
 
     def preflight_role_secrets(self) -> None:
         """The read-only role's password, for CloudNativePG, and its connection, for the
@@ -2609,6 +2883,24 @@ class Installer(ClusterTools):
                     "The Iki release on this machine differs from this installation's plan."
                 )
             return self.release_detail(values, resumed="deployed")
+        if self.settings.database == "external":
+            self.say("Checking that Iki can reach the database from inside the cluster…")
+            runtime = self.get("secret", "-n", NAMESPACE, "iki-db-runtime")
+            if runtime is None:
+                raise InstallError("The iki-db-runtime Secret is missing. Check the installation.")
+            app = database_uri(b64decode(runtime["data"]["uri"]).decode(), "database app URI")
+            self.check_database(
+                chart,
+                path,
+                app,
+                upgrade=False,
+                resumed=status is not None
+                or any(e["event"] == "resumed" for e in self.state.events),
+            )
+            # Persist the boundary before Helm can run the migration, even if
+            # the process is interrupted and Helm never records a release.
+            if self.state.steps["database"].pop("pending", False):
+                self.save()
         if status is not None:
             hooks = self.recover_release(status)
         self.helm(

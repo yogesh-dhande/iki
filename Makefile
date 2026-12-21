@@ -273,8 +273,8 @@ live-idp: ## Check real browser sign-in with PROVIDER=okta|entra. SCIM=1 uses a 
 	PYTHONPATH=deploy/live uv run --locked python -u -m idp check --provider "$(PROVIDER)" $(if $(filter 1,$(SCIM)),--scim)
 
 .PHONY: live-due
-live-due: ## Which live standby stages are due and which covered paths changed (STRICT=1: exit 1 if any is due)
-	python3 deploy/live/live_runs.py due $(if $(STRICT),--strict)
+live-due: ## Show live standby stages due for covered paths or shipped dependency changes (STRICT=1 fails if any are due)
+	uv run --script deploy/live/live_runs.py due $(if $(STRICT),--strict)
 
 .PHONY: check-gcp-live
 check-gcp-live: ## Deploy Iki to the Google Cloud project IKI_GCP_PROJECT for real, check it, tear it all down. Bills that project: a few US dollars a run. Never on CI.

@@ -3316,7 +3316,7 @@ def test_a_sequences_viewer_shows_once_its_styles_are_in(
     )
     page = open_as("admin", "/projects/kinase-atlas/")
     styles: list[Route] = []
-    page.route(re.compile(r"/viewer-body[^/]*\.css"), lambda route: styles.append(route))
+    page.route(re.compile(r"/sequence-viewer[^/]*\.css"), lambda route: styles.append(route))
     page.goto(f"/entities/{hrid}/")
     page.get_by_role("heading", level=1, name=accession).wait_for()
     page.get_by_role("link", name="Sequence", exact=True).click()
@@ -3325,9 +3325,9 @@ def test_a_sequences_viewer_shows_once_its_styles_are_in(
             break
         page.wait_for_timeout(100)
     assert styles
-    # As long as it has none of its own: the rest of it could be here.
+    # Long enough for a viewer that doesn't wait to be drawn.
     page.wait_for_timeout(500)
-    assert page.locator("iki-sequence-viewer").count() == 0
+    assert page.locator(".sequence-row").count() == 0
     for route in styles:
         route.continue_()
     row = page.locator(".sequence-row").first
@@ -3347,23 +3347,18 @@ def test_a_shown_feature_stays_in_view_as_the_page_changes_till_the_person_scrol
     )
     page = open_as("admin", "/projects/kinase-atlas/")
     page.set_viewport_size({"width": 390, "height": 844})
-    # Its styles coming late are the most that can change under it.
-    late: list[Route] = []
-    page.route(
-        re.compile(r"/viewer-body[^/]*\.css"),
-        lambda route: route.fulfill(content_type="text/css", body=""),
-    )
-    page.route(re.compile(r"/sequence-viewer[^/]*\.css"), lambda route: late.append(route))
     page.goto(f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas")
     promoter = page.get_by_role("row").filter(has_text="4984..5002")
     promoter.get_by_role("button", name=re.compile("^Show ")).press("Enter")
     promoter.get_by_role("button", name=re.compile("^Hide ")).wait_for()
-    assert late
-    for route in late:
-        route.continue_()
-    page.wait_for_function(
-        "getComputedStyle(document.querySelector('.sequence-row')).position === 'absolute'"
+    page.evaluate(
+        """() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync("iki-sequence-viewer .sequence-row { padding-top: 40px }");
+          document.adoptedStyleSheets.push(sheet);
+        }"""
     )
+    expect(page.locator(".sequence-row").first).to_have_css("padding-top", "40px")
     shown = page.locator('.feature-shown[title*="4984..5002"]')
 
     def settled() -> float:
@@ -4154,6 +4149,8 @@ def test_an_alignment_in_its_viewer(
     assert reference.get_by_role("link").inner_text() == hrid2
     assert grid.get_by_role("link", name=hrid1).get_attribute("href") == f"/entities/{hrid1}/"
     grid.get_by_text("read_7", exact=True).wait_for()
+    # The app's own text boxes fill their line. The viewer's stays 7rem wide.
+    expect(page.locator(".alignment-go input")).to_have_css("width", "91px")
     assert_clean(page)
 
     # The keys move the cursor, which the page reads out.
