@@ -193,14 +193,17 @@ start_new_services() {
   database_roles "$owner" "$app" "$check" > "$work/db-new/roles.sql"
   printf '%s\n' "new_db_port=$port" "new_owner_password=$owner" "new_app_password=$app" \
     "new_check_password=$check" >> "$work/db.env"
-  services+=("iki-installer-drill-postgres-new-$$" "iki-installer-drill-store-$$")
+  services+=("iki-installer-drill-postgres-new-$$" "iki-installer-drill-store-$$"
+    "iki-installer-drill-mail-$$-tls" "iki-installer-drill-mail-$$-plain")
   run_postgres "iki-installer-drill-postgres-new-$$" "${postgres_images[$1]}" \
     "$work/db-new" "$port" "$2" >/dev/null
   image=$(python3 -IB -c 'import json, sys
 print(json.load(open(sys.argv[1]))["seaweedfs"]["image"])' "$root/deploy/installer/dependencies.json")
   run_store "iki-installer-drill-store-$$" "$image" "$work/store"
   cat "$work/store/store.env" >> "$work/db.env"
-  echo "The drill's second PostgreSQL and its S3 store answer"
+  run_mail "iki-installer-drill-mail-$$" "$work/mail"
+  cat "$work/mail/mail.env" >> "$work/db.env"
+  echo "The drill's second PostgreSQL, its S3 store and its mail servers answer"
 }
 
 # Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
@@ -251,6 +254,7 @@ elif scenario.startswith("external-"):
             "db-new-ca.crt": Path("db-new-ca.crt"),
             "store-first-ca.crt": Path("store/first-ca.crt"),
             "store-second-ca.crt": Path("store/second-ca.crt"),
+            "mail-ca.crt": Path("mail/ca.crt"),
         }
     if scenario == "external-published":
         for fixture in ("server.crt", "server.key", "roles.sql"):

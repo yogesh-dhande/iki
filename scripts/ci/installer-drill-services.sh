@@ -91,6 +91,35 @@ run_store() {
   done
 }
 
+# Mailpit, a mail server that keeps what it receives, pinned by digest.
+mailpit_image=docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+
+# run_mail CONTAINER DIR: the institution's mail server, with STARTTLS from a CA of its own and
+# a login, and a relay inside its network that takes mail without either. Each has an API
+# that says what it received. Writes DIR/mail.env.
+run_mail() {
+  local password tls tls_api plain plain_api
+  password=$(openssl rand -hex 16)
+  tls=$(free_port) tls_api=$(free_port) plain=$(free_port) plain_api=$(free_port)
+  service_certificate "$2" "$2/ca.crt"
+  printf 'iki-drill:%s\n' "$(openssl passwd -apr1 "$password")" > "$2/auth"
+  chmod 644 "$2/auth"
+  printf '%s\n' "mail_password=$password" "mail_tls_port=$tls" "mail_tls_api=$tls_api" \
+    "mail_plain_port=$plain" "mail_plain_api=$plain_api" > "$2/mail.env"
+  docker run --detach --name "$1-tls" --network host --volume "$2:/drill:ro" "$mailpit_image" \
+    --smtp "$bind:$tls" --listen "$bind:$tls_api" --smtp-require-starttls \
+    --smtp-tls-cert /drill/server.crt --smtp-tls-key /drill/server.key \
+    --smtp-auth-file /drill/auth >/dev/null
+  docker run --detach --name "$1-plain" --network host "$mailpit_image" \
+    --smtp "$bind:$plain" --listen "$bind:$plain_api" >/dev/null
+  for port in "$tls_api" "$plain_api"; do
+    for _ in {1..60}; do
+      curl -fsS -o /dev/null "http://$bind:$port/api/v1/messages" && break
+      sleep 1
+    done
+  done
+}
+
 # SeaweedFS serves gRPC 10000 above each port.
 free_grpc_port() {
   local port

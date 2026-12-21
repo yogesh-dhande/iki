@@ -274,6 +274,114 @@ change_store_and_move_database() {
   settled
 }
 
+# mail SERVER: what the institution's mail server (tls) or its relay (plain) received, one
+# message a line: To, then Subject.
+mail() {
+  local api=mail_${1}_api
+  curl -fsS "http://$db_host:${!api}/api/v1/messages" | python3 -IB -c 'import json, sys
+for m in reversed(json.load(sys.stdin)["messages"]):
+    print(",".join(t["Address"] for t in m["To"]), m["Subject"], sep="\t")'
+}
+
+# received SERVER COUNT SUBJECT: the server received COUNT messages, the last to the owner
+# with a subject that starts with SUBJECT.
+received() {
+  local found
+  found=$(mail "$1")
+  echo "$found"
+  test "$(grep -c . <<< "$found")" = "$2"
+  [[ "$(tail -n 1 <<< "$found")" == "owner@example.org"$'\t'"$3"* ]]
+}
+
+# One Secret with the mail server's URL, or none, and its CA as given.
+email_secrets() {
+  test "$(kubectl -n iki get secret -o name | grep -cE '^secret/iki-email(-[0-9]{8}t[^/]*|$)' || true)" = "$1"
+  test "$(kubectl -n iki get secret -o name | grep -cE '^secret/iki-email-ca(-[0-9]{8}t[^/]*|$)' || true)" = "$2"
+}
+
+# Iki itself sends, from its task runner, which sends its notifications.
+iki_sends() {
+  kubectl -n iki exec deploy/iki-tasks -c tasks -- iki-server sendtestemail owner@example.org
+}
+
+last_change() {
+  dba iki_lab "SELECT data->'changes' FROM iki_audit_event
+    WHERE action = 'deployment.settings_changed' ORDER BY occurred_at DESC LIMIT 1"
+}
+
+# What an operator and the person who reads the test message see, for review.
+show_receipt_and_message() {
+  echo "--- receipt"
+  python3 -IB -c 'import json
+state = json.load(open("/var/lib/iki-installer/state.json"))
+print(open(state["changes"][-1]["receipt"]["path"]).read())'
+  echo "--- test message"
+  curl -fsS "http://$db_host:$mail_tls_api/api/v1/message/latest" | python3 -IB -c 'import json, sys
+m = json.load(sys.stdin)
+print("From:", m["From"]["Name"], "<" + m["From"]["Address"] + ">")
+print("To:", ", ".join(t["Address"] for t in m["To"]))
+print("Subject:", m["Subject"])
+print()
+print(m["Text"])'
+  echo "---"
+}
+
+change_email() {
+  local check=(--email-test-to owner@example.org) subject='[Iki] Email settings check'
+  known_secrets+=("$mail_password")
+  step "The install sent its test message through the mail server, and Iki sends through it"
+  received tls 1 "$subject"
+  email_secrets 1 1
+  iki_sends
+  received tls 2 "Test email from"
+  settled
+
+  step "A wrong mail password is refused before Iki changes"
+  local wrong
+  wrong=$(openssl rand -hex 16)
+  known_secrets+=("$wrong")
+  (umask 077; printf 'smtp+tls://iki-drill:%s@%s:%s' "$wrong" "$db_host" "$mail_tls_port" \
+    > /root/drill/email-wrong.url)
+  change_settings 1 email-wrong-login --email-url-file /root/drill/email-wrong.url "${check[@]}"
+  grep -F "refused Iki's login" ../change-email-wrong-login.log
+  mail tls | wc -l | grep -qx 2
+  email_secrets 1 1
+  works
+
+  step "Email moves to a relay inside the network, without a login or encryption"
+  printf 'smtp://%s:%s' "$db_host" "$mail_plain_port" > /root/drill/email-plain.url
+  chmod 600 /root/drill/email-plain.url
+  change_settings 0 email-plain --email-url-file /root/drill/email-plain.url \
+    --email-allow-plaintext --email-network "$db_host/32" "${check[@]}"
+  grep -F "Email goes to the relay unencrypted" ../change-email-plain.log
+  received plain 1 "$subject"
+  email_secrets 1 0
+  iki_sends
+  received plain 2 "Test email from"
+  settled
+
+  step "Email is turned off: its Secrets go last, and notifications stay in Iki"
+  change_settings 0 email-off --no-email
+  last_change | grep -F '"setting": "email.server"' | grep -F '"after": null'
+  email_secrets 0 0
+  test -z "$(kubectl -n iki get deploy iki-web iki-tasks -o json | grep -F IKI_EMAIL_URL)"
+  iki_sends
+  received tls 2 "Test email from"
+  received plain 2 "Test email from"
+  settled
+
+  step "Email is on again through the mail server, with its CA and login"
+  change_settings 0 email-on --email-url-file /root/drill/email.url \
+    --email-from "Iki drill <iki@example.org>" --email-ca-file "$drill_dir/mail-ca.crt" \
+    --email-network "$db_host/32" "${check[@]}"
+  received tls 3 "$subject"
+  email_secrets 1 1
+  last_change | grep -F '"setting": "email.ca"'
+  if last_change | grep -F "$mail_password"; then echo "The login is in the audit log."; return 1; fi
+  show_receipt_and_message
+  settled
+}
+
 # The DBA's copy, run by the new server itself, which has its own major's tools.
 copy_database() {
   local new="host=$db_host port=$new_db_port user=postgres sslmode=verify-full sslrootcert=$drill_dir/db-new-ca.crt"
@@ -290,4 +398,5 @@ if [[ "$db_major" == 17 ]]; then
   change_postgresql_and_certificate
 else
   change_store_and_move_database
+  change_email
 fi
