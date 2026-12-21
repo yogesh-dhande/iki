@@ -90,7 +90,9 @@ def setup_link_token(*args: str) -> str:
     from django.core.management import call_command
 
     out = StringIO()
-    call_command("setup_link", "--url", "https://testserver", *args, stdout=out)
+    call_command(
+        "setup_link", "--operator", "Ada", "--url", "https://testserver", *args, stdout=out
+    )
     match = re.search(r"https://testserver/setup/#(\S+)", out.getvalue())
     assert match, out.getvalue()
     return match.group(1)

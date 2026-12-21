@@ -26,7 +26,7 @@ from iki_server.audit import log as audit
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.files.models import File
-from iki_server.runs import included, input_files, live
+from iki_server.runs import approvals, endings, included, input_files, live
 from iki_server.runs.input_files import is_file_list
 from iki_server.runs.models import (
     ActionRun,
@@ -278,6 +278,7 @@ def reuse(
         data={
             "action": action.qualified_name,
             "tier": run.tier,
+            **approvals.launch_evidence(),
             "inputs": sum(len(e) for e in entities.values()),
             "reused_from": original.hrid,
             **({"calendar": run.calendar} if run.calendar is not None else {}),
@@ -285,6 +286,7 @@ def reuse(
             **({"workflow": step[0].hrid, "step": step[1]} if step else {}),
         },
     )
+    endings.disposition(run)
     live.changed(run.pk, run.batch_id)
     return run
 

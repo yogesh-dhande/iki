@@ -196,7 +196,11 @@ def claim(
         provider = invitation.provider
         provider.is_enabled = True
         provider.enabled_at = now
-        provider.save(update_fields=["is_enabled", "enabled_at", "updated_at"])
+        provider.save(
+            actor=user,
+            setup_operation=str(invitation.pk),
+            update_fields=["is_enabled", "enabled_at", "updated_at"],
+        )
         BootstrapInvitation.objects.filter(pk=invitation.pk).delete()
         audit.record(
             "identity_provider.enabled",

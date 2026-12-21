@@ -4,6 +4,8 @@
 - Date: 2026-12-05
 - Refines: [0097](0097-reference-aws-infrastructure-in-opentofu.md), [0025](0025-append-only-audit-log-and-database-roles.md) and [0356](0356-aws-deployments-can-use-independently-managed-keys.md); made necessary by [0368](0368-aws-can-keep-a-read-replica-in-its-other-region.md)
 
+The IAM-only administrator still applies to RDS bootstrap and restore. [ADR 0377](0377-recovery-administrators-own-the-database-standby.md) replaces the physical read-replica procedure.
+
 ## Context
 
 RDS needs a master user to make a database. Iki uses it once: to create its two

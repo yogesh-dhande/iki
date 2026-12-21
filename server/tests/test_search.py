@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
-from iki_server.entities import search
+from iki_server.entities import access, search
 from iki_server.org.models import Project
 from iki_spec import conditions
 
@@ -86,8 +86,9 @@ def errors(world: World, body: dict[str, Any]) -> list[dict[str, str]]:
     return problem(response, 422, "validation_failed")["errors"]  # type: ignore[no-any-return]
 
 
+@pytest.mark.parametrize("scope", [{}, {"type": "acme/protein.Protein"}])
 def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
-    world: World, lab: dict[str, Any]
+    world: World, lab: dict[str, Any], scope: dict[str, str]
 ) -> None:
     api = api_as(world)
     hrid = lab["abl1"]["hrid"]
@@ -99,6 +100,7 @@ def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
         world,
         {
             "project": str(world.project.pk),
+            **scope,
             "q": hrid.lower(),
             "sort": {"field": "updated_at", "descending": True},
         },
@@ -579,6 +581,26 @@ def test_text_searches_use_their_indexes(world: World, where: search.Search, ind
         cursor.execute(f"EXPLAIN {sql}", params)
         plan = "\n".join(row[0] for row in cursor.fetchall())
     assert index in plan, plan
+
+
+def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:
+    user = world.users["viewer"]
+    request = search.Search(type="acme/protein.Protein", project=world.project.pk, q="PRT-000123")
+    with (
+        access.projects_read_now(user),
+        search.time_limit(indexed_joins=True),
+        CaptureQueriesContext(connection) as queries,
+        connection.cursor() as cursor,
+    ):
+        search.result_page(user, request, None, 20)
+        # The exact lookup is followed by a page of prefix and title matches.
+        (sql,) = (q["sql"] for q in queries if "PRT-000123%" in q["sql"])
+        cursor.execute(f"EXPLAIN {sql}")
+        plan = "\n".join(row[0] for row in cursor.fetchall())
+    # Even a tiny table must have independent limits for the two ordered
+    # branches as well as the final page. Scale checks the index chosen at 10M.
+    assert "Append" in plan and plan.count("Limit") >= 3, plan
+    assert sql.count("LIMIT 21") == 3, sql
 
 
 @pytest.mark.parametrize(

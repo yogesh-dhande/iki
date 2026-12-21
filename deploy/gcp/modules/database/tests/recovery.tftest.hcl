@@ -23,7 +23,7 @@ variables {
   kms_key            = "projects/iki-test-project/locations/europe-west4/keyRings/iki-test-r1/cryptoKeys/database"
 }
 
-run "recovering_it_takes_on_the_lost_databases_promoted_replica" {
+run "recovering_it_takes_on_the_lost_databases_local_restore" {
   variables {
     adopt = {
       instance = "iki-test-dr"
@@ -32,7 +32,7 @@ run "recovering_it_takes_on_the_lost_databases_promoted_replica" {
   }
   assert {
     condition     = google_sql_database_instance.this.name == "iki-test-dr" && google_sql_database_instance.this.encryption_key_name == "projects/iki-test-project/locations/europe-west4/keyRings/iki-test-dr/cryptoKeys/database-dr"
-    error_message = "The database should be the promoted replica, under its own name and key, so importing it changes neither."
+    error_message = "The database should be the local restore, under its own name and key, so importing it changes neither."
   }
   assert {
     condition     = length(google_sql_database.iki) == 0 && output.adopted == "iki-test-dr"
@@ -40,10 +40,6 @@ run "recovering_it_takes_on_the_lost_databases_promoted_replica" {
   }
   assert {
     condition     = one(google_sql_database_instance.this.settings).availability_type == "REGIONAL" && one(one(google_sql_database_instance.this.settings).backup_configuration).point_in_time_recovery_enabled && google_sql_database_instance.this.deletion_protection
-    error_message = "A promoted replica should become as protected as a new database: highly available, backed up, deletion protected."
-  }
-  assert {
-    condition     = length(google_sql_database_instance.dr) == 0
-    error_message = "With the lost region down, no replica is made there."
+    error_message = "A local restore should become as protected as a new database: highly available, backed up, deletion protected."
   }
 }

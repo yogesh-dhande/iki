@@ -311,7 +311,15 @@ def test_deploy_requires_review_before_adding_a_rule_existing_records_break(
     assert applied(database, "acme__lab") == ["0001_initial"]
     previous = query(database, "SELECT revision FROM iki_plugin_baseline")
 
-    args = ["-m", "django", "migrate_deployment", "--no-grant", "--acknowledge-preflight"]
+    args = [
+        "-m",
+        "django",
+        "migrate_deployment",
+        "--operator",
+        "Ada",
+        "--no-grant",
+        "--acknowledge-preflight",
+    ]
     wrong = django(v2, database, *args, "a" * 64)
     assert wrong.returncode != 0 and "minimum_count" in wrong.stderr
     reviewed = django(v2, database, *args, acknowledgement[1])
@@ -489,7 +497,7 @@ def writing(*args, **kwargs):
     return synced(*args, **kwargs)
 
 sync.sync = writing
-call_command("migrate_deployment", "--no-grant")
+call_command("migrate_deployment", "--operator", "Ada", "--no-grant")
 print(json.dumps(seen))
 """
 

@@ -123,6 +123,7 @@ def token_access(request: HttpRequest) -> tuple[Any, access.Access]:
             code="insufficient_scope",
             headers={"WWW-Authenticate": 'Bearer error="insufficient_scope", scope="read"'},
         )
+    request.iki_token_id = oauth_request.access_token.pk  # type: ignore[attr-defined]
     return client, found
 
 
@@ -135,7 +136,10 @@ class BearerAuth(HttpBearer):
         permissions.limit_to(user, found.limits)
         request.iki_oauth_client = client  # type: ignore[attr-defined]
         request.iki_delegation = found.delegation  # type: ignore[attr-defined]
-        audit.note_agent(agent_of(request, client, found.consent))
+        audit.note_agent(
+            agent_of(request, client, found.consent),
+            credential=f"token-{request.iki_token_id}",  # type: ignore[attr-defined]
+        )
         _limit(
             request,
             RateLimiter("api_token", settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE),

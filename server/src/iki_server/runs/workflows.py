@@ -39,7 +39,16 @@ from iki_server.notifications.services import notify
 from iki_server.org import lab_roles, permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, included, live, output_reviews, services
+from iki_server.runs import (
+    approvals,
+    catalog,
+    endings,
+    grants,
+    included,
+    live,
+    output_reviews,
+    services,
+)
 from iki_server.runs import outside as sends
 from iki_server.runs.models import (
     APPROVAL_EXPIRES_AFTER,
@@ -240,15 +249,15 @@ def _consent(
     agreed: Sequence[str],
 ) -> ApiConsent | None:
     """The consent a workflow's launch gives for what its steps send to outside APIs, each
-    step's statement kept. An agent's, or a trigger's, steps wait for their person's
-    approval instead, which is their consent."""
+    step's statement kept. Automatic launches check for a person's authority
+    separately as each step starts."""
     given = [
         {**statement, "step": step_id}
         for step_id, action in steps.items()
         if action is not None
         for statement in sends.statements(action)
     ]
-    if not given or audit.current_via() in approvals.UNATTENDED:
+    if not given or not approvals.in_person(user):
         return None
     return sends.consent(user, project, of.qualified_name, given, agreed)
 
@@ -346,6 +355,7 @@ def rerun(
         **{i: p for i, p in _pinned(steps).items() if i not in before},
     }
     with transaction.atomic():
+        grants.require(original)
         agreed = _consent(user, of, project, steps, consent)
         run = _create(
             user,
@@ -396,6 +406,7 @@ def _create(
         project=project,
         requested_by=user,
         via=audit.current_via(),
+        credential=audit.current_credential(),
         client=audit.current_oauth_client(),
         agent=audit.current_agent(),
         reason=reason,
@@ -688,6 +699,7 @@ def _end(run: WorkflowRun, steps: Mapping[str, WorkflowStep], now: Any) -> None:
         run.status = WorkflowStatus.SUCCEEDED
     run.finished_at = now
     run.save(update_fields=["status", "finished_at", "error"])
+    endings.disposition(run)
 
 
 def _launch(
@@ -719,6 +731,7 @@ def _launch(
         step.save(update_fields=["state", "started_at", "finished_at", "error"])
         return None
     try:
+        grants.require(run)
         if action is None:
             raise Refused(f"`{declared.action}` is no longer installed.")
         inputs = _inputs(run, spec, declared.inputs, action, runs)
@@ -726,7 +739,9 @@ def _launch(
         if access.project_reference_ids(run.project, named) != named:
             raise included.Unavailable()
         params = _params(run, declared.params)
-        with audit.resume(via=run.via, client=run.client, agent=run.agent):
+        with audit.resume(
+            via=run.via, client=run.client, agent=run.agent, credential=run.credential
+        ):
             if declared.each is None:
                 launched = [
                     services.launch(
@@ -872,7 +887,7 @@ def why_not_decide(
     approval = (spec or spec_of(run)).steps[step.step].approval
     if approval is None or step.state != StepState.AWAITING_APPROVAL:
         return "It isn't waiting for approval."
-    if permissions.token_limits(user) is not None:
+    if not approvals.in_person(user):
         return "Steps are approved in the web app, not with a token."
     if user.pk == run.requested_by_id:
         return "Someone else approves it: whoever started a workflow can't approve its steps."

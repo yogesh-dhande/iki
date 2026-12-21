@@ -139,7 +139,7 @@ def start(request: HttpRequest) -> HttpResponse:
             form.add_error(
                 "token",
                 "This setup link is invalid, expired or already used. "
-                "Create a new one with iki-server setup_link.",
+                'Create a new one with iki-server setup_link --operator "$USER".',
             )
     template = (
         "setup/already_set_up.html"
@@ -210,12 +210,15 @@ def identity_provider(request: HttpRequest) -> HttpResponse:
         pending=grant.signing_policy if current is not None else None,
     )
     if protocol == Protocol.SAML:
-        return _saml_provider(request, current, signing_form)
-    return _oidc_provider(request, current, signing_form)
+        return _saml_provider(request, current, signing_form, str(grant.token.pk))
+    return _oidc_provider(request, current, signing_form, str(grant.token.pk))
 
 
 def _oidc_provider(
-    request: HttpRequest, current: IdentityProvider | None, signing_form: SigningAssuranceForm
+    request: HttpRequest,
+    current: IdentityProvider | None,
+    signing_form: SigningAssuranceForm,
+    operation: str,
 ) -> HttpResponse:
     cilogon = (
         request.POST.get("issuer", "").strip() == CILOGON_ISSUER
@@ -274,6 +277,7 @@ def _oidc_provider(
                 provider.authorization_endpoint = metadata.authorization_endpoint
                 if existing:
                     provider.save(
+                        setup_operation=operation,
                         update_fields=[
                             "display_name",
                             "client_id",
@@ -282,10 +286,10 @@ def _oidc_provider(
                             "google_workspace_domains",
                             "authorization_endpoint",
                             "updated_at",
-                        ]
+                        ],
                     )
                 else:
-                    provider.save()
+                    provider.save(setup_operation=operation)
                 if provider.is_google_workspace_oidc:
                     # Recovery must prove the saved domains with a fresh Google callback.
                     request.session.pop(LOGIN_PROVIDER_SESSION_KEY, None)
@@ -306,7 +310,10 @@ def _oidc_provider(
 
 
 def _saml_provider(
-    request: HttpRequest, current: IdentityProvider | None, signing_form: SigningAssuranceForm
+    request: HttpRequest,
+    current: IdentityProvider | None,
+    signing_form: SigningAssuranceForm,
+    operation: str,
 ) -> HttpResponse:
     initial = (
         {"display_name": current.display_name, "metadata_url": current.saml_metadata_url}
@@ -349,6 +356,7 @@ def _saml_provider(
             provider.token_auth_method = TokenAuthMethod.CLIENT_SECRET_BASIC
             if existing:
                 provider.save(
+                    setup_operation=operation,
                     update_fields=[
                         "display_name",
                         "authorization_endpoint",
@@ -360,10 +368,10 @@ def _saml_provider(
                         "client_secret_encrypted",
                         "token_auth_method",
                         "updated_at",
-                    ]
+                    ],
                 )
             else:
-                provider.save()
+                provider.save(setup_operation=operation)
             return _saved(request, provider, signing_form.cleaned_data["policy"])
     return _render(
         request,
@@ -432,17 +440,34 @@ def complete(request: HttpRequest) -> HttpResponse:
         with transaction.atomic():
             active_provider(lock=True)
             now = timezone.now()
-            IdentityProvider.objects.exclude(pk=provider.pk).filter(is_enabled=True).update(
-                is_enabled=False, enabled_at=None
+            for previous in IdentityProvider.objects.exclude(pk=provider.pk).filter(
+                is_enabled=True
+            ):
+                previous.is_enabled = False
+                previous.enabled_at = None
+                previous.save(
+                    actor=user,
+                    setup_operation=str(grant.token.pk),
+                    update_fields=["is_enabled", "enabled_at"],
+                )
+            provider.is_enabled = True
+            provider.enabled_at = now
+            provider.signing_assurance = policy.mode
+            provider.signing_contexts = list(policy.contexts)
+            provider.save(
+                actor=user,
+                setup_operation=str(grant.token.pk),
+                update_fields=[
+                    "is_enabled",
+                    "enabled_at",
+                    "updated_at",
+                    "signing_assurance",
+                    "signing_contexts",
+                ],
             )
-            IdentityProvider.objects.filter(pk=provider.pk).update(
-                is_enabled=True,
-                enabled_at=now,
-                updated_at=now,
-                signing_assurance=policy.mode,
-                signing_contexts=list(policy.contexts),
+            services.grant_org_role(
+                user, OrgRole.ORG_ADMIN, by=None, setup_grant=str(grant.token.pk)
             )
-            services.grant_org_role(user, OrgRole.ORG_ADMIN, by=None)
             installation = Installation.get()
             if installation.setup_completed_at is None:
                 installation.setup_completed_at = now
@@ -464,7 +489,11 @@ def complete(request: HttpRequest) -> HttpResponse:
                 "setup.completed",
                 actor=user,
                 target=user,
-                data={"recovery": recovery, "time_zone": installation.time_zone},
+                data={
+                    "recovery": recovery,
+                    "time_zone": installation.time_zone,
+                    "setup_grant": str(grant.token.pk),
+                },
             )
         csp.clear_cache()
         return redirect("setup:done")

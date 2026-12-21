@@ -1022,7 +1022,10 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
 
     done = results.checked(run, document)
     try:
-        with transaction.atomic(), audit.resume(via="run", client=run.client, agent=run.agent):
+        with (
+            transaction.atomic(),
+            audit.resume(via="run", client=run.client, agent=run.agent, credential=run.credential),
+        ):
             with connection.cursor() as cursor:
                 # Inline and matched effects come first. File lines can still fill their
                 # entries. Only effects made before the file's set-based insert, and

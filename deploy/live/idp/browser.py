@@ -328,7 +328,8 @@ def dev_egress() -> Iterator[None]:
 
 def setup_link(command: DevCommand, base: str) -> str:
     found = re.search(
-        re.escape(base) + r"/setup/#[^\s]+", command("setup_link", "--recover", "--url", base)
+        re.escape(base) + r"/setup/#[^\s]+",
+        command("setup_link", "--operator", "iki-live-test", "--recover", "--url", base),
     )
     if not found:
         raise LiveIdpError("Iki did not issue a one-time setup link.")

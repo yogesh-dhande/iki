@@ -146,6 +146,7 @@ REBUILT: dict[str, str] = {
 }
 
 DEPLOYMENT: dict[str, str] = {
+    "iki_oauth.GrantRestriction": "Grant changes belong to the deployment that issued the grant.",
     "iki_org.ProjectMembership": "who may do what here; the target's admins grant their own",
     "iki_org.LabRoleGrant": "with its membership",
     "iki_org.LegalHold": "the target's admins place their own holds",

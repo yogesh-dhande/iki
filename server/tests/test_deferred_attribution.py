@@ -232,3 +232,74 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
     assert "bundle.imported" in carried
     assert "move.confirmed" not in carried
     assert ("move.project_applied" if move else "bundle.import_confirmed") in carried
+
+
+@pytest.mark.django_db(transaction=True)
+def test_upgrade_returns_in_flight_plans_to_review(world: World) -> None:
+    """The reviewed input survives. Only a fresh confirmation can start the work."""
+    from django.db import connection, transaction
+    from django.db.migrations.executor import MigrationExecutor
+    from test_scan_consumers import received
+
+    from iki_server.bundles import applying
+    from iki_server.bundles.models import BundleImport
+    from iki_server.files.models import Blob, UploadKind
+    from iki_server.plugins import sync
+    from iki_server.spreadsheets import services
+
+    upload = received(world, UploadKind.BUNDLE)
+    admin = world.users["admin"]
+    blob = Blob.objects.create(sha256="b" * 64, size=1, storage_uri="s3://test/sheet")
+    workbook = File.objects.create(
+        blob=blob, project=world.project, name="sheet.csv", media_type="text/csv"
+    )
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            sync.drop_views(cursor)
+        before = [
+            ("iki_audit", "0006_via_calculation"),
+            ("iki_bundles", "0014_moves"),
+            ("iki_spreadsheets", "0005_import_headers"),
+        ]
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        old = executor.loader.project_state(before).apps
+        bundle = old.get_model("iki_bundles", "BundleImport").objects.create(
+            project_id=world.project.pk,
+            requested_by_id=admin.pk,
+            applied_by_id=admin.pk,
+            via="web",
+            upload_id=upload.pk,
+            size=upload.size,
+            sha256=upload.sha256,
+            plan={"applicable": True},
+            state="applying",
+        )
+        sheet = old.get_model("iki_spreadsheets", "SpreadsheetImport").objects.create(
+            project_id=world.project.pk,
+            requested_by_id=admin.pk,
+            file_id=workbook.pk,
+            type=sheets.SAMPLE,
+            creates_id=workbook.pk,
+            via="api",
+            client="Importer",
+            state="committing",
+        )
+        # Finish the inserts' foreign key checks before altering the tables.
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        executor = MigrationExecutor(connection)
+        executor.migrate(
+            [
+                ("iki_bundles", "0015_deferred_attribution_02_data"),
+                ("iki_spreadsheets", "0006_deferred_attribution_02_data"),
+            ]
+        )
+        assert applying.apply_import.func(str(bundle.pk)) == "planned"
+        assert services.committing(str(sheet.pk)) == "done"
+        plan = BundleImport.objects.get(pk=bundle.pk)
+        assert plan.confirmation_id is None and plan.plan == bundle.plan
+        preview = SpreadsheetImport.objects.get(pk=sheet.pk)
+        assert preview.state == "previewed" and preview.file_id == workbook.pk
+        assert preview.confirmation_id is None and preview.creates_id is None
+        transaction.set_rollback(True)

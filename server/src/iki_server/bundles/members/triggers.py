@@ -86,9 +86,14 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
         )
         firings = [
             f
-            for f in TriggerFiring.objects.filter(trigger=row, state__in=_SETTLED).order_by("pk")
+            for f in TriggerFiring.objects.filter(trigger=row, state__in=_SETTLED)
+            .select_related("enablement")
+            .order_by("pk")
             if f.run_id is None or f.run_id in context.runs
         ]
+        context.people.update(
+            f.enablement.actor_id for f in firings if f.enablement and f.enablement.actor_id
+        )
         named = {i for f in firings for i in (f.entity_id, f.source_id) if i is not None}
         context.references.update(named)
         spec = triggers.trigger(row.trigger)
@@ -136,6 +141,8 @@ def _firing(f: TriggerFiring) -> dict[str, Any]:
     return {
         "id": str(f.pk),
         "event": f.event,
+        "enabled_by": _setup.ident(f.enablement.actor_id) if f.enablement else None,
+        "enablement": _setup.ident(f.enablement_id),
         "entity": _setup.ident(f.entity_id),
         "revision": f.revision,
         "source": _setup.ident(f.source_id),
@@ -421,6 +428,15 @@ def _trigger(
         disabled_at=line["disabled_at"],
         disabled_reason=line["disabled_reason"],
     )
+    if row.enabled and "paused" not in decision:
+        row.enablement = audit.record(
+            "trigger.authority_imported",
+            actor=row.enabled_by,
+            target=row,
+            project=project,
+            data={"import": str(context.made.pk), "trigger": row.trigger},
+            agent=None,
+        )
     if "paused" in decision:
         # Off as Iki turns one off: by nobody, saying why.
         row.enabled = False
@@ -469,7 +485,7 @@ def _complete(context: members.Completing, waits: list[members.Wait]) -> dict[st
 def _row(
     context: members.Applying | members.Completing, trigger: str, f: dict[str, Any]
 ) -> TriggerFiring:
-    return TriggerFiring(
+    row = TriggerFiring(
         id=f["id"],
         trigger_id=trigger,
         event=f["event"],
@@ -488,6 +504,16 @@ def _row(
         created_at=f["created_at"],
         fired_at=f["fired_at"],
     )
+    if f.get("enabled_by") and (isinstance(context, members.Applying) or context.write):
+        row.enablement = audit.record(
+            "trigger.authority_imported",
+            actor=context.user(f["enabled_by"]),
+            target=row,
+            project=context.made.project,
+            agent=None,
+            data={"import": str(context.made.pk), "enablement": f.get("enablement")},
+        )
+    return row
 
 
 def _joins(project: Project) -> set[uuid.UUID]:
