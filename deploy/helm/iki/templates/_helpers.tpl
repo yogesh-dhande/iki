@@ -246,6 +246,10 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
   value: {{ required "email.from is required when email.existingSecret is set" $ctx.Values.email.from | quote }}
 - name: IKI_EMAIL_ALLOW_PLAINTEXT
   value: {{ $ctx.Values.email.allowPlaintext | quote }}
+{{- if $ctx.Values.email.caSecret.name }}
+- name: IKI_EMAIL_CA_FILE
+  value: /etc/iki/email-ca/{{ $ctx.Values.email.caSecret.key }}
+{{- end }}
 {{- end }}
 {{- with $ctx.Values.files }}
 {{- if .bucket }}
@@ -445,6 +449,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
   mountPath: /etc/iki/files-ca
   readOnly: true
 {{- end }}
+{{- if and .Values.email.existingSecret .Values.email.caSecret.name }}
+- name: email-ca
+  mountPath: /etc/iki/email-ca
+  readOnly: true
+{{- end }}
 {{- end -}}
 
 {{- define "iki.volumes" -}}
@@ -479,6 +488,14 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
     items:
       - key: {{ .Values.files.caSecret.key }}
         path: {{ .Values.files.caSecret.key }}
+{{- end }}
+{{- if and .Values.email.existingSecret .Values.email.caSecret.name }}
+- name: email-ca
+  secret:
+    secretName: {{ .Values.email.caSecret.name }}
+    items:
+      - key: {{ .Values.email.caSecret.key }}
+        path: {{ .Values.email.caSecret.key }}
 {{- end }}
 {{- end -}}
 

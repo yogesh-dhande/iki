@@ -284,10 +284,13 @@ def test_people_choose_which_notifications_they_get_by_email(world: World) -> No
 
 
 def test_nothing_is_emailed_while_email_is_off(world: World) -> None:
+    """An installation without a mail server, or with email turned off: notifications stay
+    in Iki."""
     org.grant_project_role(
         world.project, ProjectRole.EDITOR, user=world.users["outsider"], by=world.users["admin"]
     )
     assert not TaskRecord.objects.exists()
+    assert [n.kind for n in inbox(world, "outsider")] == ["project.added"]
 
 
 @pytest.mark.usefixtures("email_on")

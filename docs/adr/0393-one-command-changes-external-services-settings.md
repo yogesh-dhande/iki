@@ -19,7 +19,8 @@ a password, and Iki's administrator hears about it from the outage.
 
 `install.py change-settings` changes any of them: the external database's
 address, three logins, CA and networks, the external store's endpoint,
-region, key, CA and networks, and Iki's own HTTPS certificate and its CA. It
+region, key, CA and networks, the mail server, and Iki's own HTTPS
+certificate and its CA. It
 takes the install's own options, any number together, and runs from the
 installed release's package. `--check` stops after the checks. Role names
 and the bucket stay as installed.
@@ -148,6 +149,49 @@ when, host names and networks before and after, certificates and CAs by
 fingerprint, how the database was recognized, and how long Iki didn't
 answer. For a login they say only that it was replaced.
 
+### Email
+
+Iki sends its email notifications through one mail server
+([ADR 0030](0030-tasks-live-updates-and-notifications.md)). The install sets
+it, and `change-settings` changes or removes it, on the same path as the
+other services. Its options are `--email-url-file`, `--email-from`,
+`--email-ca-file`, `--email-network`, `--email-allow-plaintext` and, for the
+change, `--no-email`.
+
+- **The URL from a root-only file.** It is `smtp+tls://` (STARTTLS),
+  `smtp+ssl://` (TLS from the start) or `smtp://`, with a login or without
+  one. A relay that trusts Iki's address needs no login. The record, the
+  receipt and the audit event keep the URL without its login, and say only
+  that the login was replaced.
+- **A test message before anything changes.** `check_settings --email-to`
+  runs in the check pod, under the email network policy the new settings
+  produce. It sends one message through Iki's own mail settings and TLS
+  context, to the address given with `--email-test-to`. The message names
+  the deployment's address and the person running the installer, and says
+  the installer sent it to check the email settings. It says nothing about
+  the server or the login. A refused login, sender, recipient or message, a
+  failed certificate check, no TLS, and no answer each have their own words.
+  The report carries the server's reply code, never its text.
+- **The sender is one address.** `--email-from` is a bare address or a name
+  with one, checked before the installer connects. A relay that refuses it
+  stops the change.
+- **One way to trust a CA.** `--email-ca-file` works like the store's CA:
+  the installer keeps it in a Secret of its own, Iki trusts only it for the
+  mail server, and the receipt and audit event name it by SHA-256
+  fingerprint. The installer handles both with the same code.
+- **Unencrypted only inside a given network.** `--email-allow-plaintext`
+  takes an `smtp://` URL, and only with `--email-network`. A URL with a login
+  is refused then, so that a password never crosses the network in clear
+  text. This is for an internal relay on port 25 that takes mail from
+  allowed addresses. The receipt says that mail goes unencrypted inside that
+  network.
+- **Email off.** `--no-email` removes the settings, and the Secrets last as
+  for the other services. The receipt and the audit event record the mail
+  server changing to none. Notifications stay in Iki.
+
+An email-only change touches neither the database nor the store, so it
+needs no recognition of the database and asks it nothing.
+
 ## Alternatives
 
 - **Rerunning the install with other options.** It would have to tell a
@@ -167,4 +211,4 @@ tools. The command only changes where Iki looks.
 
 Sign-in through an identity provider and the backup target have commands of
 their own already: `iki-server setup_link --recover` and
-`install.py backup configure`. Email settings will use this command.
+`install.py backup configure`.

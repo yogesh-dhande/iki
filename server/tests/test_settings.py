@@ -172,6 +172,22 @@ def test_unencrypted_email_needs_an_explicit_choice() -> None:
     assert "smtp+tls://" in ambiguous.stderr
 
 
+def test_a_relay_that_trusts_by_address_needs_no_login_and_its_ca_is_a_file(
+    tmp_path: Path,
+) -> None:
+    ca = tmp_path / "mail-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    relay = {"IKI_EMAIL_URL": "smtp+tls://relay.corp.example", "IKI_EMAIL_FROM": "iki@corp.example"}
+    result = _email_settings({**relay, "IKI_EMAIL_CA_FILE": str(ca)})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1].split()[:5] == [
+        "True", "relay.corp.example", "587", "True", "False"
+    ]  # fmt: skip
+    missing = _email_settings({**relay, "IKI_EMAIL_CA_FILE": str(tmp_path / "none.pem")})
+    assert missing.returncode != 0
+    assert "IKI_EMAIL_CA_FILE" in missing.stderr
+
+
 def _plugins(tmp_path: Path, body: str) -> dict[str, str]:
     package = tmp_path / "iki_installed_plugins"
     package.mkdir()

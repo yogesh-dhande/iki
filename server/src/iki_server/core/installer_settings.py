@@ -3,9 +3,9 @@ its external services (ADR 0393).
 
 ``install.py change-settings`` runs ``iki-server check_settings`` in a short-lived pod that
 has the new settings, before Iki does: the three database roles and what each may do, the
-release's schema, whether this is the database Iki uses now, and the store that holds its
-files. Each problem is a code, with only detail that is safe to show: never an address, a
-login or a server's own message.
+release's schema, whether this is the database Iki uses now, the store that holds its
+files, and the mail server, which has to accept a test message. Each problem is a code,
+with only detail that is safe to show: never an address, a login or a server's own message.
 
 Once Iki runs on the new settings, ``iki-server record_settings_change`` puts the change in
 the audit log: who made it, what changed from what to what, and how the installer knew it
@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import io
 import os
+import smtplib
 import socket
 import ssl
 import uuid
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import psycopg
@@ -33,6 +34,9 @@ from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import db_roles, recovery
 from iki_server.core.installer_backups import Text
+
+if TYPE_CHECKING:
+    from django.core.mail import EmailMessage
 
 CHANGED = "deployment.settings_changed"
 ROLLED_BACK = "deployment.settings_change_rolled_back"
@@ -240,11 +244,108 @@ def files_problems() -> list[Problem]:
     return []
 
 
+# --- Email -------------------------------------------------------------------------------------
+
+#: What a refusal or an error from the mail server means, by the exception smtplib raises.
+#: Only the server's reply code is kept: its words can quote the login.
+_SMTP_REFUSALS: tuple[tuple[type[smtplib.SMTPException], str], ...] = (
+    (smtplib.SMTPAuthenticationError, "email_login"),
+    (smtplib.SMTPSenderRefused, "email_sender"),
+    (smtplib.SMTPRecipientsRefused, "email_recipient"),
+    (smtplib.SMTPDataError, "email_rejected"),
+    (smtplib.SMTPServerDisconnected, "email_closed"),
+)
+
+
+def test_message(to: str, operator: str) -> EmailMessage:
+    """What the installer sends to check the settings: whose Iki, and who changed them. It
+    says nothing of the server or the login, which anyone who reads it could then know."""
+    from django.core.mail import EmailMessage
+
+    origin = settings.IKI_PUBLIC_URL.rstrip("/") or "this Iki"
+    return EmailMessage(
+        subject="[Iki] Email settings check",
+        body=(
+            f"The Iki installer sent this message to check the email settings of Iki at "
+            f"{origin}, while {operator} set them.\n\n"
+            "Iki sends its email notifications this way. There is nothing to do. If you didn't "
+            "expect this message, tell whoever runs Iki.\n"
+        ),
+        to=[to],
+    )
+
+
+def email_problems(to: str, operator: str) -> list[Problem]:
+    """The mail server answers, over TLS with the CA Iki has for it, takes Iki's login and
+    sender, and accepts a test message: with the options and TLS context of the backend Iki
+    sends with, one step at a time, so that each failure is told apart."""
+    from django.core.mail import mailers
+
+    from iki_server.notifications.mail import EmailBackend
+
+    backend = mailers.default
+    if not settings.IKI_EMAIL_ENABLED or not isinstance(backend, EmailBackend):
+        return [problem("email_off")]
+    message = test_message(to, operator[:200])
+    try:
+        timeout = backend.timeout or 20
+        client = (
+            smtplib.SMTP_SSL(
+                backend.host, backend.port, timeout=timeout, context=backend.ssl_context
+            )
+            if backend.use_ssl
+            else smtplib.SMTP(backend.host, backend.port, timeout=timeout)
+        )
+        with client:
+            client.ehlo()
+            if backend.use_tls:
+                client.starttls(context=backend.ssl_context)
+                client.ehlo()
+            if backend.username or backend.password:
+                client.login(backend.username, backend.password)
+            client.sendmail(
+                backend.prep_address(message.from_email), [to], message.message().as_bytes()
+            )
+    except ssl.SSLCertVerificationError as error:
+        return [problem(f"email_{database_check.verification_failure(error)}")]
+    except ssl.SSLError:
+        return [problem("email_no_tls")]
+    except smtplib.SMTPNotSupportedError as error:
+        # STARTTLS or AUTH, which the server doesn't offer.
+        return [problem("email_no_tls" if "STARTTLS" in str(error) else "email_no_login")]
+    except smtplib.SMTPException as error:
+        code = getattr(error, "smtp_code", None)
+        if isinstance(error, smtplib.SMTPRecipientsRefused):
+            code = next(iter(error.recipients.values()))[0] if error.recipients else None
+        for kind, found in _SMTP_REFUSALS:
+            if isinstance(error, kind):
+                return [problem(found, str(code or ""))]
+        return [problem("email_unexpected", str(code or type(error).__name__))]
+    except socket.gaierror:
+        return [problem("email_dns")]
+    except ConnectionRefusedError:
+        return [problem("email_refused")]
+    except OSError:
+        return [problem("email_timeout")]
+    return []
+
+
 def check(
-    *, database: bool, files: bool, lock: int | None, marker: uuid.UUID | None
+    *,
+    database: bool,
+    files: bool,
+    lock: int | None,
+    marker: uuid.UUID | None,
+    email_to: str | None = None,
+    operator: str = "",
 ) -> dict[str, Any]:
-    """The report ``check_settings`` prints for the installer."""
+    """The report ``check_settings`` prints for the installer. Email alone asks nothing of
+    the database, which an install checks it before Iki's tables exist."""
     report: dict[str, Any] = {"schema_version": 1, "problems": [], "identity": {}}
+    if email_to:
+        report["problems"] += email_problems(email_to, operator)
+    if not (database or files or lock is not None or marker is not None) and email_to:
+        return report
     try:
         if database:
             report["problems"] += database_problems()
@@ -278,6 +379,11 @@ Setting = Literal[
     "files.networks",
     "https.certificate",
     "https.ca",
+    "email.server",
+    "email.login",
+    "email.from",
+    "email.ca",
+    "email.networks",
 ]
 #: Whose values are never told, only that they were replaced.
 SECRET_SETTINGS = {
@@ -285,6 +391,7 @@ SECRET_SETTINGS = {
     "database.migrator_login",
     "database.preflight_login",
     "files.credentials",
+    "email.login",
 }
 
 

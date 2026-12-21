@@ -1653,3 +1653,136 @@ def test_external_database_retry_before_the_first_helm_attempt(
     [event] = [e for e in state.events if e["event"] == "database_settings_replaced"]
     assert set(event) == {"at", "event"}
     assert "s3cret" not in second.paths.state.read_text()
+
+
+# --- Email --------------------------------------------------------------------------------------
+
+MAIL_TO = "priya@lab.example.org"
+
+
+def email_options(tmp_path: Path, url: str, *extra: str) -> list[str]:
+    path = private(tmp_path / "mail.url", url)
+    return ["--email-url-file", str(path), "--email-test-to", MAIL_TO, *extra]
+
+
+def test_email_through_the_institutes_mail_server_is_set_at_install(tmp_path: Path) -> None:
+    ca = tmp_path / "mail-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    options = email_options(
+        tmp_path, "smtp+tls://iki-mailer:do-not-show@smtp.lab.example.org:587",
+        "--email-from", "Iki <iki@lab.example.org>", "--email-ca-file", str(ca),
+        "--email-network", "192.0.2.96/29",
+    )  # fmt: skip
+    chosen = settings(tmp_path, *options)
+    assert chosen.email_server == "smtp+tls://smtp.lab.example.org:587"
+    assert "do-not-show" not in json.dumps(chosen.record())
+    assert install.Settings.from_args(chosen.arguments()) == chosen
+    assert install.Settings(**chosen.record()) == chosen
+    # Installations without email keep the fingerprints they had.
+    assert "email_server" not in settings(tmp_path).record()
+    values = install.iki_values(chosen, RELEASE, "lock", file_ca=False, email_ca=True)
+    assert values["email"] == {
+        "existingSecret": install.EMAIL_SECRET, "urlKey": "url",
+        "from": "Iki <iki@lab.example.org>", "allowPlaintext": False,
+        "caSecret": {"name": install.EMAIL_CA, "key": "ca.crt"},
+    }  # fmt: skip
+    assert values["networkPolicy"]["egress"]["email"] == {
+        "ports": [587], "to": [{"ipBlock": {"cidr": "192.0.2.96/29"}}]
+    }  # fmt: skip
+    docs = helm_template(values, tmp_path)
+    (web,) = [d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web"]
+    env = {e["name"]: e for e in web["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["IKI_EMAIL_URL"]["valueFrom"]["secretKeyRef"]["name"] == install.EMAIL_SECRET
+    assert env["IKI_EMAIL_CA_FILE"]["value"] == "/etc/iki/email-ca/ca.crt"
+    assert "IKI_EMAIL_ALLOW_PLAINTEXT" not in env or env["IKI_EMAIL_ALLOW_PLAINTEXT"]["value"] in (
+        "", "false"
+    )  # fmt: skip
+    policies = [
+        d for d in docs if d["kind"] == "NetworkPolicy" and "email" in d["metadata"]["name"]
+    ]
+    assert [rule["ports"] for p in policies for rule in p["spec"]["egress"]] == [
+        [{"port": 587, "protocol": "TCP"}]
+    ]
+
+
+def test_a_relay_inside_the_network_takes_mail_without_a_login(tmp_path: Path) -> None:
+    chosen = settings(
+        tmp_path,
+        *email_options(tmp_path, "smtp://relay.lab.example.org", "--email-from",
+                       "iki@lab.example.org", "--email-allow-plaintext",
+                       "--email-network", "192.0.2.80/29"),
+    )  # fmt: skip
+    values = install.iki_values(chosen, RELEASE, "lock", file_ca=False, email_ca=True)
+    assert values["email"]["allowPlaintext"] is True and "caSecret" not in values["email"]
+    assert values["networkPolicy"]["egress"]["email"]["ports"] == [25]
+    assert chosen.email_server == "smtp://relay.lab.example.org:25"
+    helm_template(values, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("url", "extra", "message"),
+    [
+        ("smtp+tls://smtp.lab.example.org", [], "--email-from"),
+        ("smtp://relay.lab.example.org", ["--email-from", "iki@lab.example.org",
+                                          "--email-allow-plaintext"], "--email-network"),
+        ("smtp://u:do-not-show@relay.lab.example.org", ["--email-from", "iki@lab.example.org",
+         "--email-allow-plaintext", "--email-network", "192.0.2.80/29"], "unencrypted"),
+        ("smtp+tls://smtp.lab.example.org", ["--email-from", "not an address"], "one address"),
+    ],
+)  # fmt: skip
+def test_email_settings_that_dont_hold_are_refused_at_install(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], url: str, extra: list[str], message: str
+) -> None:
+    with pytest.raises(SystemExit):
+        parse(tmp_path, *email_options(tmp_path, url, *extra))
+    err = capsys.readouterr().err
+    assert message in err and "do-not-show" not in err
+
+
+@pytest.mark.parametrize("problem", ["", "The mail server refused Iki's login."])
+def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    applied: list[dict[str, Any]] = []
+    checked: list[dict[str, Any]] = []
+
+    def runner(*command: str, stdin: bytes | None = None, **_: Any) -> Any:
+        if "apply" in command:
+            applied.append(json.loads(stdin or b""))
+        elif "get" in command:
+            return subprocess.CompletedProcess(command, 1, b"", b"")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    ca = tmp_path / "mail-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    subject = installer(
+        tmp_path,
+        *email_options(tmp_path, "smtp+tls://iki-mailer:do-not-show@smtp.lab.example.org",
+                       "--email-from", "iki@lab.example.org", "--email-ca-file", str(ca)),
+        runner=runner,
+    )  # fmt: skip
+    keys = [step.key for step in subject.steps()]
+    assert keys.index("email") == keys.index("iki") - 1
+    subject._state = install.State("id", "now", "f", {}, {})
+    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
+    monkeypatch.setattr(subject, "key_versions", dict)
+    monkeypatch.setattr(subject, "trusted_ca", lambda: None)
+
+    def check_email(chart: Path, path: Path, chosen: install.Settings, to: str) -> str:
+        checked.append(json.loads(path.read_text()))
+        assert to == MAIL_TO
+        return problem
+
+    monkeypatch.setattr(subject, "check_email", check_email)
+    if problem:
+        with pytest.raises(install.InstallError, match="Fix this and run the install again"):
+            subject.email()
+    else:
+        detail = subject.email()
+        assert detail["server"] == "smtp+tls://smtp.lab.example.org:587"
+        assert detail["ca_sha256"] == install.sha256_bytes(ca.read_bytes())
+        assert "do-not-show" not in json.dumps(detail)
+    assert [s["metadata"]["name"] for s in applied] == [install.EMAIL_SECRET, install.EMAIL_CA]
+    assert checked[0]["email"]["existingSecret"] == install.EMAIL_SECRET
+    # The check's values were only for the check.
+    assert not (subject.paths.state_dir / "email-check-values.json").exists()

@@ -327,6 +327,155 @@ def add_object_options(parser: argparse.ArgumentParser, *, change: bool = False)
     )
 
 
+#: The Secrets of Iki's email: the mail server's URL, with any login, and its CA.
+EMAIL_SECRET = "iki-email"  # noqa: S105 - a Secret's name
+EMAIL_CA = "iki-email-ca"
+EMAIL_PORTS = {"smtp+tls": 587, "smtp+ssl": 465, "smtp": 25}
+_LOCAL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+"
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_DOMAIN = rf"{_LABEL}(?:\.{_LABEL})+"
+MAIL_ADDRESS = re.compile(rf"{_LOCAL}@{_DOMAIN}")
+#: A sender: an address, or a name and an address in angle brackets. A name with commas or
+#: other separators is quoted, so that it can't read as a second address.
+MAIL_SENDER = re.compile(
+    rf'(?:(?:[^<>"\r\n,;:@\[\]()\\]*[^<>"\r\n,;:@\[\]()\\ ]|"[^"\r\n\\]*") *<{_LOCAL}@{_DOMAIN}>'
+    rf"|{_LOCAL}@{_DOMAIN})"
+)
+
+
+@dataclass(frozen=True)
+class MailServer:
+    """A mail server's URL, read from its private file. ``public`` is it without the login."""
+
+    scheme: str
+    host: str
+    port: int
+    login: bool
+
+    @property
+    def public(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.scheme}://{host}:{self.port}"
+
+
+def mail_server(url: str) -> MailServer:
+    """A mail server's URL as Iki takes it. A password never crosses a network in clear text."""
+    problem = (
+        "The email URL must look like smtp+tls://user:password@smtp.example.org:587, "
+        "smtp+ssl://...:465, or smtp://relay.example.org:25 for a relay that takes mail "
+        "without a login. Percent-encode special characters in the user and password."
+    )
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        raise InstallError(problem) from None
+    if (
+        parts.scheme not in EMAIL_PORTS
+        or not parts.hostname
+        or parts.path not in {"", "/"}
+        or parts.query
+        or parts.fragment
+        or any(c.isspace() for c in url.strip())
+    ):
+        raise InstallError(problem)
+    login = bool(parts.username or parts.password)
+    if login and not (parts.username and parts.password):
+        raise InstallError("Give the email login as user:password, or neither.")
+    if parts.scheme == "smtp" and login:
+        raise InstallError(
+            "smtp:// would send the email password unencrypted. Use smtp+tls:// or smtp+ssl://, "
+            "or a relay inside your network that takes mail from Iki's address without a login."
+        )
+    return MailServer(parts.scheme, parts.hostname, port or EMAIL_PORTS[parts.scheme], login)
+
+
+def read_mail_server(path: Path) -> tuple[bytes, MailServer]:
+    payload = read_secret_file(path, "email URL")
+    return payload.strip(), mail_server(payload.decode(errors="replace"))
+
+
+def add_email_options(parser: argparse.ArgumentParser, *, change: bool = False) -> None:
+    """Iki's email: an install takes it, and change-settings changes it."""
+    email = parser.add_argument_group("email")
+    email.add_argument(
+        "--email-url-file",
+        type=Path,
+        help="private file with the mail server's URL, with the login if it needs one: "
+        "smtp+tls://user:password@smtp.example.org:587 or smtp+ssl://...:465",
+    )
+    email.add_argument("--email-from", help='the sender, such as "Iki <iki@example.org>"')
+    email.add_argument("--email-ca-file", type=Path, help="CA that signs the mail server")
+    email.add_argument(
+        "--email-network",
+        action="append",
+        type=network,
+        default=[],
+        help="CIDR the mail server is reached at, if not a public address; repeat for each",
+    )
+    email.add_argument(
+        "--email-allow-plaintext",
+        action="store_true",
+        help="with --email-network: an smtp:// relay inside your network, which takes mail "
+        "without a login. Mail crosses that network unencrypted",
+    )
+    email.add_argument(
+        "--email-test-to",
+        help="an address that a test message goes to before Iki uses these settings",
+    )
+    if change:
+        email.add_argument(
+            "--no-email", action="store_true", help="stop sending email: notifications stay in Iki"
+        )
+
+
+def validate_email(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *, change: bool = False
+) -> None:
+    """The email options, as far as they can be checked before anything connects. The URL
+    file is read here, so that ``email_server`` holds it without its login."""
+    args.email_server, args.email_login = None, False
+    given = [
+        args.email_url_file, args.email_from, args.email_ca_file, args.email_network,
+        args.email_allow_plaintext, args.email_test_to,
+    ]  # fmt: skip
+    if getattr(args, "no_email", False):
+        if any(given):
+            parser.error("Give --no-email alone, without other email options.")
+        return
+    if not any(given):
+        return
+    if not args.email_test_to:
+        parser.error("Give --email-test-to: an address that the test message goes to.")
+    if not MAIL_ADDRESS.fullmatch(args.email_test_to):
+        parser.error("Give --email-test-to as one address, such as priya@example.org.")
+    if args.email_from is not None and not MAIL_SENDER.fullmatch(args.email_from):
+        parser.error(
+            'Give --email-from as one address, such as iki@example.org or "Iki <iki@example.org>".'
+        )
+    if not change and not (args.email_url_file and args.email_from):
+        parser.error("Give --email-url-file and --email-from for email.")
+    if args.email_url_file:
+        try:
+            _, server = read_mail_server(args.email_url_file)
+        except InstallError as error:
+            parser.error(str(error))
+        args.email_server, args.email_login = server.public, server.login
+        if server.scheme == "smtp" and not args.email_allow_plaintext:
+            parser.error(
+                "smtp:// sends mail unencrypted. Use smtp+tls:// or smtp+ssl://, or give "
+                "--email-allow-plaintext with --email-network for a relay inside your network."
+            )
+        if server.scheme != "smtp" and args.email_allow_plaintext:
+            parser.error("Use --email-allow-plaintext only with an smtp:// URL.")
+        if server.scheme == "smtp" and args.email_ca_file:
+            parser.error("An smtp:// relay has no certificate: leave out --email-ca-file.")
+    elif args.email_allow_plaintext:
+        parser.error("Give --email-allow-plaintext with the smtp:// URL it's for.")
+    if args.email_allow_plaintext and not change and not args.email_network:
+        parser.error("Give --email-network with --email-allow-plaintext: the relay's network.")
+
+
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     from . import backup as backups
     from . import change_settings as settings_change
@@ -356,6 +505,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     add_database_options(install)
     add_object_options(install)
+    add_email_options(install)
     acme = install.add_argument_group("Let's Encrypt")
     acme.add_argument("--acme-email", help="contact address for the ACME account")
     acme.add_argument("--acme-server", default=LETS_ENCRYPT, help="ACME directory URL")
@@ -470,6 +620,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         install.validating = True
         preflight.validate_plan(install, args)
         validate_install(install, args)
+        validate_email(install, args)
         backups.validate_options(install, args)
     elif args.command == "owner-reset" and args.invitation_out:
         reset.validating = True
@@ -481,6 +632,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     elif args.command == "change-settings":
         change.validating = True
         settings_change.validate_options(change, args)
+        validate_email(change, args, change=True)
     elif args.command == "trust-bundle-key":
         trust.validating = True
         if sum(map(bool, (args.binding, args.remove, args.list))) != 1:
@@ -590,6 +742,11 @@ class Settings:
     managed_guest: str | None = None
     scan_max_bytes: int = preflight.DEFAULT_SCAN_MAX_BYTES
     scan_oversize_policy: str = "refuse"
+    #: The mail server, as scheme://host:port without its login, and the sender. None: Iki
+    #: sends no email, and notifications stay in Iki.
+    email_server: str | None = None
+    email_from: str | None = None
+    email_networks: tuple[str, ...] = ()
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Settings:
@@ -622,6 +779,9 @@ class Settings:
             managed_guest=getattr(args, "managed_guest", None) if port is not None else None,
             scan_max_bytes=args.scan_max_bytes,
             scan_oversize_policy=args.scan_oversize_policy,
+            email_server=getattr(args, "email_server", None),
+            email_from=args.email_from if getattr(args, "email_server", None) else None,
+            email_networks=tuple(args.email_network) if getattr(args, "email_server", None) else (),
         )
 
     def arguments(self, **files: Path | None) -> argparse.Namespace:
@@ -651,6 +811,14 @@ class Settings:
             object_network=list(self.object_networks),
             scan_max_bytes=self.scan_max_bytes,
             scan_oversize_policy=self.scan_oversize_policy,
+            email_server=self.email_server,
+            email_login=False,
+            email_url_file=None,
+            email_from=self.email_from,
+            email_ca_file=None,
+            email_network=list(self.email_networks),
+            email_allow_plaintext=self.email_scheme == "smtp",
+            email_test_to=None,
             acme_server=self.acme_server or LETS_ENCRYPT,
             acme_email=self.acme_email,
             registry_mirror=[tuple(m) for m in self.registry_mirrors],
@@ -701,7 +869,18 @@ class Settings:
             del record["scan_max_bytes"]
         if self.scan_oversize_policy == "refuse":
             del record["scan_oversize_policy"]
+        if self.email_server is None:
+            for name in ("email_server", "email_from", "email_networks"):
+                del record[name]
         return record
+
+    @property
+    def email_scheme(self) -> str | None:
+        return self.email_server.split("://", 1)[0] if self.email_server else None
+
+    @property
+    def email_port(self) -> int | None:
+        return urllib.parse.urlsplit(self.email_server).port if self.email_server else None
 
     @property
     def firewall(self) -> str:
@@ -1706,10 +1885,12 @@ def iki_values(
     key_versions: dict[str, str] | None = None,
     database_ports: Sequence[int] = (),
     secret_name: Callable[[str], str] = str,
+    email_ca: bool = False,
 ) -> dict[str, Any]:
     """``database_ports`` are an external database's, as its URIs name them: Iki's pods
     reach it on those ports alone. ``secret_name`` gives the Secret that holds an external
-    service's settings now (State.secret_name)."""
+    service's settings now (State.secret_name). ``email_ca``: the mail server's CA has a
+    Secret, which the installer makes exactly when one was given."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -1777,7 +1958,21 @@ def iki_values(
         elif port != 443:
             # The chart's own networks, the public addresses, on the store's port.
             egress["objectStorage"] = {"ports": [port]}
-    return {
+    email: dict[str, Any] = {}
+    if settings.email_server:
+        email = {
+            "existingSecret": secret_name(EMAIL_SECRET),
+            "urlKey": "url",
+            "from": settings.email_from,
+            "allowPlaintext": settings.email_scheme == "smtp",
+        }
+        if email_ca and settings.email_scheme != "smtp":
+            email["caSecret"] = {"name": secret_name(EMAIL_CA), "key": "ca.crt"}
+        # The chart's own networks, the public addresses, unless the relay's are given.
+        egress["email"] = {"ports": [settings.email_port]}
+        if settings.email_networks:
+            egress["email"]["to"] = [{"ipBlock": {"cidr": c}} for c in settings.email_networks]
+    values = {
         "image": {"repository": repository, "digest": digest},
         "environment": settings.environment,
         "publicUrl": settings.origin,
@@ -1818,6 +2013,9 @@ def iki_values(
         # them (docs/disaster-recovery.md): fingerprints of the keys, never the keys.
         "migrate": {"recovery": {"keyVersions": key_versions or {}}},
     }
+    if email:
+        values["email"] = email
+    return values
 
 
 def stock_lock_name(image: str) -> str:
@@ -1854,6 +2052,73 @@ def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
 
 
 # --- The installer ------------------------------------------------------------------------------
+
+
+#: What ``iki-server check_settings`` found of the mail server, by its code: words for the
+#: install and change-settings alike. ``{detail}`` is the server's reply code, if any.
+EMAIL_PROBLEMS = {
+    "email_off": "The check pod has no email settings. Check the installation.",
+    "email_dns": "Iki can't find the mail server {server} from inside the cluster.",
+    "email_refused": "The mail server at {server} refused the connection. Check its port.",
+    "email_timeout": (
+        "Iki can't reach the mail server at {server}: there was no answer. Check that "
+        "--email-network includes its address, and that routes and firewalls allow it."
+    ),
+    "email_closed": "The mail server at {server} closed the connection before the test message.",
+    "email_no_tls": (
+        "The mail server at {server} doesn't answer over TLS as its URL says. Use smtp+tls:// "
+        "for STARTTLS, usually on port 587, or smtp+ssl:// for TLS from the start, on 465."
+    ),
+    "email_chain": (
+        "The mail server's certificate isn't signed by a CA Iki trusts for it. Check "
+        "--email-ca-file, and that the server sends any intermediate certificates."
+    ),
+    "email_dates": "The mail server's certificate has expired or isn't valid yet.",
+    "email_name": "The mail server's certificate doesn't include the name in {server}.",
+    "email_login": (
+        "The mail server refused Iki's login. Check the user and password in the email URL."
+    ),
+    "email_no_login": (
+        "The mail server doesn't take a login. Leave the user and password out of the email URL."
+    ),
+    "email_sender": (
+        "The mail server refused the sender {sender}. Use an address it lets Iki send as."
+    ),
+    "email_recipient": "The mail server refused the test address {to}.",
+    "email_rejected": "The mail server refused the test message (reply {detail}).",
+    "email_unexpected": "Sending the test message failed ({detail}).",
+}
+
+
+def email_problems(report: dict[str, Any], settings: Settings, to: str) -> list[str]:
+    """The report's email problems in words, which name only what the operator gave."""
+    words = {"server": settings.email_server, "sender": settings.email_from, "to": to}
+    return [
+        EMAIL_PROBLEMS[found["code"]].format(**words, detail=found["detail"] or "unknown")
+        for found in report["problems"]
+        if found["code"] in EMAIL_PROBLEMS
+    ]
+
+
+def settings_check_pod(
+    template: dict[str, Any], env: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
+    """Iki's web pod with the settings being checked, idle, under the check's own policies.
+    ``env`` adds to the web pod's own."""
+    pod = idle_pod(
+        template["spec"],
+        {
+            "name": CHECK_RELEASE,
+            "namespace": NAMESPACE,
+            "labels": template["metadata"]["labels"] | {CHECK_LABEL: CHECK_RELEASE},
+        },
+        env=[{"name": "IKI_DB_POOL", "value": "false"}, *env],
+        seconds=1800,
+    )
+    pod["spec"] |= {"automountServiceAccountToken": False, "enableServiceLinks": False}
+    # The check's name isn't a release: it has no service account of its own.
+    pod["spec"].pop("serviceAccountName", None)
+    return pod
 
 
 DATABASE_CHECK_MESSAGES = {
@@ -2158,7 +2423,8 @@ class ClusterTools:
     ) -> str:
         """What stops Iki from using the database with these chart values, or nothing: from
         a short-lived pod, under the network policies the values give. ``build`` makes the
-        pod from the web pod's template, and ``inspect`` looks further once it connects."""
+        pod from the web pod's template, and ``inspect`` looks further once it connects.
+        Without ``uris``, the database isn't asked: ``inspect`` checks what changes."""
 
         # A separate release name isolates the rendered selectors from a running
         # installation. An upgrade must neither inherit nor extend its old policy.
@@ -2201,14 +2467,16 @@ class ClusterTools:
                 "--timeout=900s", timeout=960,
             )  # fmt: skip
             stage = "run"
-            resolver = self.dns_listener()
-            command = self.kubectl(
-                "-n", NAMESPACE, "exec", CHECK_RELEASE, "--", "python", "-IB", "-m",
-                "iki_server.database_check", resolver, timeout=100,
-            )  # fmt: skip
-            result = command.stdout.decode().strip()
-            if result == "ok" and self.dns_listener() != resolver:
-                result = "run"
+            result = "ok"
+            if uris:
+                resolver = self.dns_listener()
+                command = self.kubectl(
+                    "-n", NAMESPACE, "exec", CHECK_RELEASE, "--", "python", "-IB", "-m",
+                    "iki_server.database_check", resolver, timeout=100,
+                )  # fmt: skip
+                result = command.stdout.decode().strip()
+                if result == "ok" and self.dns_listener() != resolver:
+                    result = "run"
             if result != "ok":
                 problem = database_check_error(result, uris, upgrade=upgrade)
             elif inspect is not None:
@@ -2225,20 +2493,46 @@ class ClusterTools:
                     problem = DATABASE_CHECK_MESSAGES["cleanup"]
         return problem
 
+    def check_email(self, chart: Path, path: Path, settings: Settings, to: str) -> str:
+        """Whether the mail server takes a test message with these chart values, from the
+        check's pod under their network policies, or why not."""
+        return self.probe(
+            chart, path, {}, build=settings_check_pod,
+            inspect=lambda: self.email_report(settings, to),
+        )  # fmt: skip
+
+    def email_report(self, settings: Settings, to: str) -> str:
+        ran = self.kubectl(
+            "exec", "-n", NAMESPACE, CHECK_RELEASE, "-c", "web", "--", "iki-server",
+            "check_settings", "--email-to", to, "--operator", operator(), timeout=300,
+            check=False,
+        )  # fmt: skip
+        try:
+            lines = [line for line in ran.stdout.decode().splitlines() if line.startswith("{")]
+            report = json.loads(lines[-1])
+        except (IndexError, ValueError):
+            return "The check of the email settings stopped before it finished."
+        return " ".join(email_problems(report, settings, to))
+
     def release_values(
         self, state: State, release: preflight.Release, key_versions: dict[str, str]
     ) -> dict[str, Any]:
         """The chart values the installer gives this release with the state's settings."""
         # The installer makes this Secret exactly when Iki's pods trust a CA of its own.
         file_ca = self.get("secret", "-n", NAMESPACE, state.secret_name("iki-files-ca"))
+        settings = Settings(**state.settings)
+        email_ca = bool(settings.email_server) and (
+            self.get("secret", "-n", NAMESPACE, state.secret_name(EMAIL_CA)) is not None
+        )
         return iki_values(
-            Settings(**state.settings),
+            settings,
             release,
             stock_lock_name(release["server_image"]),
             file_ca is not None,
             key_versions,
             database_ports(state),
             state.secret_name,
+            email_ca,
         )
 
     def deployed_revision(self, expected: dict[str, Any], before: str) -> int:
@@ -2397,6 +2691,10 @@ class Installer(ClusterTools):
             steps.append(Step("objects", "Start the S3 object store", self.install_objects))
         else:
             steps.append(Step("objects", "Connect the external bucket", self.external_objects))
+        if self.settings.email_server:
+            steps.append(
+                Step("email", "Connect the mail server and send a test message", self.email)
+            )
         steps += [
             Step("iki", f"Install Iki {self.release['tag']}", self.install_iki),
             Step("bucket", "Configure the bucket for Iki", self.configure_bucket),
@@ -3061,6 +3359,35 @@ class Installer(ClusterTools):
             "region": self.settings.object_region,
         }
 
+    def email(self) -> dict[str, Any]:
+        """The mail server's Secrets, then a test message through them, before Iki uses them."""
+        args = self.args
+        payload, server = read_mail_server(args.email_url_file)
+        self.kubectl(
+            "apply", "-f", "-", stdin=json.dumps(secret(EMAIL_SECRET, {"url": payload})).encode()
+        )
+        detail: dict[str, Any] = {"server": server.public, "test_to": args.email_test_to}
+        if server.scheme == "smtp":
+            detail["unencrypted"] = (
+                "Email goes to the relay unencrypted, inside the networks given for it."
+            )
+        if args.email_ca_file:
+            ca = read_public_file(args.email_ca_file, "email CA")
+            self.kubectl(
+                "apply", "-f", "-", stdin=json.dumps(secret(EMAIL_CA, {"ca.crt": ca})).encode()
+            )
+            detail["ca_sha256"] = sha256_bytes(ca)
+        else:
+            self.kubectl("-n", NAMESPACE, "delete", "secret", EMAIL_CA, "--ignore-not-found")
+        path = self.paths.state_dir / "email-check-values.json"
+        write_private(path, json.dumps(self.iki_values(), indent=2).encode())
+        problem = self.check_email(self.package / self.release["chart"], path, self.settings,
+                                   args.email_test_to)  # fmt: skip
+        path.unlink(missing_ok=True)
+        if problem:
+            raise InstallError(f"{problem} Fix this and run the install again.")
+        return detail
+
     def has_secret(self, name: str) -> Callable[[], bool]:
         return lambda: self.get("secret", "-n", NAMESPACE, name) is not None
 
@@ -3069,6 +3396,9 @@ class Installer(ClusterTools):
 
     def iki_values(self) -> dict[str, Any]:
         lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
+        email_ca = bool(self.settings.email_server) and (
+            self.get("secret", "-n", NAMESPACE, EMAIL_CA) is not None
+        )
         return iki_values(
             self.settings,
             self.release,
@@ -3077,6 +3407,7 @@ class Installer(ClusterTools):
             self.key_versions(),
             database_ports(self.state),
             self.state.secret_name,
+            email_ca,
         )
 
     def key_versions(self) -> dict[str, str]:
@@ -3876,6 +4207,10 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
                 "finish or undo it.",
                 file=out,
             )
+        if settings.email_server:
+            print(f"  Email from {settings.email_from} through {settings.email_server}", file=out)
+        else:
+            print("  Email is off: notifications stay in Iki", file=out)
         if state.backup:
             target = state.backup["configuration"]["target"]["location"]
             print(f"  Backups to {target}: install.py backup status", file=out)

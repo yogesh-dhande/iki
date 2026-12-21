@@ -272,6 +272,25 @@ reach the store on that port alone.
   --object-credentials-file /root/iki-setup/s3.json
 ```
 
+#### Email
+
+Iki sends email notifications through your mail server. Without one,
+notifications stay in Iki. Put its URL in a file that only root reads:
+`smtp+tls://user:password@smtp.lab.example.org:587` for STARTTLS,
+`smtp+ssl://` for TLS from the start. A relay that trusts Iki's address
+needs no login: `smtp+tls://relay.lab.example.org`. Give the sender, an
+address the installer sends a test message to, and the networks the server
+is in. Add `--email-ca-file` when an internal CA signs its certificate.
+
+```bash
+  --email-url-file /root/iki-setup/email.url   --email-from "Iki <iki@lab.example.org>"   --email-test-to priya.raman@lab.example.org --email-network 10.20.6.0/28
+```
+
+The install stops before Iki starts if the test message isn't accepted, and
+says why. For an internal relay that takes mail without encryption, use an
+`smtp://` URL without a login, with `--email-allow-plaintext` and
+`--email-network`. Mail then goes unencrypted inside that network.
+
 With `--tls acme`, add `--acme-email` for the Let's Encrypt account if you
 want its notices. Where machines pull images through your institution's
 registry mirror, add `--registry-mirror ghcr.io=https://mirror.lab.example.org`
@@ -802,8 +821,8 @@ through its S3 API.
 ## Change your services' settings
 
 `install.py change-settings` changes how Iki reaches the services you run
-yourself: an external PostgreSQL, an external S3 store, and Iki's own HTTPS
-certificate. Give the install's options for what changes, in one command, and
+yourself: an external PostgreSQL, an external S3 store, the mail server, and
+Iki's own HTTPS certificate. Give the install's options for what changes, in one command, and
 leave out the rest. Run it from the package of the release that's installed.
 
 | What changes                        | Options                                                                                       |
@@ -815,6 +834,9 @@ leave out the rest. Run it from the package of the release that's installed.
 | S3 access key                       | `--object-credentials-file`                                                                   |
 | S3 store's CA and networks          | `--object-ca-file`, `--object-network`                                                        |
 | Iki's HTTPS certificate             | `--certificate` and `--private-key`, and `--ca-file` if another CA signed it                  |
+| Mail server, its login or sender    | `--email-url-file`, `--email-from`, with `--email-test-to`                                    |
+| Mail server's CA and networks       | `--email-ca-file`, `--email-network`                                                          |
+| Turn email off                      | `--no-email`                                                                                  |
 
 ```bash
 sudo python3 -IB install.py change-settings --check \
@@ -887,6 +909,29 @@ Give the new certificate with its intermediates, and its key. The installer
 checks the key, the chain, the names and the dates first, and warns when the
 certificate ends within 30 days. Let's Encrypt certificates renew by
 themselves.
+
+### Change the mail server or its password
+
+Write the new URL to a file that only root reads, and give an address for
+the test message:
+
+```bash
+sudo python3 -IB install.py change-settings \
+  --email-url-file /root/iki-setup/email-new.url \
+  --email-test-to priya.raman@lab.example.org
+```
+
+Iki changes only once the mail server has accepted the test message. To test
+the settings Iki uses now, run `change-settings --check --email-test-to` with
+an address. A new password is recorded only as replaced.
+
+To send through an internal relay without encryption, give an `smtp://` URL
+without a login, `--email-allow-plaintext` and the relay's networks with
+`--email-network`. The receipt says that mail goes unencrypted inside those
+networks.
+
+`--no-email` turns email off. Notifications stay in Iki, and the receipt and
+audit log say that email was turned off.
 
 ### Move the database to another server
 

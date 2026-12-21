@@ -60,8 +60,10 @@ URI_SECRETS = {
 DATABASE_CA = "iki-db-ca"
 OBJECT_CREDENTIALS = "iki-object-credentials"
 FILES_CA = "iki-files-ca"
+EMAIL_SECRET, EMAIL_CA = install.EMAIL_SECRET, install.EMAIL_CA
 HOLD = "iki-settings-hold"
 OLD = " Iki still uses its old settings."
+UNENCRYPTED = "Email goes to the relay unencrypted, inside the networks given for it."
 
 #: Each setting in words, for messages.
 WORDS = {
@@ -79,6 +81,11 @@ WORDS = {
     "files.networks": "the store's networks",
     "https.certificate": "Iki's HTTPS certificate",
     "https.ca": "the CA of Iki's HTTPS certificate",
+    "email.server": "the mail server",
+    "email.login": "the mail server's login",
+    "email.from": "the email sender",
+    "email.ca": "the mail server's CA",
+    "email.networks": "the mail server's networks",
 }
 
 #: What ``iki-server check_settings`` found, by its code. ``{detail}`` is always safe to show.
@@ -162,16 +169,21 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     install.add_database_options(parser)
     install.add_object_options(parser, change=True)
     preflight.add_certificate_options(parser.add_argument_group("Iki's HTTPS certificate"))
+    install.add_email_options(parser, change=True)
 
 
 def given(args: argparse.Namespace) -> set[str]:
     """The services whose settings the command changes."""
     chosen = {name for name, value in vars(args).items() if value}
-    return {
-        service
-        for service, prefix in (("database", "database_"), ("files", "object_"))
-        if any(name.startswith(prefix) for name in chosen)
-    } | ({"https"} if chosen & {"certificate", "private_key", "ca_file"} else set())
+    return (
+        {
+            service
+            for service, prefix in (("database", "database_"), ("files", "object_"))
+            if any(name.startswith(prefix) for name in chosen)
+        }
+        | ({"https"} if chosen & {"certificate", "private_key", "ca_file"} else set())
+        | ({"email"} if any(n.startswith("email_") or n == "no_email" for n in chosen) else set())
+    )
 
 
 def validate_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -203,6 +215,8 @@ class Candidate:
     data: dict[str, dict[str, bytes]] = field(default_factory=dict)
     changes: list[dict[str, str | None]] = field(default_factory=list)
     uris: dict[str, install.DatabaseURI] = field(default_factory=dict)
+    #: The Secrets that go with nothing in their place, by the name an install gives them.
+    dropped: list[str] = field(default_factory=list)
 
     def change(self, setting: str, before: str | None = None, after: str | None = None) -> None:
         self.changes.append({"setting": setting, "before": before, "after": after})
@@ -432,7 +446,11 @@ class ChangeSettings(install.ClusterTools):
             raise RefusedError(str(error)) from None
         change_id = f"{datetime.now(UTC).strftime('%Y%m%dt%H%M%Sz')}-{secrets.token_hex(3)}"
         names = {name: f"{name}-{change_id}" for name in candidate.data}
-        candidate.state.secret_names = self.state.secret_names | names
+        candidate.state.secret_names = {
+            name: kept
+            for name, kept in (self.state.secret_names | names).items()
+            if name not in candidate.dropped
+        }
         self.state.change = {
             "id": change_id,
             "operator": f"{install.operator()} with the Iki installer",
@@ -440,7 +458,7 @@ class ChangeSettings(install.ClusterTools):
             "phase": "checking",
             "changes": candidate.changes,
             "secrets": names,
-            "retired": [self.state.secret_name(name) for name in names],
+            "retired": [self.state.secret_name(name) for name in [*names, *candidate.dropped]],
             "helm_revision": revision,
             "was_available": None,
         }
@@ -499,6 +517,8 @@ class ChangeSettings(install.ClusterTools):
             wanted += [*URI_SECRETS.values(), DATABASE_CA]
         if settings.tls == "provided":
             wanted.append(install.TLS_SECRET)
+        if settings.email_server:
+            wanted.append(EMAIL_SECRET)
         for name in dict.fromkeys(wanted):
             data = self.secret_data(name)
             if data is None:
@@ -506,8 +526,9 @@ class ChangeSettings(install.ClusterTools):
                     f"The {self.state.secret_name(name)} Secret is missing. Check the installation."
                 )
             found.data[name] = data
-        if (ca := self.secret_data(FILES_CA)) is not None:
-            found.data[FILES_CA] = ca
+        for name in (FILES_CA, EMAIL_CA):
+            if (ca := self.secret_data(name)) is not None:
+                found.data[name] = ca
         for what, name in URI_SECRETS.items():
             if name in found.data:
                 found.uris[what] = found.data[name]["uri"].decode().strip()
@@ -541,6 +562,8 @@ class ChangeSettings(install.ClusterTools):
             self.merge_files(candidate)
         if "https" in services:
             self.merge_https(candidate)
+        if "email" in services:
+            self.merge_email(candidate)
         # A Secret is made only where its content differs.
         candidate.data = {
             name: data
@@ -648,11 +671,71 @@ class ChangeSettings(install.ClusterTools):
                 candidate.data[FILES_CA] = {"ca.crt": ca}
         candidate.state.steps["tls"] = candidate.state.steps.get("tls", {}) | detail
 
-    def trust(self, candidate: Candidate, setting: str, ca: bytes) -> None:
-        before = self.current.data.get(FILES_CA, {}).get("ca.crt")
+    def merge_email(self, candidate: Candidate) -> None:
+        args, settings = self.args, self.settings
+        before_ca = self.current.data.get(EMAIL_CA, {}).get("ca.crt")
+        if args.no_email:
+            if settings.email_server:
+                candidate.change("email.server", settings.email_server, None)
+                candidate.dropped += [EMAIL_SECRET, *([EMAIL_CA] if before_ca else [])]
+                self.replace(candidate, email_server=None, email_from=None, email_networks=())
+                candidate.state.steps.pop("email", None)
+            return
+        server = args.email_server or settings.email_server
+        sender = args.email_from or settings.email_from
+        if not server or not sender:
+            raise RefusedError(
+                "Iki sends no email yet. Give --email-url-file and --email-from to turn it on."
+            )
+        scheme = server.split("://", 1)[0]
+        networks = list(args.email_network) or list(settings.email_networks)
+        if scheme == "smtp" and not networks:
+            raise RefusedError(
+                "Give --email-network with --email-allow-plaintext: the relay's network."
+            )
+        if scheme == "smtp" and args.email_ca_file:
+            raise RefusedError("An smtp:// relay has no certificate: leave out --email-ca-file.")
+        if server != settings.email_server:
+            candidate.change("email.server", settings.email_server, server)
+        if args.email_url_file:
+            payload, found = install.read_mail_server(args.email_url_file)
+            before = self.current.data.get(EMAIL_SECRET, {}).get("url")
+            if payload != before:
+                candidate.data[EMAIL_SECRET] = {"url": payload}
+                old_login = login(before.decode()) if before else ("", "")
+                if (found.login and login(payload.decode()) != old_login) or (
+                    not found.login and old_login[0]
+                ):
+                    candidate.change("email.login")
+        if sender != settings.email_from:
+            candidate.change("email.from", settings.email_from, sender)
+        if sorted(networks) != sorted(settings.email_networks):
+            candidate.change("email.networks", listed(settings.email_networks), listed(networks))
+        ca = before_ca
+        if args.email_ca_file:
+            ca = install.read_public_file(args.email_ca_file, "email CA")
+            self.trust(candidate, "email.ca", ca, EMAIL_CA)
+        elif scheme == "smtp" and before_ca:
+            # A relay without TLS has no CA: the old one goes.
+            candidate.change("email.ca", fingerprint(before_ca), None)
+            candidate.dropped.append(EMAIL_CA)
+            ca = None
+        self.replace(candidate, email_server=server, email_from=sender, email_networks=networks)
+        candidate.state.steps["email"] = {
+            "completed_at": install.stamp(),
+            **candidate.state.steps.get("email", {}),
+            "server": server,
+            "test_to": args.email_test_to,
+            "ca_sha256": install.sha256_bytes(ca) if ca else None,
+            "unencrypted": scheme == "smtp",
+        }
+
+    def trust(self, candidate: Candidate, setting: str, ca: bytes, secret: str = FILES_CA) -> None:
+        """A service's CA, in the Secret Iki's pods read it from."""
+        before = self.current.data.get(secret, {}).get("ca.crt")
         if ca != before:
             candidate.change(setting, fingerprint(before), fingerprint(ca))
-            candidate.data[FILES_CA] = {"ca.crt": ca}
+            candidate.data[secret] = {"ca.crt": ca}
 
     @staticmethod
     def replace(candidate: Candidate, **changes: Any) -> None:  # noqa: ANN401 - settings' fields
@@ -731,23 +814,29 @@ class ChangeSettings(install.ClusterTools):
         everything = not candidate.changes
         database = settings.database == "external" and (everything or candidate.changed("database"))
         files = settings.object_store == "external" and (everything or candidate.changed("files"))
-        if not database and not files:
+        # A test message goes wherever the operator asked for one, and with every change of
+        # the mail server's settings but turning it off.
+        email = bool(settings.email_server) and bool(self.args.email_test_to)
+        if not database and not files and not email:
             return
         path = self.directory / "values.json"
         install.write_private(path, json.dumps(self.values(candidate.state), indent=2).encode())
         proof = candidate.changed("database")
         with self.held(candidate) if proof else contextlib.nullcontext(None) as held:
             problem = self.probe(
-                self.package / self.release["chart"], path, candidate.uris,
+                self.package / self.release["chart"], path,
+                candidate.uris if database or files else {},
                 build=lambda template: self.check_pod(template, candidate),
-                inspect=lambda: self.inspect(candidate, held, database=database, files=files),
+                inspect=lambda: self.inspect(
+                    candidate, held, database=database, files=files, email=email
+                ),
             )  # fmt: skip
         if problem:
             raise InstallError(problem)
 
     def check_pod(self, template: dict[str, Any], candidate: Candidate) -> dict[str, Any]:
         """Iki's web pod with the new settings, idle, and the other roles' connections."""
-        others = [
+        return install.settings_check_pod(template, [
             {
                 "name": f"IKI_DATABASE_{what.upper()}_URL",
                 "valueFrom": {
@@ -759,32 +848,25 @@ class ChangeSettings(install.ClusterTools):
             }
             for what in candidate.uris
             if what != "app"
-        ]
-        pod = install.idle_pod(
-            template["spec"],
-            {
-                "name": install.CHECK_RELEASE,
-                "namespace": NAMESPACE,
-                "labels": template["metadata"]["labels"]
-                | {install.CHECK_LABEL: install.CHECK_RELEASE},
-            },
-            env=[{"name": "IKI_DB_POOL", "value": "false"}, *others],
-            seconds=1800,
-        )
-        pod["spec"] |= {"automountServiceAccountToken": False, "enableServiceLinks": False}
-        # The check's name isn't a release: it has no service account of its own.
-        pod["spec"].pop("serviceAccountName", None)
-        return pod
+        ])  # fmt: skip
 
     def inspect(
-        self, candidate: Candidate, held: Held | None, *, database: bool, files: bool
+        self,
+        candidate: Candidate,
+        held: Held | None,
+        *,
+        database: bool,
+        files: bool,
+        email: bool = False,
     ) -> str:
         point = self.backups().latest_marker() if held and not held.by else None
+        to = self.args.email_test_to
         arguments = [
             *(["--database"] if database else []),
             *(["--files"] if files else []),
             *(["--lock", str(held.key)] if held and held.by else []),
             *(["--marker", point["marker"]] if point else []),
+            *(["--email-to", to, "--operator", install.operator()] if email else []),
         ]
         ran = self.kubectl(
             "exec", "-n", NAMESPACE, install.CHECK_RELEASE, "-c", "web", "--",
@@ -804,7 +886,9 @@ class ChangeSettings(install.ClusterTools):
             PROBLEMS.get(found["code"], "The check failed for a reason Iki doesn't recognize.")
             .format(**words, detail=found["detail"] or "unknown")
             for found in report["problems"]
+            if found["code"] not in install.EMAIL_PROBLEMS
         ]  # fmt: skip
+        problems += install.email_problems(report, settings, to or "")
         if held and not any(p["code"] in {"not_iki", "database_unexpected"}
                             for p in report["problems"]):  # fmt: skip
             problems += self.same_database(candidate, held, point, report)
@@ -1113,6 +1197,8 @@ class ChangeSettings(install.ClusterTools):
         if self.args.certificate and self.args.ca_file:
             record["ca_pem"] = install.read_public_file(self.args.ca_file, "CA").decode()
         record["finished_at"] = install.stamp()
+        if install.Settings(**candidate.state.settings).email_scheme == "smtp":
+            record["email_unencrypted"] = UNENCRYPTED
         state = candidate.state
         state.change = record
         state.event(
@@ -1340,12 +1426,15 @@ def describe(change: dict[str, Any]) -> str:
     words = words[0].upper() + words[1:]
     if change["before"] is None and change["after"] is None:
         return f"{words}: replaced"
-    return f"{words}: {change['before'] or 'none'} → {change['after'] or 'none'}"
+    none = "off" if change["setting"] == "email.server" else "none"
+    return f"{words}: {change['before'] or none} → {change['after'] or none}"
 
 
 def summary(record: dict[str, Any]) -> str:
     """What changed, and what people noticed."""
     lines = ["Iki uses the new settings:", *(f"  {describe(c)}" for c in record["changes"])]
+    if note := record.get("email_unencrypted"):
+        lines.append(note)
     down = upgrade.took(record["unavailable_seconds"])
     if not record["was_available"]:
         lines.append(f"Iki wasn't answering when the switch began, and answered after {down}.")

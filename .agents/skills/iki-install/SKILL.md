@@ -22,8 +22,9 @@ You're setting up Iki for a person: on a Linux server or VM for their lab, on th
 2. **Who signs in.** `--access personal` is one owner who signs in with a passkey, for trying Iki. `--access organization` is a lab or company signing in through its OpenID Connect or SAML identity provider.
 3. **How it's reached.** Personal on the person's own Linux machine: `--loopback`, at `http://localhost:8460` on that machine only, with no hostname or certificate. Otherwise Iki needs a DNS name and the addresses it resolves to (`--hostname`, `--address`), a second name for its files with the bundled object store (`--object-hostname`), and TLS: `--tls acme` for Let's Encrypt (public DNS, inbound ports 80 and 443) or `--tls provided` with the institution's certificate.
 4. **Database and files.** `--database bundled --object-store bundled` keeps both on the machine; recommend it unless the institution runs PostgreSQL or S3 for Iki already. An institution's PostgreSQL 17 or 18 needs three roles from its administrator: Iki's schema owner, its app role and a read-only role for upgrade checks. Each role's URI goes in a private file the person writes ([Use services you already run](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#use-services-you-already-run)).
-5. **Sample data,** for personal access: `--samples` or `--no-samples`. Always pass one, because without a terminal the installer doesn't ask.
-6. **Where backups go.** A share or a bucket off the machine, or a directory on another disk. Plan them now: an upgrade needs them.
+5. **Email,** optional: without a mail server, notifications stay in Iki. With one, its URL goes in a private file the person writes, with `--email-from`, `--email-test-to` (an address for the installer's test message) and `--email-network` ([Email](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#email)).
+6. **Sample data,** for personal access: `--samples` or `--no-samples`. Always pass one, because without a terminal the installer doesn't ask.
+7. **Where backups go.** A share or a bucket off the machine, or a directory on another disk. Plan them now: an upgrade needs them.
 
 ## 2. Download and verify the installer
 
@@ -147,7 +148,7 @@ While it runs, and after, the installation's record shows each completed step:
 sudo python3 -IB install.py status
 ```
 
-If the install stops, its last lines in the log say why. Correct the cause and run exactly the same command again: it resumes and skips the steps already done. A command with other options is refused. To change an external database's, S3 store's or certificate's settings later, use `install.py change-settings` (docs/installer.md, “Change your services' settings”). Exit status 0 means Iki is installed, 1 that a step failed, and 2 that the options or a file couldn't be read.
+If the install stops, its last lines in the log say why. Correct the cause and run exactly the same command again: it resumes and skips the steps already done. A command with other options is refused. To change an external database's, S3 store's, mail server's or certificate's settings later, use `install.py change-settings` (docs/installer.md, “Change your services' settings”). Exit status 0 means Iki is installed, 1 that a step failed, and 2 that the options or a file couldn't be read.
 
 ## 5. Verify the installation
 

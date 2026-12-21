@@ -271,10 +271,28 @@ def test_a_change_is_in_the_audit_log_with_who_made_it(monkeypatch: pytest.Monke
 
 
 @pytest.mark.django_db
+def test_turning_email_off_and_a_new_mail_login_are_in_the_audit_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    off = [{"setting": "email.server", "before": "smtp+tls://smtp.institute.example.org:587",
+            "after": None}]  # fmt: skip
+    record(monkeypatch, report(changes=off, same_database=None))
+    replaced = [
+        {"setting": "email.login", "before": None, "after": None},
+        {"setting": "email.from", "before": "iki@kinase-lab.example.org",
+         "after": "Iki <iki@kinase-lab.example.org>"},
+    ]  # fmt: skip
+    record(monkeypatch, report(changes=replaced, same_database=None))
+    events = AuditEvent.objects.filter(action=installer_settings.CHANGED).order_by("id")
+    assert [e.data["changes"] for e in events] == [off, replaced]
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "changed",
     [
         {"changes": [{"setting": "database.app_login", "before": None, "after": "s3cret"}]},
+        {"changes": [{"setting": "email.login", "before": "s3cret", "after": None}]},
         {"changes": [{"setting": "database.password"}]},
         {"changes": []},
         {"result": "rolled_back"},
