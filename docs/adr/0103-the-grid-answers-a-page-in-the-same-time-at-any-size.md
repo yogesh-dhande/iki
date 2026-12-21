@@ -59,10 +59,21 @@ goes on among them.
 **Text shaped like the start of an HRID finds the HRIDs it starts.** A
 prefix, a hyphen and some digits (`prt-0333`, in any case) is matched by
 the HRIDs' own index, which reads only those. Other text still finds the
-HRIDs it's in, and titles' text either way. Even with one type in one
-project, an ID prefix and matching title text contribute keys from their
-own indexes. This keeps the search for more matches after an exact ID
-from reading every record in the project.
+HRIDs it's in, and titles' text either way. An exact ID still leads the first
+page. To fill the page, search by ID prefix and by title or notebook text
+separately. Each branch applies the same visibility, conditions, cursor
+and order before taking the page plus one row. A later row already has a
+full page and the extra row ahead of it in that branch alone. The outer
+query selects the combined keys once each and uses the same order. A
+broad prefix can stop early, and a single match needs no scan of other
+records' titles. The sorted ID index seeks to either end of the range
+because the only characters that can follow the hyphen are digits.
+
+Use the readable project IDs already resolved for the request in the
+visibility predicate. Looking them up again through the projects table
+hid the link counts from the planner. In a project with ten million
+records it estimated 200,000 links and grouped all ten million before
+checking the one matching key.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it.

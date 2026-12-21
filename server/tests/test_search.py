@@ -1,7 +1,6 @@
 """Searching entities: typed conditions, subtypes, sorting and keyset pages, and limits."""
 
 import re
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -11,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
-from iki_server.entities import search
+from iki_server.entities import access, search
 from iki_server.org.models import Project
 from iki_spec import conditions
 
@@ -570,11 +569,7 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ],
 )
 def test_text_searches_use_their_indexes(world: World, where: search.Search, index: str) -> None:
-    searches = [where]
-    if index == "iki_entity_hrid_prefix":
-        # The grid limits both type and project. Even after the exact hit, finding
-        # the remaining matches must still use the prefix index.
-        searches.append(replace(where, project=world.project.pk))
+    found = search.queryset(world.users["viewer"], where)
     with connection.cursor() as cursor:
         # Tables this small would be scanned: leave the planner only index-driven bitmaps.
         for scan in ("seqscan", "indexscan", "indexonlyscan"):
@@ -582,12 +577,30 @@ def test_text_searches_use_their_indexes(world: World, where: search.Search, ind
         if index == "iki_entity_hrid_prefix":
             # Rolled back with the test's transaction.
             cursor.execute("DROP INDEX iki_entity_hrid_trgm")
-        for request in searches:
-            found = search.queryset(world.users["viewer"], request)
-            sql, params = found.query.sql_with_params()
-            cursor.execute(f"EXPLAIN {sql}", params)
-            plan = "\n".join(row[0] for row in cursor.fetchall())
-            assert index in plan, plan
+        sql, params = found.query.sql_with_params()
+        cursor.execute(f"EXPLAIN {sql}", params)
+        plan = "\n".join(row[0] for row in cursor.fetchall())
+    assert index in plan, plan
+
+
+def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:
+    user = world.users["viewer"]
+    request = search.Search(type="acme/protein.Protein", project=world.project.pk, q="PRT-000123")
+    with (
+        access.projects_read_now(user),
+        search.time_limit(indexed_joins=True),
+        CaptureQueriesContext(connection) as queries,
+        connection.cursor() as cursor,
+    ):
+        search.result_page(user, request, None, 20)
+        # The exact lookup is followed by a page of prefix and title matches.
+        (sql,) = (q["sql"] for q in queries if "PRT-000123%" in q["sql"])
+        cursor.execute(f"EXPLAIN {sql}")
+        plan = "\n".join(row[0] for row in cursor.fetchall())
+    # Even a tiny table must have independent limits for the two ordered
+    # branches as well as the final page. Scale checks the index chosen at 10M.
+    assert "Append" in plan and plan.count("Limit") >= 3, plan
+    assert sql.count("LIMIT 21") == 3, sql
 
 
 @pytest.mark.parametrize(
