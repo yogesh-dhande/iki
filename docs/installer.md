@@ -842,10 +842,10 @@ Backups, restore tests and upgrades use the new settings from then on.
 
 New pods start before the old ones stop, so Iki stays available when both
 settings work during the switch. If the old ones have already stopped
-working, Iki is usually back within a minute. The last lines say what changed, and for how
-long Iki didn't answer. Exit status 0 means that Iki uses the new settings, 1
-that it has its old ones, and 3 that something is left to finish: run the
-command again.
+working, Iki is usually back within a minute. The last lines say what
+changed, and for how long Iki didn't answer. Exit status 0 means that Iki
+uses the new settings, 1 that it has its old ones, and 3 that something is
+left to finish: run the command again.
 
 Role names and the bucket stay as they were installed. To go back to a
 certificate or a store that public CAs signed, give the system's own bundle,
@@ -862,7 +862,9 @@ until they close. To keep the gap short:
 3. Run `change-settings` with the three files right away.
 
 If a pooler signs in to PostgreSQL with these passwords, give it the new ones
-before step 3. The command works when the old passwords are already dead. It recognizes the
+before step 3.
+
+The command works when the old passwords are already dead. It recognizes the
 database by Iki's latest recovery point then, so keep hourly backups on.
 Without a recovery point, it accepts new passwords at the same address only.
 
@@ -926,9 +928,9 @@ If you change your mind before step 5, start the old server and set
 
 Iki needs a server session of its own for each connection. PgBouncer works in
 session mode, with `ignore_startup_parameters = options` in its
-configuration. Transaction and statement modes are refused. Allow at least as
-many server connections as Iki opens: with PgBouncer, a `default_pool_size`
-of 60 for Iki's database is enough for one server.
+configuration. Transaction and statement modes are refused. Iki opens about
+20 connections on one server, and twice that while new pods replace old ones.
+With PgBouncer, a `default_pool_size` of 60 is enough.
 
 ### If a change fails
 

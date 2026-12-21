@@ -111,8 +111,9 @@ other facts, and refuses when they don't settle it:
 - The deployment ID never decides alone.
 - The old database also counts as gone when its server says that the
   database doesn't exist or takes no connections, or that the server is now
-  a read-only replica. Any other error from it is a refusal to try again
-  later.
+  a read-only replica. So does a pooler that can't sign in to its own
+  server, as after a password rotation. On any other error the command
+  refuses, and says to try again later.
 
 What remains possible is a copy made after the latest recovery point, while
 the old database runs but refuses every login Iki has. A lab with hourly
