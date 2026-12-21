@@ -3070,8 +3070,10 @@ main.admin-main {
     width: 44%;
   }
 
+  /* On two or three lines, a pill's round ends would cut into its words. */
   .import-table .badge {
     white-space: normal;
+    border-radius: var(--radius);
   }
 }
 
