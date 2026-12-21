@@ -20,9 +20,10 @@ from collections import Counter
 from typing import Any
 from uuid import UUID
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.utils import timezone
 
+from iki_server.audit.commands import ServiceCommand
 from iki_server.core import recovery_mode
 from iki_server.entities import notebook_search, notebooks
 from iki_server.entities.models import Entity, NotebookSearchState
@@ -31,7 +32,8 @@ from iki_server.entities.values import subtypes
 BATCH = 200
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-index-notebook-search"
     help = "Backfill notebook search, or rebuild it with --all. Safe to stop and rerun."
 
     def add_arguments(self, parser: CommandParser) -> None:

@@ -209,7 +209,7 @@ def test_filling_in_a_movement_is_all_the_app_may_change_of_it(world: World) -> 
     (movement,) = Movement.objects.filter(entity_id=stock_tube.pk)
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {role} NOLOGIN")
-    call_command("grant_app_privileges", "--role", role, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", role, stdout=StringIO())
 
     def as_app(statement: str, *params: Any) -> Any:
         # In the test's transaction, a savepoint released keeps SET LOCAL: reset it.

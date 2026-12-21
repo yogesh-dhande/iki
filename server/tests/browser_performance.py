@@ -252,7 +252,15 @@ def app_role(database: str, installed: Path) -> Iterator[tuple[str, str]]:
         )
     try:
         granted = django(
-            installed, database, "-m", "django", "grant_app_privileges", "--role", name
+            installed,
+            database,
+            "-m",
+            "django",
+            "grant_app_privileges",
+            "--operator",
+            "Ada",
+            "--role",
+            name,
         )
         assert granted.returncode == 0, granted.stdout + granted.stderr
         yield name, password

@@ -354,6 +354,8 @@ def test_apply_refuses_drift_before_recovery(
     with pytest.raises(CommandError, match="Deployment preflight drift"):
         call_command(
             "migrate_deployment",
+            "--operator",
+            "Ada",
             "--no-grant",
             "--deployment-image",
             settings.IKI_DEPLOYMENT_IMAGE,
@@ -387,12 +389,12 @@ def test_apply_rechecks_capacity_after_database_growth(
     monkeypatch.setattr(f"{COMMAND}.migrate_deployment", migrate)
     args = ("--no-grant", "--deployment-image", TARGET, "--deployment-preflight", str(report))
     if available == 202:
-        call_command("migrate_deployment", *args)
+        call_command("migrate_deployment", "--operator", "Ada", *args)
         authorize.assert_called_once()
         migrate.assert_called_once()
     else:
         with pytest.raises(CommandError, match="Free at least 2 more bytes of usable headroom"):
-            call_command("migrate_deployment", *args)
+            call_command("migrate_deployment", "--operator", "Ada", *args)
         authorize.assert_not_called()
         migrate.assert_not_called()
     assert size.call_count == 2
@@ -437,6 +439,8 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     with pytest.raises(CommandError, match="needs an approved deployment preflight"):
         call_command(
             "migrate_deployment",
+            "--operator",
+            "Ada",
             "--no-grant",
             "--deployment-image",
             TARGET,
@@ -445,10 +449,12 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
         )
 
     with pytest.raises(CommandError, match="No verified recovery point"):
-        call_command("migrate_deployment", *args)
+        call_command("migrate_deployment", "--operator", "Ada", *args)
     migrate.assert_not_called()
     assert not AuditEvent.objects.filter(action=recovery.STARTED).exists()
-    call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
+    call_command(
+        "migrate_deployment", "--operator", "Ada", *args, "--recovery-evidence", str(evidence_path)
+    )
     migrate.assert_called_once()
     started = AuditEvent.objects.get(action=recovery.STARTED)
     assert started.data["word_index_plan"] == [
@@ -458,7 +464,14 @@ def test_approved_hop_requires_and_consumes_separate_recovery_evidence(
     assert finished is not None
     assert finished.data["word_indexes"] == [item.model_dump(mode="json") for item in applied]
     with pytest.raises(CommandError, match="preflight drift"):
-        call_command("migrate_deployment", *args, "--recovery-evidence", str(evidence_path))
+        call_command(
+            "migrate_deployment",
+            "--operator",
+            "Ada",
+            *args,
+            "--recovery-evidence",
+            str(evidence_path),
+        )
     migrate.assert_called_once()
 
 

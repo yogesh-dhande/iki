@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.sessions.base_session import AbstractBaseSession
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Collate, Lower
 from django.db.models.lookups import EndsWith
@@ -293,6 +293,34 @@ class IdentityProvider(models.Model):
                 fields=["protocol", "issuer"], name="iki_identity_provider_issuer_unique"
             ),
         ]
+
+    @transaction.atomic
+    def save(self, *, setup_operation: str = "", actor: User | None = None, **kwargs: Any) -> None:  # noqa: ANN401
+        """A live provider and its field-name-only change event commit together."""
+        from iki_server.audit import log as audit
+
+        before = IdentityProvider.objects.select_for_update().filter(pk=self.pk).first()
+        super().save(**kwargs)
+        after = IdentityProvider.objects.get(pk=self.pk)
+        if not (after.is_enabled or (before and before.is_enabled)):
+            return
+        changed = sorted(
+            "client_secret" if field.name == "client_secret_encrypted" else field.name
+            for field in self._meta.concrete_fields
+            if field.name not in {"id", "created_at", "updated_at"}
+            and (before is None or getattr(before, field.name) != getattr(after, field.name))
+        )
+        audit.record(
+            "identity_provider.changed",
+            actor=actor,
+            target=after,
+            data={
+                "fields": changed,
+                "protocol": after.protocol,
+                "enabled": after.is_enabled,
+                **({"setup_operation": setup_operation} if setup_operation else {}),
+            },
+        )
 
     def __str__(self) -> str:
         return f"{self.display_name} ({self.issuer})"

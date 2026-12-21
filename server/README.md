@@ -12,14 +12,14 @@ The `iki-server` command wraps Django's management commands:
 
 ```console
 iki-server wait_for_database  # block until Postgres accepts connections
-iki-server migrate_deployment  # migrate to this build, with its guards and grants, in one transaction (as the migrator role)
-iki-server sync_plugins   # remake plugins' triggers, HRID sequences, comments and views alone
-iki-server grant_app_privileges  # give the app role exactly the rights it needs, alone
+iki-server migrate_deployment --operator "$USER"  # migrate to this build, with its guards and grants, in one transaction (as the migrator role)
+iki-server sync_plugins --operator "$USER"   # remake plugins' triggers, HRID sequences, comments and views alone
+iki-server grant_app_privileges --operator "$USER"  # give the app role exactly the rights it needs, alone
 iki-server serve          # run the ASGI server (uvicorn) on :8000
 iki-server check --deploy # Django's production readiness checks
-iki-server setup_link     # print a one-time link to the first-run wizard
-iki-server setup_link --recover  # reconfigure sign-in on a set-up installation
-iki-server rotate_encryption     # re-encrypt stored secrets with the first key
+iki-server setup_link --operator "$USER"     # print a one-time link to the first-run wizard
+iki-server setup_link --operator "$USER" --recover  # reconfigure sign-in on a set-up installation
+iki-server rotate_encryption --operator "$USER"     # re-encrypt stored secrets with the first key
 iki-server tasks          # run background tasks (email, …) until SIGTERM; health on :8001
 iki-server maintain       # delete expired sessions, old rate-limit counters and finished tasks (the chart runs it hourly)
 ```
@@ -27,11 +27,11 @@ iki-server maintain       # delete expired sessions, old rate-limit counters and
 ### First run
 
 Iki has no passwords. Everyone signs in through the organization's identity
-provider, over OpenID Connect or SAML 2.0 (ADRs 0023 and 0026). To set it up, run `iki-server setup_link`
+provider, over OpenID Connect or SAML 2.0 (ADRs 0023 and 0026). To set it up, run `iki-server setup_link --operator "$USER"`
 inside the cluster and open the printed link within 60 minutes:
 
 ```console
-kubectl exec deploy/iki-web -c web -- iki-server setup_link
+kubectl exec deploy/iki-web -c web -- iki-server setup_link --operator "$USER"
 ```
 
 The wizard:
@@ -315,7 +315,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ```
 
 To rotate, put the new key first, keep the old one after it, run
-`iki-server rotate_encryption`, then remove the old key.
+`iki-server rotate_encryption --operator "$USER"`, then remove the old key.
 
 ## File scanners
 

@@ -86,8 +86,8 @@ async def async_window() -> AsyncIterator[str]:
 
 
 @contextmanager
-def change() -> Iterator[None]:
-    with audit.cli(), transaction.atomic():
+def change(operator: str) -> Iterator[None]:
+    with audit.cli(operator=operator), transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [LOCK])
         yield
@@ -111,7 +111,7 @@ def enable(
     restored = restored_at is not None
     if restored_at is not None and (timezone.is_naive(restored_at) or restored_at > timezone.now()):
         raise ValueError("Supply the restored database point as a past, timezone-aware timestamp.")
-    with change():
+    with change(data["operator"]):
         previous = active()
         if previous is not None and (previous.restored or not restored):
             if restored_at is not None and previous.restored_at != restored_at:
@@ -141,7 +141,7 @@ def disable(*, operator: str, explanation: str, accept: set[UUID] | None = None)
     from iki_server.core import recovery_reconcile
 
     data = attribution(operator, explanation)
-    with change():
+    with change(data["operator"]):
         session = active()
         if session is None:
             if accept:

@@ -160,3 +160,16 @@ the affected records in the audit log.
   audit log.
 - **Auditing failed callbacks too:** turns the audit log into something an
   anonymous caller can flood. The request logs keep them.
+
+## Amendment, 2026-12-19. Operator and service attribution
+
+Commands that change deployment settings or access carry the responsible
+person or service in the audit context, including nested operations.
+`--operator` is a declared identity. An investigator can correlate it
+with the authenticated access logs of the host or cluster. Scheduled
+maintenance and background services use their service names.
+
+The Helm migration Job identifies the release by namespace, name and
+revision, and the execution by its Pod UID. These references accompany
+migration evidence including first installation, unchanged deployments
+and emergency overrides. An override also keeps the person authorising it.

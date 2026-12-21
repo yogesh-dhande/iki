@@ -115,7 +115,15 @@ def test_first_admin_enrolls_by_keyboard(
         env["IKI_PUBLIC_URL"] = origin
         for command in (
             ("collectstatic", "--noinput"),
-            ("operator_bootstrap", "--config", str(config), "--invitation-out", str(invitation)),
+            (
+                "operator_bootstrap",
+                "--operator",
+                "Ada",
+                "--config",
+                str(config),
+                "--invitation-out",
+                str(invitation),
+            ),
         ):
             done = manage(*command, env=env)
             assert done.returncode == 0, done.stdout + done.stderr
