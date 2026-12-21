@@ -10,7 +10,7 @@
    reports for users who should sign in.
 3. Finish the wizard with a Google Workspace account in one of those domains.
    To add domains to an existing installation, run
-   `iki-server setup_link --recover` and finish the wizard again.
+   `iki-server setup_link --operator "$USER" --recover` and finish the wizard again.
 
 Iki admits only people whose Google ID token identifies one of those hosted
 domains in its `hd` claim. An address ending in your domain is insufficient.

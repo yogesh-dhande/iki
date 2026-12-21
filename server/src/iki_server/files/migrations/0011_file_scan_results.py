@@ -247,5 +247,6 @@ class Migration(migrations.Migration):
             DROP TRIGGER iki_scan_release_infected ON iki_scan_release;
             DROP FUNCTION iki_require_infected_scan();
             """,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

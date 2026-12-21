@@ -55,7 +55,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["wait_for_database", "--timeout", {{ .Values.migrate.waitForDatabaseSeconds | quote }}]
           env:
-            {{- include "iki.migratorEnv" . | nindent 12 }}
+            {{- include "iki.ownerEnv" . | nindent 12 }}
             - name: IKI_DB_POOL
               value: "false"
           resources:
@@ -71,6 +71,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - migrate_deployment
+            - --operator
+            - iki-migrate
             - --require-recovery
             {{- if .Values.image.digest }}
             - --deployment-image
@@ -95,8 +97,14 @@ spec:
             - {{ . | quote }}
             {{- end }}
           env:
-            {{- include "iki.migratorEnv" . | nindent 12 }}
+            {{- include "iki.ownerEnv" . | nindent 12 }}
             # One short-lived connection is enough for migrations.
+            - name: IKI_MIGRATION_RELEASE
+              value: {{ printf "%s/%s@%d" .Release.Namespace .Release.Name .Release.Revision | quote }}
+            - name: IKI_MIGRATION_EXECUTION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
             - name: IKI_DB_POOL
               value: "false"
             {{- with .Values.database.analystRole }}

@@ -18,7 +18,7 @@ from api_client import problem
 from asgiref.sync import sync_to_async
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.core.management import CommandError, call_command
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models.functions import Now
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -267,6 +267,8 @@ def test_operators_make_registration_tokens_from_the_command_line(world: World) 
     out, err = io.StringIO(), io.StringIO()
     call_command(
         "create_registration_token",
+        "--operator",
+        "Ada",
         "--tier=backend",
         "--label=Backend pool",
         "--expires-in-days=30",
@@ -287,12 +289,15 @@ def test_operators_make_registration_tokens_from_the_command_line(world: World) 
     assert listed["workers"] == 1
     assert 29 <= (datetime.fromisoformat(listed["expires_at"]) - timezone.now()).days <= 30
     event = AuditEvent.objects.get(action="worker_registration.created")
+    assert event.actor_label == "Ada"
     assert event.actor is None
     assert event.via == "cli"
     # A self-hosted token is for some teams' machines: made in Compute → Workers.
     for bad in (["--tier=self_hosted", "--label=x"], ["--tier=vm", "--label= "]):
         with pytest.raises(CommandError):
-            call_command("create_registration_token", *bad, stdout=out, stderr=err)
+            call_command(
+                "create_registration_token", "--operator", "Ada", *bad, stdout=out, stderr=err
+            )
 
 
 # Committed for real, so the audit event is logged while the command runs, as in a pod.
@@ -307,7 +312,9 @@ def test_the_command_prints_only_the_token_even_where_logs_go_to_stdout(
     level = audit_logger.level
     audit_logger.setLevel(logging.INFO)
     try:
-        call_command("create_registration_token", "--tier=backend", "--label=Pods")
+        call_command(
+            "create_registration_token", "--operator", "Ada", "--tier=backend", "--label=Pods"
+        )
     finally:
         audit_logger.removeHandler(handler)
         audit_logger.setLevel(level)
@@ -761,6 +768,11 @@ def test_a_failed_attempt_ends_the_run(world: World) -> None:
     job = pod.lease().json()
     failed = pod.report(job, "fail", reason="failed", message="ValueError: bad sequence")
     assert failed.json() == {"run_status": "failed"}
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert event.data["error_code"] == event.data["outcome"] == "failed"
+    assert event.data["job"] == job["job"]["id"]
+    assert event.data["worker"]
+    assert "bad sequence" not in str(event.data)
     body = api_as(world).get(f"/runs/{run['id']}").json()
     assert body["status"] == "failed"
     assert body["error"] == {
@@ -830,6 +842,24 @@ def test_interrupted_attempts_are_retried_then_give_up(world: World) -> None:
         status = pod.report(job, "fail", reason="interrupted").json()["run_status"]
         assert status == ("queued" if attempt < 3 else "failed")
     assert api_as(world).get(f"/runs/{run['id']}").json()["attempts"] == 3
+
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert (event.data["attempt"], event.data["error_code"]) == (3, "interrupted")
+
+
+def test_worker_cancellation_commits_one_disposition_with_the_run(world: World) -> None:
+    pod = worker(world)
+    run = queued(world)
+    job = pod.lease().json()
+    events = AuditEvent.objects.filter(action="run.ended", target_id=run["id"])
+    with transaction.atomic():
+        assert pod.report(job, "fail", reason="cancelled").json()["run_status"] == "cancelled"
+        assert events.get().data["outcome"] == "cancelled"
+        transaction.set_rollback(True)
+    assert not events.exists()
+    assert not ActionRun.objects.get(pk=run["id"]).finished
+    assert pod.report(job, "fail", reason="cancelled").json()["run_status"] == "cancelled"
+    assert events.get().data["error_code"] == "cancelled"
 
 
 def test_a_retry_waits_a_little(world: World) -> None:

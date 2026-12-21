@@ -255,10 +255,10 @@ def test_a_load_is_only_for_an_active_org_admin(world: World) -> None:
 
 def test_the_command_reports_one_line_or_json(world: World) -> None:
     out = StringIO()
-    call_command("load_samples", "--json", stdout=out)
+    call_command("load_samples", "--operator", "Ada", "--json", stdout=out)
     first = json.loads(out.getvalue())
     out = StringIO()
-    call_command("load_samples", "--json", stdout=out)
+    call_command("load_samples", "--operator", "Ada", "--json", stdout=out)
     second = json.loads(out.getvalue())
 
     assert first["created"] is True and second["created"] is False
@@ -278,7 +278,9 @@ def test_the_command_reports_one_line_or_json(world: World) -> None:
     assert AuditEvent.objects.get(action="samples.started").via == "cli"
 
     out = StringIO()
-    call_command("load_samples", "--for", world.users["org_admin"].email, stdout=out)
+    call_command(
+        "load_samples", "--operator", "Ada", "--for", world.users["org_admin"].email, stdout=out
+    )
     assert out.getvalue().strip() == (
         "Finished loading the sample Tox21 luciferase inhibition in project Tox21 luciferase "
         "inhibition (sample) (registry Tox21 luciferase inhibition (sample))."
@@ -304,7 +306,7 @@ def test_the_personal_owner_gets_the_sample_without_naming_them(
     assert AuditEvent.objects.filter(action="samples.loaded").count() == 1
 
     out = StringIO()
-    call_command("load_samples", stdout=out)
+    call_command("load_samples", "--operator", "Ada", stdout=out)
     assert out.getvalue().strip() == (
         "The sample Tox21 luciferase inhibition is already loaded in project Tox21 luciferase "
         "inhibition (sample) (registry Tox21 luciferase inhibition (sample))."

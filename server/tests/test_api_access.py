@@ -1185,6 +1185,48 @@ def batch(suffix: str = "", body: Any = None) -> Build:
     return build
 
 
+RUN_BUDGETS = "/run-preauthorisations"
+RUN_BUDGET = RUN_BUDGETS + "/{credential}"
+
+
+def _grant_key(w: World, owner: str, *, existing: bool) -> str:
+    """A live grant, optionally with a VM budget set while the owner had launch rights."""
+    from iki_server.oauth import services as oauth
+    from iki_server.oauth.models import Client
+    from iki_server.runs.models import RunPreauthorisation
+
+    person = w.users[owner]
+    grant = oauth.grant(
+        person,
+        Client.objects.get(client_id="iki-cli"),
+        oauth.Grant(["read", "write", "run"], True, []),
+    )
+    key = f"grant-{grant.grant}"
+    if existing:
+        RunPreauthorisation.objects.get_or_create(
+            credential=key,
+            defaults={"authorised_by": person, "amount": 10, "currency": "USD", "kinds": ["vm"]},
+        )
+    return key
+
+
+def grant_budgets(w: World) -> tuple[str, None]:
+    for owner in ("runner", "editor"):
+        _grant_key(w, owner, existing=True)
+    return RUN_BUDGETS, None
+
+
+def grant_budget(
+    operation: typing.Literal["set", "change", "revoke"], owner: str = "runner"
+) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        key = _grant_key(w, owner, existing=operation != "set")
+        body = None if operation == "revoke" else {"amount": 20, "kinds": ["vm"]}
+        return f"{RUN_BUDGETS}/{key}", body
+
+    return build
+
+
 def approval(suffix: str = "", body: Any = None) -> Build:
     """A request the runner's agent made: theirs alone to decide."""
 
@@ -2540,6 +2582,15 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         gated_step("decline", {"note": "Wrong pair"}),
         readers(403, runner=200, admin=200, editor=409),
     ),
+    # The Runner's grant is theirs alone, even when another person could run the same VM.
+    ("GET", RUN_BUDGETS, grant_budgets, row(200)),
+    ("PUT", RUN_BUDGET, grant_budget("set"), row(403, runner=200)),
+    ("PUT", RUN_BUDGET, grant_budget("change"), row(403, runner=200)),
+    ("DELETE", RUN_BUDGET, grant_budget("revoke"), row(403, runner=204)),
+    # An Editor's own grant: no VM launch rights. Revoking still stops an existing budget.
+    ("PUT", RUN_BUDGET, grant_budget("set", "editor"), row(403)),
+    ("PUT", RUN_BUDGET, grant_budget("change", "editor"), row(403)),
+    ("DELETE", RUN_BUDGET, grant_budget("revoke", "editor"), row(403, editor=204)),
     # Only the person an agent asked for decides (and never with a token: test_run_approvals).
     ("GET", "/run-approvals/{approval_id}", approval(), readers(200)),
     (
@@ -3901,6 +3952,10 @@ def test_operation_matrix(
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
         settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]
+    if template.startswith(RUN_BUDGETS):
+        from iki_server.runs import budgets
+
+        request.getfixturevalue("monkeypatch").setattr(budgets, "currency", lambda: "USD")
     if template.startswith("/compute/slurm-clusters"):
         from test_slurm import with_cluster
 
@@ -3921,3 +3976,76 @@ def test_operation_matrix(
     )
     if response.status_code >= 400:
         assert response["Content-Type"] == "application/problem+json"
+
+    if template == RUN_BUDGETS and response.status_code == 200:
+        items = response.json()["items"]
+        if principal in ("runner", "editor"):
+            [item] = items
+            assert item["kind"] == "grant" and item["preauthorisation"]["amount"] == 10
+            assert item["preauthorisation"]["authorised_by"]["id"] == str(world.users[principal].pk)
+        else:
+            assert items == []
+
+
+@pytest.mark.parametrize(
+    ("principal", "list_status", "set_status", "change_status", "revoke_status"),
+    [
+        ("token", 403, 403, 403, 403),
+        ("agent", 403, 403, 403, 403),
+        ("service_account_token", 403, 403, 403, 403),
+    ],
+)
+def test_run_budget_bearer_matrix(
+    principal: str,
+    list_status: int,
+    set_status: int,
+    change_status: int,
+    revoke_status: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each bearer tries its own credential with run scope and VM launch rights."""
+    from test_delegation import Bot, delegate
+    from test_oauth import basic, bearer, form_post, signed_in_token
+
+    from iki_server.org.models import ProjectMembership, ProjectRole
+    from iki_server.runs import budgets
+    from iki_server.runs.models import RunPreauthorisation
+
+    monkeypatch.setattr(budgets, "currency", lambda: "USD")
+    world = build_world()
+    owner = "runner"
+    kind = "token"
+    if principal == "token":
+        _, tokens = signed_in_token(world, owner, scope="read write run")
+        token = tokens["access_token"]
+    elif principal == "agent":
+        bot = Bot(world, role="runner")
+        grant = delegate(world, bot, owner, ("read", "write", "run"))
+        token = bot.token(grant.grant)
+        kind = "grant"
+    else:
+        bot = Bot(world, role="runner", acts_for_people=False)
+        owner = "org_admin"
+        ProjectMembership.objects.create(
+            project=world.project, user=world.users[owner], role=ProjectRole.RUNNER
+        )
+        issued = form_post(
+            "/oauth/token/",
+            {"grant_type": "client_credentials", "scope": "read write run"},
+            Authorization=basic(bot.client.client_id, bot.secret),
+        )
+        assert issued.status_code == 200
+        token = issued.json()["access_token"]
+
+    browser = Api(world.browser(owner))
+    [credential] = [c for c in browser.every(RUN_BUDGETS) if c["kind"] == kind]
+    path = f"{RUN_BUDGETS}/{credential['credential']}"
+    terms = {"amount": 10, "kinds": ["vm"]}
+    assert bearer(token, "GET", RUN_BUDGETS).status_code == list_status
+    assert bearer(token, "PUT", path, terms).status_code == set_status
+    assert not RunPreauthorisation.objects.exists()
+    assert browser.put(path, terms).status_code == 200
+    assert bearer(token, "PUT", path, {**terms, "amount": 20}).status_code == change_status
+    assert bearer(token, "DELETE", path).status_code == revoke_status
+    row = RunPreauthorisation.objects.get()
+    assert row.amount == 10 and row.revoked_at is None

@@ -311,6 +311,40 @@ def test_an_agent_doesnt_consent_its_person_does_by_approving(world: World) -> N
     assert (run.consent.given_by, run.consent.client) == (editor, "Notebook (Claude)")
 
 
+@pytest.mark.django_db
+def test_workflow_token_waits_for_consent_even_when_it_names_the_api(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from test_workflows import WEIGH_AND_ALIGN
+
+    from iki_server.runs import workflows
+
+    approve(world)
+    query, target = [protein(api_as(world), world.project, name) for name in ("kit", "met")]
+    of = workflows.workflow(WEIGH_AND_ALIGN)
+    assert of is not None
+    steps = dict(of.steps)
+    steps["weigh"] = replace(steps["weigh"], action=ACTION)
+    monkeypatch.setattr(workflows, "workflow", lambda name: replace(of, steps=steps))
+    _, tokens = signed_in_token(world, scope="read write run")
+    answer = bearer(
+        tokens["access_token"],
+        "POST",
+        f"/workflows/{WEIGH_AND_ALIGN}/runs",
+        {
+            "project": str(world.project.pk),
+            "inputs": {"query": query["id"], "target": target["id"]},
+            "consent": [API],
+        },
+    )
+    assert answer.status_code == 201, answer.content
+    run = ActionRun.objects.get(workflow_step="weigh")
+    assert run.status == RunStatus.AWAITING_APPROVAL
+    assert run.consent_id is None and not ApiConsent.objects.exists()
+
+
 # --- Certificates and calls --------------------------------------------------------------------
 
 
@@ -903,3 +937,56 @@ def test_a_parked_outside_job_is_not_polled_again_after_recovery(world: World) -
     assert run.status == RunStatus.REJECTED
     assert park.ended_at is not None
     assert outside.take_due() == []
+
+
+@pytest.mark.django_db
+def test_priced_calls_draw_on_the_persons_outside_api_budget(world: World) -> None:
+    from preauthorisation_fixtures import budget
+
+    approve(world)
+    editor = api_as(world)
+    record = protein(editor, world.project)["id"]
+    _, tokens = signed_in_token(world, scope="read write run")
+    given = budget(editor, "token", "0.02", kinds=("outside_api",))
+    for expected in ("queued", "awaiting_approval"):
+        answer = bearer(
+            tokens["access_token"],
+            "POST",
+            f"/actions/{ACTION}/runs",
+            {"project": str(world.project.pk), "inputs": {"protein": record}, "consent": [API]},
+        )
+        assert answer.status_code == 201, answer.content
+        run = ActionRun.objects.get(pk=answer.json()["id"])
+        assert run.status == expected
+        if expected == "queued":
+            assert str(run.preauthorisation_id) == given["id"]
+            covered = run
+            assert run.consent and run.consent.given_by == world.users["editor"]
+        else:
+            assert run.consent is None and run.approval and "exceed" in run.approval.reason
+
+    from iki_server.runs import preauthorisations
+
+    assert covered.preauthorisation is not None
+    now = timezone.now()
+    outside.record(
+        outside.Call(
+            job_id=Job.objects.get(run=covered).pk,
+            api=API,
+            host=HOST,
+            kind="call",
+            method="POST",
+            path="/v1/predictions",
+            started_at=now,
+            duration_ms=0,
+            status=201,
+            charged=True,
+            usage={"gpu_seconds": 10},
+        )
+    )
+    assert preauthorisations.usage(covered.preauthorisation, now) == (Decimal("0.03"), Decimal(0))
+    ActionRun.objects.filter(pk=covered.pk).update(status=RunStatus.SUCCEEDED, finished_at=now)
+    assert preauthorisations.usage(covered.preauthorisation, now + timedelta(days=32)) == (
+        Decimal(0),
+        Decimal(0),
+    )

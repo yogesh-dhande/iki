@@ -18,9 +18,40 @@ export const VIA: Record<string, string> = {
   system: "by Iki",
 };
 
-/** How a revision was made; a run's links to the run. One the reader can't read is said
- * to be hidden; one with no run recorded, as one imported from elsewhere, says so. */
+/** How a revision was made, and for one a bundle import brought, the deployment it's from. */
 export function Via({ revision }: { revision: Revision }) {
+  return (
+    <>
+      <Means revision={revision} />
+      <ImportedFrom revision={revision} />
+    </>
+  );
+}
+
+/** ", imported from Acme Biologics (iki.staging.example.com)" (ADR 0096), a link to the
+ * import for someone who can open it. Nothing for a revision with no source to name. */
+function ImportedFrom({ revision }: { revision: Revision }) {
+  const { source_deployment: source, bundle_import: made, import_project_slug: slug } = revision;
+  if (!source) return null;
+  return (
+    <>
+      , imported from{" "}
+      <span className="imported-from">
+        {made && slug ? (
+          <Link to="/projects/$slug/imports/$importId/" params={{ slug, importId: made }}>
+            {source}
+          </Link>
+        ) : (
+          source
+        )}
+      </span>
+    </>
+  );
+}
+
+/** The means it was made by; a run's links to the run. One the reader can't read is said
+ * to be hidden; one with no run recorded, as one imported from elsewhere, says so. */
+function Means({ revision }: { revision: Revision }) {
   if (revision.via === "run") {
     if (revision.run) {
       return (

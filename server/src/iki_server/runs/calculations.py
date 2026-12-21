@@ -620,7 +620,9 @@ def _as_calculation() -> Iterator[None]:
         if agent is not None
         else None
     )
-    context = audit.Context(via=Via.CALCULATION, oauth_client=run.client, agent=info)
+    context = audit.Context(
+        via=Via.CALCULATION, credential=run.credential, oauth_client=run.client, agent=info
+    )
     if info is not None and agent is not None:
         context.stored[info.key()] = agent
     with audit.using(context):

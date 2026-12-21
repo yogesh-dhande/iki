@@ -1778,6 +1778,16 @@ class RunRefOut(Schema):
 
 
 class RevisionOut(Schema):
+    source_deployment: str | None = Field(
+        None, description="The deployment whose bundle brought this revision here."
+    )
+    bundle_import: UUID | None = Field(
+        None,
+        description="The import that brought this revision here, for readers who can inspect it.",
+    )
+    import_project_slug: str | None = Field(
+        None, description="The project of the import, when its link is visible."
+    )
     date_rules: list[DateRuleOut] = Field(default_factory=list)
     number: int
     kind: Literal[
@@ -4330,12 +4340,15 @@ def list_revisions(
     )
     result = page(revisions, params, key="number", newest_first=True)
     made = _runs_of(me, result["items"])
+    imports = _imports_of(me, result["items"])
     states = revision_states(result["items"], {entity.type: names})
     held = _holds_opened(me, entity, result["items"])
     submitted = _submissions(me, result["items"])
     result["items"] = [
         {
-            **_revision(r, made, names=names, states=states, submitted=submitted.get(r.pk)),
+            **_revision(
+                r, made, imports, names=names, states=states, submitted=submitted.get(r.pk)
+            ),
             "holds": held.get(r.number, []),
         }
         for r in result["items"]
@@ -4390,6 +4403,7 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
     values = services.current_values_of(entities) if entities else {}
     submitted = _submissions(me, revisions)
     made = _runs_of(me, revisions)
+    imports = _imports_of(me, revisions)
     by_type = {t: FieldNames.for_type(t) for t in {e.type for e in entities}}
     states = revision_states(revisions, by_type)
     out = []
@@ -4401,6 +4415,7 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
                 **_revision(
                     r,
                     made,
+                    imports,
                     names=by_type[r.entity.type],
                     states=states,
                     submitted=submitted.get(r.pk),
@@ -4504,6 +4519,7 @@ def get_revision(
         **_revision(
             revision,
             _runs_of(me, [revision]),
+            _imports_of(me, [revision]),
             names=FieldNames.for_type(entity.type),
             submitted=_submissions(me, [revision]).get(revision.pk),
         ),
@@ -4653,9 +4669,33 @@ def _runs_of(me: User, revisions: Iterable[Revision]) -> dict[tuple[Any, int], d
     return out
 
 
+def _imports_of(me: User, revisions: Iterable[Revision]) -> dict[UUID, dict[str, Any]]:
+    """Where the revisions came from. Only an import's reviewers can follow its link."""
+    from iki_server.bundles.models import BundleImport
+
+    ids = {r.bundle_import_id for r in revisions if r.bundle_import_id}
+    visible: dict[UUID, bool] = {}
+    out = {}
+    for made in (
+        BundleImport.objects.filter(pk__in=ids)
+        .defer("manifest", "signature", "plan", "people_mapping")
+        .select_related("project__team")
+    ):
+        if made.project_id not in visible:
+            visible[made.project_id] = permissions.can(me, Action.PROJECT_IMPORT, made.project)
+        link = visible[made.project_id]
+        out[made.pk] = {
+            "source_deployment": made.source_label,
+            "bundle_import": made.pk if link else None,
+            "import_project_slug": made.project.slug if link else None,
+        }
+    return out
+
+
 def _revision(
     revision: Revision,
     runs: dict[tuple[Any, int], dict[str, Any]],
+    imports: dict[UUID, dict[str, Any]],
     *,
     names: FieldNames,
     entity: Entity | None = None,
@@ -4670,6 +4710,7 @@ def _revision(
     if of_entry and not services.discloses(revision, projects or set()):
         return undisclosed(revision, names)
     return {
+        **(imports[revision.bundle_import_id] if revision.bundle_import_id else {}),
         "number": revision.number,
         "kind": revision.kind,
         "entry": of_entry,
@@ -4787,6 +4828,7 @@ def record_provenance(me: User, entity: Entity) -> dict[str, dict[str, Any]]:
     fields = shape(entity.type).fields()
     found = {n: r for n, r in services.provenance(entity).items() if n in fields}
     made = _runs_of(me, found.values())
+    imports = _imports_of(me, found.values())
     readable = set(access.readable_projects(me).values_list("pk", flat=True))
     names = FieldNames.for_type(entity.type)
     entry_names = FieldNames.for_type(entity.type, entry=True) if entity.entry_id else names
@@ -4796,6 +4838,7 @@ def record_provenance(me: User, entity: Entity) -> dict[str, dict[str, Any]]:
         name: _revision(
             revision,
             made,
+            imports,
             entity=entity,
             names=names if revision.entity_id == entity.pk else entry_names,
             projects=readable,

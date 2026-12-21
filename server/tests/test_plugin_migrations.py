@@ -882,7 +882,7 @@ def test_generated_models_store_entities(migrated: Path, database: str) -> None:
 
 
 def sync(build: Path, database: str, *args: str) -> str:
-    result = django(build, database, "-m", "django", "sync_plugins", *args)
+    result = django(build, database, "-m", "django", "sync_plugins", "--operator", "Ada", *args)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
 
@@ -966,8 +966,20 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
     assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    once = {*seeded, *installed, *physical}
-    assert again.splitlines() == [line for line in report.splitlines() if line not in once]
+    # Each sync records an audit event of its own, which its output logs.
+    events = [
+        [line for line in ran.splitlines() if "deployment.plugins_synced" in line]
+        for ran in (report, again)
+    ]
+    assert [len(logged) for logged in events] == [1, 1]
+    assert query(
+        database,
+        "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.plugins_synced'",
+    ) == [(2,)]
+    once = {*seeded, *installed, *physical, *events[0]}
+    assert [line for line in again.splitlines() if line not in events[1]] == [
+        line for line in report.splitlines() if line not in once
+    ]
     result = orm(
         out,
         database,
@@ -1105,7 +1117,17 @@ def test_an_analyst_role_reads_only_the_views(migrated: Path, database: str) -> 
         with psycopg.connect(database, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
             connection.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
-    result = django(out, database, "-m", "django", "sync_plugins", "--analyst-role", "nobody")
+    result = django(
+        out,
+        database,
+        "-m",
+        "django",
+        "sync_plugins",
+        "--operator",
+        "Ada",
+        "--analyst-role",
+        "nobody",
+    )
     assert result.returncode == 1
     assert "Postgres has no role 'nobody'. Create it first." in result.stderr
 
@@ -1338,10 +1360,10 @@ def test_changes_keep_history(lab: Path, database: str) -> None:
     # One question about the rename: the history table follows the answer.
     out_text = made("lab", "--name", "changes", cwd=lab.parent, answers="y\n")
     assert out_text.count("renamed to") == 1
-    migration = (lab / "migrations" / "0002_changes.py").read_text()
+    migration = "\n".join(path.read_text() for path in (lab / "migrations").glob("0002_*.py"))
     assert "iki.ConvertUnit(" in migration
     out = build(lab.parent, "lab")
-    migrate(out, database)
+    migrate(out, database, "acme__lab", "0002_changes")
     row = query(database, "SELECT title, mass, count, temperature FROM acme__lab_sample")
     assert row == [("S1", 1500.0, 3.0, 293.15)]
     history = query(
@@ -1545,6 +1567,8 @@ def test_migrations_are_named_after_what_changed(lab: Path) -> None:
     made("lab", cwd=lab.parent, answers="y\n")
     assert sorted(p.name for p in (lab / "migrations").iterdir()) == [
         "0001_initial.py",
+        "0002_part01_schema_rename_name_sample_title_and_more.py",
+        "0002_part02_data_rename_name_sample_title_and_more.py",
         "0002_rename_name_sample_title_and_more.py",
     ]
 
@@ -1672,7 +1696,7 @@ def test_state_fields_migrate_and_a_removed_state_moves_its_records(
         ),
     )
     text = made("lab", "--name", "states", cwd=lab.parent)
-    migration = (lab / "migrations" / "0002_states.py").read_text()
+    migration = "\n".join(path.read_text() for path in (lab / "migrations").glob("0002_*.py"))
     assert "iki.SyncStates(" in migration, text
     out = build(lab.parent, "lab")
     migrate(out, database)
@@ -1770,7 +1794,7 @@ def test_a_removed_state_field_moves_its_records_states(lab: Path, database: str
     write_states(lab)
     made("lab", "--no-input", cwd=lab.parent)
     out = build(lab.parent, "lab")
-    migrate(out, database)
+    deployed(out, database)
     held_id, _ = orm(out, database, TWO)
 
     # Removed with nowhere for its states to go, its migration is refused while records
@@ -1782,13 +1806,33 @@ def test_a_removed_state_field_moves_its_records_states(lab: Path, database: str
         ),
     )
     made("lab", "--name", "drop_stage", cwd=lab.parent)
-    text = (lab / "migrations" / "0002_drop_stage.py").read_text()
+    parts = list((lab / "migrations").glob("0002_*.py"))
+    text = "\n".join(path.read_text() for path in parts)
     assert "iki.RetireStateField(" in text
-    failed = django(build(lab.parent, "lab"), database, "-m", "django", "migrate", "--no-input")
+    candidate = build(lab.parent, "lab")
+    preflight = deploy(candidate, database)
+    assert preflight.returncode != 0
+    acknowledgement = re.search(r"--acknowledge-preflight ([a-f0-9]{64})", preflight.stderr)
+    assert acknowledgement is not None, preflight.stderr
+    failed = django(
+        candidate,
+        database,
+        "-m",
+        "django",
+        "migrate_deployment",
+        "--operator",
+        "Ada",
+        "--no-grant",
+        "--acknowledge-preflight",
+        acknowledgement[1],
+    )
     assert failed.returncode != 0
     assert "2 records are in its states, which would be lost" in failed.stderr, failed.stderr
     assert query(database, STATUS)[0] == ("SMP-000001", "on_hold", "closed", ["stage"])
-    (lab / "migrations" / "0002_drop_stage.py").unlink()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        query(database, "UPDATE acme__lab_sample SET stage = 'unknown'")
+    for path in parts:
+        path.unlink()
 
     # With moved_to, each record's state there moves to the field it names, as a revision,
     # and locks as that field's states do.
@@ -1849,7 +1893,8 @@ def test_a_renamed_state_field_keeps_its_locks(lab: Path, database: str) -> None
     )
     write_states(lab, STATES.replace("  stage:\n", "  phase:\n"))
     text = made("lab", "--name", "phase", cwd=lab.parent, answers="y\n")
-    assert "RenameStateField(" in (lab / "migrations" / "0002_phase.py").read_text(), text
+    migration = "\n".join(path.read_text() for path in (lab / "migrations").glob("0002_*.py"))
+    assert "RenameStateField(" in migration, text
     out = build(lab.parent, "lab")
     migrate(out, database)
     locked = "SELECT locked_by FROM iki_entity WHERE id = %s"
@@ -1905,7 +1950,7 @@ def test_renaming_a_type_renames_its_entities(lab: Path, database: str) -> None:
     )
     write_sample(lab, ("name: Sample", "name: Specimen"))
     made("lab", "--name", "specimen", cwd=lab.parent, answers="y\n")
-    migration = (lab / "migrations" / "0002_specimen.py").read_text()
+    migration = "\n".join(path.read_text() for path in (lab / "migrations").glob("0002_*.py"))
     assert "RenameEntityType(" in migration
     out = build(lab.parent, "lab")
     migrate(out, database)
@@ -2178,7 +2223,7 @@ def test_an_upgrade_renames_a_list_of_rows(lab: Path, database: str) -> None:
     write_sample(lab, NOTES, ADDITIONS, ("  additions:\n", "  ingredients:\n"))
     # Renamed: the list's table, then its history column.
     made("lab", "--name", "ingredients", cwd=lab.parent, answers="y\ny\n")
-    migration = (lab / "migrations" / "0002_ingredients.py").read_text()
+    migration = "\n".join(path.read_text() for path in (lab / "migrations").glob("0002_*.py"))
     assert "RecordRename(" in migration
     out = build(lab.parent, "lab")
     for _ in range(2):
@@ -2207,7 +2252,9 @@ def build_to(plugins: Path, name: str, *plugin_names: str, unchecked: bool = Fal
 
 def deploy(build: Path, database: str) -> subprocess.CompletedProcess[str]:
     """Deploys as the migrate Job does, with the database's one role (no grants)."""
-    return django(build, database, "-m", "django", "migrate_deployment", "--no-grant")
+    return django(
+        build, database, "-m", "django", "migrate_deployment", "--operator", "Ada", "--no-grant"
+    )
 
 
 def deployed(build: Path, database: str) -> str:
@@ -2293,7 +2340,11 @@ def test_deploy_requires_matching_live_and_history_renames_in_both_directions(
     deployed(first, database)
     write_sample(lab, ("  name: {", "  title: {"))
     made("lab", "--name", "rename", cwd=lab.parent, answers="y\n")
-    migration = lab / "migrations" / "0002_rename.py"
+    migration = next(
+        path
+        for path in (lab / "migrations").glob("0002_*.py")
+        if "RecordRename(" in path.read_text()
+    )
     source, marker = migration.read_text().split("RecordRename(", 1)
     migration.write_text(source + "RecordRename(" + marker.replace("'title'", "'label'", 1))
     second = build_to(lab.parent, "v2", "lab")
@@ -2350,10 +2401,14 @@ def test_an_extension_adopts_its_field_prefix_without_losing_values(
         )
     )
     made("lims", "--with", "lab", "--name", "prefix", cwd=plugins, answers="y\n")
-    migration = (lims / "migrations" / "0002_prefix.py").read_text()
-    assert "part='acme/lims:acme/lab.Sample'" in migration
     second = build_to(plugins, "prefixed", "lab", "lims")
     deployed(second, database)
+    assert query(
+        database,
+        'SELECT part, "to" FROM iki_history_change'
+        " WHERE plugin = %s AND kind = 'rename' AND name = 'external_id' AND NOT backwards",
+        "acme/lims",
+    ) == [("acme/lims:acme/lab.Sample", "e9_acme_lims_external_id")]
     assert query(database, "SELECT e9_acme_lims_external_id FROM acme__lims__acme__lab_sample") == [
         ("LIMS-2",)
     ]
@@ -2516,6 +2571,10 @@ def test_a_purged_plugin_is_dropped_once_its_purge_is_due(migrated: Path, databa
     ]
     events = query(database, "SELECT data FROM iki_audit_event WHERE action = 'plugin.purged'")
     assert [e[0]["plugin"] for e in events] == ["acme/dna"]
+    assert events[0][0]["reason"] == "Retention over"
+    assert events[0][0]["requested_by"] == str(
+        query(database, "SELECT requested_by_id FROM iki_plugin_purge")[0][0]
+    )
     assert "dna" not in sync(purged, database)  # its views went; the rest are made again
     assert "Purged" not in deployed(purged, database)  # once
 
@@ -3207,6 +3266,75 @@ def test_an_upgrade_needs_a_commit_and_a_database(versioned: Path, _postgres_url
     assert result.returncode == 0, result.stdout + result.stderr
     assert "acme/lab wasn't at main (" in result.stdout
     assert "it was `lab`, from before plugins had namespaces (ADR 0113)" in result.stdout
+
+
+@pytest.mark.skipif(
+    not os.environ.get("IKI_TEST_RECOVERY_DATABASE_URL"),
+    reason="The dev recovery exercise supplies two PostgreSQL instances",
+)
+def test_release_across_recovery_standby(lab: Path, database: str) -> None:
+    """Copy a quiet cutoff, migrate both sides, verify, then exercise failure and detach."""
+    made("lab", "--no-input", cwd=lab.parent)
+    out = build(lab.parent, "lab")
+    deployed(out, database)
+    orm(
+        out,
+        database,
+        """
+        from iki_plugin_acme__lab.models import Sample, Sample_History
+        sample = Sample.objects.create(
+            type="acme/lab.Sample", hrid="SMP-000001", owner_project=project,
+            name="S1", mass=1.5, count=3, old="not in the live schema after upgrade",
+            temperature=20.0,
+        )
+        Sample_History.objects.create(
+            entity_id=sample.pk, revision=1, name="S1", mass=1.5, count=3,
+            old="preserved history", temperature=20.0,
+        )
+        result = None
+        """,
+    )
+
+    write_sample(
+        lab,
+        ("  name: {", "  title: {"),
+        ("count: { type: int }", "count: { type: float }"),
+        ("old: { type: string }", "old: { type: string, removed: true }"),
+    )
+    made("lab", "--name", "changed", cwd=lab.parent, answers="y\n")
+    (lab / "migrations" / "0003_backfill.py").write_text(
+        textwrap.dedent("""
+            from iki_server.plugins import operations as iki
+
+            class Migration(iki.Migration):
+                dependencies = [("acme__lab", "0002_changed")]
+                operations = [
+                    iki.RunSQL(
+                        "UPDATE acme__lab_sample SET count = 4.5",
+                        reverse_sql=iki.RunSQL.noop,
+                        hints={"iki_migration_kind": "data"},
+                    )
+                ]
+        """)
+    )
+    candidate = build_to(lab.parent, "candidate", "lab")
+    recovery_host = os.environ["IKI_TEST_RECOVERY_DATABASE_URL"]
+    with (
+        private_database(recovery_host) as recovery,
+        private_database(recovery_host) as historical,
+        private_database(recovery_host) as replacement,
+    ):
+        payload = json.dumps(
+            {
+                "recovery": recovery,
+                "historical": historical,
+                "replacement": replacement,
+                "publisher": os.environ["IKI_TEST_STANDBY_SOURCE_CONNINFO"]
+                + f" dbname={urlsplit(database).path.removeprefix('/')}",
+            }
+        )
+        result = django(candidate, database, str(TESTS / "standby_exercise.py"), payload)
+        assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_upgrade_refuses_a_breaking_action_without_any_migration(

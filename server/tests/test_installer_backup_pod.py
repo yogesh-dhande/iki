@@ -11,6 +11,7 @@ import re
 import tarfile
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,22 +29,13 @@ def rows(payload: bytes) -> list[dict[str, Any]]:
     return [json.loads(line) for line in payload.decode().splitlines() if line]
 
 
-def bucket(s3: Any, versioned: bool) -> str:
-    name = f"iki-backup-{uuid.uuid4().hex[:12]}"
-    s3.create_bucket(Bucket=name)
-    if versioned:
-        s3.put_bucket_versioning(Bucket=name, VersioningConfiguration={"Status": "Enabled"})
-    return name
-
-
 def test_a_points_file_versions_survive_the_trip_through_an_archive(
-    s3: Any,
+    versioned_s3: Any,
+    new_s3_bucket: Callable[[], str],
     settings: Any,
     tmp_path: Path,
 ) -> None:
-    settings.IKI_FILES_BUCKET = bucket(s3, versioned=True)
-    storage.reset()
-    client = storage.client()
+    client = versioned_s3
     prefix = files_prefix(settings.IKI_FILES_PREFIX)
     gel, plate = f"{prefix}blobs/3f/gel-2026-12-05.tif", f"{prefix}blobs/9a/plate-0412.csv"
     receipt = f"{prefix}recovery-receipts/run-118/ok"
@@ -84,7 +76,7 @@ def test_a_points_file_versions_survive_the_trip_through_an_archive(
     assert backup_pod.select(str(objects), cutoff.isoformat(), str(selected), chosen) == 3
     assert json.loads(chosen.getvalue()) == {"selected": 3, "snapshots": {"files2": 3}}
 
-    settings.IKI_FILES_BUCKET = bucket(s3, versioned=False)
+    settings.IKI_FILES_BUCKET = new_s3_bucket()
     storage.reset()
     restored = io.BytesIO()
     assert backup_pod.restore(str(selected), io.BytesIO(archive.getvalue()), restored) == 3

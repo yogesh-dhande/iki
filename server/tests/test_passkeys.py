@@ -80,7 +80,12 @@ def issue(tmp_path: Path, suffix: str) -> str:
     config.write_text(json.dumps(PERSONAL))
     private = tmp_path / suffix
     call_command(
-        "operator_bootstrap", config=str(config), invitation_out=str(private), stdout=StringIO()
+        "operator_bootstrap",
+        "--operator",
+        "Ada",
+        config=str(config),
+        invitation_out=str(private),
+        stdout=StringIO(),
     )
     return private.read_text().strip()
 
@@ -130,7 +135,7 @@ def test_admin_is_created_after_passkey_sign_in_and_can_return(invitation: str) 
     assert completion.actor == owner and completion.data["method"] == "passkey"
     assert AuditEvent.objects.filter(action="user.signed_in", actor=owner).exists()
     with pytest.raises(CommandError, match="already set up"):
-        call_command("operator_bootstrap", config="/unused", stdout=StringIO())
+        call_command("operator_bootstrap", "--operator", "Ada", config="/unused", stdout=StringIO())
 
     again = PersonalBrowser()
     assert again.get("/login/").status_code == 200
@@ -299,7 +304,14 @@ def test_conversion_attaches_the_verified_subject_to_the_same_owner(
             }
         )
     )
-    call_command("operator_bootstrap", config=str(config), convert_to_sso=True, stdout=StringIO())
+    call_command(
+        "operator_bootstrap",
+        "--operator",
+        "Ada",
+        config=str(config),
+        convert_to_sso=True,
+        stdout=StringIO(),
+    )
     action = IdentityProvider.objects.get().sign_in_url()
     assert Installation.get().is_personal
 

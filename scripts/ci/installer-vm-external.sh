@@ -64,6 +64,12 @@ dba() {
 }
 uri() { printf 'postgresql://%s:%s@%s:%s/iki_lab' "$1" "$2" "$db_host" "$db_port"; }
 
+# Catch an endpoint translated to another port or address before installing
+# k3s. Only QEMU translates the guest's 10.0.2.2 to the host loopback.
+expected_host=$db_host
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then expected_host=127.0.0.1; fi
+test "$(dba iki_lab 'SELECT host(inet_server_addr()), inet_server_port()')" = "$expected_host|$db_port"
+
 step "Install Iki on the institution's PostgreSQL $db_major, with backups"
 address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 printf '%s iki.example.org files.example.org\n' "$address" >> /etc/hosts
@@ -193,7 +199,8 @@ dba iki_lab "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.mig
 # Points and restore tests name their database, so iki_rollback got a point of its own,
 # which the next restore test restores and records on it.
 grep -F 'Taking the first recovery point of iki_rollback' ../upgrade-failed.log
-systemctl start iki-restore-test.service
+step "Finish a backup while the restore test still needs its point"
+python3 -B ../installer_vm_check.py overlap
 test "$(systemctl show -P Result iki-restore-test.service)" = success
 dba iki_rollback "SELECT count(*) FROM iki_audit_event d JOIN iki_audit_event m
   ON m.id::text = d.data->>'marker' WHERE d.action = 'recovery.drill_passed'

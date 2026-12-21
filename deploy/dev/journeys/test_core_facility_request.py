@@ -43,6 +43,7 @@ from deploy.dev.journeys.lab import (
 from playwright.sync_api import FilePayload, Page, expect
 
 ROOT = Path(__file__).resolve().parents[3]
+TUBES_LABEL = "Tubes and boxes"
 EXAMPLE = ROOT / "examples" / "core-facility-requests"
 #: The sequencing run's delivery report, for the tube that arrived intact.
 DELIVERY = EXAMPLE / "ERR13376132-delivery.txt"
@@ -131,8 +132,10 @@ def test_send_samples_to_a_core_receive_them_and_return_a_result_for_each(
             "Long-read sequencing of yeast isolate CEY652"
         )
         for index, tube in enumerate(tubes, start=1):
-            page.get_by_role("button", name="Add Tubes", exact=True).click()
-            pick(page.get_by_role("combobox", name=f"Tubes, item {index}"), tube)
+            page.get_by_role("button", name=f"Add {TUBES_LABEL}", exact=True).click()
+            pick(
+                page.get_by_role("combobox", name=f"{TUBES_LABEL}, item {index}", exact=True), tube
+            )
         page.get_by_role("textbox", name=re.compile(r"^Instructions")).fill(
             "Genomic DNA in TE, about 50 ng/µL. One library per tube."
         )

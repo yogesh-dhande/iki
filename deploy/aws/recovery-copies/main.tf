@@ -44,10 +44,9 @@ variable "window_days" {
 }
 
 variable "kms_key_arns" {
-  description = "Existing recovery-account keys in the recovery Region. Their administrator provisions the policies for replication and backup."
+  description = "Existing recovery-account keys in the recovery Region. Their administrator provisions the policies for file replication."
   type = object({
     files = optional(string)
-    vault = optional(string)
   })
   default  = {}
   nullable = false
@@ -67,7 +66,6 @@ module "external_keys" {
 
 locals {
   files_key_arn = var.kms_key_arns.files == null ? aws_kms_key.files[0].arn : module.external_keys.arns["files"]
-  vault_key_arn = var.kms_key_arns.vault == null ? aws_kms_key.database[0].arn : module.external_keys.arns["vault"]
 }
 
 data "aws_partition" "here" {}
@@ -77,17 +75,10 @@ locals {
   recovery_root    = "arn:${local.partition}:iam::${var.recovery_account_id}:root"
   source_root      = "arn:${local.partition}:iam::${var.source_account_id}:root"
   replication_role = "arn:${local.partition}:iam::${var.source_account_id}:role/${var.deployment}-files-replication"
-  backup_role      = "arn:${local.partition}:iam::${var.source_account_id}:role/${var.deployment}-recovery-backup"
-  backup_service   = "arn:${local.partition}:iam::${var.source_account_id}:role/aws-service-role/backup.amazonaws.com/AWSServiceRoleForBackup"
   observer_role    = "arn:${local.partition}:iam::${var.source_account_id}:role/${var.deployment}-backup-health"
   bucket           = "${var.deployment}-recovery-${var.recovery_account_id}"
   bucket_arn       = "arn:${local.partition}:s3:::${local.bucket}"
-  vault_name       = "${var.deployment}-recovery"
-  database_services = [
-    "rds.${var.region}.${data.aws_partition.here.dns_suffix}",
-    "backup.${var.region}.${data.aws_partition.here.dns_suffix}",
-  ]
-  storage_service = "s3.${var.region}.${data.aws_partition.here.dns_suffix}"
+  storage_service  = "s3.${var.region}.${data.aws_partition.here.dns_suffix}"
   key_administration = {
     Sid       = "RecoveryAccountAdministersKey"
     Effect    = "Allow"
@@ -226,80 +217,8 @@ resource "aws_s3_bucket_policy" "files" {
   depends_on = [aws_s3_bucket_object_lock_configuration.files, aws_s3_bucket_public_access_block.files]
 }
 
-moved {
-  from = aws_kms_key.database
-  to   = aws_kms_key.database[0]
-}
-
-resource "aws_kms_key" "database" {
-  count                   = var.kms_key_arns.vault == null ? 1 : 0
-  description             = "${var.deployment} isolated database snapshots"
-  enable_key_rotation     = true
-  deletion_window_in_days = 30
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [local.key_administration, {
-      Sid       = "EncryptCopies"
-      Effect    = "Allow"
-      Principal = { AWS = local.source_root }
-      Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncryptTo", "kms:GenerateDataKey*", "kms:DescribeKey"]
-      Resource  = "*"
-      Condition = {
-        ArnEquals    = { "aws:PrincipalArn" = [local.backup_role, local.backup_service] }
-        StringEquals = { "kms:ViaService" = local.database_services }
-      }
-      }, {
-      Sid       = "AllowGrantForManagedBackup"
-      Effect    = "Allow"
-      Principal = { AWS = local.source_root }
-      Action    = "kms:CreateGrant"
-      Resource  = "*"
-      Condition = {
-        ArnEquals    = { "aws:PrincipalArn" = [local.backup_role, local.backup_service] }
-        StringEquals = { "kms:ViaService" = local.database_services }
-        Bool         = { "kms:GrantIsForAWSResource" = "true" }
-      }
-    }]
-  })
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "aws_backup_vault" "database" {
-  name        = local.vault_name
-  kms_key_arn = local.vault_key_arn
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "aws_backup_vault_lock_configuration" "database" {
-  backup_vault_name   = aws_backup_vault.database.name
-  changeable_for_days = 3
-  min_retention_days  = var.window_days
-}
-
-resource "aws_backup_vault_policy" "database" {
-  backup_vault_name = aws_backup_vault.database.name
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "SourceMayOnlyCopyIntoVault"
-      Effect    = "Allow"
-      Principal = { AWS = local.source_root }
-      Action    = "backup:CopyIntoBackupVault"
-      Resource  = aws_backup_vault.database.arn
-      Condition = {
-        ArnEquals = { "aws:PrincipalArn" = [local.backup_role, local.backup_service] }
-      }
-    }]
-  })
-  depends_on = [aws_backup_vault_lock_configuration.database]
-}
-
 resource "aws_iam_role" "observer" {
-  name = "${var.deployment}-read-locked-backups"
+  name = "${var.deployment}-read-locked-files"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -316,14 +235,6 @@ resource "aws_iam_role_policy" "observer" {
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["backup:DescribeBackupVault", "backup:ListRecoveryPointsByBackupVault"]
-      Resource = aws_backup_vault.database.arn
-      }, {
-      Effect   = "Allow"
-      Action   = "rds:DescribeDBSnapshots"
-      Resource = "arn:${local.partition}:rds:${var.region}:${var.recovery_account_id}:snapshot:awsbackup:*"
-      }, {
-      Effect   = "Allow"
       Action   = "s3:GetBucketObjectLockConfiguration"
       Resource = local.bucket_arn
     }]
@@ -338,8 +249,6 @@ output "source_configuration" {
     window_days    = var.window_days
     bucket_arn     = aws_s3_bucket.files.arn
     bucket_key_arn = local.files_key_arn
-    vault_arn      = aws_backup_vault.database.arn
-    vault_key_arn  = local.vault_key_arn
     observer_arn   = aws_iam_role.observer.arn
   }
 }

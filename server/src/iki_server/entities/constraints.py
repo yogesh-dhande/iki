@@ -351,7 +351,12 @@ def _insert_trigger(c: Constraint) -> str:
     return (UNIQUE_INSERT_PREFIX + c.rule.name)[:63]
 
 
-def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noqa: ANN401 - Django's cursor
+def install(
+    cursor: Any,  # noqa: ANN401
+    constraints: Iterable[Constraint],
+    *,
+    fill: bool = True,
+) -> list[str]:
     """Triggers keeping each rule's rows, and the rows of records already there. Drops
     the triggers and rows of rules no longer declared. Raises :class:`Clash` when records
     already break one: the deploy stops, saying which."""
@@ -368,17 +373,18 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
         cursor.execute(
             sql.SQL("DROP TRIGGER {} ON {}").format(sql.Identifier(name), sql.Identifier(table))
         )
-    unique_keys = [c.key for c in wanted_ if c.rule.kind == "unique"]
-    range_keys = [c.key for c in wanted_ if c.rule.kind == "no_overlap"]
-    cursor.execute("DELETE FROM iki_unique_value WHERE NOT (key = ANY(%s))", [unique_keys])
-    cursor.execute("DELETE FROM iki_range_value WHERE NOT (key = ANY(%s))", [range_keys])
-    clashes = [found for c in wanted_ for found in _clashes(cursor, c)]
-    if clashes:
-        raise Clash(
-            "Some records already break a rule the database is to hold, so it can't until "
-            "they don't: " + "; ".join(clashes) + ". Change one of each, or take the rule out "
-            "(or a field's `unique`), then deploy again."
-        )
+    if fill:
+        unique_keys = [c.key for c in wanted_ if c.rule.kind == "unique"]
+        range_keys = [c.key for c in wanted_ if c.rule.kind == "no_overlap"]
+        cursor.execute("DELETE FROM iki_unique_value WHERE NOT (key = ANY(%s))", [unique_keys])
+        cursor.execute("DELETE FROM iki_range_value WHERE NOT (key = ANY(%s))", [range_keys])
+        clashes = [found for c in wanted_ for found in _clashes(cursor, c)]
+        if clashes:
+            raise Clash(
+                "Some records already break a rule the database is to hold, so it can't until "
+                "they don't: " + "; ".join(clashes) + ". Change one of each, or take the rule out "
+                "(or a field's `unique`), then deploy again."
+            )
     for c in wanted_:
         columns = sorted(
             {
@@ -417,7 +423,8 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
                     alike=sql.Literal(c.alike_json()),
                 )
             )
-        _fill(cursor, c)
+        if fill:
+            _fill(cursor, c)
     return sorted(c.key for c in wanted_)
 
 

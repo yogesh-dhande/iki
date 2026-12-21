@@ -175,7 +175,7 @@ class Migration(migrations.Migration):
     operations = [
         # A trusted extension: the database's owner (the migrator) may create it.
         BtreeGistExtension(),
-        migrations.RunSQL(VALUES, DROP),
+        migrations.RunSQL(VALUES, DROP, hints={"iki_migration_kind": "schema"}),
         migrations.CreateModel(
             name="RulesChecked",
             fields=[
