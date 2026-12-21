@@ -208,7 +208,13 @@ def write(made: RecordExport, *, last: bool) -> str:
         message = (
             "The selected activity changed during export. Ask for a new CSV."
             if isinstance(error, export_batches.MissingRowError)
-            else record_exports.storage_failure(error)
+            else record_exports.storage_failure(
+                error,
+                fallback=(
+                    "Something went wrong while writing the file. Export again, "
+                    "and tell your administrator if it keeps failing."
+                ),
+            )
         )
     # Rolling back publication restores the upload receipt in PostgreSQL,
     # but Django keeps the attempted ready state on the Python instance.

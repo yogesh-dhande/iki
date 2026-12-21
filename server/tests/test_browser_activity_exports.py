@@ -243,7 +243,12 @@ def test_every_state_is_accessible_and_fits_any_screen(
         "ready": made(world, state="ready"),
         "held": made(world, state="ready", expires_at=past, projects=[world.project.pk]),
         "failed": made(
-            world, state="failed", error="The CSV could not be written. Ask for it again."
+            world,
+            state="failed",
+            error=(
+                "Something went wrong while writing the file. Export again, "
+                "and tell your administrator if it keeps failing."
+            ),
         ),
         "deleted": made(world, state="expired", expires_at=past),
     }

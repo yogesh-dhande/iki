@@ -465,12 +465,14 @@ def upload(made: RecordExport, chunks: Iterable[bytes], media_type: str) -> tupl
     )
 
 
-def storage_failure(error: Exception) -> str:
+def storage_failure(
+    error: Exception, *, fallback: str = "The file could not be written. Ask for the export again."
+) -> str:
     if isinstance(error, (TimeoutError, ReadTimeoutError, ConnectTimeoutError)) or (
         isinstance(error, storage.StorageError) and error.code == "unreachable"
     ):
         return "The file store did not respond in time. Ask for the export again."
-    return "The file could not be written. Ask for the export again."
+    return fallback
 
 
 class _TooBig(Exception):  # noqa: N818 - caught here, never raised beyond

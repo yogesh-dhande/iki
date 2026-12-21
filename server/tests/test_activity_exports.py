@@ -453,6 +453,10 @@ def test_a_rolled_back_ready_event_releases_the_unpublished_file(
     url = ask(auditor)
     made = auditor.get(url).context["activity_export"]
     assert stored == [True]
+    assert made.error == (
+        "Something went wrong while writing the file. Export again, "
+        "and tell your administrator if it keeps failing."
+    )
     assert made.state == "failed" and "upload" not in made.writer
     assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
     assert not ActivityBatch.objects.exists()
