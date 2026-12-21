@@ -48,7 +48,7 @@ CPU_TOLERANCE = 0.1
 CALIBRATION_TRIES = 8
 MAX_CPU_RATE = 20.0
 #: How many times the notebook is timed on a CPU that has to match before and after it.
-CPU_ATTEMPTS = 3
+CPU_ATTEMPTS = 6
 #: Allowed only on GitHub's hosted runners (scripts/ci/pytest_gate_skips.py).
 CPU_UNSTEADY = "This machine's CPU couldn't be held at the notebook check's reference speed"
 

@@ -78,7 +78,7 @@ when the machine already takes that long. The speed of a shared machine can
 also change while the notebook is open, so the check measures it again
 afterwards. An edit counts only if the CPU was at least as slow as the target
 both times. If the edit is over its budget, it counts only if the CPU wasn't
-slower than the target either time. The check tries three times, then skips.
+slower than the target either time. The check tries six times, then skips.
 The skip is allowed only on GitHub's hosted runners. The local gate, which every
 pull request passes before it merges, fails on it, so the check can't quietly
 stop running. A failure message gives each measurement. The main-thread budget
