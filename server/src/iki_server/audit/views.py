@@ -19,24 +19,29 @@ from django.views.decorators.http import require_GET
 from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.schemas import agent_out
-from iki_server.audit import details, log
-from iki_server.audit.log import ACTIONS
+from iki_server.audit import activity, details, log
 from iki_server.audit.models import AuditEvent, Via
+from iki_server.core.postgresql import clock
 from iki_server.entities import access
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Revision
 from iki_server.org import permissions
 from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action
 from iki_server.web import timezones
 
 PAGE_SIZE = 50
+ACTIONS = {**log.ACTIONS, **activity.ACTIONS}
 
 
 class FilterForm(forms.Form):
     action = forms.ChoiceField(
         label="What",
         required=False,
-        choices=[("", "Everything"), *sorted(ACTIONS.items(), key=lambda item: item[1])],
+        choices=[
+            ("", "Everything"),
+            ("Events", sorted(log.ACTIONS.items(), key=lambda item: item[1])),
+            ("Record revisions", sorted(activity.ACTIONS.items(), key=lambda item: item[1])),
+        ],
     )
     person = forms.CharField(
         label="Who",
@@ -122,30 +127,48 @@ def _visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> Que
     )
 
 
-def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
+def _filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]]:
     events = AuditEvent.objects.select_related("project", "team", "agent")
+    changes = activity.revisions()
     if not form.is_valid():
-        return events.none()
+        return events.none(), changes.none()
     data: dict[str, Any] = form.cleaned_data
     if data["action"]:
         events = events.filter(action=data["action"])
+        changes = (
+            changes.filter(kind=data["action"].removeprefix("revision."))
+            if data["action"] in activity.ACTIONS
+            else changes.none()
+        )
     if actor := data["actor"]:
         actor_id = _uuid(actor)
+        changes = (
+            changes.filter(user_id=actor_id)
+            if actor_id
+            else changes.filter(user__email__iexact=actor)
+        )
         events = (
             events.filter(actor_id=actor_id)
             if actor_id
             else events.filter(actor_label__iexact=actor)
         )
     if kind := data["record_type"]:
+        if kind != "entity":
+            changes = changes.filter(entity__type=kind)
         records = Entity.objects.filter(type=kind).values_list(Cast("pk", CharField()), flat=True)
         events = events.filter(Q(target_type=kind) | Q(target_type="entity", target_id__in=records))
     if target := data["target"].strip():
         events = events.filter(target_id=target)
+        changes = changes.filter(entity_id=pk) if (pk := _uuid(target)) else changes.none()
     if data["person"]:
+        changes = changes.filter(user__email__icontains=data["person"])
         events = events.filter(
             Q(actor_label__icontains=data["person"]) | Q(target_label__icontains=data["person"])
         )
     if place := data["project"]:
+        changes = changes.filter(
+            Q(project=place) | Q(project__isnull=True, entity__owner_project=place)
+        )
         events = events.filter(
             Q(project=place)
             | Q(
@@ -156,18 +179,27 @@ def _filtered(form: FilterForm) -> QuerySet[AuditEvent]:
         )
     if data["team"]:
         events = events.filter(team=data["team"])
+        changes = changes.filter(
+            Q(project__team=data["team"])
+            | Q(project__isnull=True, entity__owner_project__team=data["team"])
+        )
     if data["via"]:
         events = events.filter(via=data["via"])
+        changes = changes.filter(via=data["via"])
     if data["agent"]:
         events = events.filter(agent__client_id=data["agent"].strip())
+        changes = changes.filter(agent__client_id=data["agent"].strip())
     if data["grant"]:
         events = events.filter(agent__grant=data["grant"])
+        changes = changes.filter(agent__grant=data["grant"])
     zone = form.zone
     if data["since"]:
         events = events.filter(occurred_at__gte=datetime.combine(data["since"], time.min, zone))
+        changes = changes.filter(created_at__gte=datetime.combine(data["since"], time.min, zone))
     if data["until"]:
         events = events.filter(occurred_at__lte=datetime.combine(data["until"], time.max, zone))
-    return events
+        changes = changes.filter(created_at__lte=datetime.combine(data["until"], time.max, zone))
+    return events, changes
 
 
 def _uuid(value: str | None) -> uuid.UUID | None:
@@ -183,27 +215,19 @@ def audit_log(request: HttpRequest) -> HttpResponse:
     permissions.require(request.user, Action.AUDIT_READ)
     zone = timezones.viewer_zone(request)
     form = FilterForm(request.GET or None, zone=zone)
-    events = (
+    events, changes = (
         _filtered(form)
         if request.GET
-        else AuditEvent.objects.select_related("project", "team", "agent")
+        else (AuditEvent.objects.select_related("project", "team", "agent"), activity.revisions())
     )
-    events = _visible_to(request.user, events)
-    # Keyset pagination: stable while new events arrive.
-    before = _uuid(request.GET.get("before"))
-    if before:
-        anchor = (
-            _visible_to(request.user, AuditEvent.objects.all())
-            .filter(pk=before)
-            .values("occurred_at", "id")
-            .first()
+    page = list(
+        activity.history(
+            _visible_to(request.user, events),
+            changes,
+            before=_uuid(request.GET.get("before")),
+            limit=PAGE_SIZE + 1,
         )
-        if anchor:
-            events = events.filter(
-                Q(occurred_at__lt=anchor["occurred_at"])
-                | Q(occurred_at=anchor["occurred_at"], id__lt=anchor["id"])
-            )
-    page = list(events.order_by("-occurred_at", "-id")[: PAGE_SIZE + 1])
+    )
     more = len(page) > PAGE_SIZE
     page = page[:PAGE_SIZE]
     query = request.GET.copy()
@@ -227,6 +251,7 @@ def audit_log(request: HttpRequest) -> HttpResponse:
                     )
                     for event in page
                 ],
+                "revision_actions": activity.ACTIONS,
                 "export_query": export_query,
                 "older_query": query.urlencode() if more else "",
                 "filtered": any(
@@ -243,10 +268,12 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     form = FilterForm(request.GET, zone=timezones.viewer_zone(request))
     if not form.is_valid():
         return HttpResponse("Check the audit log filters.", status=400)
-    through = timezone.now()
-    events = _visible_to(request.user, _filtered(form)).filter(occurred_at__lte=through)
-    events = events.order_by("-occurred_at", "-id")
-    name = "Organization audit log.csv"
+    through = clock.now()
+    recorded_through = through.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    events, changes = _filtered(form)
+    events = _visible_to(request.user, events).filter(occurred_at__lte=through)
+    changes = changes.filter(created_at__lte=through)
+    name = f"Organization audit log recorded through {recorded_through.replace(':', '-')}.csv"
     filters = {
         key: str(value.pk if isinstance(value, Project) else value)
         for key, value in form.cleaned_data.items()
@@ -255,7 +282,7 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     event = log.record(
         "audit.exported",
         actor=request.user,
-        data={"file": name, "filters": filters, "through": through.isoformat()},
+        data={"file": name, "filters": filters, "through": recorded_through},
     )
 
     def rows() -> Iterator[list[object]]:
@@ -283,8 +310,9 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
             "Agent software",
             "Agent model",
             "Details",
+            "Recorded through (UTC)",
         ]
-        for row in events.exclude(pk=event.pk).iterator(chunk_size=500):
+        for row in activity.history(events.exclude(pk=event.pk), changes):
             yield [
                 row.pk,
                 row.occurred_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
@@ -309,6 +337,7 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
                 row.agent.software if row.agent else "",
                 row.agent.model if row.agent else "",
                 json.dumps(row.data, ensure_ascii=False, sort_keys=True),
+                recorded_through,
             ]
 
     return csvs.streamed(request, csvs.chunks(rows()), name)

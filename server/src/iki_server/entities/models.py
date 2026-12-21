@@ -18,6 +18,7 @@ when, why, and which fields it changed. The values at each revision are in
 the plugin tables' history tables. Both are append-only.
 """
 
+from collections.abc import Collection, Iterable
 from typing import Any, ClassVar
 
 from django.conf import settings
@@ -713,6 +714,26 @@ class RevisionKind(models.TextChoices):
     SENT = "sent", "Sent"
 
 
+class RevisionQuerySet(models.QuerySet["Revision"]):
+    def bulk_create(
+        self,
+        objs: Iterable["Revision"],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_conflicts: bool = False,
+        update_fields: Collection[str] | None = None,
+        unique_fields: Collection[str] | None = None,
+    ) -> list["Revision"]:
+        from iki_server.audit import stream
+
+        if ignore_conflicts or update_conflicts:
+            raise ValueError("Each revision must be a new row.")
+        created = super().bulk_create(objs, batch_size=batch_size)
+        for row in created:
+            stream.revision(row, using=self.db)
+        return created
+
+
 class Revision(models.Model):
     """One change to an entity. Append-only, for every role (ADR 0035).
 
@@ -778,6 +799,14 @@ class Revision(models.Model):
     )
     created_at = models.DateTimeField(db_default=Now())
 
+    objects = RevisionQuerySet.as_manager()
+
+    def save(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - Django's signature
+        from iki_server.audit import stream
+
+        super().save(*args, **kwargs)
+        stream.revision(self, using=self._state.db or "default")
+
     class Meta:
         db_table = "iki_revision"
         db_table_comment = "Every change to every entity: who, how, when, why, and which fields."
@@ -799,6 +828,7 @@ class Revision(models.Model):
             ),
         ]
         indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["-created_at", "-id"], name="iki_revision_time"),
             # What someone changed lately, newest first: what searching everything shows
             # before anything is typed (ADR 0176).
             models.Index(fields=["user", "id"], name="iki_revision_by_user"),

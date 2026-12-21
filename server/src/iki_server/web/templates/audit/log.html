@@ -2,7 +2,7 @@
 {% load tz %}
 {% block title %}Audit log{% endblock %}
 {% block content %}
-<p class="muted">Every change, sign-in and setup step, newest first. Events can’t be changed or deleted, by anyone. Projects kept whole for a matter are under <a href="{% url 'org:legal_holds' %}">Legal holds</a>.</p>
+<p class="muted">Every change, sign-in and setup step, newest first. Nothing here can be changed or deleted, by anyone. Projects kept whole for a matter are under <a href="{% url 'org:legal_holds' %}">Legal holds</a>.</p>
 <p class="muted">Times are in {{ zone }}, as are the dates you filter by.</p>
 <details class="filters"{% if filtered %} open{% endif %}>
   <summary>Filter</summary>
@@ -27,11 +27,11 @@
   </form>
 </details>
 <p><a class="button" href="{% url 'audit:export' %}{% if export_query %}?{{ export_query }}{% endif %}">Download CSV</a></p>
-<ol class="rows audit-events" aria-label="Events">
+<ol class="rows audit-events" aria-label="Activity">
   {% for event, label, agent, details in events %}
   <li class="row">
     <div class="row-main">
-      <span class="row-title">{{ label }}{% if event.target_label %}: {{ event.target_label }}{% endif %}</span>
+      <span class="row-title">{{ label }}{% if event.target_label %}: {{ event.target_label }}{% endif %}{% if event.action in revision_actions %}, revision {{ event.data.revision }}{% endif %}</span>
       <span class="row-meta">
         <time datetime="{{ event.occurred_at|date:'c' }}">{{ event.occurred_at|date:"j M Y, H:i:s T" }}</time>
         · {{ event.actor_label|default:"System" }}{% if agent %}, through {{ agent.name }}{% endif %}
@@ -69,7 +69,7 @@
           {% endif %}
           {% if event.client_ip %}<dt>Client address</dt><dd>{{ event.client_ip }}</dd>{% endif %}
           {% if event.request_id %}<dt>Request ID</dt><dd><code>{{ event.request_id }}</code></dd>{% endif %}
-          <dt>Event ID</dt><dd><code>{{ event.pk }}</code></dd>
+          <dt>{% if event.action in revision_actions %}Revision ID{% else %}Event ID{% endif %}</dt><dd><code>{{ event.pk }}</code></dd>
         </dl>
         {% if event.data %}
         <details class="event-recorded">
@@ -81,8 +81,8 @@
     </div>
   </li>
   {% empty %}
-  <li class="row"><span class="muted">{% if filtered %}No events match these filters.{% else %}No events yet.{% endif %}</span></li>
+  <li class="row"><span class="muted">{% if filtered %}Nothing matches these filters.{% else %}Nothing yet.{% endif %}</span></li>
   {% endfor %}
 </ol>
-{% if older_query %}<p><a class="button" href="?{{ older_query }}">Older events</a></p>{% endif %}
+{% if older_query %}<p><a class="button" href="?{{ older_query }}">Older activity</a></p>{% endif %}
 {% endblock %}

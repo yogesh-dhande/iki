@@ -66,7 +66,9 @@ API gives each of these records an `agent`, and webhooks' events carry it.
 
 **The audit log filters by agent and by grant.** Auditors find everything
 a client did, or everything one grant did. A person's **Account → Apps**
-links each of their grants to what it did.
+links each of their grants to what it did. Both histories include record
+revisions alongside events, in time order. The organization CSV applies
+the same filters.
 
 **Approvals stay human.** Deciding on an agent's request for runs (ADR 0050) still takes the web app. No token can, whoever's it is.
 
