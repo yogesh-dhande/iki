@@ -3186,6 +3186,104 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.unroute_all(behavior="wait")
 
 
+def test_a_sequences_viewer_shows_once_its_styles_are_in(
+    open_as: Any, world: World, tmp_path: Path
+) -> None:
+    accession = "OL989372.1"
+    hrid, _ = _record(
+        world, tmp_path, accession, Path(__file__).parent / "data" / "plasmids" / f"{accession}.gb"
+    )
+    page = open_as("admin", "/projects/kinase-atlas/")
+    styles: list[Route] = []
+    page.route(re.compile(r"/viewer-body[^/]*\.css"), lambda route: styles.append(route))
+    page.goto(f"/entities/{hrid}/")
+    page.get_by_role("heading", level=1, name=accession).wait_for()
+    page.get_by_role("link", name="Sequence", exact=True).click()
+    for _ in range(100):
+        if styles:
+            break
+        page.wait_for_timeout(100)
+    assert styles
+    # As long as it has none of its own: the rest of it could be here.
+    page.wait_for_timeout(500)
+    assert page.locator("iki-sequence-viewer").count() == 0
+    for route in styles:
+        route.continue_()
+    row = page.locator(".sequence-row").first
+    row.wait_for()
+    assert row.evaluate("(row) => getComputedStyle(row).position") == "absolute"
+
+
+def test_a_shown_feature_stays_in_view_as_the_page_changes_till_the_person_scrolls(
+    open_as: Any, world: World, tmp_path: Path
+) -> None:
+    """What's shown ends up in view though every row changes height after the viewer scrolled
+    to it, and stays there till the person scrolls: then what changes height above the rows
+    leaves them where they are."""
+    accession = "OL989372.1"
+    hrid, _ = _record(
+        world, tmp_path, accession, Path(__file__).parent / "data" / "plasmids" / f"{accession}.gb"
+    )
+    page = open_as("admin", "/projects/kinase-atlas/")
+    page.set_viewport_size({"width": 390, "height": 844})
+    # Its styles coming late are the most that can change under it.
+    late: list[Route] = []
+    page.route(
+        re.compile(r"/viewer-body[^/]*\.css"),
+        lambda route: route.fulfill(content_type="text/css", body=""),
+    )
+    page.route(re.compile(r"/sequence-viewer[^/]*\.css"), lambda route: late.append(route))
+    page.goto(f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas")
+    promoter = page.get_by_role("row").filter(has_text="4984..5002")
+    promoter.get_by_role("button", name=re.compile("^Show ")).press("Enter")
+    promoter.get_by_role("button", name=re.compile("^Hide ")).wait_for()
+    assert late
+    for route in late:
+        route.continue_()
+    page.wait_for_function(
+        "getComputedStyle(document.querySelector('.sequence-row')).position === 'absolute'"
+    )
+    shown = page.locator('.feature-shown[title*="4984..5002"]')
+
+    def settled() -> float:
+        """Where the page is scrolled to, once it holds still."""
+        at: float = page.evaluate(
+            """async () => {
+              for (let was = NaN, still = 0; still < 10; was = scrollY) {
+                await new Promise(requestAnimationFrame);
+                still = scrollY === was ? still + 1 : 0;
+              }
+              return scrollY;
+            }"""
+        )
+        return at
+
+    settled()
+    expect(shown).to_be_in_viewport()
+
+    def taller(by: int) -> None:
+        """As a message would, above the rows."""
+        page.evaluate(
+            """(by) => {
+              const above = document.createElement("div");
+              above.style.height = `${by}px`;
+              document.querySelector(".sequence-tools").before(above);
+            }""",
+            by,
+        )
+
+    taller(900)
+    settled()
+    expect(shown).to_be_in_viewport()
+    # Scrolled without a wheel or a key, as by dragging the scrollbar.
+    page.evaluate("scrollBy(0, -1500)")
+    settled()
+    expect(shown).not_to_be_in_viewport()
+    taller(700)
+    settled()
+    expect(shown).not_to_be_in_viewport()
+
+
 def _place(page: Page, row: int, after: int) -> tuple[float, float]:
     """Where to point to put the caret after the `after`th base (0 to 60) of a row, from 0:
     just short of the boundary, which the viewer rounds to."""

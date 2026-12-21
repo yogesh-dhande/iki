@@ -1139,8 +1139,26 @@ function Residues({
   // moves as what's above them does.
   const [margin, setMargin] = useState(0);
   const [overlaid, setOverlaid] = useState(0);
+  // The row brought into view, kept there while what's around it settles (the viewer's
+  // styles arrive, what's above the rows wraps, rows are measured) until the person moves
+  // on, and where the page is scrolled to for it.
+  const held = useRef<{ row: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const moved = (event: Event) => {
+      // Where it was scrolled to is read again (hold) after each change of layout, so a
+      // scroll from there is the person's, by a scrollbar, say.
+      if (event.type !== "scroll" || Math.abs(window.scrollY - (held.current?.y ?? 0)) > 1)
+        held.current = null;
+    };
+    const events = ["scroll", "wheel", "pointerdown", "keydown"];
+    for (const type of events) window.addEventListener(type, moved, true);
+    return () => {
+      for (const type of events) window.removeEventListener(type, moved, true);
+    };
+  }, []);
   useLayoutEffect(() => {
     const measure = () => {
+      hold();
       const top = (region.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
       setMargin((was) => (Math.abs(top - was) >= 1 ? top : was));
       setOverlaid(tools.current?.getBoundingClientRect().height ?? 0);
@@ -1188,9 +1206,18 @@ function Residues({
   const dragging = useRef(false);
   /** The feature whose bar was pressed, shown once it's released. */
   const pressedBar = useRef<Feature | null>(null);
+  const hold = () => {
+    if (!held.current) return;
+    virtualizer.scrollToIndex(held.current.row, { align: "center" });
+    held.current.y = window.scrollY;
+  };
+  // Each time the rows are drawn, as they move when they're measured.
+  useLayoutEffect(hold);
   useEffect(() => {
-    if (revealed) virtualizer.scrollToIndex(revealed.row, { align: "center" });
-  }, [revealed, virtualizer]);
+    if (!revealed) return;
+    held.current = { row: revealed.row, y: 0 };
+    hold();
+  }, [revealed]);
   // Each row's matches, so a row marks its own without reading them all.
   const hits = useMemo(() => {
     const rows = new Map<number, [number, number][]>();
