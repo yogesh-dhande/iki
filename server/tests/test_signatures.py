@@ -30,6 +30,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -343,8 +344,10 @@ def test_a_signed_state_isnt_given_while_a_rule_reading_it_breaks(
 # --- Signing ------------------------------------------------------------------------------------
 
 
-def test_one_signature_sets_its_state(lab: World) -> None:
+def test_one_signature_sets_its_state(lab: World, monkeypatch: pytest.MonkeyPatch) -> None:
     made = lot(lab)
+    instant = timezone.now().replace(microsecond=172901)
+    monkeypatch.setattr(clock, "now", lambda: instant)
     signing = signed(lab, "editor", made["id"], "in_review", reason="Ready")
     entity = Entity.objects.get(pk=made["id"])
     assert entity.revision == 2
@@ -372,6 +375,9 @@ def test_one_signature_sets_its_state(lab: World) -> None:
         "to_label": "In review",
     }
     assert document["format"] == "iki/signature/v1"
+    assert signing.signature_id is not None
+    assert Signature.objects.get(pk=signing.signature_id).signed_at == instant
+    assert document["signed_at"] == instant.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     assert document["record"]["revision"] == 1
     assert document["signer"] == {
         "id": str(lab.users["editor"].pk),

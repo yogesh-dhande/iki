@@ -80,7 +80,7 @@ from iki_server.entities import (
 )
 from iki_server.entities.values import row_tables, shape
 from iki_server.graph import edges
-from iki_server.plugins import baseline, physical
+from iki_server.plugins import baseline, physical, purge
 from iki_server.plugins.models import PluginState
 from iki_server.reviews import sync as reviews
 from iki_spec import naming
@@ -304,13 +304,17 @@ def _states() -> list[str]:
                 continue
             for key, value in now.items():
                 setattr(row, key, value)
-            row.changed_at = Now()
+            # While detached, changed_at dates the uninterrupted freeze. Updating
+            # the version or commit alone doesn't start another retention period.
+            if "state" in data or row.state != PluginState.State.DETACHED:
+                row.changed_at = Now()
             row.save()
             if "state" not in data:
                 action = "plugin.updated"
             elif now["state"] == PluginState.State.DETACHED:
                 action = "plugin.detached"
             else:
+                purge.reattaching(row.name)
                 action = "plugin.reattached"
         if entry.get("fetched_from") and (action == "plugin.installed" or "sha" in data):
             # Where the commit came from: its repository, or a mirror of Iki's (ADR 0114).

@@ -2528,6 +2528,9 @@ def test_a_purged_plugin_is_dropped_once_its_purge_is_due(migrated: Path, databa
         result = purge.tombstone_due()
         """,
     )
+    assert "acme/dna can’t be attached again: Iki has started deleting its records." in refused(
+        active, database
+    )
     hold = run(
         detached,
         database,

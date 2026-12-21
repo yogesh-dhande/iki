@@ -13,6 +13,7 @@ logged on the server instead.
 """
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -22,16 +23,18 @@ from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, HttpResponseBase, JsonResponse
+from django.utils import timezone
 
 from iki_server.core import db_roles
-from iki_server.core.postgresql import version
+from iki_server.core.postgresql import clock, version
 
 logger = structlog.get_logger("iki.health")
 
 LIVE_PATH = "/healthz/live"
 READY_PATH = "/healthz/ready"
 
-CheckResult = Literal["ok", "fail"]
+CLOCK_TOLERANCE = timedelta(seconds=1)
+CheckResult = Literal["ok", "warn", "fail"]
 GetResponse = Callable[[HttpRequest], Awaitable[HttpResponseBase]]
 
 
@@ -111,6 +114,26 @@ def check_database_cutover() -> CheckResult:
     return "ok"
 
 
+def _clock_warning() -> bool:
+    """Warn on confirmed skew beyond the whole round trip, in either direction."""
+    try:
+        for _ in range(2):
+            before = timezone.now()
+            sample = clock.now()
+            after = timezone.now()
+            if before - CLOCK_TOLERANCE <= sample <= after + CLOCK_TOLERANCE:
+                return False
+    except Exception:
+        logger.exception("Could not sample the database clock", check="clock")
+        return True
+    logger.warning(
+        "Database and application clocks differ",
+        check="clock",
+        minimum_skew_seconds=max(before - sample, sample - after).total_seconds(),
+    )
+    return True
+
+
 def readiness() -> dict[str, CheckResult]:
     database = check_database()
     # Skip the other checks when the database is down; they would only fail again.
@@ -118,13 +141,19 @@ def readiness() -> dict[str, CheckResult]:
     migrations: CheckResult = check_migrations() if up else "fail"
     role: CheckResult = check_database_role() if up else "fail"
     checks = {"database": database, "migrations": migrations, "database_role": role}
+    if up and _clock_warning():
+        checks["clock"] = "warn"
     if settings.IKI_DATABASE_CUTOVER_REPORT:
         checks["database_cutover"] = check_database_cutover() if up else "fail"
     return checks
 
 
+def ready(checks: dict[str, CheckResult]) -> bool:
+    return "fail" not in checks.values()
+
+
 def _response(checks: dict[str, CheckResult]) -> JsonResponse:
-    healthy = all(result == "ok" for result in checks.values())
+    healthy = ready(checks)
     response = JsonResponse(
         {"status": "ok" if healthy else "fail", "checks": checks},
         status=200 if healthy else 503,

@@ -72,7 +72,6 @@ from django.db.migrations.migration import Migration
 from django.db.migrations.operations.base import Operation
 from django.db.migrations.recorder import MigrationRecorder
 from django.db.migrations.state import ProjectState
-from django.db.models import Q
 from django.utils import timezone
 from psycopg import sql
 
@@ -80,10 +79,17 @@ from iki_server.audit import log as audit
 from iki_server.core import db_roles
 from iki_server.entities import constraints, registry, targets, unique
 from iki_server.entities import holds as rule_holds
-from iki_server.entities.models import Entity, ProjectLink, Tombstone, UniqueValue
+from iki_server.entities.models import Entity, Tombstone, UniqueValue
 from iki_server.graph import edges
-from iki_server.org import holds
-from iki_server.plugins import baseline, integrity, physical, preflight, preflight_records, sync
+from iki_server.plugins import (
+    baseline,
+    integrity,
+    physical,
+    preflight,
+    preflight_records,
+    purge,
+    sync,
+)
 from iki_server.plugins.migration_effects import generated_change_name
 from iki_server.plugins.models import PluginMigration, PluginPurge, PluginState
 from iki_server.plugins.operations import (
@@ -1025,10 +1031,7 @@ def _due(name: str, *, lock: bool = True) -> PluginPurge:
             f"can be cancelled until then. {keep}"
         )
     entities = Entity.objects.filter(type__startswith=f"{name}.")
-    in_projects = Q(pk__in=entities.values("owner_project")) | Q(
-        pk__in=ProjectLink.objects.filter(entity__in=entities.values("pk")).values("project")
-    )
-    if holds.held_projects().filter(in_projects).exists():
+    if purge.on_hold(entities):
         # Holds are confidential: the deploy's log doesn't say which project or matter.
         raise DeployError(
             f"Some of {name}'s data is on legal hold, so it can't be purged until the hold is "

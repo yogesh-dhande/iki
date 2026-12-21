@@ -99,10 +99,7 @@ pass "materialized the file version at the database cutoff and carried its later
 usage iki "" >"$work/usage-live.json"
 fixture=$(recovery_fixture iki stage | tail -1)
 
-image_id=$(kc get pods -l app.kubernetes.io/component=web \
-  -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}')
-digest="sha256:${image_id##*sha256:}"
-[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "could not identify the running server image"
+digest=$(web_digest) || fail "could not identify the running server image"
 image="iki-server@$digest"
 source_marker=$(kc exec "pod/$OPS" -c web -- iki-server prepare_recovery_point \
   --image "$image" --operator deploy/dev | tail -1)
