@@ -416,6 +416,30 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         took[f"sparse prefix descending={descending}"], answer = _timed(reader, sparse_page)
         expected = list(reversed(selected_ids)) if descending else selected_ids
         assert [r["id"] for r in answer["items"]] == [str(pk) for pk in expected[:LIMIT]]
+    # No type chosen. The project may contain most of the installation or
+    # only a few records, and a reader may search every project at once.
+    for scope, who, filters in (
+        ("one project", client, {"project": project}),
+        ("every project", client, {}),
+        ("sparse project", reader, {"project": str(sparse.pk)}),
+        ("sparse reader", reader, {}),
+    ):
+        for descending in (False, True):
+            query = {
+                **filters,
+                "q": "PRT-0",
+                "limit": LIMIT,
+                "sort": {"field": "hrid", "descending": descending},
+            }
+            case = f"all types, {scope}, descending={descending}"
+            took[case], first_page = _timed(who, query)
+            assert first_page["next_cursor"]
+            took[f"{case}, later"], next_page = _timed(
+                who, query | {"cursor": first_page["next_cursor"]}
+            )
+            ids = [record["hrid"] for page in (first_page, next_page) for record in page["items"]]
+            assert len(ids) == 2 * LIMIT and ids == sorted(ids, reverse=descending)
+            assert len(set(ids)) == len(ids)
     for name, seconds in took.items():
         print(f"{name}: {seconds * 1000:.0f} ms")  # noqa: T201 - the load test's report
     if rows > SMALL:

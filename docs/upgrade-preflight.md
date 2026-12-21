@@ -208,6 +208,8 @@ size again and requires the supplied headroom to cover the new requirement.
 Prepare a fresh, verified recovery point using the
 [disaster recovery procedure](disaster-recovery.md). Turn on
 [read-only mode](read-only-mode.md) as part of your scheduled change.
+If you deploy directly with Helm and have millions of records, always do
+this first: an upgrade can hold up saving while PostgreSQL builds an index.
 
 Create an immutable Secret for the approved JSON and a separate Secret for
 the verified recovery evidence. Supply the candidate image digest through

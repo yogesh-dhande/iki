@@ -76,7 +76,12 @@ records it estimated 200,000 links and grouped all ten million before
 checking the one matching key.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
-so the index on the type and the time serves it.
+so the index on the type and the time serves it. When no type is
+specified, the index on (hrid, id) orders records from every type in
+either direction. It replaces the partial index on hrid for records
+linked to entries. It serves the same equality lookups and breaks ties
+between records of a shared entry. The pattern index still serves prefix
+matching where the database collation differs from byte order.
 
 **A sort no index serves is refused at once when it's too long for a
 page.** Before running one, the search asks Postgres for its estimate.
