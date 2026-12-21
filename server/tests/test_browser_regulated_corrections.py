@@ -18,6 +18,8 @@ import pytest
 from org_world import World
 from playwright.sync_api import Locator, Page, expect
 from test_browser import (  # noqa: F401 - fixtures
+    FAILED_REQUESTS,
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -218,6 +220,11 @@ def test_a_regulated_notebook_entry_asks_why_only_when_checkpointed_text_changes
         "Your recent changes aren’t saved until you give a reason."
     )
     assert autosaves.count() == added
+    # Iki refused one save, and none is sent again while it waits for the reason. Chromium and
+    # WebKit log that 422 as an error: nothing else may be one.
+    [refused] = FAILED_REQUESTS[page]
+    assert re.search(r"^PUT .+/draft\b.*: 422$", refused)
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
     assert_clean(page)
 
     # The block leads to the reason, and the reason to the block.
