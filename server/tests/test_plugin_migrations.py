@@ -1820,6 +1820,8 @@ def test_a_removed_state_field_moves_its_records_states(lab: Path, database: str
         "-m",
         "django",
         "migrate_deployment",
+        "--operator",
+        "Ada",
         "--no-grant",
         "--acknowledge-preflight",
         acknowledgement[1],
