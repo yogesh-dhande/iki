@@ -4,7 +4,8 @@ versioned record from its source, reproduced, fetches it again at another time. 
 it reproduced, what was compared and what wasn't, and when each run fetched the record. Try
 again: a run that failed because its source was unavailable says so, and starts again from
 the keyboard. A run whose agent's grant was revoked once it had finished keeps its results and
-offers neither (ADR 0072). The pages pass axe in both themes and fit a phone's width."""
+offers neither (ADR 0072). A reproduction of such a run names it as why it can't be
+reproduced. The pages pass axe in both themes and fit a phone's width."""
 
 import re
 from dataclasses import asdict
@@ -174,9 +175,20 @@ def test_a_run_whose_source_was_unavailable_is_tried_again(
     )
 
 
+def revoke(world: World, run: ActionRun) -> None:
+    """Makes the finished ``run`` one Claude asked for through the admin's grant, which the
+    admin has revoked since."""
+    grant = uuid4()
+    identity = AgentInfo(client_id="c-81f3", client_name="Claude", grant=grant)
+    agent = Agent.objects.create(key=identity.key(), **asdict(identity))
+    now = timezone.now()
+    ActionRun.objects.filter(pk=run.pk).update(agent=agent, started_at=now, finished_at=now)
+    event = audit.record("oauth.consent_revoked", actor=world.users["admin"], agent=None)
+    GrantRestriction.objects.create(grant=grant, event=event, narrowed=False)
+
+
 def revoked_after(world: World) -> ActionRun:
-    """A run on ABL1 that Claude asked for through the admin's grant, which the admin revoked
-    once it had finished."""
+    """A run on ABL1 whose grant was revoked once it had finished."""
     admin = world.users["admin"]
     action = catalog.action("acme/protein.compute_properties")
     assert action is not None
@@ -184,14 +196,8 @@ def revoked_after(world: World) -> ActionRun:
         admin, "acme/protein.Protein", world.project, {"sequence": "MLEICLKLVG", "name": "ABL1"}
     ).entity
     run = runs.launch(admin, action, world.project, {"protein": [abl1.pk]}, {})
-    grant = uuid4()
-    identity = AgentInfo(client_id="c-81f3", client_name="Claude", grant=grant)
-    agent = Agent.objects.create(key=identity.key(), **asdict(identity))
     finished(run, fetched("2026-11-30T05:24:14Z"))
-    now = timezone.now()
-    ActionRun.objects.filter(pk=run.pk).update(agent=agent, started_at=now, finished_at=now)
-    event = audit.record("oauth.consent_revoked", actor=admin, agent=None)
-    GrantRestriction.objects.create(grant=grant, event=event, narrowed=False)
+    revoke(world, run)
     return run
 
 
@@ -215,3 +221,28 @@ def test_a_run_whose_grant_was_revoked_keeps_its_results_and_starts_nothing_more
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_reproduction_names_the_run_whose_grant_was_revoked(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    first, again = reproduced(world)
+    revoke(world, first)
+    page = open_as("admin", f"/runs/{again.hrid}/", color_scheme)
+    note = page.get_by_role("status").filter(has_text="Can’t be reproduced")
+    expect(note).to_contain_text(
+        re.compile(
+            rf"This run reproduces {first.hrid}, which used access that was revoked [^.]+\. "
+            r"To run it again, start a new run\."
+        )
+    )
+    expect(page.get_by_text("Grant revoked", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Reproduce exactly")).to_have_count(0)
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    note.get_by_role("link", name=first.hrid).focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("status").filter(has_text="Grant revoked")).to_be_visible()
+    assert page.url.endswith(f"/runs/{first.hrid}/")

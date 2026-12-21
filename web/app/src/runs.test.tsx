@@ -2057,6 +2057,23 @@ describe("a run's page", () => {
       );
     });
 
+    it.each([
+      ["between attempts", "queued" as const],
+      ["parked", "parked" as const],
+    ])("says a run that's %s doesn't start its next attempt", async (_, status) => {
+      onRun(
+        () => run({ ...ended, status, finished_at: null, grant_restriction: revoked }),
+        () => [attempt({ state: "failed" })],
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const note = (await screen.findByText("Grant revoked")).closest("[role=status]");
+      expect(note).toHaveTextContent(
+        "was revoked 14 Mar 2026. Its next attempt doesn’t start. It can’t be retried",
+      );
+      expect(note).not.toHaveTextContent("It finishes");
+    });
+
     it("says nothing of the kind when its grant hasn't changed", async () => {
       onRun(
         () => run({ ...ended, grant_restriction: null }),
@@ -2069,6 +2086,100 @@ describe("a run's page", () => {
       await renderApp("/runs/RUN-000001/");
       expect(await screen.findByRole("region", { name: "Details" })).toHaveTextContent("Claude");
       expect(screen.queryByText(/^Grant (revoked|narrowed)$/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("whose source run's grant changed", () => {
+    const source = {
+      id: "00000000-0000-7000-8000-0000000000r0",
+      hrid: "RUN-000000",
+      action: ACTION.name,
+    };
+    const at = "2026-03-14T09:30:00Z";
+    const ended = {
+      status: "succeeded" as const,
+      finished_at: "2026-03-14T09:01:00Z",
+      can: { cancel: false, reproduce: false, run_again: false },
+    };
+    const reused = { reused: true, reused_from: source };
+    const reproduces = { reproduces: source };
+    const advice = "To run it again, start a new run.";
+
+    async function show(overrides: Partial<Schemas["RunOut"]>): Promise<void> {
+      onRun(
+        () => run({ ...ended, ...overrides }),
+        () => [attempt({ state: "succeeded" })],
+      );
+      withLog(
+        () => "",
+        () => true,
+      );
+      await renderApp("/runs/RUN-000001/");
+      await screen.findByRole("region", { name: "Details" });
+    }
+
+    function sourceNote(): HTMLElement {
+      const note = screen.getByText("Can’t be reproduced").closest<HTMLElement>("[role=status]");
+      if (!note) throw new Error("The note is a status");
+      return note;
+    }
+
+    it.each([
+      ["reused", "revoked", reused, "reused the results of"],
+      ["reused", "narrowed", reused, "reused the results of"],
+      ["reproduces", "revoked", reproduces, "reproduces"],
+      ["reproduces", "narrowed", reproduces, "reproduces"],
+    ])("says the run it %s used access that was %s", async (_, how, linked, says) => {
+      await show({ ...linked, inherited_grant_restriction: { narrowed: how === "narrowed", at } });
+      const note = sourceNote();
+      expect(note).toHaveTextContent(
+        `Can’t be reproducedThis run ${says} RUN-000000, which used access that was ${how} 14 Mar 2026. ${advice}`,
+      );
+      expect(within(note).getByRole("link", { name: "RUN-000000" })).toHaveAttribute(
+        "href",
+        "/runs/RUN-000000/",
+      );
+      expect(within(note).getByText("14 Mar 2026")).toHaveAttribute("datetime", at);
+      expect(screen.queryByText(/^Grant (revoked|narrowed)$/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reproduce exactly" })).not.toBeInTheDocument();
+    });
+
+    it("says a reproduction that's queued doesn't start", async () => {
+      await show({
+        ...reproduces,
+        status: "queued",
+        started_at: null,
+        finished_at: null,
+        inherited_grant_restriction: { narrowed: false, at },
+      });
+      expect(sourceNote()).toHaveTextContent(`revoked 14 Mar 2026. It doesn’t start. ${advice}`);
+    });
+
+    it("shows its own grant's note too, and says what to do once", async () => {
+      await show({
+        ...reproduces,
+        via: "mcp",
+        client: "Claude (c-81f3)",
+        agent: AGENT,
+        grant_restriction: { narrowed: true, at: "2026-03-15T09:30:00Z" },
+        inherited_grant_restriction: { narrowed: false, at },
+      });
+      expect(screen.getByText("Grant narrowed").closest("[role=status]")).toHaveTextContent(
+        `was narrowed 15 Mar 2026, so it allows less than when this run was requested. Its results stay as recorded, under ${ME.name} through Claude. It can’t be retried or reproduced under that grant. ${advice}`,
+      );
+      expect(sourceNote()).toHaveTextContent(
+        /RUN-000000, which used access that was revoked 14 Mar 2026\.$/,
+      );
+      expect(screen.getAllByText(/start a new run/)).toHaveLength(1);
+    });
+
+    it.each([
+      ["the source's grant hasn't changed", reproduces],
+      ["the source is hidden", { reused: true, reused_from: null }],
+    ])("says nothing of it when %s", async (_, linked) => {
+      await show({ ...linked, inherited_grant_restriction: null });
+      expect(screen.queryByText("Can’t be reproduced")).not.toBeInTheDocument();
+      expect(screen.queryByText(/used access/)).not.toBeInTheDocument();
     });
   });
 

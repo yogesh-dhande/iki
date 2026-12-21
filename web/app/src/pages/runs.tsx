@@ -745,6 +745,13 @@ function RunAgain({
   );
 }
 
+/** What a restricted grant stops of a run that's waiting: a worker already on it finishes (ADR
+ * 0072), but nothing else starts, whether its first attempt, a retry or a parked run's next. */
+function stoppedStart(run: Run): string | null {
+  if (finished(run.status) || run.status === "running") return null;
+  return run.started_at === null ? "It doesn’t start." : "Its next attempt doesn’t start.";
+}
+
 /** For a run whose agent's grant was revoked or narrowed after it was requested (ADR 0072):
  * what it already recorded stays, and nothing more starts under that grant. */
 function RunGrantNote({
@@ -754,15 +761,14 @@ function RunGrantNote({
   run: Run;
   restriction: NonNullable<Run["grant_restriction"]>;
 }) {
-  const done = finished(run.status);
+  const under = underAgent(run.requested_by, run.agent);
   const stays =
-    run.started_at === null && !run.reused
-      ? done
-        ? "It didn’t start"
-        : "It doesn’t start"
-      : done
-        ? `Its results stay as recorded, under ${underAgent(run.requested_by, run.agent)}`
-        : `It finishes and records its results under ${underAgent(run.requested_by, run.agent)}`;
+    stoppedStart(run) ??
+    (run.status === "running"
+      ? `It finishes and records its results under ${under}.`
+      : run.started_at === null && !run.reused
+        ? "It didn’t start."
+        : `Its results stay as recorded, under ${under}.`);
   return (
     <GrantRestrictionNote
       restriction={restriction}
@@ -770,8 +776,40 @@ function RunGrantNote({
       person={run.requested_by}
       since="when this run was requested"
     >
-      {stays}. It can’t be retried or reproduced under that grant. To run it again, start a new run.
+      {stays} It can’t be retried or reproduced under that grant. To run it again, start a new run.
     </GrantRestrictionNote>
+  );
+}
+
+/** For a run that reused or reproduces one whose agent's grant was revoked or narrowed since
+ * (ADR 0072): why it can't be reproduced. The server says so only to those who can read that
+ * run. The run's own `RunGrantNote`, if it has one, already says what to do instead. */
+function SourceGrantNote({
+  run,
+  restriction,
+}: {
+  run: Run;
+  restriction: NonNullable<Run["inherited_grant_restriction"]>;
+}) {
+  const source = run.reused_from ?? run.reproduces;
+  if (!source) return null;
+  // A reproduction needs its source's grant to start. A run that reused results has them.
+  const stopped = run.reused_from ? null : stoppedStart(run);
+  return (
+    <div className="alert alert-warning" role="status">
+      <p className="alert-title">Can’t be reproduced</p>
+      <p>
+        This run {run.reused_from ? "reused the results of" : "reproduces"}{" "}
+        <Link to="/runs/$ref/" params={{ ref: source.hrid }}>
+          {source.hrid}
+        </Link>
+        , which used access that was {restriction.narrowed ? "narrowed" : "revoked"}{" "}
+        <RelativeTime value={restriction.at} />.
+        {run.grant_restriction
+          ? null
+          : `${stopped ? ` ${stopped}` : ""} To run it again, start a new run.`}
+      </p>
+    </div>
   );
 }
 
@@ -1853,6 +1891,9 @@ function RunDetails({
       ) : null}
       {run.grant_restriction ? (
         <RunGrantNote run={run} restriction={run.grant_restriction} />
+      ) : null}
+      {run.inherited_grant_restriction ? (
+        <SourceGrantNote run={run} restriction={run.inherited_grant_restriction} />
       ) : null}
       {run.approval?.state === "pending" ? (
         <ApprovalRequest run={run} approval={run.approval} />
