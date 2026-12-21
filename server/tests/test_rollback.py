@@ -33,8 +33,7 @@ SPECTRUM = b"nm,absorbance\n254,0.412\n280,0.198\n"
 
 
 @pytest.fixture
-def world(s3: Any) -> World:
-    s3.put_bucket_versioning(Bucket=storage.bucket(), VersioningConfiguration={"Status": "Enabled"})
+def world(versioned_s3: Any) -> World:
     return build_world()
 
 
