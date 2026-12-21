@@ -1512,3 +1512,52 @@ def test_trusting_a_bundle_key_keeps_the_others_and_restarts_iki(
         trusting.run_command(install.parse_args(["trust-bundle-key", "--remove", "staging"]))
     with pytest.raises(SystemExit):
         install.parse_args(["trust-bundle-key", f"{PERSONAL}=rsa:nope"])
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_check_connection_before_installing_the_chart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resumed: bool
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def run(*args: str, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(args)
+        if "get" in args and "secret" in args:
+            out = json.dumps(
+                install.secret("iki-db-runtime", {"uri": EXTERNAL_URIS["app"].encode()})
+            )
+        elif "status" in args:
+            return subprocess.CompletedProcess(args, 1, b"", b"")
+        elif "template" in args:
+            return subprocess.run(  # noqa: S603 - fixed args, local chart
+                [shutil.which("helm") or "helm", "template", install.CHECK_RELEASE, str(CHART),
+                 "--values", args[args.index("--values") + 1], "--show-only", args[-1]],
+                check=True, capture_output=True,
+            )  # fmt: skip
+        elif "--dry-run=client" in args:
+            out = json.dumps(yaml.safe_load(kwargs["stdin"]))
+        elif "label" in args:
+            assert b"kind: NetworkPolicy" in kwargs["stdin"]
+            assert b"10.20.0.5/32" in kwargs["stdin"]
+            assert b"app.kubernetes.io/instance: iki-db-check" in kwargs["stdin"]
+            out = "marked"
+        elif "exec" in args:
+            out = "refused"
+        else:
+            out = "{}"
+        return subprocess.CompletedProcess(args, 0, out.encode(), b"")
+
+    subject = external_installer(tmp_path, run)
+    subject._state = install.State("id", "now", "f", {}, {})
+    if resumed:
+        subject.state.event("resumed")
+    monkeypatch.setattr(install, "sha256_file", lambda _: RELEASE["chart_sha256"])
+    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
+    monkeypatch.setattr(subject, "key_versions", dict)
+    monkeypatch.setattr(subject, "trusted_ca", lambda: None)
+    with pytest.raises(install.InstallError, match="connection was refused") as caught:
+        subject.install_iki()
+    assert ("Nothing was installed" in str(caught.value)) is not resumed
+    assert str(caught.value).endswith("Fix this and run the install again.")
+    assert all("install" not in command for command in calls)
+    assert "pod" in calls[-2] and "networkpolicy" in calls[-1]

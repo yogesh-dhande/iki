@@ -486,6 +486,15 @@ the bundled read-only role's connection uses. The preflight pod uses the
 same path for both databases. External installations also get the
 CloudNativePG operator, for their restore tests only.
 
+Before the first migration or an upgrade, connect as the app role with
+full TLS verification from a short-lived pod. Helm's install hook runs
+before the release's policies exist. Render the candidate chart's policies
+and web template under a separate release name so the check has the web
+pod's network access without changing a running release. Use the runtime
+Secret and CA references. Delete the pod before the policies on every
+exit and remove marked leftovers on retry. A failed check or cleanup
+stops the operation before it changes the database.
+
 The installer reaches the external database from a client pod for each
 operation. The pod uses the pinned PostgreSQL image of the server's major.
 The dependency lock pins the bundled major and the previous one (ADR 0359),

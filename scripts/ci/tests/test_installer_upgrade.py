@@ -312,6 +312,7 @@ class Machine:
         host.on("shell", "read_only.reason")(json.dumps({"read_only": None}))
         host.on("psql", "pg_database_size")("41000000\n")
         host.on("helm", "template")(self.render)
+        host.on("exec", "iki_server.database_check")("ok")
         host.on("create", "--dry-run=client")(
             lambda _, stdin: json.dumps(next(d for d in yaml.safe_load_all(stdin) if d))
         )
@@ -331,13 +332,14 @@ class Machine:
         return install.iki_values(settings, SOURCE, lock, False, self.points.key_versions())
 
     def render(self, command: tuple[str, ...], stdin: bytes | None) -> str:
-        """The production chart's migration Job, rendered from these values."""
+        """The production chart, rendered from these values."""
         values = command[command.index("--values") + 1]
         helm = shutil.which("helm")
         assert helm, "helm is required for chart tests"
         return subprocess.run(  # noqa: S603 - fixed argv
-            [helm, "template", "iki", str(CHART), "-n", "iki", "-f", values,
-             "--show-only", "templates/migrate-job.yaml"],
+            [helm, "template", command[command.index("template") + 1], str(CHART),
+             "-n", "iki", "-f", values,
+             "--show-only", command[command.index("--show-only") + 1]],
             capture_output=True, text=True, check=True, timeout=60,
         ).stdout  # fmt: skip
 
@@ -1092,3 +1094,86 @@ def test_the_installers_own_steps_run_on_the_installation_as_recorded(
     state.settings["hostname"] = "Iki.Kinase-Lab.example.org"
     with pytest.raises(install.InstallError, match="don't read back"):
         install.Settings(**state.settings).arguments()
+
+
+@pytest.mark.parametrize(
+    ("result", "message"),
+    [
+        (
+            "refused",
+            "pg.kinase-lab.example.org:5432 from inside the cluster: the connection was refused",
+        ),
+        ("timeout", "there was no answer"),
+        ("dns", "can't find pg.kinase-lab.example.org"),
+        ("chain", "isn't signed by the CA"),
+        ("dates", "has expired"),
+        ("name", "doesn't include pg.kinase-lab.example.org"),
+        ("no_tls", "doesn't accept TLS"),
+        ("auth", "refused the role iki_runtime"),
+        ("unexpected 3D000", "PostgreSQL error 3D000"),
+        ("unexpected s3cret", "doesn't recognize."),
+    ],
+)
+def test_candidate_database_connection_failure_precedes_all_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str, message: str
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    host = machine.host
+    host.on("exec", "iki_server.database_check")(result)
+    with pytest.raises(upgrade.RefusedError) as caught:
+        machine.subject(**TARGET).run_command()
+    assert message in str(caught.value)
+    assert str(caught.value).endswith(
+        "The database wasn't changed. Fix this and run the upgrade again."
+    )
+    assert not machine.told and not host.ran("helm", "upgrade")
+    assert not host.ran("deployment_preflight")
+    assert not machine.state().upgrade
+    assert "s3cret" not in str(caught.value)
+    pod = json.loads(host.stdin[host.index("create", 'stdin:"kind": "Pod"')] or b"")
+    assert pod["metadata"]["labels"]["app.kubernetes.io/instance"] == install.CHECK_RELEASE
+    [container] = pod["spec"]["containers"]
+    assert container["image"] == CANDIDATE_IMAGE
+    assert "s3cret" not in json.dumps(pod)
+    assert {e["name"] for e in container["env"]} == {"IKI_DATABASE_URL", "IKI_DB_SSLROOTCERT"}
+    assert len(host.ran("delete", "networkpolicy")) == 2
+    assert len(host.ran("delete", "pod")) == 2
+
+
+@pytest.mark.parametrize(
+    ("stage", "message"),
+    [
+        ("templates/networkpolicy.yaml", "couldn't prepare"),
+        ("wait", "couldn't start"),
+        ("iki_server.database_check", "stopped before it finished"),
+    ],
+)
+def test_database_probe_setup_and_exec_errors_are_sanitized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, message: str
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    machine.host.on(stage)((1, APP_URI))
+    with pytest.raises(upgrade.RefusedError) as caught:
+        machine.subject(**TARGET).run_command()
+    assert "s3cret" not in str(caught.value)
+    assert message in str(caught.value)
+    assert len(machine.host.ran("delete", "networkpolicy")) == 2
+
+
+@pytest.mark.parametrize("result", ["ok", "refused"])
+def test_database_probe_cleanup_failure_stops_even_a_successful_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    host = machine.host
+    host.on("exec", "iki_server.database_check")(result)
+    host.on("delete", "networkpolicy")(
+        lambda *_: (1, APP_URI) if host.ran("exec", "iki_server.database_check") else ""
+    )
+    with pytest.raises(upgrade.RefusedError) as caught:
+        machine.subject(**TARGET).run_command()
+    text = str(caught.value)
+    assert "couldn't remove" in text and "s3cret" not in text
+    assert ("connection was refused" in text) == (result == "refused")
+    assert ("reached the database" in text) == (result == "ok")
+    assert not host.ran("helm", "upgrade")
