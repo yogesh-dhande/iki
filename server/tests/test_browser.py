@@ -4149,8 +4149,8 @@ def test_an_alignment_in_its_viewer(
     assert reference.get_by_role("link").inner_text() == hrid2
     assert grid.get_by_role("link", name=hrid1).get_attribute("href") == f"/entities/{hrid1}/"
     grid.get_by_text("read_7", exact=True).wait_for()
-    # The app's own text boxes fill their line. The viewer's keeps its size.
-    expect(page.locator(".alignment-go input")).to_have_css("width", "112px")
+    # The app's own text boxes fill their line. The viewer's stays 7rem wide.
+    expect(page.locator(".alignment-go input")).to_have_css("width", "91px")
     assert_clean(page)
 
     # The keys move the cursor, which the page reads out.
