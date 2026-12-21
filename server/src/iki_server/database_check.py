@@ -88,6 +88,8 @@ def failure(error: psycopg.Error, uri: str, ca: str) -> str:
     code = error.sqlstate or ""
     if any(phrase in message for phrase in ("unsupported startup parameter", "statement pooling")):
         return "pooler"
+    if "server login" in message:  # A pooler's, about its own connections.
+        return "behind"
     if code.startswith("28") or any(
         phrase in message
         for phrase in ("password authentication failed", "no password supplied", "pg_hba.conf")
@@ -235,7 +237,7 @@ def hold(key: int) -> None:
             time.sleep(5)
         failures = hold_first(uris, ca, key)
         # A pod's first seconds can come before its network does. A refused login is final.
-        if not failures or not set(failures) - {"auth", "no_database", "replica"}:
+        if not failures or not set(failures) - {"auth", "behind", "no_database", "replica"}:
             break
     if failures:
         print("none " + " ".join(failures), flush=True)  # noqa: T201
@@ -247,15 +249,19 @@ def hold_first(uris: list[str], ca: str, key: int) -> list[str]:
     for number, uri in enumerate(uris):
         try:
             with connect(uri, ca) as connection, connection.transaction():
-                if one(connection, "SELECT pg_is_in_recovery()"):
-                    failures.append("replica")  # What Iki writes no longer goes here.
-                    continue
-                connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+                # A pooler can take a login that its server refuses, and keep us waiting.
+                with deadline(20):
+                    if one(connection, "SELECT pg_is_in_recovery()"):
+                        failures.append("replica")  # What Iki writes no longer goes here.
+                        continue
+                    connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
                 print(f"held {number}", flush=True)  # noqa: T201 - the installer reads it
                 time.sleep(HOLD_SECONDS)
                 return []
         except psycopg.Error as error:
             failures.append(failure(error, uri, ca).split()[0])
+        except TimeoutError:
+            failures.append("timeout")
     return failures
 
 

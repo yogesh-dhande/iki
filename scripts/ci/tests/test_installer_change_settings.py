@@ -617,7 +617,7 @@ def test_a_copy_is_refused_while_the_old_database_answers(lab: Lab) -> None:
             *lab.passwords("old", NEW))  # fmt: skip
 
 
-@pytest.mark.parametrize("answer", ["refused", "timeout", "no_database", "replica"])
+@pytest.mark.parametrize("answer", ["refused", "timeout", "behind", "no_database", "replica"])
 def test_a_finished_move_with_the_old_server_shut_down_is_accepted(lab: Lab, answer: str) -> None:
     """A dump restored on a new server has its own system identifier, and the marker."""
     lab.servers[OLD].answer = answer

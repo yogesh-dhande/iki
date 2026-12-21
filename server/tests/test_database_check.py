@@ -42,7 +42,8 @@ echo "host replication all all scram-sha-256" >> /servers/primary/pg_hba.conf
 run "$bin/pg_ctl" -w -D /servers/primary -o "-p 5432 -c listen_addresses=* $tls" start
 export PGPASSWORD=$PASSWORD
 run "$bin/psql" -q -h 127.0.0.1 -U dba postgres -v ON_ERROR_STOP=1 \
-  -c "CREATE ROLE iki_runtime LOGIN PASSWORD '$PASSWORD'" -c "CREATE DATABASE iki_lab"
+  -c "CREATE ROLE iki_runtime LOGIN PASSWORD '$PASSWORD'" \
+  -c "CREATE ROLE iki_rotated LOGIN PASSWORD '$PASSWORD'" -c "CREATE DATABASE iki_lab"
 from="host=127.0.0.1 user=dba password=$PASSWORD"
 run "$bin/pg_basebackup" -d "$from" -D /servers/replica -c fast -R -X stream
 run "$bin/pg_basebackup" -d "$from" -D /servers/copy -c fast -X stream
@@ -104,7 +105,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
          "-keyout", str(fixture / "server.key"), "-out", str(fixture / "server.crt")],
         check=True, capture_output=True,
     )  # fmt: skip
-    (fixture / "users.txt").write_text(f'"iki_runtime" "{password}"\n')
+    (fixture / "users.txt").write_text(f'"iki_runtime" "{password}"\n"iki_rotated" "{password}"\n')
     for path in (fixture, *fixture.iterdir()):
         path.chmod(0o755 if path.is_dir() else 0o644)
     postgres = (
@@ -271,6 +272,23 @@ def test_the_first_login_that_still_works_holds_the_lock(
     dropped = servers.uri(PRIMARY).replace("/iki_lab", "/iki_dropped")
     said, _ = hold(expired, dropped, servers.uri(REPLICA))
     assert said == "none auth no_database replica"
+
+
+def test_a_pooler_left_with_a_dead_password_is_told_apart(
+    probe: Callable[..., str], servers: Servers, hold: Callable[..., tuple[str, int]]
+) -> None:
+    """The password was rotated on the server: the pooler, which has signed in before, still
+    takes the old one, and says at the first statement that it can't sign in itself."""
+    pooled = servers.uri(POOLERS["session"], "iki_rotated")
+    with database_check.connect(pooled, str(servers.ca)) as before:
+        assert database_check.one(before, "SELECT 1") == 1
+    with database_check.connect(servers.uri(PRIMARY, "dba"), str(servers.ca)) as dba:
+        dba.execute("ALTER ROLE iki_rotated PASSWORD 'this-quarters-password'")
+        dba.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'iki_rotated'"
+        )
+    said = {hold(pooled)[0] for _ in range(3)}
+    assert said <= {"none auth", "none behind"} and "none behind" in said
 
 
 def test_a_database_that_isnt_there_is_told_apart(

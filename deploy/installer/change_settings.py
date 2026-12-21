@@ -117,6 +117,7 @@ PROBLEMS = {
 #: Why the database Iki uses now can't be asked, by the probe's word. Any other word but a
 #: failed connection means that a server answered there, and may yet hold Iki's data.
 GONE = {
+    "behind": "is a pooler that can't sign in to its own database",
     "no_database": "no longer has the database",
     "replica": "is now a read-only replica",
     "auth": "refuses Iki's logins",

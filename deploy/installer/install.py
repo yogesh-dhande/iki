@@ -1894,6 +1894,10 @@ DATABASE_CHECK_MESSAGES = {
         "The database refused the role {role}. Check its name and password in {option}, and "
         "that pg_hba.conf lets it connect to {database} from this machine."
     ),
+    "behind": (
+        "{host}:{port} is a connection pooler that can't sign in to its own database. Check the "
+        "passwords it has, and that it can reach PostgreSQL."
+    ),
     "no_database": (
         "The server at {host}:{port} has no database {database}, or it doesn't accept connections."
     ),
@@ -2012,6 +2016,7 @@ def database_check_error(result: str, uris: dict[str, DatabaseURI], *, upgrade: 
         "name",
         "no_tls",
         "auth",
+        "behind",
         "no_database",
         "replica",
         "version",
