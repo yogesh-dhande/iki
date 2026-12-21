@@ -316,6 +316,7 @@ class Machine:
         host.on("create", "--dry-run=client")(
             lambda _, stdin: json.dumps(next(d for d in yaml.safe_load_all(stdin) if d))
         )
+        host.on("create", "-o", "name")("networkpolicy/iki-db-check-egress")
         host.on("deployment_preflight")(lambda *_: json.dumps(self.verdict))
         host.on("record_upgrade")(self.tell)
         host.on("helm", "upgrade")(self.helm_upgrade)
@@ -1178,3 +1179,32 @@ def test_database_probe_cleanup_failure_stops_even_a_successful_check(
     assert ("connection was refused" in text) == (result == "refused")
     assert ("reached the database" in text) == (result == "ok")
     assert not host.ran("helm", "upgrade")
+
+
+def test_database_probe_requires_every_rendered_policy_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = external_machine(tmp_path, monkeypatch)
+    host = machine.host
+    names: list[str] = []
+
+    @host.on("create", "--dry-run=client", "-o", "name")
+    def rendered(command: tuple[str, ...], stdin: bytes | None) -> str:
+        names.extend(
+            f"networkpolicy/{doc['metadata']['name']}"
+            for doc in yaml.safe_load_all(stdin or b"")
+            if doc
+        )
+        return "\n".join(names)
+
+    @host.on("label", "--local")
+    def marked(command: tuple[str, ...], stdin: bytes | None) -> str:
+        assert command[command.index("-o") + 1] == "json"
+        return "marked"
+
+    # A second name in place of the first is still the same object count.
+    host.on("create", "stdin:marked")(lambda *_: "\n".join([names[-1], *names[1:]]))
+    external_refused(machine, "couldn't start", **TARGET)
+    assert "networkpolicy/iki-db-check-default-deny" in names
+    assert "networkpolicy/iki-db-check-egress" in names
+    assert not host.ran("exec", "iki_server.database_check")

@@ -494,14 +494,14 @@ pod's network access without changing a running release. Use the runtime
 Secret and CA references. Wait for the policy to permit DNS while
 blocking a known live metrics port on the same CoreDNS pod. Pod readiness
 alone does not guarantee that k3s has applied its rules. If the distinction
-cannot be verified within a minute, stop without connecting.
+cannot be verified within a minute, stop without connecting. Delete the pod
+before the policies on every exit and remove marked leftovers on retry.
+A failed check or cleanup stops the operation before it changes the database.
 
 Before the first Helm attempt a retry can replace the three database URIs,
 CA and networks together. Keep all other settings and the release fixed.
 Record the replacement without the inputs, then persist the end of this
-window before Helm can start a migration. Delete the pod before the policies on every
-exit and remove marked leftovers on retry. A failed check or cleanup
-stops the operation before it changes the database.
+window before Helm can start a migration.
 
 The installer reaches the external database from a client pod for each
 operation. The pod uses the pinned PostgreSQL image of the server's major.

@@ -1534,6 +1534,8 @@ def test_check_connection_before_installing_the_chart(
                  "--values", args[args.index("--values") + 1], "--show-only", args[-1]],
                 check=True, capture_output=True,
             )  # fmt: skip
+        elif "create" in args and "name" in args:
+            out = "networkpolicy.networking.k8s.io/iki-db-check-egress"
         elif "--dry-run=client" in args:
             out = json.dumps(yaml.safe_load(kwargs["stdin"]))
         elif "label" in args:

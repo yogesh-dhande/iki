@@ -1956,9 +1956,16 @@ class ClusterTools:
         try:
             self.remove_database_check()
             stage = "chart"
-            policy = self.kubectl(
-                "label", "--local", "-f", "-", f"{CHECK_LABEL}={CHECK_RELEASE}", "-o", "yaml",
-                stdin=render("networkpolicy"),
+            policies = render("networkpolicy")
+            expected = self.kubectl(
+                "-n", NAMESPACE, "create", "--dry-run=client", "-o", "name", "-f", "-",
+                stdin=policies,
+            ).stdout.splitlines()  # fmt: skip
+            # label --local writes one document per object. Its YAML output
+            # lacks separators, so a reader sees only the last policy.
+            marked = self.kubectl(
+                "label", "--local", "-f", "-", f"{CHECK_LABEL}={CHECK_RELEASE}", "-o", "json",
+                stdin=policies,
             ).stdout  # fmt: skip
             web = self.kubectl(
                 "create", "--dry-run=client", "-o", "json", "-f", "-",
@@ -1966,7 +1973,11 @@ class ClusterTools:
             ).stdout  # fmt: skip
             pod = database_check_pod(json.loads(web)["spec"]["template"])
             stage = "start"
-            self.kubectl("-n", NAMESPACE, "create", "-f", "-", stdin=policy)
+            created = self.kubectl(
+                "-n", NAMESPACE, "create", "-o", "name", "-f", "-", stdin=marked
+            ).stdout.splitlines()
+            if not expected or sorted(created) != sorted(expected):
+                raise InstallError(DATABASE_CHECK_MESSAGES["start"])
             self.kubectl("create", "-f", "-", stdin=json.dumps(pod).encode())
             self.kubectl(
                 "-n", NAMESPACE, "wait", "--for=condition=Ready", f"pod/{CHECK_RELEASE}",
