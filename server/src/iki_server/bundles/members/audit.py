@@ -115,6 +115,8 @@ def _line(
         "action": event.action,
         "actor": str(event.actor_id) if event.actor_id else None,
         "actor_label": event.actor_label,
+        "actor_name": event.actor_name,
+        "project_name": event.project_name,
         "agent": str(event.agent_id) if event.agent_id else None,
         "via": event.via,
         "target": {"type": event.target_type, "id": event.target_id, "label": event.target_label},
@@ -210,6 +212,8 @@ def _apply(context: members.Applying) -> dict[str, int]:
                 origin=line.get("deployment", ""),
                 origin_id=line.get("deployment_id", ""),
                 actor_label=line["actor_label"],
+                actor_name=line.get("actor_name", ""),
+                project_name=line.get("project_name", ""),
                 actor=context.user(line["actor"]),
                 agent=context.agent(line["agent"]),
             )

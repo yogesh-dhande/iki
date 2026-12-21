@@ -285,7 +285,11 @@ export function entity(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["
 }
 
 export function revision(overrides: Partial<Schemas["RevisionOut"]> = {}): Schemas["RevisionOut"] {
+  // Recorded as who made it was named then: the same as now, unless a test says otherwise.
+  const user = overrides.user === undefined ? ALICE : overrides.user;
   return {
+    recorded_user_name: user?.name ?? null,
+    recorded_user_email: user?.email ?? null,
     number: 1,
     kind: "created",
     entry: false,

@@ -1824,7 +1824,22 @@ class RevisionOut(Schema):
         "and for a registrar's change, to every holder: for others they're empty.",
     )
     changed_fields: list[str]
-    user: UserOut | None = Field(description="Who, or for a run, who launched it.")
+    user: UserOut | None = Field(description="The person’s stable ID and current profile.")
+    recorded_user_name: str | None = Field(
+        None, description="Their name at the change, if recorded."
+    )
+    recorded_user_email: str | None = Field(
+        None, description="Their email at the change, if recorded."
+    )
+    project_id: UUID | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="The record’s project or the project that made the entry change. "
+        "Only present when you can read that project.",
+    )
+    recorded_project_name: str | None = Field(
+        None, description="The project name at the change, if recorded."
+    )
     via: str = Field(description="How: web, api, mcp, run, …")
     client: str = Field(
         description="The OAuth app it came through, such as an AI agent's MCP client, if any."
@@ -4365,10 +4380,18 @@ def list_revisions(
     states = revision_states(result["items"], {entity.type: names})
     held = _holds_opened(me, entity, result["items"])
     submitted = _submissions(me, result["items"])
+    readable = readable_owners(me, [entity])
     result["items"] = [
         {
             **_revision(
-                r, made, imports, names=names, states=states, submitted=submitted.get(r.pk)
+                r,
+                made,
+                imports,
+                names=names,
+                entity=entity,
+                projects=readable,
+                states=states,
+                submitted=submitted.get(r.pk),
             ),
             "holds": held.get(r.number, []),
         }
@@ -4427,6 +4450,7 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
     imports = _imports_of(me, revisions)
     by_type = {t: FieldNames.for_type(t) for t in {e.type for e in entities}}
     states = revision_states(revisions, by_type)
+    readable = readable_owners(me, entities)
     out = []
     for r in revisions:
         fields = shape(r.entity.type).fields()
@@ -4438,6 +4462,8 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
                     made,
                     imports,
                     names=by_type[r.entity.type],
+                    entity=r.entity,
+                    projects=readable,
                     states=states,
                     submitted=submitted.get(r.pk),
                 ),
@@ -4542,6 +4568,8 @@ def get_revision(
             _runs_of(me, [revision]),
             _imports_of(me, [revision]),
             names=FieldNames.for_type(entity.type),
+            entity=entity,
+            projects=readable_owners(me, [entity]),
             submitted=_submissions(me, [revision]).get(revision.pk),
         ),
         "holds": _holds_opened(me, entity, [revision]).get(revision.number, []),
@@ -4690,6 +4718,24 @@ def _runs_of(me: User, revisions: Iterable[Revision]) -> dict[tuple[Any, int], d
     return out
 
 
+def readable_owners(me: User, records: Iterable[Entity]) -> set[UUID]:
+    owners = {r.owner_project_id for r in records if r.owner_project_id is not None}
+    return set(access.readable_projects(me).filter(pk__in=owners).values_list("pk", flat=True))
+
+
+def revision_project_id(
+    revision: Revision, record: Entity | None, projects: set[Any]
+) -> UUID | None:
+    """A linked record can be read without its owner project. An entry's change
+    belongs to the project that made it, even when seen through another record."""
+    project_id = (
+        record.owner_project_id
+        if record is not None and revision.entity_id == record.pk
+        else revision.project_id
+    )
+    return project_id if project_id in projects else None
+
+
 def _imports_of(me: User, revisions: Iterable[Revision]) -> dict[UUID, dict[str, Any]]:
     """Where the revisions came from. Only an import's reviewers can follow its link."""
     from iki_server.bundles.models import BundleImport
@@ -4719,8 +4765,8 @@ def _revision(
     imports: dict[UUID, dict[str, Any]],
     *,
     names: FieldNames,
+    projects: set[Any],
     entity: Entity | None = None,
-    projects: set[Any] | None = None,
     states: dict[Any, dict[str, Any]] | None = None,
     submitted: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -4728,8 +4774,9 @@ def _revision(
     ``projects``, says who made it and when only if :func:`services.discloses` it. A page's
     revisions pass their ``states``, from :func:`revision_states`, found for all at once."""
     of_entry = entity is not None and revision.entity_id != entity.pk
-    if of_entry and not services.discloses(revision, projects or set()):
+    if of_entry and not services.discloses(revision, projects):
         return undisclosed(revision, names)
+    project_id = revision_project_id(revision, entity, projects)
     return {
         **(imports[revision.bundle_import_id] if revision.bundle_import_id else {}),
         "number": revision.number,
@@ -4737,6 +4784,10 @@ def _revision(
         "entry": of_entry,
         "changed_fields": names.changed(revision),
         "user": revision.user,
+        "recorded_user_name": revision.user_name or None,
+        "recorded_user_email": revision.user_email or None,
+        "project_id": project_id,
+        "recorded_project_name": (revision.project_name or None) if project_id else None,
         "via": revision.via,
         "client": revision.client,
         "agent": agent_out(revision.agent),
