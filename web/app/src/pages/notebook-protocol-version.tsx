@@ -17,11 +17,11 @@ import { useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
 import {
-  CORRECTION_HELP,
   hasSavedValue,
   lapseText,
   MISSING_REASON,
   pendingSignatures,
+  REASON_HELP,
   reasonFlags,
   valueReason,
 } from "../change-reasons";
@@ -138,7 +138,7 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
   const refused = fieldErrors(problem)["reason"];
   const field = useRef<HTMLDivElement>(null);
   const ask = useReasonFocus(field, refused);
-  const why = asked ?? (refused ? "reopened" : null);
+  const why = asked ?? (refused ? "unknown" : null);
   return (
     <div className="nb-method-editor">
       <UnsavedGuard unsaved={dirty && !save.isPending} what="method" />
@@ -169,13 +169,7 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
             maxLength={2000}
             multiline
             error={missing ? MISSING_REASON[why] : refused}
-            help={
-              why === "correction"
-                ? CORRECTION_HELP
-                : why === "reopened"
-                  ? "It was returned for changes, so each change needs a reason."
-                  : "Why, for the record. It’s kept in its history."
-            }
+            help={REASON_HELP[why]}
           />
         </div>
       ) : null}

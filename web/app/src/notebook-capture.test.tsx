@@ -753,7 +753,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Mark done" }));
     const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
     expect(field).toHaveAccessibleDescription(
-      /^Give a reason for this change\. A pending signature will lapse\./,
+      "Give a reason for this change. A pending signature will lapse. Your reason is saved with these changes in the entry’s history.",
     );
     await waitFor(() => {
       expect(field).toHaveFocus();

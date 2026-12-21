@@ -188,7 +188,7 @@ function OutcomeDialog({
   const refused = errors["reason"] ?? (record.error ? undefined : refusedBefore);
   const field = useRef<HTMLDivElement>(null);
   const ask = useReasonFocus(field, refused);
-  const why = recorder.why ?? (refused ? "reopened" : null);
+  const why = recorder.why ?? (refused ? "unknown" : null);
   const title =
     status === "skipped"
       ? "Skip this step"
@@ -582,7 +582,7 @@ function FinishDialog({
   const refused = reasonRefused(finish.error);
   const field = useRef<HTMLDivElement>(null);
   const ask = useReasonFocus(field, refused);
-  const why = recorder.why ?? (refused ? "reopened" : null);
+  const why = recorder.why ?? (refused ? "unknown" : null);
   const steps = count === 1 ? "step" : `${String(count)} steps`;
   return (
     <ConfirmDialog
@@ -796,7 +796,7 @@ function MethodDialog({
   const refused = errors["reason"];
   const field = useRef<HTMLDivElement>(null);
   const ask = useReasonFocus(field, refused);
-  const why = asked ?? (refused ? "reopened" : null);
+  const why = asked ?? (refused ? "unknown" : null);
   const ready = choice === "none" ? noMethod.trim() : outsideId.trim();
   return (
     <ConfirmDialog

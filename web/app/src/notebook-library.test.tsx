@@ -513,7 +513,13 @@ describe("a project's protocols", () => {
     expect(within(note).queryByRole("link")).toBeNull();
   });
 
-  it("asks why a regulated version's written method changes, and keeps the edit when Iki refuses", async () => {
+  /** A protocol version with a step written, whose saves Iki refuses with `message` for a
+   * reason that `refuses` picks out. */
+  function onVersion(
+    can: Partial<Schemas["EntityOut"]["can"]>,
+    message: string,
+    refuses: (reason: string) => boolean,
+  ): void {
     const VERSION_ID = "00000000-0000-7000-8000-0000000000c2";
     const VERSION_TYPE: Schemas["EntityTypeOut"] = {
       ...NOTEBOOK_TYPE,
@@ -551,8 +557,7 @@ describe("a project's protocols", () => {
           draw: false,
           states: {},
           sign: [],
-          correction_reason_required: true,
-          archive_reason_required: true,
+          ...can,
         },
       }),
     );
@@ -576,13 +581,21 @@ describe("a project's protocols", () => {
       body,
     };
     answer(`GET /api/v1/notebook-protocol-versions/${VERSION_ID}`, version);
-    const message = "Give a reason for changing a saved value on this record.";
     answer(`PATCH /api/v1/notebook-protocol-versions/${VERSION_ID}`, (call: { body: unknown }) =>
-      (call.body as { reason: string }).reason === "Cut the thaw short"
+      refuses((call.body as { reason: string }).reason)
         ? problem(422, "validation_failed", "Some values are invalid.", [
             { pointer: "#/reason", detail: message },
           ])
         : { ...version, revision: 3 },
+    );
+  }
+
+  it("asks why a regulated version's written method changes, and keeps the edit when Iki refuses", async () => {
+    const message = "Give a reason for changing a saved value on this record.";
+    onVersion(
+      { correction_reason_required: true, archive_reason_required: true },
+      message,
+      (reason) => reason === "Cut the thaw short",
     );
     const { user } = await renderApp("/entities/NPV-000001/");
     const instruction = await screen.findByRole("textbox", { name: "Instruction" });
@@ -615,6 +628,29 @@ describe("a project's protocols", () => {
       expect(calls("PATCH").at(-1)?.body).toMatchObject({
         reason: "The SOP limits the thaw to 2 min",
         body: [{ kind: "step", instruction: "Thaw one vial of HEK293 on ice for 2 min" }],
+      });
+    });
+  });
+
+  it("says only that a reason is needed when Iki refuses a method for one the page didn't expect", async () => {
+    const message = "Give a reason for this change. A pending signature will lapse.";
+    onVersion({}, message, (reason) => !reason);
+    const { user } = await renderApp("/entities/NPV-000001/");
+    const instruction = await screen.findByRole("textbox", { name: "Instruction" });
+    await user.type(instruction, " for 2 min");
+    expect(screen.queryByRole("textbox", { name: "Your reason for this change" })).toBeNull();
+    const save = screen.getByRole("button", { name: "Save method" });
+    await user.click(save);
+    const reasonBox = await screen.findByRole("textbox", { name: "Your reason for this change" });
+    expect(reasonBox).toHaveAccessibleDescription(
+      `${message} Iki now needs a reason for changes to this entry.`,
+    );
+    expect(instruction).toHaveValue("Thaw one vial of HEK293 on ice for 2 min");
+    await user.type(reasonBox, "The SOP limits the thaw to 2 min");
+    await user.click(save);
+    await waitFor(() => {
+      expect(calls("PATCH").at(-1)?.body).toMatchObject({
+        reason: "The SOP limits the thaw to 2 min",
       });
     });
   });

@@ -355,7 +355,7 @@ export class DraftController {
     // While Iki's refusal for a reason stands, it still needs one, whatever the draft says.
     const reasonNeeded =
       valueReason(entryFlags(can, correction !== null), hasSavedValue(draft.body)) ??
-      (this.state.error?.kind === "reason" ? (this.state.reasonNeeded ?? "reopened") : null);
+      (this.state.error?.kind === "reason" ? (this.state.reasonNeeded ?? "unknown") : null);
     this.set({
       revision: draft.revision,
       edit: draft.edit,
@@ -667,7 +667,7 @@ export class DraftController {
       // won't do. What's typed and the reason stay, for the person to fix; the draft is read
       // again to say why it needs one.
       this.set({
-        reasonNeeded: this.state.reasonNeeded ?? "reopened",
+        reasonNeeded: this.state.reasonNeeded ?? "unknown",
         error: { kind: "reason", message: why.detail },
       });
       void this.reread();

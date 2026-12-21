@@ -12,8 +12,9 @@ import { type Entity } from "./entities";
 import { listed } from "./requests";
 
 /** Why a change needs a reason: it lapses a pending signature, it changes a saved value
- * of a regulated record, or the record was reopened after a lock. */
-export type ChangeReason = "lapse" | "correction" | "reopened";
+ * of a regulated record, or the record was reopened after a lock. `unknown` is a change
+ * Iki refused for want of one, where what the page read doesn't say why. */
+export type ChangeReason = "lapse" | "correction" | "reopened" | "unknown";
 
 /** What a record says about the reasons its changes need, as a picker keeps it. */
 export interface ReasonFlags {
@@ -108,17 +109,31 @@ export const MISSING_REASON: Record<ChangeReason, string> = {
   lapse: "Give a reason for this change. A pending signature will lapse.",
   correction: "Give a reason for changing a saved value.",
   reopened: "Give a reason for this correction.",
+  unknown: "Give a reason for this change.",
 };
 
 /** The Reason field's help for a regulated record's correction. */
 export const CORRECTION_HELP =
   "Changing a saved value on a regulated record needs a reason. It’s kept in its history.";
 
+/** What the page says where Iki asks for a reason and what it read doesn't say why. */
+export const UNKNOWN_REASON = "Iki now needs a reason for changes to this entry.";
+
+/** The help for the reason one change to an entry or a protocol version needs. A lapse says
+ * what lapses above it (see `lapseText`). */
+export const REASON_HELP: Record<ChangeReason, string> = {
+  lapse: "Why, for the record. It’s kept in its history.",
+  correction: CORRECTION_HELP,
+  reopened: "It was returned for changes, so each change needs a reason.",
+  unknown: UNKNOWN_REASON,
+};
+
 /** What a notebook entry's change says it needs, given once for the changes made on its page:
  * the reason goes with each save, checkpoint and step outcome after. */
 export const ENTRY_MISSING_REASON: Record<ChangeReason, string> = {
   ...MISSING_REASON,
   reopened: "Give a reason for these changes.",
+  unknown: "Give a reason for these changes.",
 };
 
 /** The help for a notebook entry's Reason field, for why it's asked. A lapse says what lapses
@@ -128,7 +143,8 @@ export const ENTRY_REASON_HELP: Record<ChangeReason, string> = {
     "The entry was returned for correction, so each change needs a reason. It goes with your other changes in this round.",
   correction:
     "Changing what’s saved in a regulated entry needs a reason. It goes with your other changes here, and is kept in its history.",
-  lapse: "It goes with your other changes here, and is kept in its history.",
+  lapse: "Your reason is saved with these changes in the entry’s history.",
+  unknown: UNKNOWN_REASON,
 };
 
 /** What saving does to the record's pending signatures, said before it's saved: “Saving

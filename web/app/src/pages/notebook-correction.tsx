@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from "react";
 
 import { meQuery } from "../api";
-import { ENTRY_MISSING_REASON, lapseText, type Pending } from "../change-reasons";
+import { ENTRY_MISSING_REASON, lapseText, UNKNOWN_REASON, type Pending } from "../change-reasons";
 import { personName } from "../entities";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import { Button, TextField } from "../ui";
@@ -93,7 +93,7 @@ function why(
   return {
     title: "Changes need a reason",
     text: [
-      "Iki needs a reason for changes to this entry now. Say why you’re changing it once: your reason goes with every save you make here.",
+      `${UNKNOWN_REASON} Say why you’re changing it once: your reason goes with every save you make here.`,
     ],
     given: "",
   };

@@ -24,7 +24,7 @@ import {
 import { draftTiming } from "./notebook-draft";
 import type { ServerBlock } from "./notebook";
 import { fillMention } from "./pages/notebook-prose";
-import { answer, calls, ME, page, problem, type Sent } from "./test-server";
+import { answer, calls, made, ME, page, problem, type Sent } from "./test-server";
 
 /** The last of them, which the test needs there. */
 /** What a note whose texts take turns in one place (`.nb-turns`) says now: the one shown. */
@@ -42,6 +42,7 @@ function last<T>(items: readonly T[]): T {
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
 const TEMPLATE_ID = "00000000-0000-7000-8000-00000000eb03";
 const CHILD_ID = "00000000-0000-7000-8000-00000000eb02";
+const CHILD = `/api/v1/entities/${CHILD_ID}`;
 const DRAFT = `/api/v1/notebook-entries/${ENTRY_ID}/draft`;
 const CHECKPOINTS = `/api/v1/notebook-entries/${ENTRY_ID}/checkpoints`;
 const B1 = "00000000-0000-4000-8000-0000000000b1";
@@ -132,6 +133,48 @@ function onEntry(overrides: Partial<Schemas["EntityOut"]> = {}): void {
   answer(`PUT ${DRAFT}`, saving());
   answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
 }
+
+/** An entry whose approval has Dana Okafor's signature, given on its revision. */
+const SIGNED_ONCE: Schemas["EntityOut"]["can"] = {
+  edit: true,
+  correct: false,
+  edit_amount: false,
+  draw: false,
+  states: {},
+  edit_reason_required: true,
+  sign: [
+    {
+      field: "review",
+      field_label: "Review",
+      to: "approved",
+      to_label: "Approved",
+      reason: null,
+      allowed: true,
+      why_not: null,
+      evidence: [],
+      signatures: [
+        {
+          index: 0,
+          meaning: "review",
+          meaning_label: "Review",
+          label: "Review",
+          statement: "I reviewed this entry.",
+          roles: [],
+          role_labels: ["Reviewer"],
+          given: {
+            id: "00000000-0000-7000-8000-00000000e301",
+            signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
+            signed_at: "2026-12-18T15:20:00Z",
+            manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
+          },
+          allowed: false,
+          why_not: null,
+          lapsed: null,
+        },
+      ],
+    },
+  ],
+};
 
 const timing = { ...draftTiming };
 beforeEach(() => {
@@ -1136,48 +1179,7 @@ describe("a notebook entry's page", () => {
 
   it("names whose pending signature a change lapses, apart from a returned entry", async () => {
     const can = { edit_reason_required: true, archive_reason_required: true };
-    onEntry({
-      can: {
-        edit: true,
-        correct: false,
-        edit_amount: false,
-        draw: false,
-        states: {},
-        edit_reason_required: true,
-        sign: [
-          {
-            field: "review",
-            field_label: "Review",
-            to: "approved",
-            to_label: "Approved",
-            reason: null,
-            allowed: true,
-            why_not: null,
-            evidence: [],
-            signatures: [
-              {
-                index: 0,
-                meaning: "review",
-                meaning_label: "Review",
-                label: "Review",
-                statement: "I reviewed this entry.",
-                roles: [],
-                role_labels: ["Reviewer"],
-                given: {
-                  id: "00000000-0000-7000-8000-00000000e301",
-                  signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
-                  signed_at: "2026-12-18T15:20:00Z",
-                  manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
-                },
-                allowed: false,
-                why_not: null,
-                lapsed: null,
-              },
-            ],
-          },
-        ],
-      },
-    });
+    onEntry({ can: SIGNED_ONCE });
     answer(`GET ${DRAFT}`, draft({ can }));
     const { user } = await renderApp("/entities/NBK-000001/");
     const doc = await editor();
@@ -1215,6 +1217,10 @@ describe("a notebook entry's page", () => {
       expect(field).toHaveAccessibleDescription(new RegExp(`^${message}`));
     });
     expect(field).toHaveAttribute("aria-invalid", "true");
+    // What the page read doesn't say why, so it claims no cause.
+    expect(panel).toHaveAccessibleDescription(
+      "Iki now needs a reason for changes to this entry. Say why you’re changing it once: your reason goes with every save you make here.",
+    );
     // Saying so takes no one's cursor: they were writing.
     expect(field).not.toHaveFocus();
     expect(within(doc).getByRole("status")).toHaveTextContent("Not saved: check your reason");
@@ -1305,6 +1311,174 @@ const LYSATE_NOW = {
   values: [{ field: "volume", label: "Volume", value: 1.5, unit: "mL" }],
   files: [],
 };
+
+/** Linking NBK-000002 as part of NBK-000001, from its page: the entry the picker finds, and
+ * the dialog with it chosen. */
+async function linking(child: Partial<Schemas["EntityOut"]>) {
+  onEntry();
+  const values = { title: "Cell bank thaw, HEK293", ...child.values };
+  const partOf = (values as { part_of?: string }).part_of ?? null;
+  answer(
+    `GET /api/v1/projects/${KINASE.id}/notebook/entries`,
+    page([
+      {
+        id: CHILD_ID,
+        hrid: "NBK-000002",
+        title: values.title,
+        entry_kind: "note",
+        type: "iki/core.NotebookEntry",
+        revision: 2,
+        review: "recorded",
+        review_label: "Draft",
+        signed: false,
+        archived: false,
+        part_of: partOf,
+        locked: false,
+        created_by: ALICE,
+        created_at: "2026-11-28T09:00:00Z",
+        checkpointed_at: "2026-11-29T09:00:00Z",
+        edited_at: "2026-11-30T09:00:00Z",
+        edited_by: ALICE,
+        pending: false,
+      } satisfies Schemas["NotebookEntrySummaryOut"],
+    ]),
+  );
+  const found = notebookEntry({
+    id: CHILD_ID,
+    hrid: "NBK-000002",
+    title: values.title,
+    revision: 2,
+    ...child,
+    values,
+  });
+  answer(`GET ${CHILD}`, found);
+  answer(`PATCH ${CHILD}`, { ...found, revision: 3 });
+  const { user } = await renderApp("/entities/NBK-000001/");
+  await user.click(await screen.findByRole("button", { name: "Link an existing entry" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Link an entry as part of NBK-000001",
+  });
+  await user.click(await within(dialog).findByRole("combobox", { name: "Entry" }));
+  await user.keyboard("thaw");
+  await user.click(await screen.findByRole("option", { name: /NBK-000002/ }));
+  const link = within(dialog).getByRole("button", { name: "Link as child entry" });
+  await waitFor(() => {
+    expect(link).toBeEnabled();
+  });
+  return { user, dialog, link, found };
+}
+
+describe("linking an entry as part of another (ADR 0392)", () => {
+  const REGULATED = { ...entity().can, edit: true, correction_reason_required: true };
+
+  it("links a regulated entry that isn't part of one yet without asking why", async () => {
+    const { user, dialog, link } = await linking({ can: REGULATED });
+    expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
+    await user.click(link);
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(calls("PATCH", CHILD)).toHaveLength(1);
+    expect(made(nth(calls("PATCH", CHILD), 0))).toEqual({
+      "If-Match": '"2"',
+      values: { part_of: ENTRY_ID },
+      reason: "",
+    });
+  });
+
+  it("asks why a regulated entry moves from the entry it's part of", async () => {
+    const { user, dialog, link } = await linking({
+      can: REGULATED,
+      values: { part_of: TEMPLATE_ID },
+    });
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveAccessibleDescription(
+      "Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+    );
+    await user.click(link);
+    expect(reason).toHaveAccessibleDescription(/^Give a reason for changing a saved value\./);
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(calls("PATCH", CHILD)).toEqual([]);
+    await user.type(reason, "The thaw belongs with this transfection");
+    await user.click(link);
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(nth(calls("PATCH", CHILD), 0).body).toEqual({
+      values: { part_of: ENTRY_ID },
+      reason: "The thaw belongs with this transfection",
+    });
+  });
+
+  it("names whose pending signature linking an entry lapses, and asks why", async () => {
+    const { user, dialog, link } = await linking({ can: SIGNED_ONCE });
+    expect(dialog).toHaveTextContent(
+      "Linking NBK-000002 lapses Dana Okafor’s signature for Approved.",
+    );
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.click(link);
+    expect(reason).toHaveAccessibleDescription(
+      /^Give a reason for this change\. A pending signature will lapse\./,
+    );
+    expect(calls("PATCH", CHILD)).toEqual([]);
+    await user.type(reason, "Recorded apart from its transfection");
+    await user.click(link);
+    await waitFor(() => {
+      expect(nth(calls("PATCH", CHILD), 0).body).toMatchObject({
+        reason: "Recorded apart from its transfection",
+      });
+    });
+  });
+
+  it("keeps the entry chosen when Iki refuses for want of a reason, and says what it needs now", async () => {
+    const message = "Give a reason for this change. A pending signature will lapse.";
+    const { user, dialog, link, found } = await linking({});
+    expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
+    // Dana signs while the dialog is open; reading the entry again waits, to see it before.
+    let reread: (value: unknown) => void = () => undefined;
+    answer(
+      `GET ${CHILD}`,
+      () =>
+        new Promise((resolve) => {
+          reread = resolve;
+        }),
+    );
+    answer(`PATCH ${CHILD}`, (call: Sent) =>
+      (call.body as { reason: string }).reason
+        ? { ...found, revision: 3 }
+        : problem(422, "validation_failed", "Some values are invalid.", [
+            { pointer: "#/reason", detail: message },
+          ]),
+    );
+    await user.click(link);
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveAccessibleDescription(
+      `${message} Iki now needs a reason for changes to this entry.`,
+    );
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(within(dialog).getByRole("combobox", { name: "Entry" })).toHaveValue(
+      "NBK-000002 · Cell bank thaw, HEK293",
+    );
+    await user.type(reason, "Recorded apart");
+    answer(`GET ${CHILD}`, { ...found, can: SIGNED_ONCE });
+    reread({ ...found, can: SIGNED_ONCE });
+    await within(dialog).findByText(/^Linking NBK-000002 lapses Dana Okafor’s signature/);
+    expect(reason).toHaveValue("Recorded apart");
+    await user.click(link);
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    expect(last(calls("PATCH", CHILD)).body).toEqual({
+      values: { part_of: ENTRY_ID },
+      reason: "Recorded apart",
+    });
+  });
+});
 
 describe("records in an entry", () => {
   it("keeps a mention's press targets when its saved reference arrives", () => {
