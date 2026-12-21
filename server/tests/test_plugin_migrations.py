@@ -966,8 +966,20 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
     assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    once = {*seeded, *installed, *physical}
-    assert again.splitlines() == [line for line in report.splitlines() if line not in once]
+    # Each sync records an audit event of its own, which its output logs.
+    events = [
+        [line for line in ran.splitlines() if "deployment.plugins_synced" in line]
+        for ran in (report, again)
+    ]
+    assert [len(logged) for logged in events] == [1, 1]
+    assert query(
+        database,
+        "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.plugins_synced'",
+    ) == [(2,)]
+    once = {*seeded, *installed, *physical, *events[0]}
+    assert [line for line in again.splitlines() if line not in events[1]] == [
+        line for line in report.splitlines() if line not in once
+    ]
     result = orm(
         out,
         database,
