@@ -1166,6 +1166,7 @@ def test_a_scheduled_run_records_both_authorities(
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("release_migration_memory")
 def test_launch_authority_upgrade_preserves_runs_from_0071(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

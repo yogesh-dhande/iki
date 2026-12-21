@@ -108,6 +108,26 @@ class _LocalBrowserOptOut:
         terminalreporter.write_line(f"{_LOCAL_OPT_OUT} {count} selected tests skipped by opt-out.")
 
 
+class _LiveFailures:
+    def __init__(self, terminal: pytest.TerminalReporter) -> None:
+        self.terminal = terminal
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.failed:
+            self.terminal.write_line(f"{report.nodeid} ({report.when})")
+            self.terminal.write_line(report.longreprtext)
+            self.terminal.flush()
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    # The controller receives every worker's report. Leave nested pytest output alone.
+    if hasattr(session.config, "workerinput") or "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    manager = session.config.pluginmanager
+    if terminal := manager.get_plugin("terminalreporter"):
+        manager.register(_LiveFailures(terminal))
+
+
 def pytest_configure(config: pytest.Config) -> None:
     gate = os.environ.get("IKI_GATE") == "1" or os.environ.get("CI") or os.environ.get("IKI_VM_RUN")
     if os.environ.get("IKI_SKIP_BROWSER_TESTS") == "1":

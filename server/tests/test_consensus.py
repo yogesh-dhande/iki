@@ -14,6 +14,7 @@ plugin's align_reads, and checks that their consensus is pUC19."""
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -242,38 +243,42 @@ def test_rna_gives_dna_and_lower_case_is_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("fasta", "params", "said"),
+    ("fasta", "said"),
     [
         (
-            ">a\nACGT\n>b\nACG\n",
-            {},
+            lambda: ">a\nACGT\n>b\nACG\n",
             "ALN-000001's rows aren't all the same length, so it isn't an alignment.",
         ),
         (
-            ">a\nMKV\n>b\nMKE\n",
-            {},
+            lambda: ">a\nMKV\n>b\nMKE\n",
             "ALN-000001 isn't an alignment of nucleotides: b has 'E' at column 3, not an IUPAC "
             "base.",
         ),
-        (">a\n---\n>b\n---\n", {}, "ALN-000001 has no column a consensus has a residue in."),
-        ("", {}, "ALN-000001's file has no rows."),
+        (lambda: ">a\n---\n>b\n---\n", "ALN-000001 has no column a consensus has a residue in."),
+        (lambda: "", "ALN-000001's file has no rows."),
         (
-            column("A" * 1_000_001, "A" * 1_000_001),
-            {},
+            lambda: column("A" * 1_000_001, "A" * 1_000_001),
             "ALN-000001 is too long to read here: 1,000,001 columns is more than 1,000,000.",
         ),
         (
-            "".join(f">r{i}\n{'A' * 1_000_000}\n" for i in range(101)),
-            {},
+            lambda: "".join(f">r{i}\n{'A' * 1_000_000}\n" for i in range(101)),
             "ALN-000001 is too big to read here: 101 rows of 1,000,000 columns is more than "
             "100,000,000 places.",
         ),
     ],
+    ids=[
+        "unequal-rows",
+        "invalid-base",
+        "only-gaps",
+        "empty",
+        "too-many-columns",
+        "too-many-places",
+    ],
 )
 def test_what_has_no_consensus_fails_saying_why(
-    tmp_path: Path, fasta: str, params: dict[str, Any], said: str
+    tmp_path: Path, fasta: Callable[[], str], said: str
 ) -> None:
-    result, output = consensus(tmp_path, fasta, **params)
+    result, output = consensus(tmp_path, fasta())
 
     assert output is None
     assert result.returncode == 1
