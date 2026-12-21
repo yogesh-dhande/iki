@@ -55,6 +55,18 @@ The next revision starts a new draft. A pending signature or a lifted lock
 still requires a reason on each save and checkpoint. Submitted results keep
 their protections.
 
+The draft returns the reader's latest non-empty reason since the last
+checkpoint as `pending_reason`. A person and each agent acting for them
+have separate reasons. This field is empty when the reader has supplied
+none in the pending draft. The editor asks for a regulated correction on
+the server's refusal, so the draft omits `can.correction_reason_required`.
+
+Protocol outcomes are numbered immediately. Marking a pending step Done
+or finishing the remaining steps fills blank outcomes. Changing an
+outcome in a regulated entry is a recorded correction. Its refusal names
+the corresponding block in the entry. Deviations and skips still require
+a reason. Only unrecorded document edits use draft authorship and age.
+
 ## Consequences
 
 The revision pipeline checks the locked records before writing, including

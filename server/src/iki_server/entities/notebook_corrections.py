@@ -6,9 +6,10 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils.timezone import now
 
+from iki_server.audit import log
 from iki_server.entities.corrections import Reasons
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.entities.values import Invalid
@@ -97,6 +98,33 @@ def _pending(entry: Entity) -> QuerySet[NotebookEdit]:
     return edits.filter(sequence__gt=start or 0)
 
 
+def own_reason(edits: QuerySet[NotebookEdit], user_id: UUID) -> str:
+    """The latest explanation from this reader, separately for each acting agent."""
+    agent = log.current_agent_info()
+    given = (
+        edits.filter(user_id=user_id)
+        .filter(Q(agent__key=agent.key()) if agent else Q(agent__isnull=True))
+        .exclude(reason="")
+        .order_by("-sequence")
+        .values_list("reason", flat=True)
+        .first()
+    )
+    return given or ""
+
+
+def pending_reason(entry: Entity, user_id: UUID) -> str:
+    return own_reason(_pending(entry), user_id)
+
+
+def entry_causes(rule: Reasons, touched: set[str]) -> dict[str, set[str]]:
+    causes = {}
+    if rule.reopened:
+        causes["reopened"] = touched
+    if rule.pending:
+        causes["pending_signature"] = touched
+    return causes
+
+
 def check(
     entry: Entity,
     rule: Reasons,
@@ -117,10 +145,7 @@ def check(
         touched = {c["block_id"] for c in block_changes(before, after)}
         if author is not None:
             touched.intersection_update(block["block_id"] for block in before)
-        if rule.reopened:
-            causes["reopened"] = touched
-        if rule.pending:
-            causes["pending_signature"] = touched
+        causes = entry_causes(rule, touched)
     if rule.regulated and not explained:
         changes = replaced(before, after)
         if changes:

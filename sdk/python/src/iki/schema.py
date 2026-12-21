@@ -5238,6 +5238,8 @@ class NotebookAutosaveOut(TypedDict):
     needs_signing_checkpoint: bool
     #: Whether autosaves are waiting for a checkpoint.
     pending: bool
+    #: Your latest reason on a pending autosave, or empty. Each agent has its own.
+    pending_reason: NotRequired[str]
     #: The current entity revision. Its ETag is the write precondition.
     revision: int
 
@@ -5373,6 +5375,8 @@ class NotebookDraftOut(TypedDict):
     needs_signing_checkpoint: bool
     #: Whether autosaves are waiting for a checkpoint.
     pending: bool
+    #: Your latest reason on a pending autosave, or empty. Each agent has its own.
+    pending_reason: NotRequired[str]
     #: The current entity revision. Its ETag is the write precondition.
     revision: int
 

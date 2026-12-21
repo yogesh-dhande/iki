@@ -341,3 +341,78 @@ async def test_even_a_reason_keeps_submitted_cells_intact(world: World, editor: 
         )
         problem(refused, 409, "refused")
     assert (await editor.write(saved))["body"] == saved["body"]
+
+
+async def test_pending_reason_follows_the_reader_and_ends_at_checkpoint(
+    world: World, editor: Editor
+) -> None:
+    draft = await initial(world, [prose("Recorded text")])
+    assert draft["pending_reason"] == "" and "correction_reason_required" not in draft["can"]
+    saved = await editor.write(draft, [section()], reason=WHY)
+    assert saved["pending_reason"] == WHY
+    other = Editor(await sync_to_async(lambda: Api(world.browser("via_team")))(), None)
+    path = draft_path(saved) + "/draft"
+    assert response(await sync_to_async(other.api.get)(path))["pending_reason"] == ""
+    saved = await other.write(saved, [*saved["body"], prose("New note")], reason="Another reason")
+    assert saved["pending_reason"] == "Another reason"
+    browser = response(await sync_to_async(editor.api.get)(path))
+    if editor.token:
+        assert browser["pending_reason"] == ""
+        reloaded = data(await tool(editor.token, "get_notebook_draft", ref=draft["id"]))
+    else:
+        reloaded = browser
+    assert reloaded["pending_reason"] == WHY
+    stored = await editor.write(reloaded)
+    assert stored["pending_reason"] == ""
+    assert response(await sync_to_async(other.api.get)(path))["pending_reason"] == ""
+    revision = await Revision.objects.aget(entity_id=draft["id"], number=stored["revision"])
+    assert revision.reason.splitlines() == [WHY, "Another reason"]
+
+
+async def test_mcp_protocol_outcomes_are_recorded_at_once(world: World) -> None:
+    from test_notebook_entries import regulated_run
+    from test_notebook_protocols import run_url
+
+    entry, _ = await sync_to_async(regulated_run)(world)
+    api = await sync_to_async(lambda: Api(world.browser("editor")))()
+    run = response(await sync_to_async(api.get)(run_url(entry)))
+    first = run["steps"][0]
+    token = await token_for(world, scope="read write")
+    ref = entry["id"]
+    record = "record_notebook_protocol_step"
+    arguments = {"ref": ref, "block_id": first["block_id"]}
+    saved = data(
+        await tool(token, record, **arguments, revision=run["revision"], outcome={"status": "done"})
+    )
+    finished = data(
+        await tool(token, "finish_notebook_protocol_steps", ref=ref, revision=saved["revision"])
+    )
+    assert [step["status"] for step in finished["steps"]] == ["done", "done"]
+    skipped = data(
+        await tool(
+            token,
+            record,
+            **arguments,
+            revision=finished["revision"],
+            outcome={"status": "skipped", "reason": "Probe failed"},
+        )
+    )
+    refused = error(
+        await tool(
+            token, record, **arguments, revision=skipped["revision"], outcome={"status": "done"}
+        )
+    )
+    assert "422, notebook_reason_required" in refused and "#/reason" in refused
+    assert json.loads(refused.split("- causes: ")[1].splitlines()[0]) == [
+        {"cause": "recorded_content", "block_ids": [first["entry_block_id"]]}
+    ]
+    corrected = data(
+        await tool(
+            token,
+            record,
+            **arguments,
+            revision=skipped["revision"],
+            outcome={"status": "done", "reason": WHY},
+        )
+    )
+    assert corrected["steps"][0]["status"] == "done"

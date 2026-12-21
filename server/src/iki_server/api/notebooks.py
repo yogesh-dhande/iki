@@ -463,6 +463,10 @@ class _NotebookDraftState(Schema):
     )
     edit: int = Field(description="The draft version. Send it as edit on autosave and checkpoint.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+    pending_reason: str = Field(
+        default_factory=str,
+        description="Your latest reason on a pending autosave, or empty. Each agent has its own.",
+    )
     needs_signing_checkpoint: bool = Field(
         description="Whether signing or locking the entry waits for a checkpoint of kind sign "
         "or submit, even with nothing pending: it pins the record blocks, working tables and "
@@ -812,14 +816,19 @@ def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict
     # Resolve the revision and its editable document under the same row lock.
     locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     edit, body, pending = notebooks.draft(locked)
-    correction = notebooks.correction(locked, caller(request))
+    user = caller(request)
+    correction = notebooks.correction(locked, user)
+    flags = corrections.rules([locked])[locked.pk].flags()
+    # Regulated corrections depend on the proposed edit. Ask on the server's refusal.
+    flags.pop("correction_reason_required")
     response["ETag"] = f'"{locked.revision}"'
     response["Cache-Control"] = "private, no-store"
     return {
         "id": locked.pk,
         "revision": locked.revision,
         "edit": edit,
-        "can": corrections.rules([locked])[locked.pk].flags(),
+        "can": flags,
+        "pending_reason": notebook_corrections.pending_reason(locked, user.pk) if pending else "",
         "body": _blocks(body),
         "pending": pending,
         "needs_signing_checkpoint": pending
@@ -846,14 +855,6 @@ def _change(
         apply(entity, revision)
     except services.Stale as error:
         raise preconditions.stale_revision(error.current) from None
-    except notebook_corrections.ReasonRequired as error:
-        raise Problem(
-            422,
-            "Give a reason for this notebook change.",
-            code="notebook_reason_required",
-            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
-            extensions={"causes": error.causes},
-        ) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _draft(request, entity, response)

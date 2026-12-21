@@ -397,6 +397,10 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
                     to_json(field, plan.values[notebooks.BODY]),
                 ):
                     previous = {k: v for k, v in was.items() if k != notebooks.BODY}
+            if protocols.STEPS in previous and notebooks.is_entry(plan.type_name):
+                # The step writers check each affected outcome under this same lock.
+                # A pending step has instructions but no outcome to correct.
+                previous = {k: v for k, v in previous.items() if k != protocols.STEPS}
             corrections.check([entity], plan.kind, {entity.pk: previous})
         notebooks.validate_plan(plan)
         notebook_templates.validate_plan(plan)

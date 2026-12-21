@@ -12,7 +12,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, Q, QuerySet
+from django.db.models import F, QuerySet
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
@@ -226,16 +226,8 @@ def correction(entity: Entity, user: User) -> dict[str, Any] | None:
     if lifted is None:
         # No revision says what lifted it, so no round to have given a reason in.
         return {"lifted": None, "reason": ""}
-    agent = log.current_agent_info()
-    given = (
-        NotebookEdit.objects.filter(entity=entity, user=user, base_revision__gte=lifted.number)
-        .filter(Q(agent__key=agent.key()) if agent else Q(agent__isnull=True))
-        .exclude(reason="")
-        .order_by("-sequence")
-        .values_list("reason", flat=True)
-        .first()
-    )
-    return {"lifted": lifted, "reason": given or ""}
+    edits = NotebookEdit.objects.filter(entity=entity, base_revision__gte=lifted.number)
+    return {"lifted": lifted, "reason": notebook_corrections.own_reason(edits, user.pk)}
 
 
 def _match(edit: NotebookEdit | None, expected: int) -> None:

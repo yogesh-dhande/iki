@@ -24150,6 +24150,11 @@
             "title": "Pending",
             "type": "boolean"
           },
+          "pending_reason": {
+            "description": "Your latest reason on a pending autosave, or empty. Each agent has its own.",
+            "title": "Pending Reason",
+            "type": "string"
+          },
           "revision": {
             "description": "The current entity revision. Its ETag is the write precondition.",
             "title": "Revision",
@@ -24878,6 +24883,11 @@
             "description": "Whether autosaves are waiting for a checkpoint.",
             "title": "Pending",
             "type": "boolean"
+          },
+          "pending_reason": {
+            "description": "Your latest reason on a pending autosave, or empty. Each agent has its own.",
+            "title": "Pending Reason",
+            "type": "string"
           },
           "revision": {
             "description": "The current entity revision. Its ETag is the write precondition.",

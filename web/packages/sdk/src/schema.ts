@@ -19769,6 +19769,11 @@ export interface components {
              */
             pending: boolean;
             /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
+            /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
              */
@@ -20061,6 +20066,11 @@ export interface components {
              * @description Whether autosaves are waiting for a checkpoint.
              */
             pending: boolean;
+            /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
             /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
