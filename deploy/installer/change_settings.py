@@ -452,7 +452,7 @@ class ChangeSettings(install.ClusterTools):
             self.say(f"  {describe(change)}")
         total = 1 if self.args.check else 6 if self.state.backup else 5
         try:
-            self.step(total, "Check the settings", "about 2 minutes",
+            self.step(total, "Check the settings", "about a minute",
                       lambda: self.check(candidate))  # fmt: skip
         except (Exception, KeyboardInterrupt) as error:
             self.trace(error)
@@ -472,9 +472,9 @@ class ChangeSettings(install.ClusterTools):
             self.record["phase"] = "switching"
             self.save()
             try:
-                self.step(total, "Switch Iki to the new settings", "1 to 3 minutes",
+                self.step(total, "Switch Iki to the new settings", "about a minute",
                           lambda: self.switch(candidate.state))  # fmt: skip
-                self.step(total, "Check that Iki works with them", "about a minute",
+                self.step(total, "Check that Iki works with them", "under a minute",
                           lambda: self.check_health(candidate))  # fmt: skip
             except (Exception, KeyboardInterrupt) as error:
                 self.go_back(explained(error), sampled)
@@ -1126,7 +1126,7 @@ class ChangeSettings(install.ClusterTools):
         self.step(total, "Record the change", "a few seconds", self.write_records)
         if self.state.backup:
             self.step(total, "Take a recovery point with the new settings",
-                      "a few minutes, longer with many new files", self.take_point)  # fmt: skip
+                      "about a minute, longer with many new files", self.take_point)  # fmt: skip
         self.step(total, "Remove the old settings", "a few seconds", self.remove_old)
         self.close("changed", bool(record.get("told")))
         self.say(summary(record))

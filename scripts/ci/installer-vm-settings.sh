@@ -32,7 +32,8 @@ change_settings() {
   kill "$watcher" && wait "$watcher" || true
   cat "$log"
   echo "The least memory left was $(($(cat ../memory.txt) / 1024)) MiB of $(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo) MiB"
-  kubectl -n iki get events --field-selector reason=FailedScheduling -o name | sed 's/^/Not scheduled at first: /'
+  kubectl -n iki get events --field-selector reason=FailedScheduling -o name | grep -E 'iki-(web|tasks|db-check|settings)' |
+    sort -u | sed 's/^/Not scheduled at first: /' || true
   if [[ "$status" != "$expected" ]]; then
     echo "change-settings exited with $status, not $expected"
     return 1
@@ -88,11 +89,16 @@ uri_files() {
 
 # The DBA gives the roles new passwords, and ends the sessions that used the old ones.
 rotate() {
+  local old=${known_secrets[-2]}
   dba postgres "ALTER ROLE iki_owner PASSWORD '$owner_password'"
   dba postgres "ALTER ROLE iki_runtime PASSWORD '$app_password'"
   dba postgres "ALTER ROLE iki_check PASSWORD '$check_password'"
   dba postgres "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
     WHERE usename IN ('iki_owner', 'iki_runtime', 'iki_check')"
+  if PGPASSWORD=$old psql -qtAX -c 'SELECT 1' "host=$db_host port=$db_port user=iki_runtime dbname=iki_lab sslmode=require"; then
+    echo "The old password still works, so this drill would prove nothing."
+    return 1
+  fi
 }
 
 audited() {

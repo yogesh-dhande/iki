@@ -30,9 +30,12 @@ service_certificate() {
 }
 
 # run_postgres CONTAINER IMAGE DIR PORT ADMIN_PASSWORD: with DIR's certificate and roles.sql.
+# The image trusts any connection from loopback by default, which is where the guest's come
+# from here: a dead password would work.
 run_postgres() {
   docker run --detach --name "$1" --network host \
-    --env POSTGRES_PASSWORD="$5" --volume "$3:/drill:ro" \
+    --env POSTGRES_PASSWORD="$5" --env POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 \
+    --volume "$3:/drill:ro" \
     "$2" bash -c 'install -d -o postgres /etc/drill-tls &&
       install -o postgres -m 600 /drill/server.key /drill/server.crt /etc/drill-tls/ &&
       cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
