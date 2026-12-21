@@ -153,8 +153,10 @@ output "gateway" {
       spec = {
         targetRef = local.web
         default = merge(
-          # Uploads' parts stream through the bucket, not here; a minute covers any page.
-          { timeoutSec = 60, logging = { enabled = true, sampleRate = 1000000 } },
+          # Google cuts a response off this long after the request, even while bytes still
+          # flow. It must cover a long CSV download, and the half hour a live connection stays
+          # open.
+          { timeoutSec = 3600, logging = { enabled = true, sampleRate = 1000000 } },
           local.security_policy == null ? {} : { securityPolicy = local.security_policy },
         )
       }

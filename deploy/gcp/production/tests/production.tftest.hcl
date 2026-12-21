@@ -141,6 +141,14 @@ run "the_load_balancer_speaks_only_modern_tls" {
   }
 }
 
+run "a_download_or_live_connection_can_outlast_a_minute" {
+  assert {
+    # realtime/views.py's MAX_LIFETIME: the longest a live connection stays open.
+    condition     = yamldecode(split("---\n", output.gateway)[3]).spec.default.timeoutSec > 30 * 60
+    error_message = "The load balancer must let a live connection last the 30 minutes Iki keeps it open."
+  }
+}
+
 run "only_the_networks_listed_reach_iki" {
   variables {
     ingress_cidrs = ["203.0.113.0/24"]
