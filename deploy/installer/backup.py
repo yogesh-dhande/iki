@@ -452,7 +452,7 @@ def json_line(output: bytes, *keys: str) -> dict[str, Any]:
 @contextlib.contextmanager
 def locked(
     lock: Path, *, shared: bool = False, busy: str, wait: float = 0, interval: float = 10
-) -> Iterator[None]:
+) -> Iterator[int]:
     """Hold ``lock``, waiting up to ``wait`` seconds for whoever holds it. Shared, it also
     waits while an installer command waits for it, so jobs can't keep that command out."""
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -469,7 +469,7 @@ def locked(
                 if time.monotonic() >= deadline:
                     raise InstallError(busy) from None
                 time.sleep(interval)
-        yield
+        yield fd
     finally:
         os.close(fd)
 
@@ -1463,9 +1463,43 @@ class Backups(install.ClusterTools):
 
     # -- retention --
 
+    @contextlib.contextmanager
+    def retention_lock(self) -> Iterator[None]:
+        """After installer and job locks, serialize selection with planning and forgetting.
+        Never wait for a running restore here. Its point lock is only inspected."""
+        path = self.at("/run/iki-retention.lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "rb+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    @property
+    def restore_point_lock(self) -> Path:
+        # Only one restore test runs at a time. The ID is valid only while locked.
+        return self.at("/run/iki-restore-point.lock")
+
     def apply_retention(self, configuration: Configuration) -> dict[str, Any]:
         """Forget points past the retention, then the database dumps, file archives and
         evidence no remaining point needs; prune the repository once a day."""
+        with self.retention_lock():
+            stale = self.forget_expired(configuration)
+        marker = self.cache(configuration, "pruned")
+        last = marker.stat().st_mtime if marker.exists() else 0
+        if stale and time.time() - last > 24 * 3600:
+            pruned = self.restic(
+                configuration, "prune", "--max-unused", "5%", timeout=6 * 3600, check=False
+            )
+            if pruned.returncode == 0:
+                install.write_private(marker, install.stamp().encode())
+            elif pruned.returncode != LOCKED:
+                raise InstallError(
+                    "restic couldn't free the space of forgotten points: "
+                    + pruned.stderr.decode(errors="replace").strip()[-300:]
+                )
+        return self.known_points(configuration)
+
+    def forget_expired(self, configuration: Configuration) -> bool:
+        """With the retention lock held, return whether there is space to reclaim."""
         keep = [
             arg
             for name, count in configuration.retention.items()
@@ -1486,6 +1520,8 @@ class Backups(install.ClusterTools):
                 if UPGRADE_TAG in s.get("tags", [])
             ]
             kept = set(upgrades[-UPGRADE_POINTS_KEPT:])
+            if install.held(self.restore_point_lock):
+                kept.add(self.restore_point_lock.read_text())
             dropped = [
                 snapshot["id"]
                 for group in json.loads(planned.stdout or b"[]")
@@ -1497,7 +1533,7 @@ class Backups(install.ClusterTools):
         if planned.returncode == LOCKED:
             # A long restore test is reading the repository: the next point applies retention.
             self.say("Retention waits for the restore test reading the backups.")
-            return self.known_points(configuration)
+            return False
         if planned.returncode:
             raise InstallError(
                 "restic couldn't apply retention: "
@@ -1515,21 +1551,7 @@ class Backups(install.ClusterTools):
         ]
         if stale:
             self.restic(configuration, "forget", *stale, timeout=3600)
-        marker = self.cache(configuration, "pruned")
-        last = marker.stat().st_mtime if marker.exists() else 0
-        if stale and time.time() - last > 24 * 3600:
-            pruned = self.restic(
-                configuration, "prune", "--max-unused", "5%", timeout=6 * 3600, check=False
-            )
-            if pruned.returncode == 0:
-                install.write_private(marker, install.stamp().encode())
-            elif pruned.returncode != LOCKED:
-                raise InstallError(
-                    "restic couldn't free the space of forgotten points: "
-                    + pruned.stderr.decode(errors="replace").strip()[-300:]
-                )
-        del points
-        return self.known_points(configuration)
+        return bool(stale)
 
     # -- telling Iki --
 
@@ -1597,6 +1619,10 @@ class Backups(install.ClusterTools):
     # -- the restore test --
 
     def restore_test(self) -> dict[str, Any]:
+        with contextlib.ExitStack() as lifetime:
+            return self.run_restore_test(lifetime)
+
+    def run_restore_test(self, lifetime: contextlib.ExitStack) -> dict[str, Any]:
         configuration = self.configuration
         started, clock = install.now(), time.monotonic()
         versions = b""
@@ -1610,10 +1636,17 @@ class Backups(install.ClusterTools):
         }
         try:
             with stage("choose"):
-                latest = self.snapshots(configuration, "point")
-                if not latest:
-                    raise InstallError("There is no recovery point to restore yet.")
-                snapshot = latest[-1]["id"]
+                with self.retention_lock():
+                    latest = self.snapshots(configuration, "point")
+                    if not latest:
+                        raise InstallError("There is no recovery point to restore yet.")
+                    snapshot = latest[-1]["id"]
+                    fd = lifetime.enter_context(
+                        locked(self.restore_point_lock, busy="A restore test is already running.")
+                    )
+                    os.ftruncate(fd, 0)
+                    with os.fdopen(fd, "w", closefd=False) as pin:
+                        pin.write(snapshot)
                 point = json.loads(self.dump(configuration, snapshot, f"{POINT_DIR}/point.json"))
                 report["point"] = {
                     "id": point["id"],

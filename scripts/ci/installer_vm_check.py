@@ -4,6 +4,7 @@ from the installer's one-time link, and a notebook entry written through the API
 Then the owner adds a file, and Admin → Backup health shows the installer's backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
+    python3 -B installer_vm_check.py overlap
     python3 -B installer_vm_check.py read CA STATE
     python3 -B installer_vm_check.py upload CA STATE
     python3 -B installer_vm_check.py health CA STATE passed|failed LOCATION
@@ -17,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -232,6 +234,60 @@ def health(ca: str, state: Path, expected: str, location: str) -> None:
         print(f"The failed restore test is an alert, stage {test['stage']}: {test['message']}")
 
 
+def overlap() -> None:
+    """Pause the restore after key retrieval but before its database and file reads."""
+    service = "iki-restore-test.service"
+    with subprocess.Popen(["/usr/bin/systemctl", "start", service]) as restore:  # noqa: S603
+        deadline = time.monotonic() + 300
+        while not subprocess.check_output(
+            [
+                "/usr/local/bin/k3s",
+                "kubectl",
+                "--kubeconfig",
+                "/etc/rancher/k3s/k3s.yaml",
+                "get",
+                "namespace",
+                "iki-restore-test",
+                "--ignore-not-found",
+                "-o",
+                "name",
+            ]
+        ):
+            if restore.poll() is not None or time.monotonic() >= deadline:
+                raise SystemExit("The restore test did not reach database recovery.")
+            time.sleep(1)
+        signal = ["/usr/bin/systemctl", "kill", "--kill-whom=main", service]
+        subprocess.run([*signal, "--signal=STOP"], check=True)  # noqa: S603
+        try:
+            selected = Path("/run/iki-restore-point.lock").read_text()
+            subprocess.run(
+                ["/usr/bin/systemctl", "start", "iki-backup.service"], check=True, timeout=600
+            )
+            points = json.loads(
+                subprocess.check_output(
+                    [
+                        "/var/lib/iki-installer/bin/restic",
+                        "-r",
+                        "/srv/iki-backup",
+                        "--password-file",
+                        "/etc/iki/backup/repository.key",
+                        "snapshots",
+                        "--json",
+                        "--tag",
+                        "iki-part=point",
+                    ]
+                )
+            )
+            latest = max(points, key=lambda p: p["time"])["id"]
+            if selected == latest or selected not in {p["id"] for p in points}:
+                raise SystemExit("The new backup and the selected point must both be present.")
+            print(f"Backup {latest} finished while restoring {selected}", flush=True)
+        finally:
+            subprocess.run([*signal, "--signal=CONT"], check=True)  # noqa: S603
+        if restore.wait():
+            raise SystemExit("The overlapping restore test failed.")
+
+
 def main() -> None:
     mode, *args = sys.argv[1:]
     if mode == "enroll":
@@ -240,6 +296,8 @@ def main() -> None:
         read(args[0], Path(args[1]))
     elif mode == "upload":
         upload(args[0], Path(args[1]))
+    elif mode == "overlap":
+        overlap()
     elif mode == "health":
         health(args[0], Path(args[1]), args[2], args[3])
     else:
