@@ -51,6 +51,9 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
     assert (link.via, link.actor, link.data["recovery"]) == ("cli", None, False)
     done = AuditEvent.objects.get(action="setup.completed")
     assert done.actor == User.objects.get(email="ada@example.com")
+    grant = AuditEvent.objects.get(action="org_role.granted")
+    assert grant.actor is None and grant.target_id == str(done.actor_id)
+    assert grant.data["setup_grant"] == done.data["setup_grant"]
     assert (done.via, done.client_ip) == ("web", "127.0.0.1")
     assert done.request_id
 

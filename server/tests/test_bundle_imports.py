@@ -1281,6 +1281,8 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
     done = applied(api, made)
     assert done["state"] == "applied", done
     run = ActionRun.objects.get(pk=line["id"])
+    event = AuditEvent.objects.get(action="run.ended", target_id=line["id"])
+    assert (event.data["bundle_import"], event.data["attempt"]) == (made["id"], 1)
     assert (run.hrid, run.status, run.seed, run.reason) == (
         "RUN-009001",
         "succeeded",

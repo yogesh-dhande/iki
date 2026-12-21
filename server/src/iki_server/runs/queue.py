@@ -1208,7 +1208,7 @@ def finish(
     run.status, run.finished_at, run.error = status, now, error
     run.save(update_fields=["status", "finished_at", "error"])
     live.changed(run.pk, run.batch_id)
-    endings.ended(run)
+    endings.ended(run, job)
     return run
 
 
@@ -1445,7 +1445,7 @@ def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
         run.status = RunStatus.CANCELLED
         run.finished_at = now
         run.save(update_fields=["status", "finished_at"])
-        endings.ended(run)
+        endings.ended(run, job)
         return run
     if (
         reason in run.retry_on
@@ -1475,5 +1475,5 @@ def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
     run.finished_at = now
     run.error = job.error
     run.save(update_fields=["status", "finished_at", "error"])
-    endings.ended(run)
+    endings.ended(run, job)
     return run

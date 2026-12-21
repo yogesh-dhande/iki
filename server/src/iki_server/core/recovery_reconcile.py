@@ -13,6 +13,7 @@ from iki_server.core import recovery_mode
 from iki_server.core.models import RecoveryItem, RecoveryKind, RecoveryOutcome, RecoverySession
 from iki_server.core.recovery_receipts import Receipt, since
 from iki_server.notifications.models import Notification
+from iki_server.runs import endings
 from iki_server.runs.models import (
     FINISHED,
     HELD,
@@ -328,11 +329,19 @@ def _apply(
                 error=_held(item),
             )
     elif item.kind == RecoveryKind.WORKFLOW and not allowed:
-        WorkflowRun.objects.filter(pk=item.object_id, status=WorkflowStatus.RUNNING).update(
-            status=WorkflowStatus.FAILED,
-            finished_at=now,
-            error=_held(item),
+        workflow = (
+            WorkflowRun.objects.select_for_update()
+            .filter(pk=item.object_id, status=WorkflowStatus.RUNNING)
+            .first()
         )
+        if workflow:
+            workflow.status, workflow.finished_at, workflow.error = (
+                WorkflowStatus.FAILED,
+                now,
+                _held(item),
+            )
+            workflow.save(update_fields=["status", "finished_at", "error"])
+            endings.disposition(workflow)
     elif item.kind == RecoveryKind.FIRING and not allowed:
         TriggerFiring.objects.filter(pk=item.object_id, state=FiringState.PENDING).update(
             state=FiringState.SKIPPED,
@@ -399,6 +408,9 @@ def _held(item: RecoveryItem) -> dict[str, str]:
 def _hold_runs(ids: list[UUID], item: RecoveryItem, now: datetime) -> None:
     # These are recovery decisions, not new run endings that should emit another
     # set of deliveries or move a workflow beyond its verified state.
-    ActionRun.objects.filter(pk__in=ids).exclude(status__in=FINISHED).update(
-        status=RunStatus.REJECTED, finished_at=now, error=_held(item)
-    )
+    for run in (
+        ActionRun.objects.select_for_update().filter(pk__in=ids).exclude(status__in=FINISHED)
+    ):
+        run.status, run.finished_at, run.error = RunStatus.REJECTED, now, _held(item)
+        run.save(update_fields=["status", "finished_at", "error"])
+        endings.disposition(run, run.jobs.order_by("-attempt").first())

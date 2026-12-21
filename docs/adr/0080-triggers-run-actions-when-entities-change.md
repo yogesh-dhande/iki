@@ -180,6 +180,11 @@ applies to subsequent launches. For schedules and arriving requests the
 chosen service account remains the run's requester and the actor on its
 results.
 
+When a pre-authorisation covers the launch, the launch event names
+both the enablement and the pre-authorisation, including the person
+who set its budget ([ADR 0050](0050-agents-runs-on-costly-tiers-wait-for-approval.md)).
+A new enablement needs its own budget.
+
 A project bundle carries the authorising person and source event with each
 settled firing. Iki marks imported authority separately. For existing local
 firings the migration links the most recent enablement recorded by the time

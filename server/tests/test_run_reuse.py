@@ -90,6 +90,8 @@ def test_an_identical_run_reuses_the_results_instead_of_running(world: World) ->
     assert run["status"] == "succeeded"
     assert (run["reused"], run["reused_from"]["hrid"]) == (True, first["hrid"])
     assert run["attempts"] == 0
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert (event.data["outcome"], event.data["attempt"]) == ("succeeded", None)
     assert run["can"] == {"cancel": False, "reproduce": True, "run_again": True}
     assert seen(world, first)["can"]["run_again"] is False
     assert not Job.objects.filter(run_id=run["id"]).exists()
@@ -393,6 +395,9 @@ def test_a_reproduction_says_where_its_results_differ(world: World) -> None:
     assert done(worker_, job, document)["run_status"] == "succeeded"
     reproduction = seen(world, again)["reproduction"]
     assert reproduction["matches"] is False
+    event = AuditEvent.objects.get(action="run.ended", target_id=again["id"])
+    assert event.data["reproduction_matches"] is False
+    assert "MGSNKSQ" not in str(event.data)
     assert reproduction["differences"] == [
         {"pointer": "#/creates/1/values/sequence", "original": "MGSNKSK", "reproduced": "MGSNKSQ"},
         {"pointer": "#/metrics/records", "original": 2, "reproduced": 3},

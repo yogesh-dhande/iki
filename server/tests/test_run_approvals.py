@@ -235,6 +235,8 @@ def test_declining_ends_them_unstarted(world: World) -> None:
     assert body["finished_at"] is not None
     assert body["can"] == {"cancel": False, "reproduce": False, "run_again": False}
     assert Job.objects.get(run=run).state == JobState.CANCELLED
+    ended = AuditEvent.objects.get(action="run.ended", target_id=str(run.pk))
+    assert (ended.data["outcome"], ended.data["attempt"]) == ("declined", 1)
     event = AuditEvent.objects.get(action="run.declined")
     assert event.data == {"runs": [run.hrid], "note": "Not today"}
     assert event.actor_id == world.users["editor"].pk
@@ -318,6 +320,9 @@ def test_cancelling_its_runs_settles_a_request(world: World) -> None:
     assert RunApproval.objects.get(pk=first.approval.pk).state == ApprovalState.PENDING
     editor.post(f"/runs/{second.hrid}/cancel", {})
     settled = editor.get(f"/run-approvals/{first.approval.pk}").json()
+    event = AuditEvent.objects.get(action="run.declined", target_id=str(first.approval.pk))
+    assert event.data == {"automatic": True, "reason": "runs_cancelled"}
+    assert AuditEvent.objects.filter(action="run.ended", data__outcome="cancelled").count() == 2
     assert (settled["state"], settled["note"]) == ("declined", "Its runs were cancelled.")
     assert Job.objects.filter(state=JobState.AWAITING_APPROVAL).count() == 0
 

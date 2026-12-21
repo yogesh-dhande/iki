@@ -1371,7 +1371,7 @@ def cancel(user: User, run: ActionRun, *, reason: str = "") -> ActionRun:
             )
             audit.record("run.cancelled", actor=user, target=run, project=run.project, data=data)
             # Queued again after an interruption, it may have saved progress (ADR 0069).
-            endings.ended(run)
+            endings.ended(run, job)
             # Parked on an outside API's job: the API is asked to cancel it (ADR 0130).
             sends.cancel_parked(run)
             if run.approval_id is not None:
