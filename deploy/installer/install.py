@@ -460,6 +460,18 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return args
 
 
+def endpoint_port(endpoint: str) -> int | None:
+    """The port an S3 store's https:// origin names, or None if it isn't one."""
+    match = re.fullmatch(r"https://[^\s/?#@]+/?", endpoint)
+    if match is None or endpoint.rstrip("/").endswith(":"):
+        return None
+    try:
+        port = urllib.parse.urlsplit(endpoint).port
+    except ValueError:
+        return None
+    return 443 if port is None else port or None
+
+
 #: A deployment's ID or name, and one of its bundle keys.
 TRUST_BINDING = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,99})=(ed25519:[A-Za-z0-9_-]{43})")
 
@@ -497,7 +509,7 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             )
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", args.bucket):
             parser.error("Provide an S3 bucket name.")
-        if not re.fullmatch(r"https://[^\s/?#@]+/?", args.object_endpoint):
+        if endpoint_port(args.object_endpoint) is None:
             parser.error("Provide the object endpoint as an https:// origin.")
         if not re.fullmatch(r"[a-z0-9-]{1,32}", args.object_region):
             parser.error("Provide an object store region.")
@@ -1657,11 +1669,16 @@ def iki_values(
         }
     elif bundled_objects:
         egress["objectStorage"] = {"ports": [TRAEFIK_WEBSECURE], "to": [TRAEFIK]}
-    elif settings.object_networks:
-        egress["objectStorage"] = {
-            "ports": [443],
-            "to": [{"ipBlock": {"cidr": cidr}} for cidr in settings.object_networks],
-        }
+    else:
+        port = endpoint_port(settings.object_endpoint)
+        if settings.object_networks:
+            egress["objectStorage"] = {
+                "ports": [port],
+                "to": [{"ipBlock": {"cidr": cidr}} for cidr in settings.object_networks],
+            }
+        elif port != 443:
+            # The chart's own networks, the public addresses, on the store's port.
+            egress["objectStorage"] = {"ports": [port]}
     return {
         "image": {"repository": repository, "digest": digest},
         "environment": settings.environment,
@@ -3016,9 +3033,10 @@ class Installer(ClusterTools):
             context.load_verify_locations(cafile=str(self.args.ca_file))
         bundled_host = host in {self.settings.hostname, self.settings.object_hostname}
         if not bundled_host:
-            context = ssl.create_default_context(
-                cafile=str(self.args.object_ca_file) if self.args.object_ca_file else None
-            )
+            # The CA Iki's pods trust: an upgrade has no --object-ca-file to read it from.
+            found = self.get("secret", "-n", NAMESPACE, "iki-files-ca")
+            ca = b64decode(found["data"]["ca.crt"]).decode("ascii", "ignore") if found else None
+            context = ssl.create_default_context(cadata=ca)
             return http.client.HTTPSConnection(host, 443, context=context, timeout=60)
         return LoopbackHTTPS(host, context)
 

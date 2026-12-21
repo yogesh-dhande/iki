@@ -262,7 +262,9 @@ For an external S3 bucket, versioning must already be on. Provide its
 endpoint, region and an access key scoped to the bucket in a private JSON
 file with `access_key_id` and `secret_access_key`. Add `--object-ca-file`
 when an internal CA signs the endpoint's certificate, and
-`--object-network` for each network a private endpoint is reached at.
+`--object-network` for each network a private endpoint is reached at. If the
+endpoint names a port, such as `https://s3.lab.example.org:9000`, Iki's pods
+reach the store on that port alone.
 
 ```bash
   --object-store external --bucket lab-iki-files \
