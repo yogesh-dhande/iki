@@ -426,3 +426,34 @@ def test_a_part_timeout_names_the_file_store_and_keeps_no_file(
     assert made.state == "failed" and "file store did not respond in time" in made.error
     assert not ActivityBatch.objects.exists()
     assert not storage.exists(storage.record_export_key(made.pk))
+
+
+def test_a_rolled_back_ready_event_releases_the_unpublished_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import Any
+
+    from iki_server.audit.models import ActivityBatch
+    from iki_server.files import storage
+
+    world = build_world()
+    auditor = world.browser("auditor")
+    log.record("project.created", project=world.project)
+    original = log.record
+    stored = []
+
+    def record(action: str, **kwargs: Any) -> AuditEvent:
+        event = original(action, **kwargs)
+        if action == "audit.export_ready":
+            stored.append(storage.exists(storage.record_export_key(kwargs["target"].pk)))
+            raise RuntimeError("publication interrupted")
+        return event
+
+    monkeypatch.setattr(log, "record", record)
+    url = ask(auditor)
+    made = auditor.get(url).context["activity_export"]
+    assert stored == [True]
+    assert made.state == "failed" and "upload" not in made.writer
+    assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
+    assert not ActivityBatch.objects.exists()
+    assert not storage.exists(storage.record_export_key(made.pk))

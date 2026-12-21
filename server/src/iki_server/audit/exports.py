@@ -199,14 +199,20 @@ def write(made: RecordExport, *, last: bool) -> str:
         if standby_drain.refusal(error):
             raise
         logger.exception("activity_export_failed", export=str(made.pk))
-        selected.delete()
         if not last:
+            selected.delete()
             raise
         message = (
             "The selected activity changed during export. Ask for a new CSV."
             if isinstance(error, export_batches.MissingRowError)
             else record_exports.storage_failure(error)
         )
+    # Rolling back publication restores the upload receipt in PostgreSQL,
+    # but Django keeps the attempted ready state on the Python instance.
+    if made.state == RecordExportState.READY:
+        made.refresh_from_db(fields=["state", "writer"])
+        if made.state == RecordExportState.READY:
+            return str(made.state)
     selected.delete()
     return record_exports.failed(made, message)
 
