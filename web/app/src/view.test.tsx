@@ -142,7 +142,7 @@ describe("saving a view", () => {
     );
     const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
     expect(await screen.findByText(/None yet\. A saved view keeps/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show bla" }));
+    await user.click(await screen.findByRole("button", { name: "Show bla" }));
     await user.click(screen.getByRole("button", { name: "Save view" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
     expect(dialog).toHaveTextContent("on revision 3 of DNA-000001");

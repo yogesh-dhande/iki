@@ -918,13 +918,16 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
+// Made once: a page of rows shows a hundred times, and making a formatter costs far more
+// than using one.
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const TO_THE_MINUTE = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 export function Time({ value }: { value: string }) {
-  const date = new Date(value);
-  return (
-    <time dateTime={value}>
-      {date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-    </time>
-  );
+  return <time dateTime={value}>{DAY.format(new Date(value))}</time>;
 }
 
 const relative = new Intl.RelativeTimeFormat("en-GB", { numeric: "auto" });
@@ -958,15 +961,14 @@ export function RelativeTime({ value }: { value: string }) {
   if (Math.abs(seconds) < 60) {
     text = "just now";
   } else if (Math.abs(seconds) >= 7 * 24 * 60 * 60) {
-    text = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    text = DAY.format(date);
   } else {
     const [unit, size] =
       UNITS.findLast(([, size]) => Math.abs(seconds) >= size) ?? (["minute", 60] as const);
     text = relative.format(Math.round(seconds / size), unit);
   }
-  const exact = date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
   return (
-    <time dateTime={value} title={exact}>
+    <time dateTime={value} title={TO_THE_MINUTE.format(date)}>
       {text}
     </time>
   );

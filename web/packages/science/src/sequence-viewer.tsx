@@ -1136,8 +1136,10 @@ function Residues({
 }) {
   const length = sequence.length;
   // Where the rows begin on the page, which the window's scrolling is measured from: it
-  // moves as what's above them does.
-  const [margin, setMargin] = useState(0);
+  // moves as what's above them does. Till that's known, once what's around them is laid out,
+  // there are none: reading it as they're mounted would lay out the page and draw the rows
+  // all in one task.
+  const [margin, setMargin] = useState<number | null>(null);
   const [overlaid, setOverlaid] = useState(0);
   // The row brought into view, kept there while what's around it settles (the viewer's
   // styles arrive, what's above the rows wraps, rows are measured) until the person moves
@@ -1160,13 +1162,15 @@ function Residues({
     const measure = () => {
       hold();
       const top = (region.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-      setMargin((was) => (Math.abs(top - was) >= 1 ? top : was));
+      setMargin((was) => (was === null || Math.abs(top - was) >= 1 ? top : was));
       setOverlaid(tools.current?.getBoundingClientRect().height ?? 0);
     };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      measure();
+      return;
+    }
     // What's above the rows changes height (the readout wraps, a message shows), and the
-    // page's height changes with it.
+    // page's height changes with it. It's also told of the height it begins with.
     const observer = new ResizeObserver(measure);
     observer.observe(document.body);
     return () => {
@@ -1199,7 +1203,7 @@ function Residues({
       ((lanes[row] ?? 0) + (codingLanes[row] ?? 0) + reading.length) * 20 +
       tracks.length * 44,
     overscan: 8,
-    scrollMargin: margin,
+    scrollMargin: margin ?? 0,
     scrollPaddingStart: overlaid,
   });
   const [focused, setFocused] = useState(false);
@@ -1358,7 +1362,7 @@ function Residues({
           setFocused(false);
         }}
       >
-        {virtualizer.getVirtualItems().map((item) => {
+        {(margin === null ? [] : virtualizer.getVirtualItems()).map((item) => {
           const start = item.index * ROW + 1;
           const end = Math.min(start + ROW - 1, length);
           const pieces = piecesIn(features, start, length);
