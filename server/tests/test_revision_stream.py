@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+from datetime import datetime, timedelta
 from io import StringIO
 from typing import Any
 
@@ -10,6 +11,7 @@ import test_bulk_imports as bulk
 from django.apps import apps
 from django.db import connection, transaction
 from django.db.migrations.state import ProjectState
+from django.utils import timezone
 from org_world import World
 from test_agents import create, describe
 from test_oauth import bearer, signed_in_token
@@ -18,6 +20,7 @@ from test_workers import keep_connection
 
 from iki_server.audit import views
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import clock
 from iki_server.entities import services
 from iki_server.entities.models import Entity, Revision
 from iki_server.oauth.models import Consent
@@ -58,6 +61,7 @@ def test_only_committed_revisions_reach_the_stream(
             user, "acme/protein.Protein", world.project, {"sequence": "MKV", "name": "First"}
         ).entity
     caplog.clear()
+    before = clock.now()
     with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
         if operation == "edit":
             assert isinstance(record, Entity)
@@ -89,9 +93,13 @@ def test_only_committed_revisions_reach_the_stream(
         assert not logged
     elif operation == "states":
         event = AuditEvent.objects.get(action="entity.state_changed")
+        assert isinstance(record, Entity)
+        change = Revision.objects.get(entity=record, number=2)
+        assert before <= change.created_at <= event.occurred_at <= clock.now()
         assert [m["audit_id"] for m in logged if "audit_id" in m] == [str(event.pk)]
         assert [m["count"] for m in logged if m["event"] == "revision.inserted"] == [1]
     elif operation == "bulk":
+        assert not Revision.objects.filter(via="run", created_at__lt=before).exists()
         summaries = [m for m in logged if m["event"] == "revision.inserted"]
         assert len(summaries) == 2
         assert {m["entry"] for m in summaries} == {False, True}
@@ -116,6 +124,7 @@ def test_only_committed_revisions_reach_the_stream(
         assert line["data"]["changed_fields"] == ["name"]
         if operation == "migration":
             event = AuditEvent.objects.get(action="entity.migrated")
+            assert before <= change.created_at <= event.occurred_at <= clock.now()
             assert [m.get("audit_id") for m in logged if m["event"] == event.action] == [
                 str(event.pk)
             ]
@@ -138,15 +147,20 @@ def test_agent_and_grant_activity_page_and_export_include_revisions(
     assert len(revisions) == 2
     expected = revisions | {AuditEvent.objects.get(action="project.updated").pk}
     auditor = world.browser("auditor")
+    before = clock.now()
+    monkeypatch.setattr(timezone, "now", lambda: before - timedelta(minutes=5))
     for params in (
         {"agent": client.client_id},
         {"grant": str(grant)},
         {"actor": str(admin.pk), "grant": str(grant)},
     ):
         exported = auditor.get("/admin/audit/export.csv", params)
-        assert {r["Event ID"] for r in csv.DictReader(StringIO(exported.getvalue().decode()))} == {
-            str(i) for i in expected
-        }
+        rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+        assert {r["Event ID"] for r in rows} == {str(i) for i in expected}
+        event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
+        through = event.data["through"]
+        assert before <= datetime.fromisoformat(through) <= event.occurred_at
+        assert {r["Recorded through (UTC)"] for r in rows} == {through}
     monkeypatch.setattr(views, "PAGE_SIZE", 1)
     url = f"/admin/audit/?grant={grant}"
     found = []

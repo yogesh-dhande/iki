@@ -1587,10 +1587,10 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             stream.insert(
                 cursor,
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-                " via, client, agent_id, reason, submitted, created_at, history_seen, date_rules)"
+                " via, client, agent_id, reason, submitted, history_seen, date_rules)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
-                "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, p.submitted, now(),"
+                "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, p.submitted,"
                 "  (SELECT iki_history_seen()), s.date_rules"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
                 " LEFT JOIN iki_import_spelled p USING (line)"
@@ -1895,10 +1895,10 @@ def _insert_entries(
     stream.insert(
         cursor,
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-        " via, client, agent_id, reason, project_id, created_at, history_seen)"
+        " via, client, agent_id, reason, project_id, history_seen)"
         " SELECT public.iki_uuidv7(), r.entry_id, 1, 'created',"
         "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(names)s) ORDER BY c),"
-        "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, %(project)s, now(),"
+        "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, %(project)s,"
         "  (SELECT iki_history_seen())"
         f" {making} AND s.type = %(type)s"
         " ORDER BY s.line",

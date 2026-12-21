@@ -21,6 +21,7 @@ from iki_server.api import csvs
 from iki_server.api.schemas import agent_out
 from iki_server.audit import activity, details, log
 from iki_server.audit.models import AuditEvent, Via
+from iki_server.core.postgresql import clock
 from iki_server.entities import access
 from iki_server.entities.models import Entity, Revision
 from iki_server.org import permissions
@@ -267,11 +268,12 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     form = FilterForm(request.GET, zone=timezones.viewer_zone(request))
     if not form.is_valid():
         return HttpResponse("Check the audit log filters.", status=400)
-    through = timezone.now()
+    through = clock.now()
+    recorded_through = through.astimezone(UTC).isoformat().replace("+00:00", "Z")
     events, changes = _filtered(form)
     events = _visible_to(request.user, events).filter(occurred_at__lte=through)
     changes = changes.filter(created_at__lte=through)
-    name = "Organization audit log.csv"
+    name = f"Organization audit log recorded through {recorded_through.replace(':', '-')}.csv"
     filters = {
         key: str(value.pk if isinstance(value, Project) else value)
         for key, value in form.cleaned_data.items()
@@ -280,7 +282,7 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
     event = log.record(
         "audit.exported",
         actor=request.user,
-        data={"file": name, "filters": filters, "through": through.isoformat()},
+        data={"file": name, "filters": filters, "through": recorded_through},
     )
 
     def rows() -> Iterator[list[object]]:
@@ -308,6 +310,7 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
             "Agent software",
             "Agent model",
             "Details",
+            "Recorded through (UTC)",
         ]
         for row in activity.history(events.exclude(pk=event.pk), changes):
             yield [
@@ -334,6 +337,7 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
                 row.agent.software if row.agent else "",
                 row.agent.model if row.agent else "",
                 json.dumps(row.data, ensure_ascii=False, sort_keys=True),
+                recorded_through,
             ]
 
     return csvs.streamed(request, csvs.chunks(rows()), name)

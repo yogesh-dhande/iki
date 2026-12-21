@@ -92,6 +92,11 @@ Admins included, can't see it unless they also hold the Auditor role.
   and after, under the labels people set them with, then its other facts.
   The data exactly as recorded is a click away.
 
+The activity CSV and its export event give the same PostgreSQL cutoff in
+UTC. Both queries include changes recorded through that time. Each reads
+committed rows when its query runs. A transaction that commits later can
+carry an earlier timestamp.
+
 **Current values are checked against the latest committed revision.**
 The record verification view, signature verification and the
 `iki-server verify_records` maintenance command use one comparison.
