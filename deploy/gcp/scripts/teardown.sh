@@ -161,7 +161,7 @@ if [[ -n $state ]]; then
   log "A restored database no apply adopted"
   restored=$(tofu -chdir="$root" console <<<'var.restored_database == null ? "" : var.restored_database.instance' 2>/dev/null |
     tr -d '"' || true)
-  adopted=$(tofu -chdir="$root" state show -no-color module.database.google_sql_database_instance.this 2>/dev/null |
+  adopted=$(tofu -chdir="$root" state show -no-color 'module.database[0].google_sql_database_instance.this' 2>/dev/null |
     sed -nE 's/^ +name += "(.*)"$/\1/p' | head -1 || true)
   if [[ -n $restored && $restored != "$adopted" ]] &&
     gcloud sql instances describe "$restored" --project "$project" --format='value(name)' >/dev/null 2>&1; then
@@ -174,7 +174,7 @@ if [[ -n $state ]]; then
   targets=()
   while read -r address; do
     targets+=("-target=$address")
-  done < <(grep -E '^module\.(cluster\.google_container_cluster\.this|database\.google_sql_database_instance\.(this|dr)|secrets\.google_secret_manager_secret\.this)(\[|$)' <<<"$state" || true)
+  done < <(grep -E '^module\.(cluster\.google_container_cluster\.this|database\[0\]\.google_sql_database_instance\.this|secrets\.google_secret_manager_secret\.this)(\[|$)' <<<"$state" || true)
   if [[ ${#targets[@]} -gt 0 ]]; then
     tofu -chdir="$root" apply -input=false -auto-approve -var deletion_protection=false "${targets[@]}"
   fi

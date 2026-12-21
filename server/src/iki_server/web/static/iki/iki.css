@@ -1691,6 +1691,13 @@ main.admin-main {
   margin-inline-end: 0.5rem;
 }
 
+/* The admin frame's page has its own padding: there the banner is a box above the page. */
+.admin-main > .read-only-banner {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 /* Text people typed with line breaks, shown as they typed it. */
 .preserve-lines {
   white-space: pre-line;
@@ -4763,6 +4770,30 @@ input[type="file"]::file-selector-button {
   flex: 1 1 16rem;
 }
 
+/* A credential's monthly run budget (ADR 0050): this month's spending, then its form,
+   folded away until it's wanted. */
+.run-budget {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.run-budget-title,
+.run-budget-group {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.run-budget-group {
+  margin-top: 1.25rem;
+}
+
+.run-budget-form summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
 /* Apps (ADR 0090): panels on a twelve-column grid, each as wide as its spec says; on a
    narrow screen, each the whole width. */
 .app-grid {
@@ -6463,6 +6494,25 @@ td.nb-cell-found:focus-visible,
   display: block;
   margin-top: 0.125rem;
   font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+/* A standby check's next step: the note's size, in the text's own colour to stand out. */
+.backup-check-next {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: var(--text-sm);
+}
+
+.backup-check-details {
+  margin-top: 0.25rem;
+  font-size: var(--text-sm);
+}
+
+/* At least 24 pixels tall, as a target should be. */
+.backup-check-details summary {
+  padding-block: 0.25rem;
+  cursor: pointer;
   color: var(--muted);
 }
 

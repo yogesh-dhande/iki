@@ -12,6 +12,6 @@
 <details class="disclosure">
   <summary>Don’t have a link?</summary>
   <p>Run this where you manage the cluster. It prints a link that works once, for 60 minutes:</p>
-  <pre class="code"><code>kubectl exec deploy/iki-web -- iki-server setup_link</code></pre>
+  <pre class="code"><code>kubectl exec deploy/iki-web -- iki-server setup_link --operator "$USER"</code></pre>
 </details>
 {% endblock %}

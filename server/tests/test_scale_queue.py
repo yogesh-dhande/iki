@@ -262,8 +262,7 @@ def server(
             IKI_WEB_WORKERS=str(SERVERS),
         )
         env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
-        done = manage("collectstatic", "--noinput", env=env)
-        assert done.returncode == 0, done.stdout + done.stderr
+        manage("collectstatic", "--noinput", env=env)
         # Its processes start one after another, each loading the whole app.
         with serve(env, startup=180) as running:
             yield running

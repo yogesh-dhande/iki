@@ -120,33 +120,34 @@
         "destination": { "type": "string" },
         "replicaRegion": { "type": "string" },
         "rule": { "type": "string" },
-        "replica": { "type": "string" },
-        "replicaInstance": {
-          "type": "string",
-          "pattern": "^([a-z][a-z0-9-]{0,61}[a-z0-9])?$"
-        },
         "targets": {
           "type": "object",
           "properties": {
             "databaseMinutes": { "type": "integer", "minimum": 1 },
-            "replicaMinutes": { "type": "integer", "minimum": 1 },
-            "backupCopyMinutes": { "type": "integer", "minimum": 1 },
+            "standbyMinutes": { "type": "integer", "minimum": 1 },
             "fileReplicationMinutes": { "type": "integer", "minimum": 1 },
             "restoreDrillDays": { "type": "integer", "minimum": 1 }
           },
           "additionalProperties": false
         },
         "recoveryWindowDays": { "type": "integer", "minimum": 0, "maximum": 35 },
-        "recoveryCopy": {
+        "authority": {
           "type": ["object", "null"],
-          "required": ["bucket", "vault", "intervalSeconds"],
+          "required": ["bucket", "key", "generation"],
           "properties": {
             "bucket": { "type": "string", "minLength": 1 },
-            "vault": { "type": "string", "minLength": 1 },
-            "intervalSeconds": { "type": "integer", "minimum": 3600 },
-            "observer": { "type": "string", "minLength": 1 },
-            "databaseArn": { "type": "string", "minLength": 1 },
-            "plan": { "type": "string", "minLength": 1 }
+            "key": { "type": "string", "minLength": 1 },
+            "generation": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "region": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "recoveryCopy": {
+          "type": ["object", "null"],
+          "required": ["bucket"],
+          "properties": {
+            "bucket": { "type": "string", "minLength": 1 },
+            "observer": { "type": "string", "minLength": 1 }
           },
           "additionalProperties": false
         },

@@ -1,6 +1,6 @@
 # RDS PostgreSQL (ADR 0097): Multi-AZ, encrypted with a key of its own, reachable only
 # from the cluster, logging connections and DDL, with 35 days of point-in-time recovery
-# here and its backups copied to the DR region.
+# in this Region.
 
 data "aws_region" "here" {}
 
@@ -27,18 +27,11 @@ module "external_keys" {
   }
 }
 
-module "external_backup_key" {
-  source    = "../key-reference"
-  providers = { aws = aws.dr }
-  keys      = { backup_replica = var.kms_key_arns.backup_replica }
-}
-
 locals {
   managed_database_key = one(aws_kms_key.database[*].arn)
   database_key_arn     = var.kms_key_arns.storage == null ? local.managed_database_key : module.external_keys.arns["storage"]
   insights_key_arn     = var.kms_key_arns.performance_insights == null ? local.managed_database_key : module.external_keys.arns["performance_insights"]
   logs_key_arn         = var.kms_key_arns.logs == null ? aws_kms_key.logs[0].arn : module.external_keys.arns["logs"]
-  backup_key_arn       = var.kms_key_arns.backup_replica == null ? aws_kms_key.dr[0].arn : module.external_backup_key.arns["backup_replica"]
 }
 
 data "aws_iam_policy_document" "account_key" {
@@ -54,23 +47,7 @@ data "aws_iam_policy_document" "account_key" {
       identifiers = [local.root]
     }
   }
-  dynamic "statement" {
-    for_each = var.recovery_account_id == null ? [] : [var.recovery_account_id]
-    content {
-      sid       = "AllowRecoveryAccountToReencryptSnapshots"
-      actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:ReEncryptFrom"]
-      resources = ["*"]
-      principals {
-        type        = "AWS"
-        identifiers = ["arn:${local.partition}:iam::${statement.value}:root"]
-      }
-      condition {
-        test     = "StringEquals"
-        variable = "kms:ViaService"
-        values   = ["rds.${local.region}.${data.aws_partition.here.dns_suffix}"]
-      }
-    }
-  }
+
 }
 
 # Data, snapshots and Performance Insights.
@@ -182,7 +159,7 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
 # The database's parameters, which its read replica in the DR region (the database-replica
 # module) is given too, so the two never differ.
 locals {
-  parameters = [
+  parameters = concat([
     # TLS 1.2 or later for every connection. Both are RDS's defaults already, and RDS reads
     # them back as pending-reboot whatever they were set with: asked for as immediate, every
     # plan would change the group again (and teardown's, which may change only deletion
@@ -198,7 +175,14 @@ locals {
     { name = "pgaudit.log", value = "ddl,role", apply_method = "immediate" },
     { name = "pgaudit.log_parameter", value = "0", apply_method = "immediate" },
     { name = "log_statement", value = "ddl", apply_method = "immediate" },
-  ]
+    ], var.standby_wal_keep_mib == null ? [] : [
+    { name = "rds.logical_replication", value = "1", apply_method = "pending-reboot" },
+    { name = "max_slot_wal_keep_size", value = tostring(var.standby_wal_keep_mib), apply_method = "immediate" },
+    { name = "password_encryption", value = "scram-sha-256", apply_method = "immediate" },
+    { name = "rds.accepted_password_auth_method", value = "scram", apply_method = "immediate" },
+    { name = "log_parameter_max_length", value = "0", apply_method = "immediate" },
+    { name = "log_parameter_max_length_on_error", value = "0", apply_method = "immediate" },
+  ])
 }
 
 resource "aws_db_parameter_group" "this" {
@@ -245,7 +229,6 @@ resource "aws_iam_role_policy_attachment" "monitoring" {
 
 # Only the database's creation reads it; it's never stored.
 ephemeral "aws_secretsmanager_random_password" "master" {
-  count               = var.restore_from == null ? 1 : 0
   password_length     = 64
   exclude_punctuation = true
 }
@@ -255,18 +238,12 @@ resource "aws_db_instance" "this" {
   engine         = "postgres"
   engine_version = var.engine_version
   instance_class = var.instance_class
-  # A restore brings the database, its roles and its master user with it.
-  db_name = var.restore_from == null ? "iki" : null
+  db_name        = "iki"
 
-  # The master user only creates Iki's two roles (ADR 0025) and signs in with IAM tokens
-  # alone (ADR 0371): no password of it is kept anywhere. RDS needs one to create the
-  # database, so it gets a random one that's written once and never stored, in state or
-  # plan; create-database-roles.sh sets another, held only in its memory, to grant the
-  # master rds_iam. RDS can't make a read replica (ADR 0368) of a database whose
-  # master password it manages in Secrets Manager. A restore keeps its source's master.
-  username            = var.restore_from == null ? "iki_admin" : null
-  password_wo         = var.restore_from == null ? ephemeral.aws_secretsmanager_random_password.master[0].random_password : null
-  password_wo_version = var.restore_from == null ? 1 : null
+  # The IAM-only master needs a write-once bootstrap password at creation (ADR 0371).
+  username            = "iki_admin"
+  password_wo         = ephemeral.aws_secretsmanager_random_password.master.random_password
+  password_wo_version = 1
 
   storage_type          = "gp3"
   allocated_storage     = var.allocated_storage_gib
@@ -307,86 +284,11 @@ resource "aws_db_instance" "this" {
   monitoring_interval                   = 30
   monitoring_role_arn                   = aws_iam_role.monitoring.arn
 
-  # Recovering from a lost region: the lost database, from its backups copied here or from
-  # its read replica here, promoted.
-  dynamic "restore_to_point_in_time" {
-    for_each = var.restore_from == null ? [] : [var.restore_from]
-    content {
-      source_db_instance_automated_backups_arn = restore_to_point_in_time.value.automated_backups_arn
-      source_db_instance_identifier            = restore_to_point_in_time.value.source_db_instance
-      restore_time                             = restore_to_point_in_time.value.restore_time
-      use_latest_restorable_time               = restore_to_point_in_time.value.restore_time == null ? true : null
-    }
-  }
-
   tags       = local.tags
   depends_on = [aws_cloudwatch_log_group.database, aws_iam_role_policy_attachment.monitoring]
 
   lifecycle {
-    # How the database began, which a later apply mustn't redo: replacing it would
-    # lose it (and deletion protection refuses). Its first password too: setting one
-    # later would reset the master's privileges, and a restored database has none to
-    # set (ADR 0371).
-    ignore_changes = [restore_to_point_in_time, db_name, username, password_wo_version]
+    # Resetting the password after bootstrap would change the IAM-only master's privileges.
+    ignore_changes = [password_wo_version]
   }
-}
-
-# --- The DR region -----------------------------------------------------------------------
-
-data "aws_caller_identity" "dr" {
-  provider = aws.dr
-}
-
-data "aws_iam_policy_document" "dr_key" {
-  #checkov:skip=CKV_AWS_109:A key policy's "*" is the key itself; this is AWS's default statement, which hands the key's control to the account's IAM.
-  #checkov:skip=CKV_AWS_111:As above: the account's IAM policies decide who may write with it.
-  #checkov:skip=CKV_AWS_356:As above: in a key policy, "*" can only mean this key.
-  provider = aws.dr
-  statement {
-    sid       = "TheAccountManagesIt"
-    actions   = ["kms:*"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:${local.partition}:iam::${data.aws_caller_identity.dr.account_id}:root"]
-    }
-  }
-}
-
-moved {
-  from = aws_kms_key.dr
-  to   = aws_kms_key.dr[0]
-}
-
-resource "aws_kms_key" "dr" {
-  count                   = var.kms_key_arns.backup_replica == null ? 1 : 0
-  provider                = aws.dr
-  description             = "${var.name}: database copies from ${local.region}"
-  enable_key_rotation     = true
-  deletion_window_in_days = 30
-  policy                  = data.aws_iam_policy_document.dr_key.json
-  tags                    = local.tags
-}
-
-moved {
-  from = aws_kms_alias.dr
-  to   = aws_kms_alias.dr[0]
-}
-
-resource "aws_kms_alias" "dr" {
-  count         = var.kms_key_arns.backup_replica == null ? 1 : 0
-  provider      = aws.dr
-  name          = "alias/${var.name}-database-dr"
-  target_key_id = aws_kms_key.dr[0].key_id
-}
-
-# Snapshots and transaction logs, copied as they're made: the database can be restored
-# in the DR region to any point in the last dr_backup_retention_days, up to 30 minutes
-# behind (ADR 0097). With a read replica there too (the database-replica module), these
-# are what recovery restores from when the replica can't be used (ADR 0368).
-resource "aws_db_instance_automated_backups_replication" "dr" {
-  provider               = aws.dr
-  source_db_instance_arn = aws_db_instance.this.arn
-  kms_key_id             = local.backup_key_arn
-  retention_period       = var.dr_backup_retention_days
 }

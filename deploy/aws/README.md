@@ -50,11 +50,10 @@ role the `access` module gives it. The production runbook runs all three.
 - Pods can't take a node's role (IMDSv2, one hop), and a node's role can
   only join the cluster and pull images.
 - NetworkPolicies are enforced (the VPC CNI's network policy agent).
-- The database reaches back 35 days to any minute, and its backups are
-  copied to the DR region, so losing the region loses at most 30 minutes of
-  data; with a read replica there (`database_replica`, ADR 0368), about 5. No
-  password of its master user is kept anywhere: it signs in with IAM tokens
-  alone (ADR 0371).
+- The source database has 35 days of local point-in-time recovery. The
+  independent standby covers regional loss with a 30-minute target
+  ([ADR 0377](../../docs/adr/0377-recovery-administrators-own-the-database-standby.md)).
+  The database master uses IAM tokens (ADR 0371).
 - Every version of every file is replicated to the DR region.
 - Each pod that calls AWS has its own role: web, task runners and the
   maintenance job reach only the files bucket under Iki's prefix (and read

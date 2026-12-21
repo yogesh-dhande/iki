@@ -15,7 +15,7 @@ import {
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { AgentRows, Through } from "../agent";
+import { AgentRows, GrantRestrictionNote, Through, underAgent } from "../agent";
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { calendarText } from "../calendar";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
@@ -745,6 +745,77 @@ function RunAgain({
   );
 }
 
+/** What a restricted grant stops of a run that's waiting: a worker already on it finishes (ADR
+ * 0072), but nothing else starts, whether its first attempt, a retry or a parked run's next. */
+function stoppedStart(run: Run, named = false): string | null {
+  if (finished(run.status) || run.status === "running") return null;
+  return run.started_at === null
+    ? `${named ? "This run" : "It"} doesn’t start.`
+    : `${named ? "This run’s" : "Its"} next attempt doesn’t start.`;
+}
+
+/** For a run whose agent's grant was revoked or narrowed after it was requested (ADR 0072):
+ * what it already recorded stays, and nothing more starts under that grant. */
+function RunGrantNote({
+  run,
+  restriction,
+}: {
+  run: Run;
+  restriction: NonNullable<Run["grant_restriction"]>;
+}) {
+  const under = underAgent(run.requested_by, run.agent);
+  const stays =
+    stoppedStart(run) ??
+    (run.status === "running"
+      ? `It finishes and records its results under ${under}.`
+      : run.started_at === null && !run.reused
+        ? "It didn’t start."
+        : `Its results stay as recorded, under ${under}.`);
+  return (
+    <GrantRestrictionNote
+      restriction={restriction}
+      agent={run.agent}
+      person={run.requested_by}
+      since="when this run was requested"
+    >
+      {stays} It can’t be retried or reproduced under that grant. To run it again, start a new run.
+    </GrantRestrictionNote>
+  );
+}
+
+/** For a run that reused or reproduces one whose agent's grant was revoked or narrowed since
+ * (ADR 0072): why it can't be reproduced. The server says so only to those who can read that
+ * run. The run's own `RunGrantNote`, if it has one, already says what to do instead. */
+function SourceGrantNote({
+  run,
+  restriction,
+}: {
+  run: Run;
+  restriction: NonNullable<Run["inherited_grant_restriction"]>;
+}) {
+  const source = run.reused_from ?? run.reproduces;
+  if (!source) return null;
+  // A reproduction needs its source's grant to start. A run that reused results has them.
+  // The sentence before is about the source, so this one names the run.
+  const stopped = run.reused_from ? null : stoppedStart(run, true);
+  return (
+    <div className="alert alert-warning" role="status">
+      <p className="alert-title">Can’t be reproduced</p>
+      <p>
+        This run {run.reused_from ? "reused the results of" : "reproduces"}{" "}
+        <Link to="/runs/$ref/" params={{ ref: source.hrid }}>
+          {source.hrid}
+        </Link>
+        , which used access that was {restriction.narrowed ? "narrowed" : "revoked"}{" "}
+        <RelativeTime value={restriction.at} />.
+        {run.grant_restriction
+          ? null
+          : `${stopped ? ` ${stopped}` : ""} To run it again, start a new run.`}
+      </p>
+    </div>
+  );
+}
+
 /** For a run that reused another's results: which, and a way to run it after all. */
 function ReusedNote({ run, statements }: { run: Run; statements: Statement[] }) {
   return (
@@ -936,6 +1007,9 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
   const why = consent.length
     ? `${count > 1 ? "They send" : "It sends"} data outside Iki, to ${destinations(consent)}, which ${who} can’t agree to for anyone`
     : `${count > 1 ? "They run" : "It runs"} on the ${run.tier} tier, which ${who} can’t start by itself`;
+  const waitsFor = approval.can.decide
+    ? "you"
+    : `${approval.decider.name} to approve ${count > 1 ? "them" : "it"} in Iki`;
   return (
     <section className="alert alert-warning" aria-labelledby="approval-title">
       <h2 className="alert-title" id="approval-title">
@@ -943,12 +1017,19 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
       </h2>
       <p>
         {asker(approval)} asked to start {these} for {approval.requested_by.name}{" "}
-        <RelativeTime value={approval.created_at} />. {why}, so{" "}
-        {approval.can.decide
-          ? `${count > 1 ? "they wait" : "it waits"} for you.`
-          : `${count > 1 ? "they wait" : "it waits"} for ${approval.decider.name} to approve ${count > 1 ? "them" : "it"} in Iki.`}{" "}
+        <RelativeTime value={approval.created_at} />.{" "}
+        {/* Why its run budget didn't cover it, as the budget stood at launch (ADR 0050). */}
+        {approval.reason
+          ? `${approval.reason} ${count > 1 ? "They wait" : "It waits"} for ${waitsFor}.`
+          : `${why}, so ${count > 1 ? "they wait" : "it waits"} for ${waitsFor}.`}{" "}
         If nobody decides, the request expires <RelativeTime value={approval.expires_at} />.
       </p>
+      {approval.reason ? (
+        <p>
+          Approving covers {count > 1 ? "this batch" : "this launch"} only. The monthly run budget
+          stays as it is.
+        </p>
+      ) : null}
       {others > 0 ? (
         <p>
           It’s one of {count} runs asked for together, and they’re decided together:{" "}
@@ -1112,6 +1193,14 @@ function ofPlugin(run: Run, qualified: string, kind: "trigger" | "workflow"): st
   return plugin && plugin !== pluginOf(run.action) ? ` (a ${kind} of the ${plugin} plugin)` : "";
 }
 
+/** Whose authority a service account's run is on: the Admin who had turned its trigger on
+ * when it fired (ADR 0080), not whoever has it now. */
+function onAuthority(run: Run, trigger: NonNullable<Run["trigger"]>): string {
+  return trigger.enabled_by
+    ? `It runs as ${run.requested_by.name} on ${trigger.enabled_by.name}’s authority, who turned the trigger on.`
+    : `It runs as ${run.requested_by.name} on the authority of the Admin who turned the trigger on. Who that was isn’t recorded.`;
+}
+
 function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trigger"]> }) {
   const of = ofPlugin(run, trigger.name, "trigger");
   if (trigger.event === "schedule") {
@@ -1129,8 +1218,7 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
           ) : (
             "; its first"
           )}
-          . It runs as {run.requested_by.name} on {trigger.enabled_by?.name}’s authority, who turned
-          the trigger on.
+          . {onAuthority(run, trigger)}
         </dd>
       </>
     );
@@ -1194,7 +1282,7 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
         .{" "}
         {trigger.event === "received"
           ? // Nobody here sent it (ADR 0232): its run is a service account's.
-            `It runs as ${run.requested_by.name} on ${trigger.enabled_by?.name ?? "an Admin"}’s authority, who turned the trigger on.`
+            onAuthority(run, trigger)
           : `It runs as ${run.requested_by.name}, who turned the trigger on.`}
       </dd>
     </>
@@ -1814,6 +1902,12 @@ function RunDetails({
           </p>
         </div>
       ) : null}
+      {run.grant_restriction ? (
+        <RunGrantNote run={run} restriction={run.grant_restriction} />
+      ) : null}
+      {run.inherited_grant_restriction ? (
+        <SourceGrantNote run={run} restriction={run.inherited_grant_restriction} />
+      ) : null}
       {run.approval?.state === "pending" ? (
         <ApprovalRequest run={run} approval={run.approval} />
       ) : null}
@@ -2122,6 +2216,13 @@ function RunDetails({
             <>
               <dt>Approval</dt>
               <dd>{approvalText(run.approval)}</dd>
+            </>
+          ) : run.preauthorisation ? (
+            <>
+              <dt>Approval</dt>
+              <dd>
+                Within a monthly run budget a person set in advance, so it started without asking
+              </dd>
             </>
           ) : null}
           {run.imported ? <ImportedRows imported={run.imported} /> : null}

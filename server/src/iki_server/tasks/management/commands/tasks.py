@@ -5,15 +5,17 @@ from typing import Any
 
 import environ
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandParser
+from django.core.management.base import CommandParser
 
+from iki_server.audit.commands import ServiceCommand
 from iki_server.observability.telemetry import configure_telemetry
 from iki_server.tasks.runner import Runner
 
 env = environ.Env()
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-tasks"
     help = "Run background tasks: email, webhooks and other work done outside requests."
 
     def add_arguments(self, parser: CommandParser) -> None:

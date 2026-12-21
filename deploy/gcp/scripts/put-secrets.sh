@@ -57,7 +57,7 @@ authorize() { printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-to
 
 # Django's SECRET_KEY.
 secret_key() { random_b64url 64 | tr -d '='; }
-# One Fernet key: rotate by prepending another, then iki-server rotate_encryption.
+# One Fernet key: rotate by prepending another, then iki-server rotate_encryption --operator "$USER".
 fernet_key() { random_b64url 32; }
 # The Ed25519 seed bundles are signed with. Its public key: iki-server bundle_key --public.
 signing_seed() { random_b64url 32 | tr -d '='; }

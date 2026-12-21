@@ -21,7 +21,7 @@ variable "region" {
 }
 
 variable "dr_region" {
-  description = "Where the database's replica, the files' second copy and the secrets' second copy are, to recover from losing region. In the same multi_region as region."
+  description = "Where the recovery standby, the files' second copy and the secrets' second copy are, to recover from losing region. In the same multi_region as region."
   type        = string
 
   validation {
@@ -155,12 +155,6 @@ variable "files_soft_delete_days" {
   }
 }
 
-variable "database_replica" {
-  description = "Keep a replica of the database in dr_region, to recover from losing region."
-  type        = bool
-  default     = true
-}
-
 variable "database_iam_principals" {
   description = "People or groups who sign in to Postgres with IAM, such as your DBAs: the database module's iam_principals."
   type = list(object({
@@ -259,10 +253,16 @@ variable "filestore" {
 }
 
 variable "recovery" {
-  description = "Set only to stand Iki up again here after losing the region it ran in (the README): the lost deployment's name and region. Its database's replica, promoted first, becomes this one's database, and its files bucket, in the lost region and this one, this one's. region is the lost deployment's DR region; dr_region a third region, since nothing can be made in the lost one. Keep it set as long as this deployment runs."
+  description = "An independent recovery deployment attaches its own serving database and optionally adopts a recovery-owned files bucket."
   type = object({
-    name        = string
-    lost_region = string
+    name         = string
+    lost_region  = string
+    files_bucket = optional(string)
+    database = object({
+      instance = string
+      address  = string
+      cidrs    = set(string)
+    })
   })
   default = null
 
@@ -277,37 +277,23 @@ variable "recovery" {
 }
 
 variable "restored_database" {
-  description = <<-EOT
-    Set when this deployment's database is an instance restored outside OpenTofu, which it
-    adopts by import (ADR 0375): after losing the source's project or credentials, a
-    point-in-time restore from the recovery copies' vault (data_source); or, after a failed
-    upgrade, a point-in-time clone of this deployment's own database (source_instance).
-    Apply the network and keys first, make the instance with the restore_database output's
-    command, then apply again. Keep it set as long as this deployment runs.
-  EOT
+  description = "A local point-in-time clone to adopt after a failed upgrade. Keep it set while serving from the clone."
   type = object({
     instance        = string
     point_in_time   = string
-    data_source     = optional(string)
-    source_instance = optional(string)
+    source_instance = string
   })
   default = null
 
   validation {
-    condition = var.restored_database == null || try(
-      (var.restored_database.data_source == null) != (var.restored_database.source_instance == null), false
-    )
-    error_message = "Restore from the vault's data_source or clone a source_instance: one of the two."
-  }
-  validation {
     condition     = var.restored_database == null || var.recovery == null
-    error_message = "A lost region's recovery adopts its promoted replica: leave restored_database unset."
+    error_message = "Set a local rollback clone or a recovery-owned serving database."
   }
   validation {
     condition = var.restored_database == null || try(
       can(regex("^[a-z][a-z0-9-]{0,61}[a-z0-9]$", var.restored_database.instance)) &&
       startswith(var.restored_database.instance, var.name) &&
-      var.restored_database.instance != coalesce(var.restored_database.source_instance, "-"), false
+      var.restored_database.instance != var.restored_database.source_instance, false
     )
     error_message = "Name the restored instance for this deployment (<name> or <name>-...), and differently from the instance it's cloned from."
   }
@@ -315,17 +301,11 @@ variable "restored_database" {
     condition     = var.restored_database == null || try(can(formatdate("YYYY", var.restored_database.point_in_time)), false)
     error_message = "Give point_in_time in RFC 3339, in UTC, such as 2026-12-07T09:41:00Z."
   }
-  validation {
-    condition = var.restored_database == null || try(
-      var.restored_database.data_source == null ||
-      can(regex("^projects/[^/]+/locations/[^/]+/backupVaults/[^/]+/dataSources/[^/]+$", var.restored_database.data_source)), false
-    )
-    error_message = "data_source is the vault's: projects/<p>/locations/<region>/backupVaults/<vault>/dataSources/<id>."
-  }
+
 }
 
 variable "restored_images" {
-  description = "With restored_database from the vault: the recovery registry the recovery-copies root keeps the source's released images in (its images output's repository), and each source repository it stands in for, by URL. This deployment's nodes and VM tier may pull from it, Binary Authorization allows it, and runs pull plugins' images pinned in a source repository from it, by the same digest (ADR 0375)."
+  description = "With a recovery-owned serving database: the recovery registry the recovery-copies root keeps the source's released images in (its images output's repository), and each source repository it stands in for, by URL. This deployment's nodes and VM tier may pull from it, Binary Authorization allows it, and runs pull plugins' images pinned in a source repository from it, by the same digest (ADR 0375)."
   type = object({
     repository = string
     aliases    = map(string)
@@ -341,19 +321,19 @@ variable "restored_images" {
     error_message = "repository is projects/<p>/locations/<l>/repositories/<r>; aliases map each source repository's URL (<l>-docker.pkg.dev/<p>/<r>) to one here."
   }
   validation {
-    condition     = var.restored_images == null || try(var.restored_database.data_source != null, false)
-    error_message = "restored_images goes with a restored_database from the recovery copies' vault."
+    condition     = var.restored_images == null || var.recovery != null
+    error_message = "restored_images requires a recovery-owned serving database."
   }
 }
 
 variable "restored_files" {
-  description = "With restored_database from the vault: the source deployment's files bucket, whose records this deployment reads from its own bucket, where recovery_files gcs-restore put the locked copies (ADR 0375). The chart aliases it to this deployment's bucket."
+  description = "With a recovery-owned serving database: the source deployment's files bucket, whose records this deployment reads from its own bucket, where recovery_files gcs-restore put the locked copies (ADR 0375). The chart aliases it to this deployment's bucket."
   type        = string
   default     = null
 
   validation {
-    condition     = var.restored_files == null || try(var.restored_database.data_source != null, false)
-    error_message = "restored_files goes with a restored_database from the recovery copies' vault."
+    condition     = var.restored_files == null || var.recovery != null
+    error_message = "restored_files requires a recovery-owned serving database."
   }
 }
 

@@ -73,6 +73,7 @@ __all__ = [
     "price",
     "released",
     "summary",
+    "typical_cost",
 ]
 
 #: Tiers whose machines Iki starts, and so whose runs cost something.
@@ -341,6 +342,23 @@ def of_run(run: ActionRun) -> dict[str, Any] | None:
 # --- Before launching: an estimate ---------------------------------------------------------
 
 
+def typical_cost(action: Action, currency: str) -> tuple[Decimal | None, int]:
+    """Median recorded total of recent successful runs, including outside API calls."""
+    totals = [
+        Decimal(row["total"])
+        for row in CostRecord.objects.filter(
+            run__action=action.qualified_name,
+            run__status=RunStatus.SUCCEEDED,
+            currency=currency,
+        )
+        .values("run")
+        .annotate(total=Sum("amount"), last=F("run__finished_at"))
+        .order_by("-last")[:_ESTIMATE_FROM]
+    ]
+    typical = statistics.median(totals) if totals else None
+    return typical, len(totals)
+
+
 def estimate(action: Action) -> dict[str, Any] | None:
     """What a run of the action may cost, on the template it would run on: typically, as its
     recent runs did, and at most for its timeout. None where runs cost nothing here."""
@@ -356,24 +374,13 @@ def estimate(action: Action) -> dict[str, Any] | None:
         return None
     template, costs = priced
     assert costs is not None  # noqa: S101 - found priced
-    totals = [
-        Decimal(row["total"])
-        for row in CostRecord.objects.filter(
-            run__action=action.qualified_name,
-            run__status=RunStatus.SUCCEEDED,
-            currency=costs.currency,
-        )
-        .values("run")
-        .annotate(total=Sum("amount"), last=F("run__finished_at"))
-        .order_by("-last")[:_ESTIMATE_FROM]
-    ]
-    typical = statistics.median(totals) if totals else None
+    typical, seen = typical_cost(action, costs.currency)
     return {
         "template": template.name,
         "price_per_hour": float(costs.per_hour),
         "currency": costs.currency,
         "typical": float(typical) if typical is not None else None,
-        "runs_seen": len(totals),
+        "runs_seen": seen,
         "timeout_cost": float(costs.of(Decimal(action.timeout))),
     }
 

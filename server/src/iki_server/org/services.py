@@ -111,7 +111,7 @@ def set_org_roles(user: User, roles: set[OrgRole], *, by: User | None) -> None:
             audit.record("org_role.revoked", actor=by, target=user, data={"role": str(role)})
 
 
-def grant_org_role(user: User, role: OrgRole, *, by: User | None) -> None:
+def grant_org_role(user: User, role: OrgRole, *, by: User | None, setup_grant: str = "") -> None:
     _require_active(user)
     _require_assignable(user, {role})
     with transaction.atomic():
@@ -119,7 +119,10 @@ def grant_org_role(user: User, role: OrgRole, *, by: User | None) -> None:
             user=user, role=role, defaults={"granted_by": by}
         )
         if created:
-            audit.record("org_role.granted", actor=by, target=user, data={"role": str(role)})
+            data = {"role": str(role)}
+            if setup_grant:
+                data["setup_grant"] = setup_grant
+            audit.record("org_role.granted", actor=by, target=user, data=data)
 
 
 def set_active(user: User, active: bool, *, by: User) -> None:

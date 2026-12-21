@@ -52,7 +52,7 @@ def oidc_config(tmp_path: Path, fake_idp: FakeIdP) -> Path:
 
 def stage(config: Path) -> str:
     output = StringIO()
-    call_command("operator_bootstrap", "--config", str(config), stdout=output)
+    call_command("operator_bootstrap", "--operator", "Ada", "--config", str(config), stdout=output)
     return output.getvalue()
 
 
@@ -205,6 +205,8 @@ def test_personal_invitation_is_private_and_reserves_the_profile(
     with structlog.testing.capture_logs() as logs:
         call_command(
             "operator_bootstrap",
+            "--operator",
+            "Ada",
             "--config",
             str(personal_config),
             "--invitation-out",
@@ -229,7 +231,7 @@ def test_personal_invitation_is_private_and_reserves_the_profile(
     with pytest.raises(CommandError, match="Personal setup has already been selected"):
         stage(oidc_config)
     with pytest.raises(CommandError, match="uses personal setup"):
-        call_command("setup_link", stdout=StringIO())
+        call_command("setup_link", "--operator", "Ada", stdout=StringIO())
 
 
 def test_personal_invitation_can_be_replaced_after_expiry(
@@ -239,13 +241,31 @@ def test_personal_invitation_can_be_replaced_after_expiry(
 
     first = tmp_path / "first"
     second = tmp_path / "second"
-    call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(first))
+    call_command(
+        "operator_bootstrap",
+        "--operator",
+        "Ada",
+        config=str(personal_config),
+        invitation_out=str(first),
+    )
     old = PasskeyInvitation.objects.get()
     PasskeyInvitation.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
     with pytest.raises(CommandError, match="create the private invitation file"):
-        call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(first))
+        call_command(
+            "operator_bootstrap",
+            "--operator",
+            "Ada",
+            config=str(personal_config),
+            invitation_out=str(first),
+        )
     assert PasskeyInvitation.objects.get().pk == old.pk
-    call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(second))
+    call_command(
+        "operator_bootstrap",
+        "--operator",
+        "Ada",
+        config=str(personal_config),
+        invitation_out=str(second),
+    )
     assert PasskeyInvitation.objects.get().pk != old.pk
     assert first.read_text() != second.read_text()
 
@@ -253,9 +273,15 @@ def test_personal_invitation_can_be_replaced_after_expiry(
 def test_personal_invitation_cannot_replace_organization_setup(
     personal_config: Path, tmp_path: Path
 ) -> None:
-    call_command("setup_link", stdout=StringIO())
+    call_command("setup_link", "--operator", "Ada", stdout=StringIO())
     output = tmp_path / "invite"
     with pytest.raises(CommandError, match="requires an empty deployment"):
-        call_command("operator_bootstrap", config=str(personal_config), invitation_out=str(output))
+        call_command(
+            "operator_bootstrap",
+            "--operator",
+            "Ada",
+            config=str(personal_config),
+            invitation_out=str(output),
+        )
     assert not output.exists()
     assert not Installation.get().is_personal

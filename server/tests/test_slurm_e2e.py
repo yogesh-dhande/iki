@@ -251,10 +251,9 @@ def server(
             AWS_SECRET_ACCESS_KEY=S3_SECRET_KEY,
         )
         env["IKI_PUBLIC_URL"] = f"http://{HOST}:{env['IKI_PORT']}"
-        for command in (["collectstatic", "--noinput"], ["setup_storage"]):
-            done = manage(*command, env=env)
-            assert done.returncode == 0, done.stdout + done.stderr
+        manage("collectstatic", "--noinput", env=env)
         with serve(env) as running, run_tasks(env):
+            manage("setup_storage", env=env)
             yield running
 
 

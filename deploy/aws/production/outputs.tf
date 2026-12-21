@@ -34,25 +34,19 @@ output "helm_values" {
       # Recovering: records name the lost bucket; its objects are in this one (ADR 0099).
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
-    backupHealth = {
-      provider      = "aws"
-      database      = var.name
-      region        = var.region
-      destination   = module.storage.dr_bucket
-      replicaRegion = module.storage.dr_region
-      rule          = "everything-to-${module.storage.dr_region}"
-      replica       = module.storage.dr_region
-      # With a read replica (database_replica), its lag is the copy's: 5 minutes by default.
-      replicaInstance    = try(module.database_replica[0].identifier, "")
+    backupHealth = merge({
+      provider           = "aws"
+      database           = local.database.identifier
+      region             = var.region
+      destination        = module.storage.dr_bucket
+      replicaRegion      = module.storage.dr_region
+      rule               = "everything-to-${module.storage.dr_region}"
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
       recoveryCopy = var.recovery_copies == null ? null : {
-        bucket          = split(":::", var.recovery_copies.bucket_arn)[1]
-        vault           = var.recovery_copies.vault_arn
-        observer        = var.recovery_copies.observer_arn
-        databaseArn     = module.database.arn
-        intervalSeconds = 3600
+        bucket   = split(":::", var.recovery_copies.bucket_arn)[1]
+        observer = var.recovery_copies.observer_arn
       }
-    }
+    }, try(var.standby.authority, null) == null ? {} : { authority = var.standby.authority })
     # An ALB, made by the AWS Load Balancer Controller: HTTPS only, TLS 1.2 or later,
     # sending straight to web pods' addresses, dropping malformed headers.
     ingress = {
@@ -89,7 +83,7 @@ output "helm_values" {
       # The ALB sends to web pods' addresses from its own, in its subnets.
       ingressFrom = [for c in(var.internal ? module.network.private_subnet_cidrs : module.network.public_subnet_cidrs) : { ipBlock = { cidr = c } }]
       egress = merge({
-        database = { to = [for c in module.network.database_subnet_cidrs : { ipBlock = { cidr = c } }] }
+        database = { to = [for c in local.database.cidrs : { ipBlock = { cidr = c } }] }
         # Pods with an AWS role reach the node's Pod Identity agent for its credentials.
         podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }] }
         # S3 at its gateway endpoint's ranges alone. Backend workers and run pods reach
@@ -145,22 +139,22 @@ output "external_secrets" {
 
 output "put_secrets" {
   description = "The command that fills the secrets, once."
-  value       = "deploy/aws/scripts/put-secrets.sh ${var.name} ${module.database.address}"
+  value       = "deploy/aws/scripts/put-secrets.sh ${var.name} ${local.database.address}"
 }
 
 output "database_address" {
   description = "The database's host name, which its roles' URIs name."
-  value       = module.database.address
+  value       = local.database.address
 }
 
 output "database_security_group_id" {
   description = "The database's security group, for an instance restored beside it (docs/disaster-recovery.md)."
-  value       = module.database.security_group_id
+  value       = local.database.security_group_id
 }
 
 output "database_master_user_arn" {
   description = "What an operator's IAM identity is allowed rds-db:connect on to sign in as RDS's master user with a token (ADR 0371), as create-database-roles.sh does."
-  value       = module.database.master_user_arn
+  value       = local.database.master_user_arn
 }
 
 output "cluster_name" {
@@ -233,20 +227,10 @@ output "external_deployment_keys" {
   )
 }
 
-output "database_replica" {
-  description = "The database's read replica in the DR region, which recovery promotes (docs/disaster-recovery.md), or null."
-  value = var.database_replica == null ? null : {
-    identifier = module.database_replica[0].identifier
-    arn        = module.database_replica[0].arn
-    region     = module.database_replica[0].region
-  }
-}
-
 output "regional_recovery_keys" {
-  description = "The keys used for future database and file replicas in the recovery Region. Inspect the actual backups and object versions before restoring."
+  description = "The key used for replicated file versions in the recovery Region."
   value = {
-    database = module.database.backup_key_arn
-    files    = module.storage.replica_key_arn
+    files = module.storage.replica_key_arn
   }
 }
 
