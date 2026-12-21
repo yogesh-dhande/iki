@@ -8,8 +8,9 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as apps from "./apps";
 import { CLEAN_SCAN } from "./test-server";
 import { entity, field, KINASE, NO_FACTS, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { draftTiming } from "./notebook-draft";
@@ -376,6 +377,38 @@ describe("a working table", () => {
     });
     // The actual amount against its plan, and the difference, in the column's unit.
     expect(cell(table, 1, "Pipetted")).toHaveTextContent("25 μLDifference from planned: Δ +1 μL");
+  });
+
+  it("calculates an edit made before its formulas' checker has loaded", async () => {
+    onEntry();
+    const checker = apps.expressionRenderer();
+    let load: () => void = () => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    const slow = vi.spyOn(apps, "expressionRenderer").mockReturnValue(
+      Object.assign(Object.create(checker) as typeof checker, {
+        working: async (request: string) => {
+          await loaded;
+          return checker.working(request);
+        },
+      }),
+    );
+    try {
+      const { user } = await renderApp("/entities/NBK-000001/");
+      const table = await grid();
+      await user.click(cell(table, 2, "Per reaction"));
+      await user.keyboard("{Enter}{Backspace}{Backspace}{Backspace}0.75{Enter}");
+      expect(cell(table, 2, "Per reaction")).toHaveTextContent("0.75");
+      expect(calls("POST", PREVIEW)).toEqual([]);
+      load();
+      await waitFor(() => {
+        expect(cell(table, 2, "Total")).toHaveTextContent("9 μL");
+      });
+      expect(calls("POST", PREVIEW)).toHaveLength(1);
+    } finally {
+      slow.mockRestore();
+    }
   });
 
   it("leaves a row it can't calculate yet empty, and says what it waits for", async () => {
