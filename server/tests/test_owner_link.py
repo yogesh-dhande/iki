@@ -27,7 +27,7 @@ def owner_link(tmp_path: Path, name: str) -> tuple[str, str]:
     """The new code, and what the command printed."""
     out = StringIO()
     private = tmp_path / name
-    call_command("owner_link", invitation_out=str(private), stdout=out)
+    call_command("owner_link", "--operator", "Ada", invitation_out=str(private), stdout=out)
     assert private.stat().st_mode & 0o777 == 0o600
     return private.read_text().strip(), out.getvalue()
 
@@ -181,14 +181,18 @@ def test_only_a_personal_installation_has_an_owner_link(
     monkeypatch.setattr(settings, "ALLOWED_HOSTS", ["testserver.test"])
     target = tmp_path / "code"
     with pytest.raises(CommandError, match="Only a personal installation"):
-        call_command("owner_link", invitation_out=str(target), stdout=StringIO())
+        call_command(
+            "owner_link", "--operator", "Ada", invitation_out=str(target), stdout=StringIO()
+        )
     assert not target.exists()
     assert PersonalBrowser().get("/accounts/passkey/setup/").status_code == 404
     installation = Installation.get()
     installation.setup_profile = SetupProfile.ORGANIZATION
     installation.save()
     with pytest.raises(CommandError, match="Only a personal installation"):
-        call_command("owner_link", invitation_out=str(target), stdout=StringIO())
+        call_command(
+            "owner_link", "--operator", "Ada", invitation_out=str(target), stdout=StringIO()
+        )
     assert not target.exists()
     assert PersonalBrowser().get("/accounts/passkey/setup/").status_code == 404
     assert not AuditEvent.objects.filter(action__startswith="setup.").exists()
@@ -200,7 +204,9 @@ def test_the_link_needs_a_new_private_file_and_the_recorded_origin(
     existing = tmp_path / "existing"
     existing.write_text("keep\n")
     with pytest.raises(CommandError, match="private invitation file"):
-        call_command("owner_link", invitation_out=str(existing), stdout=StringIO())
+        call_command(
+            "owner_link", "--operator", "Ada", invitation_out=str(existing), stdout=StringIO()
+        )
     assert existing.read_text() == "keep\n"
     monkeypatch.setattr(settings, "CSRF_TRUSTED_ORIGINS", [ORIGIN, "https://other.test"])
     monkeypatch.setattr(settings, "ALLOWED_HOSTS", ["testserver.test", "other.test"])
@@ -210,7 +216,9 @@ def test_the_link_needs_a_new_private_file_and_the_recorded_origin(
     monkeypatch.setattr(settings, "IKI_PUBLIC_URL", "https://other.test")
     target = tmp_path / "moved"
     with pytest.raises(CommandError, match="IKI_PUBLIC_URL changed"):
-        call_command("owner_link", invitation_out=str(target), stdout=StringIO())
+        call_command(
+            "owner_link", "--operator", "Ada", invitation_out=str(target), stdout=StringIO()
+        )
     assert not target.exists()
 
 

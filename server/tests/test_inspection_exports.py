@@ -646,7 +646,7 @@ def test_inspection_resolves_only_the_agents_in_its_evidence(world: World, tmp_p
     record = Entity.objects.get(pk=made["id"])
     revision = Revision.objects.get(entity=record)
     assert revision.agent is not None
-    with audit.resume(via="mcp", client=revision.client, agent=revision.agent):
+    with audit.resume(via="mcp", client=revision.client, agent=revision.agent, credential=""):
         event = audit.record(
             "entity.linked", target=record, project=world.project, actor=world.users["editor"]
         )
@@ -685,7 +685,7 @@ def test_a_copy_names_who_acted_as_they_were_named_then(world: World) -> None:
     made = create(world, tokens["access_token"], **{"Iki-Agent-Model": "claude-opus-5-5"})
     record = Entity.objects.get(pk=made["id"])
     revision = Revision.objects.get(entity=record)
-    with audit.resume(via="mcp", client=revision.client, agent=revision.agent):
+    with audit.resume(via="mcp", client=revision.client, agent=revision.agent, credential=""):
         audit.record("entity.linked", target=record, project=world.project, actor=editor)
     # Iki's own work, outside any request.
     audit.record("entity.linked", target=record, project=world.project)

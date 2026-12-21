@@ -339,7 +339,49 @@ def test_only_someone_who_can_read_every_entity_it_shows_reads_a_view(world: Wor
     assert [e["hrid"] for e in editor.post("/entities/search", search).json()["items"]] == [hrid]
     listed = viewer.get("/entities", type="iki/core.View", project=str(world.project.pk)).json()
     assert listed["items"] == []
+    # Even an exact ID or a prefix that matches the hidden view reveals
+    # nothing.
+    grid = {"type": "iki/core.View", "project": str(world.project.pk), "limit": 2}
+    for q in (hrid, "VIEW-"):
+        assert viewer.post("/entities/search", grid | {"q": q}).json()["items"] == []
     # Once they can read HER2, the view is theirs to read too.
     ProjectLink.objects.create(entity_id=antigen["id"], project=world.project)
     assert viewer.get(f"/entities/{hrid}").status_code == 200
     assert [e["hrid"] for e in viewer.post("/entities/search", search).json()["items"]] == [hrid]
+
+
+def test_hidden_matches_do_not_consume_a_grid_page(world: World) -> None:
+    editor, viewer = api_as(world), api_as(world, "viewer")
+    target = protein(editor, world)
+    private = Project.objects.create(team=world.team, name="Unpublished")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    file = add_file(private, name="other.pdb", digit="9")
+    hidden = services.create(
+        world.users["editor"], "acme/protein.ProteinStructure", private, {"structure": file.pk}
+    ).entity
+    for n in range(4):
+        response = view(editor, world, str(hidden.pk), name=f"Draft {n}", viewers=["structure"])
+        assert response.status_code == 201, response.content
+        if not n:
+            exact = response.json()["hrid"]
+    visible = []
+    for n in range(3):
+        response = view(editor, world, target["id"], name=f"Following {exact} {n}")
+        assert response.status_code == 201, response.content
+        visible.append(response.json()["hrid"])
+    for q in ("VIEW-", exact):
+        body = {
+            "type": "iki/core.View",
+            "project": str(world.project.pk),
+            "q": q,
+            "sort": {"field": "hrid"},
+            "limit": 2,
+        }
+        first = viewer.post("/entities/search", body).json()
+        assert [row["hrid"] for row in first["items"]] == visible[:2]
+        assert first["next_cursor"]
+        after = viewer.post("/entities/search", body | {"cursor": first["next_cursor"]}).json()
+        assert [row["hrid"] for row in after["items"]] == visible[2:]
+        assert after["next_cursor"] is None

@@ -49,6 +49,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
+from iki_server.core import standby_drain
 from iki_server.entities import access, lists, registry, unique
 from iki_server.entities import services as entities
 from iki_server.entities.identity import hash_of
@@ -744,6 +745,8 @@ def step(import_id: str, round_: int) -> str:
     try:
         done = _advance(uuid.UUID(import_id), round_)
     except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         if _stumbled(uuid.UUID(import_id), round_, error):
             return "gave up"
         raise Retry(f"The preview failed for now: {error}") from error

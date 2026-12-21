@@ -359,7 +359,12 @@ describe("a project's entities", () => {
       await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
       const grid = await screen.findByRole("table", { name: "1 protein" });
       expect(within(grid).getByRole("cell", { name: "ABL1 kinase" })).toBeInTheDocument();
-      expect(within(grid).getByRole("cell", { name: "Can’t show this value" })).toBeInTheDocument();
+      const observed = within(grid)
+        .getAllByRole("columnheader")
+        .findIndex((header) => header.textContent.startsWith("Observed at"));
+      expect(within(grid).getAllByRole("cell")[observed]).toHaveTextContent(
+        "Can’t show this value",
+      );
       expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument();
       // React reports what went wrong.
       expect(quiet).toHaveBeenCalled();

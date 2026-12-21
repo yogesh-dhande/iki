@@ -465,6 +465,75 @@ describe("a record's audit trail", () => {
     );
   });
 
+  it("names the deployment each imported revision is from, linked for who can open the import", async () => {
+    onPlasmid();
+    const boston = {
+      source_deployment: "Boston Biofoundry (iki.boston.example.org)",
+      bundle_import: BOSTON_IMPORT,
+      import_project_slug: "kinase-atlas",
+    };
+    const run = {
+      id: "00000000-0000-7000-8000-0000000000c7",
+      hrid: "RUN-000007",
+      action: "iki/dna.annotate",
+    };
+    const agent = {
+      name: "Claude Code",
+      client_id: "claude-code",
+      grant: null,
+      mcp_session: null,
+      reported: { software: "", model: "" },
+    };
+    const made = [
+      revision({ number: 7 }),
+      revision({ number: 6, ...boston }),
+      // Someone who can't open the import is told where it's from, with no link.
+      revision({ number: 5, ...boston, bundle_import: null, import_project_slug: null }),
+      revision({ number: 4, ...boston, via: "run", run }),
+      revision({ number: 3, ...boston, via: "run", run_withheld: true }),
+      revision({ number: 2, ...boston, via: "run" }),
+      revision({ number: 1, ...boston, via: "mcp", agent }),
+    ];
+    answer("GET /api/v1/entities/PLS-000001/revisions", page(made));
+    answer("GET /api/v1/entities/PLS-000001/provenance", { name: made[1] });
+    const { user } = await renderApp("/entities/PLS-000001/audit/");
+    await screen.findByText("Revision 7: Created by Rosalind Franklin");
+    const how = (number: number) => {
+      const meta = screen
+        .getByText(`Revision ${String(number)}: Created by Rosalind Franklin`)
+        .closest("li")
+        ?.querySelector<HTMLElement>(".trail-meta");
+      if (!meta) throw new Error(`Revision ${String(number)} doesn’t say how it was made.`);
+      return meta;
+    };
+    const from = "imported from Boston Biofoundry (iki.boston.example.org)";
+    expect(how(7)).toHaveTextContent("14 Mar 2026, 09:00 UTC · in the web app · Name");
+    expect(how(6)).toHaveTextContent(`14 Mar 2026, 09:00 UTC · in the web app, ${from} · Name`);
+    expect(how(5)).toHaveTextContent(`in the web app, ${from} · Name`);
+    expect(how(4)).toHaveTextContent(`by RUN-000007, ${from} · Name`);
+    expect(how(3)).toHaveTextContent(`by a run in a project you can’t see, ${from} · Name`);
+    expect(how(2)).toHaveTextContent(`by a run not recorded here, ${from} · Name`);
+    expect(how(1)).toHaveTextContent(
+      `by an AI assistant (MCP), through Claude Code, ${from} · Name`,
+    );
+    const link = { name: boston.source_deployment };
+    for (const number of [6, 4, 3, 2, 1]) {
+      expect(within(how(number)).getByRole("link", link)).toHaveAttribute(
+        "href",
+        `/projects/kinase-atlas/imports/${BOSTON_IMPORT}/`,
+      );
+    }
+    expect(within(how(4)).getByRole("link", { name: "RUN-000007" })).toBeVisible();
+    for (const number of [7, 5]) {
+      expect(within(how(number)).queryByRole("link", link)).toBeNull();
+    }
+    // By field, its last change says so too.
+    await user.click(screen.getByRole("button", { name: "By field" }));
+    const table = await screen.findByRole("table", { name: "Each field’s last change" });
+    expect(await within(table).findByRole("link", link)).toBeVisible();
+    expect(within(table).getByRole("cell", { name: `in the web app, ${from}` })).toBeVisible();
+  });
+
   it("downloads whole, for inspection", async () => {
     onPlasmid();
     await renderApp("/entities/PLS-000001/audit/");

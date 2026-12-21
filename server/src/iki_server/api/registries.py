@@ -35,6 +35,7 @@ from iki_server.api.entities import (
     TrailFilter,
     _created,
     _etag,
+    _imports_of,
     _invalid,
     _one,
     _revision,
@@ -814,8 +815,12 @@ def list_entry_revisions(
     result = page(revisions, params, key="number", newest_first=True)
     states = revision_states(result["items"])
     runs = _runs_of(me, result["items"])
+    imports = _imports_of(me, result["items"])
     result["items"] = [
-        {**_revision(r, runs, states=states, names=names, projects=readable), "entry": True}
+        {
+            **_revision(r, runs, imports, states=states, names=names, projects=readable),
+            "entry": True,
+        }
         if curates or services.discloses(r, readable)
         else undisclosed(r, names)
         for r in result["items"]
@@ -854,7 +859,13 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
     names = FieldNames.for_type(entry.type, entry=True)
     told = (
         {
-            **_revision(revision, _runs_of(me, [revision]), names=names, projects=readable),
+            **_revision(
+                revision,
+                _runs_of(me, [revision]),
+                _imports_of(me, [revision]),
+                names=names,
+                projects=readable,
+            ),
             "entry": True,
         }
         if curates or registry.is_lab_list(entry.type) or services.discloses(revision, readable)

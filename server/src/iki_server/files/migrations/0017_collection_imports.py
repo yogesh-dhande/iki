@@ -6,13 +6,6 @@ optional."""
 import django.db.models.deletion
 from django.db import migrations, models
 
-#: The name of the worker each collection and flag here was observed by.
-NAMES = """
-UPDATE iki_collection AS c SET worker_name = w.name FROM iki_worker AS w WHERE c.worker_id = w.id;
-UPDATE iki_collection_flag AS f SET worker_name = w.name FROM iki_worker AS w
-WHERE f.worker_id = w.id;
-"""
-
 
 class Migration(migrations.Migration):
     dependencies = [
@@ -56,5 +49,4 @@ class Migration(migrations.Migration):
                 to="iki_runs.worker",
             ),
         ),
-        migrations.RunSQL(NAMES, migrations.RunSQL.noop),
     ]

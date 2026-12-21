@@ -211,7 +211,12 @@ def write(
     # Each person a run assigns records to is told once, of them all (ADR 0122).
     with (
         transaction.atomic(),
-        audit.resume(via="run", client=check.run.client, agent=check.run.agent),
+        audit.resume(
+            via="run",
+            client=check.run.client,
+            agent=check.run.agent,
+            credential=check.run.credential,
+        ),
         triggers.writing(check.run),
         assignments.batch(check.run.requested_by),
     ):

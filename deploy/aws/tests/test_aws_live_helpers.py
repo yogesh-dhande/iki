@@ -6,7 +6,6 @@ import json
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -275,31 +274,11 @@ def settings_from(monkeypatch: Any, tmp_path: Path, **env: str) -> Settings:
     monkeypatch.setenv("IKI_AWS_TOKEN_COMMAND", "true")
     monkeypatch.setenv("IKI_AWS_NAME", "iki-test-x")
     monkeypatch.setenv("IKI_AWS_WORKDIR", str(tmp_path))
-    for name in ("IKI_AWS_DATABASE_REPLICA", "IKI_AWS_CAP_HOURS", "IKI_AWS_DR_ZONES"):
+    for name in ("IKI_AWS_CAP_HOURS", "IKI_AWS_DR_ZONES"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     return Settings.from_env()
-
-
-@pytest.mark.parametrize(
-    ("value", "mode", "cap"),
-    [("", "then-on", 3), ("then-on", "then-on", 3), ("1", "on", 2), ("0", "off", 2)],
-)
-def test_a_run_turns_the_tier_on_in_place_unless_told_otherwise(
-    monkeypatch: Any, tmp_path: Path, value: str, mode: str, cap: float
-) -> None:
-    """Unset, a run checks both tier states, the only run the release gate counts; and
-    making the replica in the running deployment takes longer, so its cap is an hour more."""
-    s = settings_from(monkeypatch, tmp_path, IKI_AWS_DATABASE_REPLICA=value)
-    assert (s.replica_mode, s.cap_hours, s.variant) == (mode, cap, f"database_replica={mode}")
-    assert s.replica_from_the_start == (mode == "on")
-    assert s.dr_zones == ("us-west-2a", "us-west-2b")
-
-
-def test_a_replica_setting_that_isnt_one_is_refused(monkeypatch: Any, tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="then-on"):
-        settings_from(monkeypatch, tmp_path, IKI_AWS_DATABASE_REPLICA="yes")
 
 
 class FakeDeploymentAws(Aws):
@@ -338,89 +317,6 @@ class FakeDeploymentAws(Aws):
         return {"logGroups": [{"logGroupName": g} for g in self.log_groups if g.startswith(prefix)]}
 
 
-def deployment_with(aws: FakeDeploymentAws, tmp_path: Path, mode: str) -> live.Deployment:
-    (tmp_path / "deploy/aws/production").mkdir(parents=True, exist_ok=True)
-    s = dataclasses.replace(
-        SETTINGS, workdir=tmp_path, replica_mode=mode, dr_zones=("us-west-2a", "us-west-2b")
-    )
-    d = live.Deployment(
-        cloud="aws",
-        name=s.name,
-        workdir=tmp_path,
-        tools=aws,
-        suite_version=live.SUITE_VERSION,
-        settings=s,
-        variant=s.variant,
-    )
-    d.configuration = {"name": s.name, "region": s.region}
-    d.chart = ("upgrade", "--install", "iki", "chart")
-    return d
-
-
-def test_turning_the_tier_on_applies_a_reviewed_plan_then_upgrades_iki(tmp_path: Path) -> None:
-    aws = FakeDeploymentAws(tmp_path, {"backupHealth": {"replicaInstance": "iki-test-x-dr"}})
-    d = deployment_with(aws, tmp_path, "then-on")
-    live.turn_the_replica_on(d)
-    assert d.replica_on
-    # The plan saw the runbook's variable, and check_plan.py reviewed it before it applied.
-    assert aws.tfvars == [
-        {
-            "name": "iki-test-x",
-            "region": "us-east-1",
-            "database_replica": {"zones": ["us-west-2a", "us-west-2b"]},
-        }
-    ]
-    steps = [c[:3] if c[0] == "tofu" else c[:2] for c in aws.calls]
-    plan = steps.index(("tofu", "production", "plan"))
-    review = next(i for i, c in enumerate(aws.calls) if "check_plan.py" in " ".join(c))
-    apply = steps.index(("tofu", "production", "apply"))
-    assert plan < review < apply
-    (helm,) = [c for c in aws.calls if c[0] == "helm"]
-    assert helm[1:5] == d.chart and "--wait" in helm
-    assert "migrate.recovery.overrideReason=Turn the regional recovery tier on" in helm
-    values = yaml.safe_load((tmp_path / "deploy/aws/production/values-aws.yaml").read_text())
-    assert values["backupHealth"]["replicaInstance"] == "iki-test-x-dr"
-
-
-def test_turning_the_tier_on_stops_if_iki_wouldnt_be_told_the_replica(tmp_path: Path) -> None:
-    aws = FakeDeploymentAws(tmp_path, {"backupHealth": {"replicaInstance": ""}})
-    d = deployment_with(aws, tmp_path, "then-on")
-    with pytest.raises(AssertionError, match="replicaInstance"):
-        live.turn_the_replica_on(d)
-    assert not any(c[0] == "helm" for c in aws.calls)
-
-
-@pytest.mark.parametrize("mode", ["on", "off"])
-def test_only_then_on_turns_the_tier_on(tmp_path: Path, mode: str) -> None:
-    aws = FakeDeploymentAws(tmp_path, {})
-    d = deployment_with(aws, tmp_path, mode)
-    live.test_the_regional_recovery_tier_turns_on_in_the_running_deployment(d)
-    assert aws.calls == []
-
-
-def test_then_on_starts_without_the_tier(tmp_path: Path) -> None:
-    d = deployment_with(FakeDeploymentAws(tmp_path, {}), tmp_path, "then-on")
-    d.replica_on = True
-    with pytest.raises(AssertionError, match="starts without"):
-        live.test_the_regional_recovery_tier_turns_on_in_the_running_deployment(d)
-
-
-def test_the_variables_have_the_tier_only_when_asked() -> None:
-    class Versions:
-        def aws_json(self, *args: str, region: str | None = None) -> Any:
-            return {
-                "clusterVersions": [
-                    {"clusterVersion": live.EKS_VERSION, "versionStatus": "STANDARD_SUPPORT"}
-                ]
-            }
-
-    s = dataclasses.replace(SETTINGS, dr_zones=("us-west-2a", "us-west-2b"))
-    off = live.variables(s, Versions(), "key", "cert", "203.0.113.7/32", replica=False)  # type: ignore[arg-type]
-    on = live.variables(s, Versions(), "key", "cert", "203.0.113.7/32", replica=True)  # type: ignore[arg-type]
-    assert "database_replica" not in off
-    assert on == {**off, "database_replica": {"zones": ["us-west-2a", "us-west-2b"]}}
-
-
 def inventory_with(*log_groups: str) -> Any:
     return SimpleNamespace(listings={"log groups": set(log_groups)})
 
@@ -451,23 +347,6 @@ def test_without_a_first_inventory_no_monitoring_logs_are_deleted(tmp_path: Path
     aws = FakeDeploymentAws(tmp_path, {})
     live.delete_rds_os_metrics(aws, SETTINGS, None)
     assert aws.calls == []
-
-
-def test_the_replicas_log_groups_left_in_the_dr_region_are_found(tmp_path: Path) -> None:
-    aws = FakeDeploymentAws(
-        tmp_path,
-        {},
-        (
-            "/aws/rds/instance/iki-test-x-dr/postgresql",
-            "/aws/vpc/iki-test-x-dr/flow-logs",
-            "/aws/rds/instance/iki-test-y-dr/postgresql",
-        ),
-    )
-    assert live.replica_log_groups(aws, SETTINGS) == [
-        "/aws/rds/instance/iki-test-x-dr/postgresql",
-        "/aws/vpc/iki-test-x-dr/flow-logs",
-    ]
-    assert live.replica_log_groups(FakeDeploymentAws(tmp_path, {}), SETTINGS) == []
 
 
 class FakeEks(FakeDeploymentAws):
@@ -622,27 +501,16 @@ class FakeCapacity(FakeDeploymentAws):
 BOTH = {"us-east-1": ["us-east-1a", "us-east-1b"], "us-west-2": ["us-west-2a", "us-west-2b"]}
 
 
-def capacity_settings(tmp_path: Path, mode: str = "then-on") -> Settings:
-    return dataclasses.replace(
-        SETTINGS, workdir=tmp_path, replica_mode=mode, dr_zones=("us-west-2a", "us-west-2b")
-    )
+def capacity_settings(tmp_path: Path) -> Settings:
+    return dataclasses.replace(SETTINGS, workdir=tmp_path)
 
 
-def test_the_capacity_a_run_needs_is_checked_in_both_regions(tmp_path: Path) -> None:
+def test_the_capacity_a_run_needs_is_checked_in_its_region(tmp_path: Path) -> None:
     aws = FakeCapacity(tmp_path, offered=BOTH)
     live.check_capacity(aws, capacity_settings(tmp_path))
     asked = [c for c in aws.calls if c[1] == "describe-orderable-db-instance-options"]
-    assert [c[-1] for c in asked] == ["region=us-east-1", "region=us-west-2"]
+    assert [c[-1] for c in asked] == ["region=us-east-1"]
     assert all(c[4:6] == ("--db-instance-class", "db.t4g.micro") for c in asked)
-
-
-def test_a_dr_zone_without_the_database_is_refused_unless_the_tier_stays_off(
-    tmp_path: Path,
-) -> None:
-    offered = {**BOTH, "us-west-2": ["us-west-2a"]}
-    with pytest.raises(AssertionError, match=r"PostgreSQL 18 on db.t4g.micro in \['us-west-2b'\]"):
-        live.check_capacity(FakeCapacity(tmp_path, offered=offered), capacity_settings(tmp_path))
-    live.check_capacity(FakeCapacity(tmp_path, offered=offered), capacity_settings(tmp_path, "off"))
 
 
 def test_another_major_version_on_offer_isnt_enough(tmp_path: Path) -> None:
@@ -668,38 +536,6 @@ def test_the_nodes_must_fit_in_the_vcpu_quota_beside_what_runs(
     else:
         with pytest.raises(AssertionError, match="vCPUs"):
             live.check_capacity(aws, capacity_settings(tmp_path))
-
-
-class FakeOutputs(FakeDeploymentAws):
-    """The production root's outputs as `tofu output -json` prints them all."""
-
-    def __init__(self, workdir: Path, outputs: dict[str, Any]) -> None:
-        super().__init__(workdir, {})
-        self.outputs = outputs
-
-    def run(self, *argv: str, check: bool = True, **_: Any) -> Any:
-        self.calls.append(argv)
-        if argv == ("tofu", "-chdir=deploy/aws/production", "output", "-json"):
-            return SimpleNamespace(returncode=0, stdout=json.dumps(self.outputs), stderr="")
-        if argv[:3] == ("aws", "rds", "describe-db-instances"):
-            error = "An error occurred (DBInstanceNotFound) when calling the DescribeDBInstances"
-            return SimpleNamespace(returncode=254, stdout="", stderr=error)
-        raise AssertionError(argv)
-
-
-def test_with_the_tier_off_the_replica_output_is_absent_not_null(tmp_path: Path) -> None:
-    # OpenTofu keeps no null output: `tofu output -json database_replica` would fail.
-    aws = FakeOutputs(tmp_path, {"vpc_id": {"value": "vpc-1", "type": "string"}})
-    assert live.replica_output(aws) is None
-    d = deployment_with(aws, tmp_path, "then-on")
-    live.check_the_tier(d)
-    assert not any("database_replica" in c for c in aws.calls)
-
-
-def test_with_the_tier_on_the_replica_output_names_it(tmp_path: Path) -> None:
-    named = {"identifier": "iki-test-x-dr", "arn": "arn:aws:rds:us-west-2:0:db:iki-test-x-dr"}
-    aws = FakeOutputs(tmp_path, {"database_replica": {"value": named}})
-    assert live.replica_output(aws) == named
 
 
 class FakeInit(FakeDeploymentAws):
@@ -814,22 +650,3 @@ def test_a_failed_sign_in_as_the_master_fails_and_still_cleans_up(tmp_path: Path
     assert any(
         c[4:5] == ("secret",) for c in aws.calls if c[:4] == ("kubectl", "-n", "iki", "delete")
     )
-
-
-def test_the_replica_has_the_masters_grant_once_it_replays_past_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(time, "sleep", lambda _: None)
-    aws = FakeMaster(tmp_path, ["t|0/3000060", "0", "1"])
-    live.check_the_replica_has_the_masters_grant(deployment_with(aws, tmp_path, "then-on"))
-    assert "pg_has_role(current_user, 'rds_iam', 'member')" in aws.sql[0]
-    assert (
-        aws.sql[1:]
-        == ["SELECT count(*) FROM pg_stat_replication WHERE replay_lsn >= '0/3000060'::pg_lsn;"] * 2
-    )
-
-
-def test_a_master_without_rds_iam_fails_the_replica_check(tmp_path: Path) -> None:
-    aws = FakeMaster(tmp_path, ["f|0/3000060"])
-    with pytest.raises(AssertionError, match="rds_iam"):
-        live.check_the_replica_has_the_masters_grant(deployment_with(aws, tmp_path, "then-on"))

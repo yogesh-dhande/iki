@@ -413,12 +413,31 @@ def shibboleth_sign_in(
 
 def setup_link() -> str:
     try:
-        out = kubectl("exec", OPS["target"], "-c", "web", "--", "iki-server", "setup_link")
+        out = kubectl(
+            "exec",
+            OPS["target"],
+            "-c",
+            "web",
+            "--",
+            "iki-server",
+            "setup_link",
+            "--operator",
+            "iki-dev",
+        )
     except RuntimeError as error:
         if "already set up" not in str(error):
             raise
         out = kubectl(
-            "exec", OPS["target"], "-c", "web", "--", "iki-server", "setup_link", "--recover"
+            "exec",
+            OPS["target"],
+            "-c",
+            "web",
+            "--",
+            "iki-server",
+            "setup_link",
+            "--operator",
+            "iki-dev",
+            "--recover",
         )
     match = re.search(re.escape(f"{IKI}/setup/") + r"#(\S+)", out)
     if not match:

@@ -28,6 +28,7 @@ from iki_server.api import csvs
 from iki_server.api.common import caller
 from iki_server.api.entities import (
     _holds_opened,
+    _imports_of,
     _people_out,
     _runs_of,
     _type_out,
@@ -103,6 +104,7 @@ COLUMNS = [
     # Added after the rest, so a reader of the earlier file finds each column where it was.
     "Source deployment",
     "Source event",
+    "Bundle import",
     "Person ID",
     "Current name",
     "Current email",
@@ -347,7 +349,9 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     readable projects, with a blank revision number, and discussion events, each with the
     revision its thread is pinned to and, in After, the thread, anchor and message text of
     that version (ADR 0362). Source deployment and Source event are blank for what happened
-    here. The record’s other audit events follow, including signature decisions and date
+    here. Imported revisions name the source deployment and, for readers with access,
+    the bundle import ID.
+    The record’s other audit events follow, including signature decisions and date
     checks. Person ID identifies the person here. Who, Email and Project are recorded
     labels, blank when unknown. Current columns give today’s labels.
     Anyone who can read the record may download it, and each download is in the audit
@@ -447,6 +451,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                     "",
                     "",
                     "",
+                    "",
                     *_identity(event.actor, event.project.name if event.project else ""),
                     str(event.pk),
                     event.action,
@@ -499,6 +504,7 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
             "",
             deployment(e),
             str(e.event_id),
+            "",
             *_identity(e.actor, ""),
             "",
             e.action,
@@ -569,6 +575,7 @@ class _Trail:
         pinned: Mapping[Any, pins.Pin | None],
     ) -> Iterator[list[Any]]:
         runs = _runs_of(self.user, revisions)
+        imports = _imports_of(self.user, revisions)
         holds = (
             _holds_opened(self.user, self.record, revisions) if entity.pk == self.record.pk else {}
         )
@@ -603,11 +610,17 @@ class _Trail:
             else:
                 head += ["", KIND.get(revision.kind, revision.kind), UNDISCLOSED]
                 head += [""] * 5
+            source = (
+                imports[revision.bundle_import_id]
+                if disclosed and revision.bundle_import_id
+                else {}
+            )
             tail = [
                 " ".join(signed.get(revision.pk, [])) if disclosed else "",
                 " ".join(_hold_text(h) for h in holds.get(revision.number, [])),
+                source.get("source_deployment", ""),
                 "",
-                "",
+                str(source.get("bundle_import") or ""),
                 *(
                     _identity(revision.user, project.name if project else "")
                     if disclosed

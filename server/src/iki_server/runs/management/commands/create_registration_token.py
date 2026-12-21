@@ -20,10 +20,11 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.utils import timezone
 
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.runs import workers
 
 #: The tiers whose pools an operator makes tokens for. A self-hosted token is for some
@@ -51,7 +52,7 @@ def _logs_to_stderr() -> Iterator[None]:
             handler.setStream(stream)
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Make a worker registration token, and print it (only it) on standard output."
 
     def add_arguments(self, parser: CommandParser) -> None:

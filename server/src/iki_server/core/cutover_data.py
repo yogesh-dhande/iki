@@ -8,11 +8,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connection, connections
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
-from iki_server.core import cutover_schema, read_only, recovery_mode
+from iki_server.core import cutover_schema, read_only, recovery_mode, standby_drain
 from iki_server.core.models import UsageJournal, UsagePage
 from iki_server.core.snapshots import snapshot
 from iki_server.usage import journal
@@ -68,8 +68,8 @@ def digest(value: Any) -> str:  # noqa: ANN401 - JSON evidence and database cata
 
 
 @contextmanager
-def read_snapshot(timeout: int) -> Iterator[None]:
-    with snapshot(), connection.cursor() as cursor:
+def read_snapshot(timeout: int, *, using: str = DEFAULT_DB_ALIAS) -> Iterator[None]:
+    with snapshot(using), connections[using].cursor() as cursor:
         cursor.execute(
             "SELECT set_config('statement_timeout', %s, true), "
             "set_config('lock_timeout', '5s', true)",
@@ -137,8 +137,8 @@ def require_fence(*, isolated: bool = True) -> None:
         )
 
 
-def _definition(oid: int, *, binary_text_cast: bool) -> str:
-    with connection.cursor() as cursor:
+def _definition(oid: int, *, binary_text_cast: bool, using: str = DEFAULT_DB_ALIAS) -> str:
+    with connections[using].cursor() as cursor:
         cursor.execute(
             "SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, "
             "a.attidentity, a.attgenerated, pg_get_expr(d.adbin, a.attrelid), "
@@ -183,10 +183,17 @@ def _definition(oid: int, *, binary_text_cast: bool) -> str:
                     predicate
                 )
             indexes.append((definition, valid))
+        # The standby guard is an operational fence. A snapshot taken while it is
+        # armed must still compare all of the tables' durable application triggers.
         cursor.execute(
-            "SELECT pg_get_triggerdef(oid), tgenabled, tgqual IS NOT NULL FROM pg_trigger "
-            'WHERE tgrelid = %s AND NOT tgisinternal ORDER BY tgname COLLATE "C"',
-            [oid],
+            "SELECT pg_get_triggerdef(t.oid), t.tgenabled, t.tgqual IS NOT NULL "
+            "FROM pg_trigger t JOIN pg_proc f ON f.oid = t.tgfoid "
+            "JOIN pg_namespace n ON n.oid = f.pronamespace "
+            "WHERE t.tgrelid = %s AND NOT t.tgisinternal "
+            "AND NOT (n.nspname = 'public' AND f.proname = %s AND f.pronargs = 0 "
+            "AND t.tgname = ANY(%s)) "
+            'ORDER BY t.tgname COLLATE "C"',
+            [oid, standby_drain.FUNCTION_NAME, list(standby_drain.TRIGGERS)],
         )
         triggers = [
             (
@@ -206,12 +213,14 @@ def _definition(oid: int, *, binary_text_cast: bool) -> str:
     return digest([binary_text_cast, columns, constraints, indexes, triggers, relation])
 
 
-def _table(name: str, oid: int, *, binary_text_cast: bool) -> TableEvidence:
+def table_evidence(
+    name: str, oid: int, *, binary_text_cast: bool, using: str = DEFAULT_DB_ALIAS
+) -> TableEvidence:
     # Sorting composite output pairs each SQL NULL with its field and keeps row order,
     # collation and tuple identifiers out of the comparison.
     hasher = hashlib.sha256()
     rows = 0
-    postgres = cast("DatabaseWrapper", connection)
+    postgres = cast("DatabaseWrapper", connections[using])
     with postgres.chunked_cursor() as cursor:
         cursor.execute(
             sql.SQL('SELECT ROW(item.*)::text COLLATE "C" FROM ONLY {} AS item ORDER BY 1')
@@ -227,7 +236,7 @@ def _table(name: str, oid: int, *, binary_text_cast: bool) -> TableEvidence:
     return TableEvidence(
         rows=rows,
         sha256=hasher.hexdigest(),
-        definition=_definition(oid, binary_text_cast=binary_text_cast),
+        definition=_definition(oid, binary_text_cast=binary_text_cast, using=using),
     )
 
 
@@ -339,7 +348,7 @@ def capture() -> DatabaseState:
         if kind == "S":
             sequences[name] = _sequence(name, oid)
         else:
-            tables[name] = _table(name, oid, binary_text_cast=binary_text_cast)
+            tables[name] = table_evidence(name, oid, binary_text_cast=binary_text_cast)
     return DatabaseState(
         tables=tables, sequences=sequences, functions=functions, views=views, usage=usage()
     )

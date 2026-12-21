@@ -5,6 +5,9 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
+import type { ReactNode } from "react";
+
+import { RelativeTime } from "./ui";
 
 export type Agent = Schemas["AgentOut"];
 
@@ -53,4 +56,40 @@ export function AgentRows({ agent }: { agent: Agent | null | undefined }) {
       ) : null}
     </>
   );
+}
+
+/**
+ * For work an agent started through a person's grant that was revoked or narrowed since
+ * (ADR 0072): which, and when. `children` says what stays and what doesn't start.
+ */
+export function GrantRestrictionNote({
+  restriction,
+  agent,
+  person,
+  since,
+  children,
+}: {
+  restriction: Schemas["GrantRestrictionOut"];
+  agent: Agent | null | undefined;
+  person: Schemas["PersonRef"];
+  /** What the narrowed grant allows less than: "when this run was requested". */
+  since: string;
+  children: ReactNode;
+}) {
+  const how = restriction.narrowed ? "narrowed" : "revoked";
+  return (
+    <div className="alert alert-warning" role="status">
+      <p className="alert-title">Grant {how}</p>
+      <p>
+        {person.name}’s grant to {agent?.name ?? "its agent"} was {how}{" "}
+        <RelativeTime value={restriction.at} />
+        {restriction.narrowed ? `, so it allows less than ${since}` : ""}. {children}
+      </p>
+    </div>
+  );
+}
+
+/** "Ada Lovelace through Claude": whom what an agent recorded is attributed to. */
+export function underAgent(person: Schemas["PersonRef"], agent: Agent | null | undefined): string {
+  return agent ? `${person.name} through ${agent.name}` : person.name;
 }

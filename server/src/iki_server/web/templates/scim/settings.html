@@ -39,9 +39,9 @@
     {% endif %}
   </dl>
   {% if certificate_expiring %}
-  <div class="alert alert-warning" role="note"><p>The provider’s signing certificate expires soon. After it’s renewed at the provider, run <code>iki-server setup_link --recover</code> and read the new metadata, or sign-in will stop working when the old certificate expires.</p></div>
+  <div class="alert alert-warning" role="note"><p>The provider’s signing certificate expires soon. After it’s renewed at the provider, run <code>iki-server setup_link --recover --operator "$USER"</code> and read the new metadata, or sign-in will stop working when the old certificate expires.</p></div>
   {% endif %}
-  <p class="muted">To change how people sign in, run <code>iki-server setup_link --recover</code> in the cluster. Changes to sign-in need cluster access, and are recorded in the audit log.</p>
+  <p class="muted">To change how people sign in, run <code>iki-server setup_link --recover --operator "$USER"</code> in the cluster. Changes to sign-in need cluster access, and are recorded in the audit log.</p>
   <h3 class="section-title">Signing assurance</h3>
   <p class="muted">Every electronic signature signs in again at {{ provider.display_name }}. Choose whether Iki also requires a second factor. The audit log keeps each change with its reason.</p>
   <form method="post" data-busy-form>

@@ -17,6 +17,8 @@ MIGRATING = f"({UNLOCKED} AND current_user = {OWNER})"
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0024_remember_record_lock")]
     operations = [
-        migrations.RunSQL(guard.replace(UNLOCKED, MIGRATING), guard)
+        migrations.RunSQL(
+            guard.replace(UNLOCKED, MIGRATING), guard, hints={"iki_migration_kind": "schema"}
+        )
         for guard in (LOCK_GUARD, REQUEST_GUARD)
     ]

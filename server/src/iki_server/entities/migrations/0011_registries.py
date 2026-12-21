@@ -331,5 +331,5 @@ class Migration(migrations.Migration):
                 name="iki_unique_value_scope",
             ),
         ),
-        migrations.RunSQL(KEEP, PROJECTS_ONLY),
+        migrations.RunSQL(KEEP, PROJECTS_ONLY, hints={"iki_migration_kind": "schema"}),
     ]

@@ -6,6 +6,7 @@ import http.client
 import json
 import signal
 import time
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -16,7 +17,7 @@ from django.db import connection
 from django.test import AsyncClient, Client
 from django.utils import timezone
 from org_world import World, build_world
-from real_server import app_role, serve, server_env
+from real_server import Server, app_role, serve, server_env
 from test_oauth import signed_in_token
 
 from iki_server.accounts.models import User, UserSession
@@ -472,6 +473,18 @@ def test_events_carry_identifiers_not_content() -> None:
         )
 
 
+@contextlib.contextmanager
+def _get(server: Server, path: str, cookie: str) -> Iterator[http.client.HTTPResponse]:
+    host = server.url.removeprefix("http://")
+    with contextlib.closing(http.client.HTTPConnection(host, timeout=10)) as conn:
+        conn.request("GET", path, headers={"Cookie": f"iki_session={cookie}"})
+        with conn.getresponse() as response:
+            assert response.status == 200, (
+                f"GET {path} returned {response.status}: {response.read()!r}\n{server.text[-4000:]}"
+            )
+            yield response
+
+
 def test_shutting_down_ends_streams_at_once(django_db_blocker: Any, tmp_path: Any) -> None:
     """uvicorn waits for open responses; streams end, so the pod stops in seconds."""
     world = build_world()
@@ -481,31 +494,22 @@ def test_shutting_down_ends_streams_at_once(django_db_blocker: Any, tmp_path: An
     with django_db_blocker.unblock(), app_role() as role:
         env = server_env(role, tmp_path, IKI_SECRET_KEY=settings.SECRET_KEY)
         with serve(env) as server:
-            host, port = server.url.removeprefix("http://").split(":")
-
-            def connect() -> http.client.HTTPConnection:
-                conn = http.client.HTTPConnection(host, int(port), timeout=10)
-                conn.request("GET", "/api/v1/events", headers={"Cookie": f"iki_session={cookie}"})
-                response = conn.getresponse()
-                assert response.status == 200
-                assert b"event: ready" in response.read1()
-                return conn
-
             # A tab that closes frees its stream.
-            connect().close()
+            with _get(server, "/api/v1/events", cookie) as response:
+                assert b"event: ready" in response.read1()
             deadline = time.monotonic() + 10
             while '"reason": "disconnected"' not in server.text:
                 assert time.monotonic() < deadline, server.text
                 time.sleep(0.1)
 
-            conn = connect()
-            stopped = time.monotonic()
-            server.process.send_signal(signal.SIGTERM)
-            # uvicorn re-raises SIGTERM after shutting down, so the status reflects it.
-            assert server.process.wait(timeout=20) in (0, -signal.SIGTERM)
-            assert time.monotonic() - stopped < 10
-            assert '"reason": "shutdown"' in server.text
-            conn.close()
+            with _get(server, "/api/v1/events", cookie) as response:
+                assert b"event: ready" in response.read1()
+                stopped = time.monotonic()
+                server.process.send_signal(signal.SIGTERM)
+                # uvicorn re-raises SIGTERM after shutting down, so the status reflects it.
+                assert server.process.wait(timeout=20) in (0, -signal.SIGTERM)
+                assert time.monotonic() - stopped < 10
+                assert '"reason": "shutdown"' in server.text
 
 
 def test_open_streams_dont_hold_database_connections(django_db_blocker: Any, tmp_path: Any) -> None:
@@ -537,29 +541,15 @@ def test_open_streams_dont_hold_database_connections(django_db_blocker: Any, tmp
             IKI_DB_POOL_TIMEOUT_SECONDS="3",
             **pool,
         )
-        with serve(env) as server:
-            host, port = server.url.removeprefix("http://").split(":")
-            streams = []
-            try:
-                for _ in range(3):
-                    stale()
-                    conn = http.client.HTTPConnection(host, int(port), timeout=10)
-                    conn.request(
-                        "GET",
-                        f"/api/v1/runs/{run['hrid']}/events",
-                        headers={"Cookie": f"iki_session={cookie}"},
-                    )
-                    response = conn.getresponse()
-                    assert response.status == 200, server.text
-                    assert b"event: ready" in response.read1()
-                    streams.append(conn)
-                conn = http.client.HTTPConnection(host, int(port), timeout=10)
-                conn.request("GET", "/api/v1/me", headers={"Cookie": f"iki_session={cookie}"})
-                assert conn.getresponse().status == 200, server.text
-                conn.close()
-            finally:
-                for stream in streams:
-                    stream.close()
+        with serve(env) as server, contextlib.ExitStack() as streams:
+            for _ in range(3):
+                stale()
+                response = streams.enter_context(
+                    _get(server, f"/api/v1/runs/{run['hrid']}/events", cookie)
+                )
+                assert b"event: ready" in response.read1()
+            with _get(server, "/api/v1/me", cookie) as response:
+                response.read()
 
 
 async def test_comment_stream_requires_token_access_to_the_record(world: World) -> None:

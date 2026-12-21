@@ -141,7 +141,15 @@ start_database() {
     host=10.0.2.2
     bind=127.0.0.1
   fi
-  db_port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  db_port=$(python3 -IB - "$bind" <<'PYTHON'
+import socket
+import sys
+
+with socket.socket() as sock:
+    sock.bind((sys.argv[1], 0))
+    print(sock.getsockname()[1])
+PYTHON
+  )
   rm -rf -- "$work/db" && mkdir -m 755 "$work/db"
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill database CA' \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
@@ -165,18 +173,21 @@ CREATE DATABASE iki_lab OWNER iki_owner;
 CREATE DATABASE iki_rollback OWNER iki_owner;
 SQL
   database=iki-installer-drill-postgres-$major-$$
-  docker run --detach --name "$database" --publish "$bind:$db_port:5432" \
+  # Bind PostgreSQL itself to the advertised endpoint. Docker port publishing
+  # translates the destination before k3s checks the pod's egress policy.
+  docker run --detach --name "$database" --network host \
     --env POSTGRES_PASSWORD="$admin" --volume "$work/db:/drill:ro" \
     "${postgres_images[$major]}" bash -c 'install -d -o postgres /etc/drill-tls &&
       install -o postgres -m 600 /drill/server.key /drill/server.crt /etc/drill-tls/ &&
       cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
-      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
-        -c ssl_key_file=/etc/drill-tls/server.key' >/dev/null
+      exec docker-entrypoint.sh postgres -c listen_addresses="$1" -p "$2" \
+        -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
+        -c ssl_key_file=/etc/drill-tls/server.key' postgres "$bind" "$db_port" >/dev/null
   for _ in {1..60}; do
-    docker exec "$database" pg_isready -q -h 127.0.0.1 -d iki_lab 2>/dev/null && break
+    docker exec "$database" pg_isready -q -h "$bind" -p "$db_port" -d iki_lab 2>/dev/null && break
     sleep 1
   done
-  docker exec "$database" psql -qtAX -U postgres -c 'SHOW server_version' |
+  docker exec "$database" psql -qtAX -p "$db_port" -U postgres -c 'SHOW server_version' |
     grep -E "^$major\." >/dev/null
   printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
     "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
@@ -265,6 +276,11 @@ PY
 }
 
 if (( native )); then
+  # On some disposable ARM runners a loopback listener already owns 443.
+  # Record the owner, and close only that socket. Preflight still checks
+  # every listener, including any that reappears or binds another address.
+  sudo ss -Hltpn 'sport = :443'
+  sudo ss -K -4tn state listening 'src 127.0.0.2 and sport = :443'
   if [[ "$scenarios" == external-* ]]; then start_database "${scenarios#external-}"; fi
   user_data "$scenarios"
   # The runner account owns the fixtures; ubuntu runs the read-only preflight.

@@ -118,7 +118,7 @@
             "type": "boolean"
           },
           "priced": {
-            "description": "This deployment prices its calls, so runs are costly: budgets hold them, and an agent's wait for approval (ADR 0130).",
+            "description": "This deployment prices its calls, so runs are costly: budgets hold them, and automatic launches need a covering pre-authorisation (ADR 0130).",
             "title": "Priced",
             "type": "boolean"
           },
@@ -196,7 +196,7 @@
       "ActionOut": {
         "properties": {
           "apis": {
-            "description": "The outside APIs its runs send data to (ADR 0130), with what each sends. Launching needs each approved in the project by an Org Admin, and `consent` naming each.",
+            "description": "The outside APIs its runs send data to (ADR 0130), with what each sends. Each needs project approval and a person’s agreement in Iki.",
             "items": {
               "$ref": "#/components/schemas/ActionApiOut"
             },
@@ -2338,11 +2338,11 @@
                 "type": "null"
               }
             ],
-            "description": "The time the reading is of.",
+            "description": "The reading's time, or the verified standby cutoff during a fence.",
             "title": "At"
           },
           "key": {
-            "description": "database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.",
+            "description": "database, failed_backups, file_replication, restore_drill, recovery_window or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.",
             "title": "Key",
             "type": "string"
           },
@@ -2359,13 +2359,29 @@
                 "type": "null"
               }
             ],
-            "description": "The reading, in unit: an age, a lag or a count.",
+            "description": "The reading in its unit, such as lag or the share of reserved WAL held.",
             "title": "Measured"
           },
           "note": {
             "description": "Why it's in this state, in a sentence.",
             "title": "Note",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "release",
+                  "promotion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a release or promotion has paused the standby.",
+            "title": "Reason"
           },
           "state": {
             "description": "unknown: it can't be read.",
@@ -2394,7 +2410,8 @@
             "enum": [
               "seconds",
               "days",
-              "count"
+              "count",
+              "percent"
             ],
             "title": "Unit",
             "type": "string"
@@ -2430,76 +2447,6 @@
             },
             "title": "Checks",
             "type": "array"
-          },
-          "database_backup_copy": {
-            "description": "On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.",
-            "enum": [
-              "measured",
-              "missing",
-              "broken",
-              "unavailable",
-              "unknown"
-            ],
-            "title": "Database Backup Copy",
-            "type": "string"
-          },
-          "database_backup_copy_lag_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Database Backup Copy Lag Seconds"
-          },
-          "database_backup_copy_restorable_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Database Backup Copy Restorable At"
-          },
-          "database_replica": {
-            "description": "The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.",
-            "enum": [
-              "measured",
-              "missing",
-              "broken",
-              "unavailable",
-              "unknown"
-            ],
-            "title": "Database Replica",
-            "type": "string"
-          },
-          "database_replica_lag_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Database Replica Lag Seconds"
-          },
-          "database_replica_restorable_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Database Replica Restorable At"
           },
           "expected_recovery_window_days": {
             "anyOf": [
@@ -2579,40 +2526,6 @@
             ],
             "title": "Latest Restorable At"
           },
-          "locked_backup_age_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked Backup Age Seconds"
-          },
-          "locked_backup_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked Backup At"
-          },
-          "locked_backup_interval_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locked Backup Interval Seconds"
-          },
           "locked_files_lag_seconds": {
             "anyOf": [
               {
@@ -2665,7 +2578,7 @@
                 "type": "null"
               }
             ],
-            "description": "Shortest observed protection window across the locked files and database.",
+            "description": "Observed retention window for locked files.",
             "title": "Recovery Window Days"
           },
           "restore_drill_age_seconds": {
@@ -2699,19 +2612,10 @@
           "failed_backups",
           "file_replication",
           "file_replication_lag_seconds",
-          "database_replica",
-          "database_replica_restorable_at",
-          "database_replica_lag_seconds",
-          "database_backup_copy",
-          "database_backup_copy_restorable_at",
-          "database_backup_copy_lag_seconds",
           "last_restore_drill_at",
           "restore_drill_age_seconds",
           "recovery_window_days",
           "expected_recovery_window_days",
-          "locked_backup_at",
-          "locked_backup_age_seconds",
-          "locked_backup_interval_seconds",
           "locked_files_lag_seconds",
           "checks",
           "alerts",
@@ -14685,6 +14589,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "enabled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Admin whose authority launched this run."
+          },
           "entity": {
             "anyOf": [
               {
@@ -14856,6 +14771,7 @@
           }
         },
         "required": [
+          "enabled_by",
           "id",
           "trigger",
           "label",
@@ -15758,6 +15674,26 @@
           "manifestation"
         ],
         "title": "GivenSignatureOut",
+        "type": "object"
+      },
+      "GrantRestrictionOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "narrowed": {
+            "description": "True for a narrower grant, false for revocation.",
+            "title": "Narrowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "narrowed",
+          "at"
+        ],
+        "title": "GrantRestrictionOut",
         "type": "object"
       },
       "GraphEdgeOut": {
@@ -33386,6 +33322,35 @@
         "title": "Page[RunAttemptOut]",
         "type": "object"
       },
+      "Page_RunCredentialOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunCredentialOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RunCredentialOut]",
+        "type": "object"
+      },
       "Page_RunOut_": {
         "properties": {
           "items": {
@@ -36535,6 +36500,134 @@
         "title": "PolicyOut",
         "type": "object"
       },
+      "PreauthorisationIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most the credential’s own lifetime.",
+            "title": "Expires At"
+          },
+          "kinds": {
+            "default": [
+              "container",
+              "vm",
+              "outside_api"
+            ],
+            "description": "All applicable kinds must be included. Outside APIs include agreement to send data to approved, priced APIs.",
+            "items": {
+              "enum": [
+                "container",
+                "vm",
+                "outside_api"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "PreauthorisationIn",
+        "type": "object"
+      },
+      "PreauthorisationOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "authorised_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "container",
+                "vm",
+                "outside_api"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "number"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "number"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "authorised_by",
+          "amount",
+          "currency",
+          "kinds",
+          "expires_at",
+          "month",
+          "spent",
+          "reserved",
+          "remaining"
+        ],
+        "title": "PreauthorisationOut",
+        "type": "object"
+      },
       "PreviewRowOut": {
         "properties": {
           "held": {
@@ -37887,6 +37980,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -37935,6 +38041,18 @@
             },
             "title": "Holds",
             "type": "array"
+          },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
           },
           "kind": {
             "enum": [
@@ -38027,6 +38145,18 @@
             "description": "A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.",
             "title": "Run Withheld",
             "type": "boolean"
+          },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
           },
           "state": {
             "anyOf": [
@@ -39215,7 +39345,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.",
+            "description": "Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.",
             "title": "Tier"
           },
           "timezone": {
@@ -43689,7 +43819,7 @@
       "ReproduceIn": {
         "properties": {
           "consent": {
-            "description": "For a run that sent data to outside APIs: each API, agreeing to send it again (ADR 0130).",
+            "description": "In the web app only. Each outside API, agreeing to send the data again (ADR 0130).",
             "items": {
               "type": "string"
             },
@@ -44243,7 +44373,7 @@
       "RerunIn": {
         "properties": {
           "consent": {
-            "description": "For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -45306,6 +45436,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -45366,6 +45509,18 @@
             },
             "title": "Holds",
             "type": "array"
+          },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
           },
           "kind": {
             "enum": [
@@ -45483,6 +45638,18 @@
             "title": "Run Withheld",
             "type": "boolean"
           },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
+          },
           "state": {
             "anyOf": [
               {
@@ -45568,6 +45735,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -45612,6 +45792,18 @@
             },
             "title": "Holds",
             "type": "array"
+          },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
           },
           "kind": {
             "enum": [
@@ -45704,6 +45896,18 @@
             "description": "A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.",
             "title": "Run Withheld",
             "type": "boolean"
+          },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
           },
           "state": {
             "anyOf": [
@@ -46219,6 +46423,18 @@
             "title": "Note",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the pre-authorisation could not cover this launch.",
+            "title": "Reason"
+          },
           "requested_by": {
             "$ref": "#/components/schemas/PersonRef",
             "description": "Whom the app or trigger asked for."
@@ -46602,7 +46818,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).",
             "items": {
               "type": "string"
             },
@@ -46863,6 +47079,117 @@
         "title": "RunCostOut",
         "type": "object"
       },
+      "RunCredentialOut": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The public OAuth client ID for a token or grant.",
+            "title": "Client Id"
+          },
+          "credential": {
+            "description": "A server-issued reference. Use it in the budget URL.",
+            "title": "Credential",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant"
+          },
+          "issued_at": {
+            "description": "When the token, grant or trigger enablement began.",
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "token",
+              "grant",
+              "trigger"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "preauthorisation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreauthorisationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          }
+        },
+        "required": [
+          "credential",
+          "kind",
+          "label",
+          "client_id",
+          "issued_at",
+          "grant",
+          "project",
+          "expires_at",
+          "currency",
+          "preauthorisation"
+        ],
+        "title": "RunCredentialOut",
+        "type": "object"
+      },
       "RunFileOut": {
         "properties": {
           "media_type": {
@@ -47085,7 +47412,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -47486,6 +47813,17 @@
             ],
             "description": "For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads."
           },
+          "grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First revocation or narrowing after launch."
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -47513,6 +47851,17 @@
             },
             "title": "Included",
             "type": "array"
+          },
+          "inherited_grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restriction on the run this one reproduces or reuses, if you can read it."
           },
           "inputs": {
             "items": {
@@ -47592,6 +47941,19 @@
           "plugin_version": {
             "title": "Plugin Version",
             "type": "string"
+          },
+          "preauthorisation": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The monthly pre-authorisation that covered this run.",
+            "title": "Preauthorisation"
           },
           "project": {
             "format": "uuid",
@@ -57370,7 +57732,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.",
+            "description": "Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.",
             "title": "Tier"
           },
           "timezone": {
@@ -61113,7 +61475,7 @@
       "WorkflowOut": {
         "properties": {
           "apis": {
-            "description": "What its steps send to outside APIs, by step (ADR 0130). Starting it needs `consent` naming each API, for all of them.",
+            "description": "What its steps send to outside APIs, by step (ADR 0130). Each needs project approval and a person’s agreement in Iki.",
             "items": {
               "$ref": "#/components/schemas/ConsentStatementOut"
             },
@@ -61310,7 +61672,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -61423,6 +61785,16 @@
               }
             ],
             "title": "Finished At"
+          },
+          "grant_restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "hrid": {
             "description": "Such as WF-000123.",
@@ -80448,7 +80820,7 @@
     },
     "/api/v1/entities/{ref}/revisions.csv": {
       "get": {
-        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor’s recorded name and email in Who and Email, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere. The record’s other audit events follow, including signature decisions and date\nchecks. Person ID identifies the person here. Who, Email and Project are recorded\nlabels, blank when unknown. Current columns give today’s labels.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
+        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor’s recorded name and email in Who and Email, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere. Imported revisions name the source deployment and, for readers with access,\nthe bundle import ID.\nThe record’s other audit events follow, including signature decisions and date\nchecks. Person ID identifies the person here. Who, Email and Project are recorded\nlabels, blank when unknown. Current columns give today’s labels.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
         "operationId": "iki_server_api_trails_trail_csv",
         "parameters": [
           {
@@ -119276,6 +119648,387 @@
           }
         ],
         "summary": "Decline runs",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/run-preauthorisations": {
+      "get": {
+        "description": "In the web app, list live credentials and their monthly budgets, including reservations.",
+        "operationId": "iki_server_api_preauthorisations_list_run_preauthorisations",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunCredentialOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Run budgets for your tokens, grants and triggers",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/run-preauthorisations/{credential}": {
+      "delete": {
+        "operationId": "iki_server_api_preauthorisations_revoke_run_preauthorisation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential",
+            "required": true,
+            "schema": {
+              "title": "Credential",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Revoke a run pre-authorisation",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "In person, authorise automatic launches within this amount each UTC calendar month.",
+        "operationId": "iki_server_api_preauthorisations_set_run_preauthorisation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential",
+            "required": true,
+            "schema": {
+              "title": "Credential",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreauthorisationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreauthorisationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set or change a monthly run budget",
         "tags": [
           "runs"
         ]

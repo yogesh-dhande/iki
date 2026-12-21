@@ -255,6 +255,8 @@ def deploy(namespace: str, server: str, worker: str, inventory: list[dict[str, A
     token = command(
         namespace,
         "create_registration_token",
+        "--operator",
+        "iki-dev",
         "--tier",
         "backend",
         "--label",
@@ -407,7 +409,7 @@ def check_passkey(namespace: str) -> None:
         """
 d=$(mktemp -d)
 trap 'if [ -f "$d/code" ]; then unlink "$d/code"; fi; rmdir "$d"' EXIT
-iki-server operator_bootstrap --config - --invitation-out "$d/code" >&2
+iki-server operator_bootstrap --operator iki-dev --config - --invitation-out "$d/code" >&2
 cat "$d/code"
 """,
         stdin=json.dumps(config),

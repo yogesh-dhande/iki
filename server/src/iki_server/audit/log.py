@@ -48,6 +48,9 @@ ACTIONS: dict[str, str] = {
     "setup.sso_switched": "Switched from personal passkey sign-in to SSO",
     "setup.owner_reset_invited": "Invited the owner to replace their passkey",
     "setup.owner_passkey_replaced": "Replaced the owner’s passkey",
+    "deployment.privileges_granted": "Granted the application database privileges",
+    "deployment.plugins_synced": "Synchronized plugin guards and views",
+    "identity_provider.changed": "Saved identity provider settings",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",
     "user.signed_in": "Signed in",
@@ -117,6 +120,7 @@ ACTIONS: dict[str, str] = {
     "backup_health.cleared": "Told Org Admins that backup health conditions ended",
     "deployment.migration_started": "Began deployment migrations from a verified recovery point",
     "deployment.recovery_overridden": "Overrode the recovery point requirement for a deployment",
+    "deployment.schema_migrated": "Migrated the database schema without a deployment image",
     "deployment.migration_finished": "Finished deployment migrations",
     "deployment.unchanged": "Redeployed the deployed build, with nothing to migrate or recover",
     "deployment.rollback_verified": "Verified a database restored to an upgrade’s recovery point",
@@ -215,7 +219,11 @@ ACTIONS: dict[str, str] = {
     "workflow.step_approved": "Approved a workflow step",
     "workflow.step_declined": "Declined a workflow step",
     "workflow.approval_expired": "A workflow step’s approval expired",
+    "run.preauthorisation_set": "Set a monthly budget for automatic runs",
+    "run.preauthorisation_changed": "Changed a monthly budget for automatic runs",
+    "run.preauthorisation_revoked": "Revoked a monthly budget for automatic runs",
     "run.approval_requested": "Asked, through an app or a trigger, for runs that need approval",
+    "trigger.authority_imported": "Imported a trigger’s authorisation",
     "trigger.enabled": "Turned on a trigger",
     "trigger.disabled": "Turned off a trigger",
     "calculation.disabled": "Turned off a calculation",
@@ -407,6 +415,8 @@ class Context:
     oauth_client: str = ""
     #: The agent acting for the request's person, if one is.
     agent: AgentInfo | None = None
+    #: Server-side reference to the credential for later workflow steps and calculations.
+    credential: str = ""
     #: The stored agent, once a change needed it: a batch's thousand runs look it up once.
     stored: dict[str, Agent] = dataclasses.field(default_factory=dict, compare=False)
 
@@ -434,11 +444,11 @@ def via(how: str) -> Iterator[None]:
 
 
 def resume(
-    *, via: str, client: str, agent: Agent | None
+    *, via: str, client: str, agent: Agent | None, credential: str
 ) -> contextlib.AbstractContextManager[None]:
     """Restore the stored identity of deferred work, independent of its executor (ADR 0072).
     Reuse the original agent even when its stored display fields were truncated."""
-    context = Context(via=via, oauth_client=client)
+    context = Context(via=via, oauth_client=client, credential=credential)
     if agent is not None:
         info = AgentInfo(
             client_id=agent.client_id,
@@ -458,7 +468,11 @@ def confirmed(
     """A retry or a scan can enqueue the work again. The confirmation stays with the plan."""
     if event is None or person_id is None or event.actor_id != person_id:
         raise ValueError("The plan needs its confirmation before it can be applied.")
-    return resume(via=event.via, client=event.oauth_client, agent=event.agent)
+    return resume(via=event.via, client=event.oauth_client, agent=event.agent, credential="")
+
+
+def current_actor_label() -> str:
+    return _context.get(_SYSTEM).actor_label
 
 
 def current_via() -> str:
@@ -471,12 +485,20 @@ def current_oauth_client() -> str:
     return _context.get(_SYSTEM).oauth_client
 
 
-def note_agent(agent: AgentInfo) -> None:
+def current_credential() -> str:
+    return _context.get(_SYSTEM).credential
+
+
+def note_agent(agent: AgentInfo, *, credential: str) -> None:
     """Marks the rest of this request as made by an agent: through an OAuth client, for
     the token's person."""
     _context.set(
         dataclasses.replace(
-            _context.get(_SYSTEM), oauth_client=agent.label(), agent=agent, stored={}
+            _context.get(_SYSTEM),
+            oauth_client=agent.label(),
+            agent=agent,
+            credential=credential,
+            stored={},
         )
     )
 
@@ -510,9 +532,12 @@ def current_agent() -> Agent | None:
     return found
 
 
-def cli() -> contextlib.AbstractContextManager[None]:
+def cli(*, operator: str = "") -> contextlib.AbstractContextManager[None]:
     """Marks changes made by a management command."""
-    return using(Context(via=Via.CLI))
+    context = _context.get(_SYSTEM)
+    if not operator and context.actor_label:
+        return using(context)
+    return using(Context(via=Via.CLI, actor_label=operator))
 
 
 class _Unset:
@@ -555,7 +580,9 @@ def record(
         via=context.via,
         target_type=(target._meta.model_name or "") if target is not None else "",
         target_id=str(target.pk) if target is not None else "",
-        target_label=_label(target) if target is not None else "",
+        target_label=_label(target)
+        if target is not None and action != "identity_provider.changed"
+        else "",
         project=project,
         team=team,
         data=data or {},

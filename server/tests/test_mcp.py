@@ -2413,3 +2413,32 @@ async def test_notebook_amendment_tools_obey_rest_scope_and_keep_the_agent(world
     assert event.via == "mcp"
     assert event.actor_id == world.users["editor"].pk
     assert event.agent is not None
+
+
+async def test_mcp_spends_from_the_grant_until_the_budget_is_used(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from preauthorisation_fixtures import budget, priced_vm
+    from test_api_entities import api_as
+
+    priced_vm(monkeypatch, tmp_path)
+    token = await token_for(world, "runner", scope="read write run")
+
+    def prepare() -> str:
+        runner = api_as(world, "runner")
+        budget(runner, "grant")
+        return str(protein(runner, world.project)["id"])
+
+    record = await sync_to_async(prepare)()
+    for seed, expected in ((1, "queued"), (2, "awaiting_approval")):
+        made = data(
+            await tool(
+                token,
+                "run_action",
+                name=PREDICT,
+                project=str(world.project.pk),
+                inputs={"protein": record},
+                params={"seed": seed},
+            )
+        )
+        assert made["status"] == expected

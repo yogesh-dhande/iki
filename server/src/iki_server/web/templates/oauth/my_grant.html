@@ -6,6 +6,27 @@
 {% block content %}
 {% include "web/_account_tabs.html" %}
 <p class="muted">Everything this app did with your grant <code>{{ grant }}</code>, newest first.{% if not current %} You’ve since revoked it.{% endif %} <a href="{% url 'oauth:my_apps' %}">Authorized apps</a></p>
+{% if runs %}
+<section class="card" aria-labelledby="run-budget-title" id="run-budget">
+  <h2 class="section-title" id="run-budget-title">Run budget</h2>
+  <p>Some runs cost money: those on the container and VM tiers, and those that call priced outside APIs. When {{ app }} starts one, it waits for your approval, unless a monthly run budget you set here covers it. Past the budget, runs wait for your approval again.</p>
+  {% if grant_budget %}
+  {% include "runs/_run_budget.html" with budget=grant_budget title=app level=3 empty="No run budget, so each costly run it starts waits for your approval." %}
+  {% else %}
+  <p class="muted">Its access has ended, so it has no run budget now.</p>
+  {% endif %}
+  {% if token_budgets %}
+  <h3 class="section-title">Its tokens now</h3>
+  <p class="muted">A token’s own budget takes the place of the app’s budget for that token, even once it’s spent or revoked. It ends when the token does.</p>
+  {% for budget in token_budgets %}
+  {% with issued=budget.credential.issued_at|date:"j M Y, H:i T" ends=budget.credential.expires_at|date:"j M Y, H:i T" %}
+  {% include "runs/_run_budget.html" with budget=budget title="Token issued "|add:issued|add:", ends "|add:ends level=4 empty="No budget of its own: it uses the app’s." %}
+  {% endwith %}
+  {% endfor %}
+  {% endif %}
+</section>
+<h2 class="section-title">What it did</h2>
+{% endif %}
 <ol class="rows audit-events" aria-label="What it did">
   {% for event, label in events %}
   <li class="row">
