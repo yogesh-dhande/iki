@@ -99,10 +99,11 @@ aligned rows as plain data. [Data and events](stories/alignment-viewer.md) ·
 
 ## A viewer's styles
 
-The sequence and alignment viewers load their own styles as they're drawn, so a viewer can
-show for a moment without them. To have them first, load `@ikisci/science/viewer-theme.css`
-with `@ikisci/science/sequence-viewer.css` or `@ikisci/science/alignment-viewer.css` along
-with your page's own.
+The sequence and alignment viewers load their own styles, and are drawn once those have
+loaded.
+
+In tests, jsdom never reports a stylesheet as loaded. Dispatch `load` on each stylesheet
+and preload link as it's added, or the viewer isn't drawn.
 
 ## Virtual gel
 

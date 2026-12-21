@@ -362,6 +362,27 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 
+def test_only_the_selected_shards_prepare_their_disposable_postgres() -> None:
+    script = "scripts/ci/prepare-test-postgres.sh"
+    found = {}
+    for path in WORKFLOWS.glob("*.y*ml"):
+        for job, config in definition(path)["jobs"].items():
+            steps = config.get("steps", [])
+            for index, step in enumerate(steps):
+                if script not in step.get("run", ""):
+                    continue
+                assert step["run"] == script
+                assert step["env"]["POSTGRES_CONTAINER"] == "${{ job.services.postgres.id }}"
+                assert "continue-on-error" not in step
+                assert index < next(i for i, s in enumerate(steps) if "pytest " in s.get("run", ""))
+                assert (path.name, job) not in found
+                found[path.name, job] = step.get("if")
+    assert found == {
+        ("post-merge.yml", "python-tests"): "matrix.kind == 'plain' || matrix.kind == 'browser'",
+        ("nightly.yml", "postgres-17"): None,
+    }
+
+
 def test_science_timings_run_only_in_the_nightly_performance_job() -> None:
     nightly = workflow("nightly.yml")["jobs"]
     steps = [step.get("run") for step in nightly["science-performance"]["steps"]]
@@ -383,7 +404,7 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
     matrix = strategy["matrix"]["include"]
     assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
         (kind, str(shard), str(count))
-        for kind, count in (("plain", 3), ("browser", 2), ("worker", 1))
+        for kind, count in (("plain", 6), ("browser", 4), ("worker", 1))
         for shard in range(1, count + 1)
     )
     run = next(step for step in postgres["steps"] if "pytest server/tests" in step.get("run", ""))
@@ -394,7 +415,18 @@ def test_nightly_postgres_17_shards_cover_the_full_server_suite() -> None:
     assert upload["with"]["name"] == (
         "nightly-${{ github.run_attempt }}-postgres-17-${{ matrix.kind }}-${{ matrix.shard }}"
     )
-    assert "postgres-17" in jobs["report"]["needs"]
+    assert postgres["timeout-minutes"] == "75"
+    assert {row["python"] for row in matrix} == {"3.14"}
+    assert '--shard-report "$RUNNER_TEMP/shard"' in run["run"]
+    reports = postgres["steps"][-2]["with"]
+    assert reports["name"] == "pg17-shard-${{ matrix.kind }}-${{ matrix.shard }}"
+    assert reports["overwrite"] == "true"
+    summary = jobs["postgres-17-summary"]
+    assert summary["needs"] == "postgres-17"
+    assert summary["steps"][1]["with"]["pattern"] == "pg17-shard-*"
+    assert "shard_summary.py" in summary["steps"][-1]["run"]
+    assert "--job postgres-17" in summary["steps"][-1]["run"]
+    assert {"postgres-17", "postgres-17-summary"} <= set(jobs["report"]["needs"])
 
 
 @pytest.mark.parametrize(
