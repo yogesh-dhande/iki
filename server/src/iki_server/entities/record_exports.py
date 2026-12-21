@@ -375,7 +375,7 @@ ATTEMPTS = 4
 RETRY_AFTER = timedelta(seconds=30)
 
 
-@task(takes_context=True, max_attempts=ATTEMPTS)
+@task(takes_context=True, max_attempts=ATTEMPTS, long=True)
 def write_record_export(context: TaskContext[Any, Any], export_id: str) -> str:
     """Writes an export's file and keeps it in the file store."""
     made = RecordExport.objects.select_related("requested_by").get(pk=export_id)

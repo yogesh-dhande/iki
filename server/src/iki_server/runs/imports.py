@@ -137,6 +137,10 @@ MAX_LINE = 256 * 1024 * 1024
 MAX_LINES = 100_000_000
 #: How long one task works before it hands on to the next, so others get a turn.
 STEP_FOR = 30.0
+#: Importing a file from this size on is a long task: about 50 seconds of work on four fast
+#: cores (the installer's least). Measured 2026-12-21 on an EPYC 9B14: 100,000 proteins, 17
+#: MiB of lines, took 13 seconds to check and 37 to write.
+LARGE_FILE = 16 * 1024 * 1024
 #: Steps that fail unexpectedly, in a row, before the import gives up.
 MAX_FAILURES = 5
 #: An import that hasn't moved for this long gets another step (its runner died).

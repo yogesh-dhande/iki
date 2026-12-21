@@ -217,7 +217,7 @@ def _delete_archive(pk: uuid.UUID) -> bool:
 # --- Planning -------------------------------------------------------------------------------
 
 
-@task()
+@task(long=True)
 def plan_import(import_id: str) -> str:
     """Reads the uploaded bundle and works out what importing it does."""
     made = BundleImport.objects.select_related("project", "requested_by", "upload").get(
