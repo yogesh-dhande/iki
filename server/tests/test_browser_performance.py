@@ -15,15 +15,19 @@ from typing import Any
 
 import pytest
 from browser_performance import (
+    CPU_ATTEMPTS,
+    CPU_UNSTEADY,
     INTERACTION_BUDGET_MS,
     LOAD_BUDGET_MS,
     LONG_TASK_BUDGET_MS,
     OBSERVE,
     RUNS,
+    CPUCalibration,
     Measured,
     Seeded,
     Watched,
-    calibrate_notebook_cpu,
+    calibrate_cpu,
+    measure_cpu,
     median_of,
     over_budget,
     seeded,
@@ -154,18 +158,39 @@ def test_the_main_thread_stays_free_and_long_lists_stay_bounded(
 def test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu(
     seed: Seeded, engines: Playwright
 ) -> None:
+    """The budget holds at the reference speed, so an edit counts only if the CPU was that
+    slow before and after it, and one over its budget only if the CPU wasn't slower still.
+    Other work on a shared machine can change its speed in between."""
+    checked: list[str] = []
+    measured = None
+    problems: list[str] = []
     chromium = launch(engines, "chromium")
     try:
-        calibration = calibrate_notebook_cpu(chromium)
-        (measured,) = run(chromium, seed, edit_notebook, warm=True, cpu_rate=calibration.rate)
+        for _ in range(CPU_ATTEMPTS):
+            before = calibrate_cpu(lambda rate: measure_cpu(chromium, rate))
+            checked.append(f"Before: {before}")
+            if not before.slow_enough:
+                continue
+            (edited,) = run(chromium, seed, edit_notebook, warm=True, cpu_rate=before.rate)
+            after = CPUCalibration(
+                before.baseline_ms, before.rate, measure_cpu(chromium, before.rate)
+            )
+            checked.append(f"After: {after}")
+            problems = long_task_problems(edited)
+            if after.slow_enough and not (problems and (before.too_slow or after.too_slow)):
+                measured = edited
+                break
     finally:
         chromium.close()
+    calibration = "\n".join(checked)
+    if measured is None:
+        report(CPU_UNSTEADY, dict.fromkeys(checked, ""))
+        pytest.skip(CPU_UNSTEADY)
     report(
         f"Longest task while editing a notebook (Chromium)\n{calibration}",
         {name: f"{duration:5.0f} ms" for name, (duration, _) in measured.long_tasks.items()},
     )
-    problems = long_task_problems(measured)
-    assert not problems, "\n".join([str(calibration), *problems])
+    assert not problems, "\n".join([calibration, *problems])
 
 
 @pytest.mark.performance

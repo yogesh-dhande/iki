@@ -51,6 +51,15 @@ _REASONS_BY_TEST = {
     },
 }
 
+# Allowed only on GitHub's hosted runners, whose speed can change while a test runs. The local
+# gate has to run these tests on every PR before it merges, so a skip can't hide one for good.
+_HOSTED_RUNNER_REASONS_BY_TEST = {
+    "server/tests/test_browser_performance.py::"
+    "test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu": {
+        "This machine's CPU couldn't be held at the notebook check's reference speed"
+    },
+}
+
 
 def _reason(report: pytest.TestReport | pytest.CollectReport) -> str:
     # Pytest represents a skip as (filename, line number, exception message).
@@ -75,6 +84,8 @@ class _GateSkips:
             test = item.nodeid.partition("[")[0]
             marker = _SUITE_BY_REASON.get(reason)
             allowed = _REASONS_BY_TEST.get(item.nodeid, _REASONS_BY_TEST.get(test, set()))
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                allowed = allowed | _HOSTED_RUNNER_REASONS_BY_TEST.get(test, set())
             if reason not in allowed and not (marker and item.get_closest_marker(marker)):
                 _reject(report, reason)
         return report
