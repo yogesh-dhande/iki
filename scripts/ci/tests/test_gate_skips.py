@@ -165,4 +165,4 @@ def test_failures_print_once_before_the_summary_and_again_in_it(
             assert detail in summary
             assert (detail in live) == (gate == "IKI_GATE")
         for item in ("test_live.py::test_setup (setup)", "test_live.py::test_call (call)"):
-            assert live.count(item) == int(gate == "IKI_GATE")
+            assert live.splitlines().count(item) == int(gate == "IKI_GATE")

@@ -114,7 +114,7 @@ class _LiveFailures:
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.failed:
-            self.terminal.write_line(f"{report.nodeid} ({report.when})")
+            self.terminal.write_line(f"\n{report.nodeid} ({report.when})")
             self.terminal.write_line(report.longreprtext)
             self.terminal.flush()
 
