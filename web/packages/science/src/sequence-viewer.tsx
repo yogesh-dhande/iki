@@ -1856,10 +1856,12 @@ export class SequenceViewerElement extends ReactElement {
     return (
       this.value && (
         <>
-          <link rel="stylesheet" href={viewerThemeUrl} />
+          {/* With a precedence, React draws the viewer only once these have loaded. */}
+          <link rel="stylesheet" href={viewerThemeUrl} precedence="viewer" />
           <link
             rel="stylesheet"
             href={new URL("./sequence-viewer.css?no-inline", import.meta.url).href}
+            precedence="viewer"
           />
           <SequenceView
             key={this.revision}

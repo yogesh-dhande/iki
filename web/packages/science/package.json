@@ -113,25 +113,10 @@
       "types": "./dist/sequence-viewer.d.ts",
       "default": "./dist/sequence-viewer.js"
     },
-    "./sequence-viewer.css": {
-      "@ikisci/source": "./src/sequence-viewer.css",
-      "types": "./style.d.ts",
-      "default": "./dist/sequence-viewer.css"
-    },
     "./alignment-viewer": {
       "@ikisci/source": "./src/alignment-viewer.tsx",
       "types": "./dist/alignment-viewer.d.ts",
       "default": "./dist/alignment-viewer.js"
-    },
-    "./alignment-viewer.css": {
-      "@ikisci/source": "./src/alignment-viewer.css",
-      "types": "./style.d.ts",
-      "default": "./dist/alignment-viewer.css"
-    },
-    "./viewer-theme.css": {
-      "@ikisci/source": "./src/viewer-theme.css",
-      "types": "./style.d.ts",
-      "default": "./dist/viewer-theme.css"
     },
     "./alignment-compare": {
       "@ikisci/source": "./src/alignment-compare.ts",
@@ -195,10 +180,7 @@
     "./virtual-gel": 3072,
     "./virtual-gel.css": 1152,
     "./sequence-viewer": 104448,
-    "./sequence-viewer.css": 2304,
     "./alignment-viewer": 80000,
-    "./alignment-viewer.css": 1152,
-    "./viewer-theme.css": 320,
     "./alignment-compare": 1500,
     "./structure-viewer": 1200000,
     "./chemical-depiction": 2500000,
