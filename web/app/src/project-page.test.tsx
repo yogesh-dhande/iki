@@ -3,32 +3,18 @@
  * the New menu, and the Overview's cards, against a fake API.
  */
 
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Schemas } from "@ikisci/sdk";
 
 import { queryClient } from "./api";
+import { renderApp } from "./entity-fixtures";
 import { initials, SWATCHES, swatchColor, swatchOf } from "./project-color";
-import { createAppRouter } from "./router";
 import { answer, calls, ME, page, problem, project, signedIn, TEAM } from "./test-server";
 
 const PROJECT = project({ description: "Kinases\nand their inhibitors" });
 const BASE = `/api/v1/projects/${PROJECT.id}`;
-
-async function renderApp(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  await screen.findByRole("heading", { level: 1 });
-  return { router, user: userEvent.setup() };
-}
 
 const ADA = {
   id: "00000000-0000-7000-8000-0000000000u2",

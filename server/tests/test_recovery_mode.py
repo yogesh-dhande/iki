@@ -130,6 +130,8 @@ def test_reports_and_delivery_receipts_survive_a_database_rewind(
     assert delivery.status == DeliveryStatus.PENDING
     session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
     recovery_reconcile.reconcile(operator="Operator", explanation="Read durable receipts")
+    checked = AuditEvent.objects.get(action="deployment.recovery_evidence_checked")
+    assert checked.actor_label == "Operator"
     assert set(session.items.values_list("kind", "outcome")) == {
         (RecoveryKind.JOB, RecoveryOutcome.DONE),
         (RecoveryKind.WEBHOOK, RecoveryOutcome.DONE),
@@ -139,6 +141,8 @@ def test_reports_and_delivery_receipts_survive_a_database_rewind(
     delivery.refresh_from_db()
     assert job.state == JobState.REJECTED
     assert job.error and job.error["code"] == "recovery_replay_held"
+    event = AuditEvent.objects.get(action="run.ended", target_id=str(job.run_id))
+    assert event.data["error_code"] == "recovery_replay_held"
     assert delivery.status == DeliveryStatus.SUCCEEDED
     assert registered.lease().status_code == 204
     assert run_tasks() == 1
@@ -172,6 +176,10 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
         explanation="Worker never received the job",
         evidence="worker allocation report 42",
     )
+    decision = AuditEvent.objects.get(
+        action="deployment.recovery_item_settled", data__object=str(first.pk)
+    )
+    assert decision.actor_label == "Operator"
     second_item = session.items.get(object_id=second.pk)
     with pytest.raises(ValueError, match="explicitly accepted"):
         recovery_mode.disable(operator="Operator", explanation="Resume", accept={first_item.pk})
@@ -193,7 +201,7 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
 def test_recovery_pauses_maintenance_before_any_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     from iki_server.runs import artifacts
 
-    monkeypatch.setattr(artifacts, "delete_expired", lambda: pytest.fail("cleanup ran"))
+    monkeypatch.setattr(artifacts, "delete_expired", lambda *, cleanup: pytest.fail("cleanup ran"))
     enable()
     call_command("maintain")
 

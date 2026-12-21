@@ -1,0 +1,4 @@
+{# An app's monthly run budget in brief, linking to where it's set (ADR 0050). #}
+{% with budget=consent.run_budget %}{% if budget %}
+<span class="row-meta">Run budget: {% if budget.ended %}ended{% elif budget.row %}{{ budget.remaining }} of {{ budget.amount }} remaining in {{ budget.month }}{% else %}none, so costly runs it starts wait for your approval{% endif %} · <a href="{% url 'oauth:my_grant' consent.grant %}#run-budget">{% if budget.row and not budget.ended %}Change it{% else %}Set one{% endif %}</a></span>
+{% endif %}{% endwith %}

@@ -30,6 +30,7 @@ from django.utils import timezone
 
 from iki_server.files import services as files
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup, project_batches
 from iki_server.files.models import Upload, UploadKind, UploadState
 from iki_server.files.scan_state import require_usable, usable_upload_ids
 from iki_server.org import permissions
@@ -56,8 +57,8 @@ __all__ = [
 MEDIA_TYPE = "application/x-tar"
 #: Why an attempt may end that its worker says, which a retry may follow.
 _SAVED_ON = ("failed", "timed_out", "interrupted")
-#: Checkpoints one maintenance pass deletes.
-_BATCH = 500
+#: Checkpoints one maintenance transaction deletes.
+_BATCH = 20
 _ENDED = (
     RunStatus.SUCCEEDED,
     RunStatus.FAILED,
@@ -241,10 +242,9 @@ def delete_for(run_id: str) -> int:
     return len(doomed)
 
 
-def delete_stale(limit: int = 10 * _BATCH) -> int:
+def delete_stale(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
     """For ``maintain``: deletes the bytes of checkpoints no attempt will resume from, those
     of ended runs and those a newer one replaced, in case a task didn't. Returns how many."""
-    deleted = 0
     newer = RunCheckpoint.objects.filter(
         run=OuterRef("run"),
         deleted_at__isnull=True,
@@ -252,27 +252,30 @@ def delete_stale(limit: int = 10 * _BATCH) -> int:
         upload_id__in=usable_upload_ids(),
         created_at__gt=OuterRef("created_at"),
     )
-    while deleted < limit:
-        with transaction.atomic():
-            doomed = list(
-                RunCheckpoint.objects.select_for_update(skip_locked=True, of=("self",))
-                .select_related("upload")
-                .filter(deleted_at__isnull=True)
-                .filter(
-                    Q(run__status__in=_ENDED)
-                    | (Q(upload__state=UploadState.READY) & Q(Exists(newer)))
-                )
-                .order_by("created_at")[:_BATCH]
-            )
-            if not doomed:
-                break
-            _delete(doomed)
-            deleted += len(doomed)
-    return deleted
+    stale = RunCheckpoint.objects.filter(deleted_at__isnull=True).filter(
+        Q(run__status__in=_ENDED) | (Q(upload__state=UploadState.READY) & Q(Exists(newer)))
+    )
+    candidates = stale.order_by("created_at", "pk").values_list("run__project_id", "pk")[:limit]
+
+    @transaction.atomic
+    def delete(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
+        doomed = list(
+            stale.select_for_update(skip_locked=True, of=("self",))
+            .select_related("upload")
+            .filter(run__project_id=project, pk__in=batch)
+            .order_by("created_at", "pk")
+        )
+        _delete(doomed)
+        return len(doomed)
+
+    return (cleanup or Cleanup()).run("checkpoint", project_batches(candidates, _BATCH), delete)
 
 
 def _delete(checkpoints: list[RunCheckpoint]) -> None:
     now = timezone.now()
+    for checkpoint in checkpoints:
+        checkpoint.deleted_at = now
+    RunCheckpoint.objects.bulk_update(checkpoints, ["deleted_at"])
     for checkpoint in checkpoints:
         if checkpoint.upload.state in (
             UploadState.PENDING,
@@ -281,5 +284,3 @@ def _delete(checkpoints: list[RunCheckpoint]) -> None:
         ):
             files.cancel(checkpoint.upload)
         storage.delete_for_good(storage.checkpoint_key(checkpoint.upload_id))
-        checkpoint.deleted_at = now
-    RunCheckpoint.objects.bulk_update(checkpoints, ["deleted_at"])

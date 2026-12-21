@@ -87,17 +87,23 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
-    # The unsharded suite repeatedly lost its runner before reporting a result.
+    # Three plain and two browser shards ran past 75 minutes. Aim for at
+    # most an hour including setup, keeping the same two workers per job.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: plain, shard: 1, shards: 3 }
-          - { kind: plain, shard: 2, shards: 3 }
-          - { kind: plain, shard: 3, shards: 3 }
-          - { kind: browser, shard: 1, shards: 2 }
-          - { kind: browser, shard: 2, shards: 2 }
-          - { kind: worker, shard: 1, shards: 1 }
+          - { python: "3.14", kind: plain, shard: 1, shards: 6 }
+          - { python: "3.14", kind: plain, shard: 2, shards: 6 }
+          - { python: "3.14", kind: plain, shard: 3, shards: 6 }
+          - { python: "3.14", kind: plain, shard: 4, shards: 6 }
+          - { python: "3.14", kind: plain, shard: 5, shards: 6 }
+          - { python: "3.14", kind: plain, shard: 6, shards: 6 }
+          - { python: "3.14", kind: browser, shard: 1, shards: 4 }
+          - { python: "3.14", kind: browser, shard: 2, shards: 4 }
+          - { python: "3.14", kind: browser, shard: 3, shards: 4 }
+          - { python: "3.14", kind: browser, shard: 4, shards: 4 }
+          - { python: "3.14", kind: worker, shard: 1, shards: 1 }
     services:
       postgres:
         image: postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
@@ -123,6 +129,10 @@ jobs:
           kind: ${{ matrix.kind }}
           uv-version: ${{ env.UV_VERSION }}
           helm-version: ${{ env.HELM_VERSION }}
+      - name: Prepare the disposable PostgreSQL service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/ci/prepare-test-postgres.sh
       - name: Build iki-worker
         if: matrix.kind == 'worker'
         working-directory: worker
@@ -134,6 +144,7 @@ jobs:
           IKI_WORKER_BIN: ${{ matrix.kind == 'worker' && format('{0}/worker/target/debug/iki-worker', github.workspace) || '' }}
         run: |
           uv run --no-sync pytest server/tests -p pytest_shards --shard "$SHARD" -n 2 --dist worksteal \
+            --shard-report "$RUNNER_TEMP/shard" \
             --junitxml="$RUNNER_TEMP/nightly/junit.xml"
       - name: Retain browser failure traces
         if: always() && matrix.kind == 'browser'
@@ -141,6 +152,15 @@ jobs:
         with:
           path: ${{ steps.python.outputs.trace-path }}
           shard: postgres-17-${{ matrix.shard }}
+      # Keep the latest successful plan per shard so rerunning only failed
+      # jobs can verify the whole matrix. JUnit evidence stays per attempt.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg17-shard-${{ matrix.kind }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled()"
         with:
@@ -148,6 +168,26 @@ jobs:
           path: ${{ runner.temp }}/nightly/
           if-no-files-found: ignore
           retention-days: 7
+
+  postgres-17-summary:
+    name: PostgreSQL 17 coverage
+    needs: postgres-17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pg17-shard-*
+          path: ${{ runner.temp }}/shards
+      - name: Every server test ran exactly once
+        run: |
+          python3 scripts/ci/shard_summary.py "$RUNNER_TEMP/shards" \
+            --workflow .github/workflows/nightly.yml --job postgres-17 --markdown "$GITHUB_STEP_SUMMARY"
 
   # Whole pieces of lab work, each done the way a scientist, QA or an admin does it, in
   # Chromium on the real deployment: Keycloak, workers, object storage, task runners. The
@@ -420,6 +460,7 @@ jobs:
       [
         tests,
         postgres-17,
+        postgres-17-summary,
         journeys,
         release-exercise,
         slurm,
@@ -451,6 +492,7 @@ jobs:
           # Success only when every job above succeeded.
           RESULT: >-
             ${{ (needs.tests.result == 'success' && needs.postgres-17.result == 'success' &&
+              needs.postgres-17-summary.result == 'success' &&
               needs.journeys.result == 'success' && needs.release-exercise.result == 'success' &&
               needs.slurm.result == 'success' &&
               needs.installer-vm.result == 'success' &&

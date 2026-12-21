@@ -14,7 +14,6 @@ from urllib.parse import urlsplit
 
 import pytest
 import requests
-from conftest import S3_BUCKET
 
 from iki_server.files import gcs, storage
 
@@ -25,8 +24,7 @@ MIB = 1024**2
 def store(request: pytest.FixtureRequest) -> Iterator[str]:
     """Storage configured on each backend in turn; yields which."""
     if request.param == "s3":
-        s3 = request.getfixturevalue("s3")
-        s3.put_bucket_versioning(Bucket=S3_BUCKET, VersioningConfiguration={"Status": "Enabled"})
+        request.getfixturevalue("versioned_s3")
     else:
         request.getfixturevalue("gcs")
     yield request.param
@@ -48,6 +46,12 @@ def stored(tmp_path: Path, name: str, data: bytes, media_type: str = "text/csv")
 def test_each_store_has_every_function_with_the_same_signature() -> None:
     for name, function in gcs.FUNCTIONS.items():
         assert inspect.signature(getattr(storage, name)) == inspect.signature(function), name
+
+
+@pytest.mark.usefixtures("versioned_s3")
+def test_versioning_leaves_the_workers_default_bucket_unversioned(_s3_bucket: str) -> None:
+    assert storage.versioned(storage.bucket())
+    assert not storage.versioned(_s3_bucket)
 
 
 def test_uploads_go_in_parts_through_signed_urls(store: str) -> None:
@@ -136,6 +140,28 @@ def test_deleting_for_good_deletes_every_version(store: str, tmp_path: Path) -> 
     assert storage.delete_for_good(where) >= 2
     assert storage.head(storage.bucket(), where, first["version"]) is None
     assert storage.delete_for_good(where) == 0
+
+
+def test_deletes_share_one_deadline_while_a_hold_can_be_waiting(
+    store: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = stored(tmp_path, "first", b"one")
+    second = stored(tmp_path, "second", b"two")
+    now = 0.0
+    monkeypatch.setattr(storage, "monotonic", lambda: now)
+
+    with storage.cleanup_window():
+        if store == "s3":
+            config = vars(storage.client().meta.config)
+            assert config["connect_timeout"] == config["read_timeout"] == 1
+            assert config["retries"]["total_max_attempts"] == 1
+        assert storage.delete_for_good(first) == 1
+        now += 4.0
+        with pytest.raises(TimeoutError, match="cleanup took too long"):
+            storage.delete_for_good(second)
+    assert storage.exists(second)
+    with storage.cleanup_window():
+        assert storage.delete_for_good(second) == 1
 
 
 def test_copies_and_deletes_and_local_files(store: str, tmp_path: Path) -> None:

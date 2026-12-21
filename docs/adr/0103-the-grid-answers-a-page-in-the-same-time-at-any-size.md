@@ -59,10 +59,38 @@ goes on among them.
 **Text shaped like the start of an HRID finds the HRIDs it starts.** A
 prefix, a hyphen and some digits (`prt-0333`, in any case) is matched by
 the HRIDs' own index, which reads only those. Other text still finds the
-HRIDs it's in, and titles' text either way.
+HRIDs it's in, and titles' text either way. An exact ID still leads the first
+page. To fill the page, search by ID prefix and by title or notebook text
+separately. Each branch applies the same visibility, conditions, cursor
+and order before taking the page plus one row. A later row already has a
+full page and the extra row ahead of it in that branch alone. The outer
+query selects the combined keys once each and uses the same order. A
+broad prefix can stop early, and a single match needs no scan of other
+records' titles. The sorted ID index seeks to either end of the range
+because the only characters that can follow the hyphen are digits.
+
+Start the text branch from the distinct matching keys, including when
+searching one project. A lateral lookup checks each key against the
+filtered records. Its one-row limit keeps PostgreSQL from reversing the
+join and walking the ID index in the hope of finding enough matches.
+The lookup returns whether its row is past the cursor. Filtering on that
+answer before taking the page avoids a range scan per matching key.
+Allow hash joins inside the search for notebook hits even in one project.
+Otherwise joining two lists of hits can compare every pair.
+
+Use the readable project IDs already resolved for the request in the
+visibility predicate. Looking them up again through the projects table
+hid the link counts from the planner. In a project with ten million
+records it estimated 200,000 links and grouped all ten million before
+checking the one matching key.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
-so the index on the type and the time serves it.
+so the index on the type and the time serves it. When no type is
+specified, the index on (hrid, id) orders records from every type in
+either direction. It replaces the partial index on hrid for records
+linked to entries. It serves the same equality lookups and breaks ties
+between records of a shared entry. The pattern index still serves prefix
+matching where the database collation differs from byte order.
 
 **A sort no index serves is refused at once when it's too long for a
 page.** Before running one, the search asks Postgres for its estimate.

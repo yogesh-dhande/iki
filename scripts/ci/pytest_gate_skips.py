@@ -29,6 +29,9 @@ _RESIZE_REASON = "Only Chromium records layout shifts around a test resize"
 _REASONS_BY_TEST = {
     f"{_RESIZE_TEST}[firefox-viewport-confirmation]": {_RESIZE_REASON},
     f"{_RESIZE_TEST}[webkit-viewport-confirmation]": {_RESIZE_REASON},
+    "server/tests/test_62ao_drain_audit.py::test_kind_driver_controls_the_owner_guard": {
+        "Needs the kind standby rehearsal"
+    },
     "server/tests/test_api_idor.py::test_another_projects_objects_are_never_reached": {
         "names nothing of a project's"
     },
@@ -42,6 +45,9 @@ _REASONS_BY_TEST = {
     "spec/tests/test_actions.py::test_files_cant_be_symbolic_links": {"needs symbolic links"},
     "server/tests/test_run_results.py::test_workers_reach_the_store_at_their_own_address": {
         "the test store has no second name to reach it by"
+    },
+    "server/tests/test_plugin_migrations.py::test_release_across_recovery_standby": {
+        "The dev recovery exercise supplies two PostgreSQL instances"
     },
 }
 
@@ -100,6 +106,26 @@ class _LocalBrowserOptOut:
             if isinstance(report, pytest.TestReport)
         )
         terminalreporter.write_line(f"{_LOCAL_OPT_OUT} {count} selected tests skipped by opt-out.")
+
+
+class _LiveFailures:
+    def __init__(self, terminal: pytest.TerminalReporter) -> None:
+        self.terminal = terminal
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.failed:
+            self.terminal.write_line(f"\n{report.nodeid} ({report.when})")
+            self.terminal.write_line(report.longreprtext)
+            self.terminal.flush()
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    # The controller receives every worker's report. Leave nested pytest output alone.
+    if hasattr(session.config, "workerinput") or "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    manager = session.config.pluginmanager
+    if terminal := manager.get_plugin("terminalreporter"):
+        manager.register(_LiveFailures(terminal))
 
 
 def pytest_configure(config: pytest.Config) -> None:

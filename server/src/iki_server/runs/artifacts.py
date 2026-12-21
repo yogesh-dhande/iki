@@ -27,6 +27,7 @@ from django.utils import timezone
 from iki_server.audit import log as audit
 from iki_server.files import services as files
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup, project_batches
 from iki_server.files.models import Upload, UploadKind
 from iki_server.org import holds, permissions
 from iki_server.org.permissions import Action
@@ -43,8 +44,8 @@ __all__ = ["MAX_ARTIFACTS", "delete_expired", "retention", "start"]
 
 #: Artifacts one attempt may keep.
 MAX_ARTIFACTS = 1_000
-#: Artifacts one maintenance pass deletes.
-_BATCH = 500
+#: Limit how long a placement waits behind one project's cleanup.
+_BATCH = 20
 
 
 def retention(run: ActionRun) -> timedelta:
@@ -110,41 +111,57 @@ def start(
     return upload
 
 
-def delete_expired(limit: int = 10 * _BATCH) -> int:
-    """Deletes the bytes of artifacts whose retention is over, and records it once per run.
-    Returns how many it deleted."""
-    deleted = 0
-    while deleted < limit:
-        with transaction.atomic():
-            due = list(
-                RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
-                .select_related("upload", "run__project")
-                .filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
-                # A legal hold keeps everything in its project, past retention (ADR 0092).
-                .exclude(run__project__in=holds.held_projects())
-                .order_by("expires_at")[:_BATCH]
-            )
-            if not due:
-                break
-            now = timezone.now()
-            per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
-            for artifact in due:
-                if artifact.upload.state in ("pending", "checking", "scanning"):
-                    files.cancel(artifact.upload)
-                storage.delete_for_good(storage.artifact_key(artifact.upload_id))
-                artifact.deleted_at = now
-                per_run[artifact.run_id].append(artifact)
-            RunArtifact.objects.bulk_update(due, ["deleted_at"])
-            for artifacts in per_run.values():
-                run = artifacts[0].run
-                audit.record(
-                    "run.artifacts_deleted",
-                    target=run,
-                    project=run.project,
-                    data=_deleted(run, artifacts),
-                )
-            deleted += len(due)
-    return deleted
+def delete_expired(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
+    """Delete expired artifacts in short, independently committed batches per project."""
+    candidates = (
+        RunArtifact.objects.filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
+        .exclude(run__project__in=holds.held_projects())
+        .order_by("expires_at", "pk")
+        .values_list("run__project_id", "pk")[:limit]
+    )
+    return (cleanup or Cleanup()).run(
+        "artifact", project_batches(candidates, _BATCH), _delete_batch
+    )
+
+
+@transaction.atomic
+def _delete_batch(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
+    holds.lock_projects([project], shared=True)
+    if holds.on().filter(project_id=project).exists():
+        return 0
+    due = list(
+        RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
+        .select_related("upload", "run__project")
+        .filter(
+            pk__in=batch,
+            run__project_id=project,
+            deleted_at__isnull=True,
+            expires_at__lte=timezone.now(),
+        )
+        .order_by("expires_at", "pk")
+    )
+    if not due:
+        return 0
+    now = timezone.now()
+    per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
+    for artifact in due:
+        artifact.deleted_at = now
+        per_run[artifact.run_id].append(artifact)
+    RunArtifact.objects.bulk_update(due, ["deleted_at"])
+    with storage.cleanup_window():
+        for artifact in due:
+            if artifact.upload.state in ("pending", "checking", "scanning"):
+                files.cancel(artifact.upload)
+            storage.delete_for_good(storage.artifact_key(artifact.upload_id))
+    for artifacts in per_run.values():
+        run = artifacts[0].run
+        audit.record(
+            "run.artifacts_deleted",
+            target=run,
+            project=run.project,
+            data=_deleted(run, artifacts),
+        )
+    return len(due)
 
 
 def _deleted(run: ActionRun, artifacts: list[RunArtifact]) -> dict[str, Any]:

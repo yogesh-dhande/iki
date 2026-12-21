@@ -43,6 +43,13 @@ Each distinct agent is stored once, append-only, like the audit log
 uploads and registered files point to it. Changes made in the web app, by
 the CLI's commands on the server, and by the system point to none.
 
+**Work that runs later** uses the identity stored when the person launched
+or confirmed it. A run carries its launcher into results, bulk inserts and
+uploads. A spreadsheet, bundle or move keeps the confirmation event beside
+the plan. Each attempt restores its channel, client and agent for the
+confirming person, even when another request prepared the plan or a scan
+resumes it. Imported history keeps its source authors.
+
 **MCP sessions.** Clients on MCP versions before 2026-07-28 start with
 `initialize`. Iki answers it with an `Mcp-Session-Id` that it signs. The ID
 carries the session and the `clientInfo` the client gave, and is bound to
@@ -59,7 +66,9 @@ API gives each of these records an `agent`, and webhooks' events carry it.
 
 **The audit log filters by agent and by grant.** Auditors find everything
 a client did, or everything one grant did. A person's **Account → Apps**
-links each of their grants to what it did.
+links each of their grants to what it did. Both histories include record
+revisions alongside events, in time order. The organization CSV applies
+the same filters.
 
 **Approvals stay human.** Deciding on an agent's request for runs (ADR 0050) still takes the web app. No token can, whoever's it is.
 
@@ -80,3 +89,23 @@ They're recorded the same way, with their delegation as the grant.
   vouches for.
 - Negative: on MCP 2026-07-28 there's no session to group a conversation's
   changes by.
+
+## Amendment, 2026-12-19. When a grant changes during a run
+
+A worker already executing an attempt finishes recording its results under
+the original person and agent. Iki keeps the data and reports the first
+revocation or narrowing after launch and its time on the run and workflow.
+A run that reuses or reproduces another shows the original run’s restriction
+separately, and only to readers who can see that original.
+
+Revocation or narrowing ends permission to start work from that launch.
+This includes held and queued runs, retries, later workflow steps, workflow
+re-runs and exact reproductions. Removing a scope, reducing project access
+or shortening a delegation counts as narrowing. A later expansion applies
+to fresh launches. It cannot revive work that stopped.
+
+Iki serializes start decisions with changes to consent. Each restriction
+links the stable grant ID to the audit event, even when a credential change
+ends several delegations. The append-only index uses the database clock
+that dates runs. A grant can change many times while keeping its ID, so
+checking current access alone cannot settle whether a run may continue.

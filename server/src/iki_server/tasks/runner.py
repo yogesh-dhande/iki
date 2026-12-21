@@ -14,7 +14,6 @@ can't overwrite the attempt that replaced it.
 import contextlib
 import json
 import random
-import signal
 import threading
 import time
 import traceback
@@ -23,7 +22,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import FrameType
 from typing import Any, ClassVar
 
 import psycopg
@@ -36,7 +34,8 @@ from django.utils.json import normalize_json
 from opentelemetry import metrics, trace
 
 from iki_server import health
-from iki_server.core import backup_health, read_only, recovery_mode
+from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
+from iki_server.core.shutdown import stop_signals
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
@@ -130,8 +129,11 @@ class Runner:
         now = timezone.now()
         with (
             recovery_mode.background_writes() as (paused, why),
+            fence.background(standby_drain.LOCK),
             transaction.atomic(),
         ):
+            if standby_drain.current() is not None:
+                return None
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 queue_name__in=self.queues, status=TaskResultStatus.READY, run_after__lte=now
             )
@@ -175,17 +177,22 @@ class Runner:
             else read_only.background_window()
         )
         with window as paused, read_window as why:
-            if paused or why:
-                # Mode changed after claim. The task keeps its original schedule and retry budget.
-                self._finish(
-                    record,
-                    status=TaskResultStatus.READY,
-                    attempts=record.attempts - 1,
-                    worker_ids=record.worker_ids[:-1],
-                    started_at=record.started_at if record.attempts > 1 else None,
-                )
+            if not (paused or why or standby_drain.current()):
+                self._run(record, record.lease_token)
                 return
-            self._run(record, record.lease_token)
+        # Release the mode locks before waiting for the owner to reopen writes.
+        self._defer(record)
+
+    def _defer(self, record: TaskRecord) -> str:
+        """Return a drained attempt to its original schedule and retry budget."""
+        updated = self._finish(
+            record,
+            status=TaskResultStatus.READY,
+            attempts=record.attempts - 1,
+            worker_ids=record.worker_ids[:-1],
+            started_at=record.started_at if record.attempts > 1 else None,
+        )
+        return "deferred" if updated else "lease_lost"
 
     def _run(self, record: TaskRecord, token: uuid.UUID) -> None:
         with self._lock:
@@ -205,12 +212,16 @@ class Runner:
                     task = load_task(record.task_path)
                 except Exception as error:
                     # The code that enqueued it is gone (renamed, or a plugin removed).
-                    outcome = self._failed(record, error, retry=False, log=log)
+                    outcome = (
+                        self._defer(record)
+                        if standby_drain.refusal(error)
+                        else self._failed(record, error, retry=False, log=log)
+                    )
                     return
                 result = to_result(record, task, task.backend)
-                task_started.send(type(self), task_result=result)
-                log.info("task_started")
                 try:
+                    task_started.send(type(self), task_result=result)
+                    log.info("task_started")
                     if task.takes_context:
                         value = task.call(
                             TaskContext(task_result=result), *record.args, **record.kwargs
@@ -219,6 +230,9 @@ class Runner:
                         value = task.call(*record.args, **record.kwargs)
                     value = normalize_json(value)
                 except Exception as error:
+                    if standby_drain.refusal(error):
+                        outcome = self._defer(record)
+                        return
                     span.record_exception(error)
                     span.set_status(trace.StatusCode.ERROR)
                     outcome = self._failed(
@@ -241,10 +255,17 @@ class Runner:
 
     def _finish(self, record: TaskRecord, **fields: Any) -> bool:  # noqa: ANN401
         """Records the outcome, if this runner still holds the lease."""
-        updated = TaskRecord.objects.filter(
-            pk=record.pk, status=TaskResultStatus.RUNNING, lease_token=record.lease_token
-        ).update(lease_token=None, lease_expires_at=None, **fields)
-        return updated == 1
+        while True:
+            with fence.background(standby_drain.LOCK), transaction.atomic():
+                if standby_drain.current() is None:
+                    updated = TaskRecord.objects.filter(
+                        pk=record.pk,
+                        status=TaskResultStatus.RUNNING,
+                        lease_token=record.lease_token,
+                    ).update(lease_token=None, lease_expires_at=None, **fields)
+                    return updated == 1
+            if self.stopping.wait(POLL_EVERY):
+                return False
 
     def _succeeded(self, record: TaskRecord, value: Any, *, log: Any) -> str:  # noqa: ANN401
         if not self._finish(
@@ -283,18 +304,26 @@ class Runner:
     def renew_leases(self) -> None:
         with self._lock:
             held = list(self.running.items())
-        for task_id, token in held:
-            TaskRecord.objects.filter(
-                pk=task_id, status=TaskResultStatus.RUNNING, lease_token=token
-            ).update(lease_expires_at=timezone.now() + LEASE)
+        if held:
+            with fence.background(standby_drain.LOCK), transaction.atomic():
+                if standby_drain.current() is not None:
+                    return
+                for task_id, token in held:
+                    TaskRecord.objects.filter(
+                        pk=task_id, status=TaskResultStatus.RUNNING, lease_token=token
+                    ).update(lease_expires_at=timezone.now() + LEASE)
 
     @staticmethod
     def recover_expired() -> int:
         """Returns attempts whose lease ran out to the queue (or fails them, at the limit)."""
         now = timezone.now()
         recovered = 0
-        with recovery_mode.window() as paused, transaction.atomic():
-            if paused:
+        with (
+            recovery_mode.window() as paused,
+            fence.background(standby_drain.LOCK),
+            transaction.atomic(),
+        ):
+            if paused or standby_drain.current() is not None:
                 return 0
             expired = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 status=TaskResultStatus.RUNNING, lease_expires_at__lt=now
@@ -407,13 +436,14 @@ class Runner:
         """Runs one sweep, and logs how many it ended as `done`, or why it failed."""
         try:
             with recovery_mode.background_writes() as (paused, why):
-                if paused or why:
+                if paused or why or standby_drain.current():
                     return
                 count = sweep()
             if count:
                 logger.info(done, count=count)
-        except Exception:
-            logger.exception("housekeeping_sweep_failed", sweep=done)
+        except Exception as error:
+            if standby_drain.refusal(error) is None:
+                logger.exception("housekeeping_sweep_failed", sweep=done)
         finally:
             close_old_connections()
 
@@ -476,19 +506,13 @@ class Runner:
 
     def serve(self, *, grace: float, health_port: int | None) -> None:
         """Runs until SIGTERM or SIGINT."""
-        stop = threading.Event()
-
-        def on_signal(signum: int, frame: FrameType | None) -> None:
-            stop.set()
-
-        signal.signal(signal.SIGTERM, on_signal)
-        signal.signal(signal.SIGINT, on_signal)
-        server = HealthServer.start(self, health_port) if health_port else None
-        self.start()
-        stop.wait()
-        if server is not None:
-            server.shutdown()
-        self.stop(grace)
+        with stop_signals() as stop:
+            server = HealthServer.start(self, health_port) if health_port else None
+            self.start()
+            stop.wait()
+            if server is not None:
+                server.shutdown()
+            self.stop(grace)
 
 
 @contextlib.contextmanager
@@ -540,7 +564,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             checks = health.readiness()
         finally:
             close_old_connections()
-        healthy = all(result == "ok" for result in checks.values())
+        healthy = health.ready(checks)
         self._answer(
             200 if healthy else 503, {"status": "ok" if healthy else "fail", "checks": checks}
         )

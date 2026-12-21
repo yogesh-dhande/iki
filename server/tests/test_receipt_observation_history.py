@@ -529,8 +529,8 @@ def test_an_audit_write_failure_rolls_back_the_observation_and_its_revisions(
     history_before = read(second, path + "/observations")
     refused_audits: list[str] = []
 
-    def fail_audit(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
-        if sql.startswith(f'INSERT INTO "{AuditEvent._meta.db_table}"'):
+    def fail_audit(execute: Any, sql: object, params: Any, many: bool, context: Any) -> Any:
+        if isinstance(sql, str) and sql.startswith(f'INSERT INTO "{AuditEvent._meta.db_table}"'):
             refused_audits.append(sql)
             raise DatabaseError("Observation audit unavailable")
         return execute(sql, params, many, context)

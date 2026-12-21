@@ -417,8 +417,8 @@ print(AuditEvent.objects.filter(action='samples.started').count())" | tail -1)
 # only Iki's web and task pods. Not in the task runner itself, whose memory it would share.
 loader="iki-e2e-samples-$(openssl rand -hex 4)"
 IKI_OPS_POD_AS=tasks "$here/ops-pod.sh" "$loader"
-first=$(kc exec "pod/$loader" -c web -- iki-server load_samples --json | tail -1)
-second=$(kc exec "pod/$loader" -c web -- iki-server load_samples --json | tail -1)
+first=$(kc exec "pod/$loader" -c web -- iki-server load_samples --operator iki-dev --json | tail -1)
+second=$(kc exec "pod/$loader" -c web -- iki-server load_samples --operator iki-dev --json | tail -1)
 kc delete pod "$loader" --wait=false >/dev/null
 project=$(jq -r .project_id <<<"$first")
 [ -n "$project" ] && [ "$project" = "$(jq -r .project_id <<<"$second")" ] ||

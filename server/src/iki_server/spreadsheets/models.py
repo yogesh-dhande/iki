@@ -158,10 +158,9 @@ class SpreadsheetImport(models.Model):
     #: Leave out the rows with problems: the person said so, when they committed it.
     skip_problems = models.BooleanField(default=False)
     reason = models.TextField(blank=True, default="")
-    #: How it was committed (web, api, mcp, cli), and the OAuth app it came through, for
-    #: its run and the audit log: a task starts the run.
-    via = models.CharField(max_length=16, blank=True, default="")
-    client = models.CharField(max_length=255, blank=True, default="")
+    confirmation = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     #: The rows written, one create a line, as the run's creates file (ADR 0056).
     creates = models.ForeignKey(
         "iki_files.File", null=True, blank=True, on_delete=models.PROTECT, related_name="+"

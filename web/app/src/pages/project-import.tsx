@@ -154,7 +154,7 @@ function Source({ made }: { made: Import }) {
   return (
     <section className="card">
       <h3 className="section-title">The bundle</h3>
-      <dl className="summary">
+      <dl className="summary import-source">
         <dt>Uploaded</dt>
         <dd>
           By {made.requested_by.name} <RelativeTime value={made.created_at} />
@@ -251,10 +251,10 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
           <li>
             {plural(c.people, "person", "people")} named
             {c.placeholders
-              ? done
-                ? `: ${plural(c.placeholders, "was", "were")} nobody here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
-                : `: ${plural(c.placeholders, "is", "are")} nobody here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
-              : ", each someone here"}
+              ? `: ${plural(c.placeholders, "new placeholder, for someone", "new placeholders, for people")} ${done ? "who had" : "with"} no confirmed account here`
+              : c.people === 1
+                ? ", who has an account or an earlier placeholder here"
+                : ": each has an account or an earlier placeholder here"}
             {c.mapped ? `; ${plural(c.mapped, "is", "are")} named by the mapping` : ""}
             {!done && c.suggested
               ? `; ${plural(c.suggested, "has", "have")} an address someone here has, unverified: name them in the mapping if it’s them`
@@ -303,7 +303,7 @@ function Entities({ made }: { made: Import }) {
       />
       <PageState list={list} pending="Loading the plan…" />
       {rows.length ? (
-        <table className="table">
+        <table className="table import-table">
           <thead>
             <tr>
               <th scope="col">Entity</th>
@@ -369,8 +369,29 @@ const MATCHED_BY: Record<NonNullable<Person["matched_by"]>, string> = {
   user_name: "Their sign-in name",
   email: "A verified email address",
   address: "The same service account",
-  mapping: "The mapping",
+  mapping: "Confirmed by the mapping",
 };
+
+/** The rule that says who they are here. A mapping confirms an account whose address
+ * matches, and only then names no claim address. For anyone else it names who their
+ * placeholder is reserved for (ADR 0382), and the import's page says so once it's claimed. */
+function matchedBy(person: Person): string | null {
+  if (!person.matched_by) return null;
+  if (person.matched_by === "mapping" && person.claimable_by) {
+    return person.placeholder ? "Named in the mapping" : "Named in the mapping, claimed since";
+  }
+  return MATCHED_BY[person.matched_by];
+}
+
+/** Whether someone has claimed the placeholder the plan had for them, so its reason is what
+ * was so then: only a placeholder has a claim address, or no rule that says who it is. */
+function claimed(person: Person): boolean {
+  return (
+    person.user !== null &&
+    !person.placeholder &&
+    (person.claimable_by !== "" || person.matched_by === null)
+  );
+}
 
 function People({ made }: { made: Import }) {
   const list = useInfiniteQuery(peopleQuery(made));
@@ -383,10 +404,11 @@ function People({ made }: { made: Import }) {
         Their records keep who made each change, as it was recorded. Someone here is them when their
         identity provider gave them the same ID, or verified the same email address there and here;
         anyone else becomes a placeholder who can’t sign in, until the person it stands for does.
+        The mapping can confirm a matching address, or say which address can claim a placeholder.
       </p>
       <PageState list={list} />
       {rows.length ? (
-        <table className="table">
+        <table className="table import-table">
           <thead>
             <tr>
               <th scope="col">Name</th>
@@ -421,9 +443,17 @@ function People({ made }: { made: Import }) {
                     p.user.name
                   ) : (
                     <span className="muted">{done ? "Their placeholder" : "A placeholder"}</span>
-                  )}
-                  {p.matched_by ? <Badge muted>{MATCHED_BY[p.matched_by]}</Badge> : null}
-                  {p.why ? <p className="muted">{p.why}</p> : null}
+                  )}{" "}
+                  {p.matched_by ? <Badge muted>{matchedBy(p)}</Badge> : null}
+                  {p.placeholder && p.claimable_by ? (
+                    <p className="muted">Reserved for {p.claimable_by}</p>
+                  ) : null}
+                  {p.why ? (
+                    <p className="muted">
+                      {claimed(p) ? "When planned: " : ""}
+                      {p.why}
+                    </p>
+                  ) : null}
                 </td>
               </tr>
             ))}
@@ -446,8 +476,9 @@ function People({ made }: { made: Import }) {
   );
 }
 
-/** The reviewed email mapping (ADR 0382): who people are here when no identity provider
- * vouched for it, such as a personal install's owner. Changing it plans the import again. */
+/** The reviewed email mapping (ADR 0382): it confirms a matching address no identity
+ * provider vouched for, such as a personal install's owner's, or names the address that can
+ * claim a placeholder. Changing it plans the import again. */
 function PeopleMapping({ made }: { made: Import }) {
   const id = useId();
   const { say } = useMessages();
@@ -534,9 +565,10 @@ function PeopleMapping({ made }: { made: Import }) {
             ) : (
               <p className="field-help" id={`${id}-help`}>
                 A CSV file whose first line is <code>source,target</code>: each source is an email
-                address or person ID from the bundle, and each target their email address here. Use
-                it when someone’s address wasn’t verified on both sides, such as a personal
-                install’s owner. Iki plans the import again with it.
+                address or person ID from the bundle, and each target their email address here. If
+                the two addresses match and that address has an account here, the mapping confirms
+                that the account is theirs. Otherwise their records stay under a placeholder, and
+                the target is the address that can claim it. Iki plans the import again with it.
               </p>
             )}
           </div>
@@ -577,7 +609,7 @@ function Types({ plan }: { plan: Schemas["ImportPlan"] }) {
   return (
     <section className="card">
       <h3 className="section-title">Types</h3>
-      <table className="table">
+      <table className="table import-table">
         <thead>
           <tr>
             <th scope="col">Type</th>
@@ -872,7 +904,7 @@ function Apply({
           {plural(c.new, "new entity", "new entities")} and {plural(c.update, "entity", "entities")}{" "}
           with newer revisions, from {made.trusted_as || "another deployment"}.
           {c.placeholders
-            ? ` ${plural(c.placeholders, "placeholder is", "placeholders are")} added for people nobody here is.`
+            ? ` ${plural(c.placeholders, "placeholder is", "placeholders are")} added for people with no confirmed account here.`
             : ""}
         </p>
         <p>What it imports stays, with its history: it can’t be undone.</p>
@@ -897,7 +929,10 @@ function Discard({ made, project }: { made: Import; project: Project }) {
   return (
     <section className="card">
       <h3 className="section-title">Discard</h3>
-      <p>Deletes the uploaded bundle and its plan, and imports nothing. The record of it stays.</p>
+      <p>
+        Discards the plan and imports nothing. The uploaded bundle is removed under this project’s
+        retention rules. The record of this import stays.
+      </p>
       <Button
         variant="danger"
         onClick={() => {

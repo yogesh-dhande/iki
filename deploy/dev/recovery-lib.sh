@@ -6,6 +6,20 @@
 
 CHART="$(dirname "${BASH_SOURCE[0]}")/../helm/iki"
 
+# Rollout completion can leave the previous ReplicaSet's pods Running and Ready
+# while they terminate. Every ready web pod still serving must agree on the digest.
+web_digest() {
+  kc get pods -l app.kubernetes.io/component=web -o json | jq -er '
+    [.items[]
+     | select(.metadata.deletionTimestamp == null)
+     | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))
+     | ([.status.containerStatuses[]? | select(.name == "web") | .imageID][0] // "")
+     | sub("^.*sha256:"; "sha256:")]
+    | unique
+    | if length == 1 and (.[0] // "" | test("^sha256:[a-f0-9]{64}$"))
+      then .[0] else error("expected one image digest across ready web pods") end'
+}
+
 # Runs the chart's migration Job (templates/migrate-job.yaml) beside the serving web pod, as
 # Helm runs it before an upgrade: rendered from the chart with this cluster's values, as the
 # Tiltfile renders them. Its database URLs come from the chart's own Secret references.

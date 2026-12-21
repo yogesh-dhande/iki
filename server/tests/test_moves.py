@@ -472,6 +472,11 @@ def test_retrying_resumes_what_isnt_applied_and_keeps_what_is(
     assert status["state"] == "importing" and status["plan"] is None
     retried = api.post(f"/move-imports/{started['id']}/retry")
     assert retried.status_code == 200, retried.content
+    event = AuditEvent.objects.get(action="move.retried", target_id=started["id"])
+    assert event.actor == world.users["admin"]
+    assert {p["import"] for p in event.data["projects"]} == {
+        u["bundle_import"] for u in started["uploads"]
+    }
     assert {u["bundle_import"] for u in retried.json()["uploads"]} == {
         u["bundle_import"] for u in rest
     }

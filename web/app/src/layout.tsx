@@ -62,13 +62,35 @@ export function SignedOut() {
   );
 }
 
-export function Layout() {
+/**
+ * Why the deployment isn't taking changes, as the server's base.html says it: in recovery
+ * mode, or read-only, as an operator set it or because recovery replaced this deployment
+ * (ADR 0377). Both frames show it above the page.
+ */
+export function ModeBanners() {
   const readOnlyReason = document.querySelector<HTMLMetaElement>(
     'meta[name="iki-read-only-reason"]',
   )?.content;
   const recoveryReason = document.querySelector<HTMLMetaElement>(
     'meta[name="iki-recovery-reason"]',
   )?.content;
+  return (
+    <>
+      {recoveryReason && (
+        <div className="read-only-banner" role="status">
+          <strong>Recovery mode</strong> {recoveryReason}
+        </div>
+      )}
+      {readOnlyReason && (
+        <div className="read-only-banner" role="status">
+          <strong>Read-only mode</strong> {readOnlyReason}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Layout() {
   const me = useQuery(meQuery).data;
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const narrow = useMatches({ select: (matches) => matches.some((m) => m.staticData.narrow) });
@@ -90,16 +112,7 @@ export function Layout() {
       {/* The bar across the top of the column, then the page, which fills the bar. */}
       <main id="main" className="app-main" tabIndex={-1}>
         <TopBarFrame>
-          {recoveryReason && (
-            <div className="read-only-banner" role="status">
-              <strong>Recovery mode</strong> {recoveryReason}
-            </div>
-          )}
-          {readOnlyReason && (
-            <div className="read-only-banner" role="status">
-              <strong>Read-only mode</strong> {readOnlyReason}
-            </div>
-          )}
+          <ModeBanners />
           <div className={narrow ? "page-body page-narrow" : "page-body page-wide"}>
             <SignedOut />
             <MessagesProvider>

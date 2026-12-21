@@ -72,7 +72,6 @@ from django.db.migrations.migration import Migration
 from django.db.migrations.operations.base import Operation
 from django.db.migrations.recorder import MigrationRecorder
 from django.db.migrations.state import ProjectState
-from django.db.models import Q
 from django.utils import timezone
 from psycopg import sql
 
@@ -80,10 +79,18 @@ from iki_server.audit import log as audit
 from iki_server.core import db_roles
 from iki_server.entities import constraints, registry, targets, unique
 from iki_server.entities import holds as rule_holds
-from iki_server.entities.models import Entity, ProjectLink, Tombstone, UniqueValue
+from iki_server.entities.models import Entity, Tombstone, UniqueValue
 from iki_server.graph import edges
-from iki_server.org import holds
-from iki_server.plugins import baseline, integrity, physical, preflight, preflight_records, sync
+from iki_server.plugins import (
+    baseline,
+    integrity,
+    physical,
+    preflight,
+    preflight_records,
+    purge,
+    sync,
+)
+from iki_server.plugins.migration_effects import generated_change_name
 from iki_server.plugins.models import PluginMigration, PluginPurge, PluginState
 from iki_server.plugins.operations import (
     AppendOnly,
@@ -92,6 +99,7 @@ from iki_server.plugins.operations import (
     RecomputeIdentities,
     RecordRename,
     RenameEntityType,
+    RewriteHistoryUnit,
 )
 from iki_server.plugins.physical_history import release_owns_word_indexes
 from iki_server.plugins.preflight_types import Report as PreflightReport
@@ -115,6 +123,7 @@ LOSSLESS = (
     migrations.AlterModelManagers,
     migrations.AlterModelTableComment,
     ConvertUnit,
+    RewriteHistoryUnit,
     RecordRename,
     RenameEntityType,
     AppendOnly,
@@ -203,9 +212,9 @@ def migrate_deployment(
                 forwards = MigrationExecutor(connection)
                 plan = forwards.migration_plan(forwards.loader.graph.leaf_nodes())
                 for migration, _ in plan:
-                    if problems := rename_problems(migration):
+                    if problems := rename_problems(migration, forwards.loader):
                         raise DeployError("\n".join(problems))
-                _unguard(forwards, plan)
+                unguard(forwards, plan)
                 call_command(_Migrate(), interactive=False, verbosity=1, stdout=stdout)
             migrated.extend(op for migration, _ in plan for op in migration.operations)
             if problems := list(integrity.differences(migrated)):
@@ -569,7 +578,7 @@ COLUMN_TRIGGERS = (
 )
 
 
-def _unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) -> list[str]:
+def unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) -> list[str]:
     """Drops the triggers naming columns of the tables ``plan`` changes, in the deploy's
     transaction, and returns those tables. Postgres refuses to change the type of a column a
     trigger names in ``UPDATE OF``, or to drop it; and after a rename, a trigger would read
@@ -594,7 +603,7 @@ def _unguard(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) ->
             if any(op.references_model(name, app) for op in operations)
         }
     )
-    with connection.cursor() as cursor:
+    with executor.connection.cursor() as cursor:
         cursor.execute(
             "SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
             "WHERE NOT t.tgisinternal AND c.relname = ANY(%s) AND t.tgname LIKE ANY(%s) "
@@ -682,7 +691,7 @@ def _roll_back(
 ) -> list[Key]:
     executor, targets, plan, retained = reversal_plan(to_reverse, archive, applied)
     reversing = [(m.app_label, m.name) for m, backwards in plan if backwards]
-    _unguard(executor, plan)
+    unguard(executor, plan)
     executor.migrate(targets, plan=plan)
     for marker in sorted(retained):
         executor.recorder.record_unapplied(*marker)
@@ -770,12 +779,30 @@ def _database_operations(operations: Iterable[Operation]) -> Iterable[Operation]
             yield operation
 
 
-def rename_problems(migration: Migration) -> list[str]:
-    """Each signed rename must describe the columns this migration actually renames."""
+def rename_problems(migration: Migration, loader: MigrationLoader) -> list[str]:
+    """Check signed renames against the schema operations in the same generated change."""
     operations = list(_database_operations(migration.operations))
+    if not any(isinstance(op, RecordRename) for op in operations):
+        return []
+    change_name = generated_change_name(migration.name)
+    migration_key = migration.app_label, migration.name
+    schema_migrations = [
+        loader.graph.nodes[key]
+        for key in loader.graph.forwards_plan(migration_key)
+        if key[0] == migration.app_label
+        and key != migration_key
+        and generated_change_name(key[1]) == change_name
+    ]
+    schema_migrations.extend(
+        loader.graph.nodes[key]
+        for key in migration.dependencies
+        if key[0] == migration.app_label and key in loader.graph.nodes
+    )
     renames = {
         (op.model_name_lower, op.old_name, op.new_name)
-        for op in operations
+        for op in _database_operations(
+            [*operations, *(op for part in schema_migrations for op in part.operations)]
+        )
         if isinstance(op, migrations.RenameField)
     }
     problems = []
@@ -801,7 +828,7 @@ def _data_loss(executor: MigrationExecutor, plan: list[tuple[Migration, bool]]) 
         for migration, _ in plan:
             key = (migration.app_label, migration.name)
             state = executor.loader.project_state(key, at_end=False)
-            blockers.extend(rename_problems(migration))
+            blockers.extend(rename_problems(migration, executor.loader))
             for operation in migration.operations:
                 before = state.clone()
                 operation.state_forwards(migration.app_label, state)
@@ -969,7 +996,13 @@ def _purge(
             audit.record(
                 "plugin.purged",
                 target=scheduled,
-                data={"plugin": name, "entities": entities, "tables": dropped},
+                data={
+                    "plugin": name,
+                    "entities": entities,
+                    "tables": dropped,
+                    "requested_by": str(scheduled.requested_by_id),
+                    "reason": scheduled.reason,
+                },
             )
             out.append(
                 f"{name}: dropped {len(dropped)} table(s); {entities} entities keep their "
@@ -998,10 +1031,7 @@ def _due(name: str, *, lock: bool = True) -> PluginPurge:
             f"can be cancelled until then. {keep}"
         )
     entities = Entity.objects.filter(type__startswith=f"{name}.")
-    in_projects = Q(pk__in=entities.values("owner_project")) | Q(
-        pk__in=ProjectLink.objects.filter(entity__in=entities.values("pk")).values("project")
-    )
-    if holds.held_projects().filter(in_projects).exists():
+    if purge.on_hold(entities):
         # Holds are confidential: the deploy's log doesn't say which project or matter.
         raise DeployError(
             f"Some of {name}'s data is on legal hold, so it can't be purged until the hold is "

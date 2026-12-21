@@ -30,6 +30,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -343,8 +344,10 @@ def test_a_signed_state_isnt_given_while_a_rule_reading_it_breaks(
 # --- Signing ------------------------------------------------------------------------------------
 
 
-def test_one_signature_sets_its_state(lab: World) -> None:
+def test_one_signature_sets_its_state(lab: World, monkeypatch: pytest.MonkeyPatch) -> None:
     made = lot(lab)
+    instant = timezone.now().replace(microsecond=172901)
+    monkeypatch.setattr(clock, "now", lambda: instant)
     signing = signed(lab, "editor", made["id"], "in_review", reason="Ready")
     entity = Entity.objects.get(pk=made["id"])
     assert entity.revision == 2
@@ -372,6 +375,9 @@ def test_one_signature_sets_its_state(lab: World) -> None:
         "to_label": "In review",
     }
     assert document["format"] == "iki/signature/v1"
+    assert signing.signature_id is not None
+    assert Signature.objects.get(pk=signing.signature_id).signed_at == instant
+    assert document["signed_at"] == instant.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     assert document["record"]["revision"] == 1
     assert document["signer"] == {
         "id": str(lab.users["editor"].pk),
@@ -1424,6 +1430,28 @@ def test_a_deleted_signature_is_missed(lab: World) -> None:
     ]
 
 
+def test_missing_signatures_are_listed_in_revision_order(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = lot(lab)["id"]
+    first = signed(lab, "editor", ref, "in_review")
+    second = signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    with past_the_triggers() as cursor:
+        cursor.execute("DELETE FROM iki_signing")
+        cursor.execute(
+            "DELETE FROM iki_signature WHERE id IN (%s, %s)",
+            [first.signature_id, second.signature_id],
+        )
+    # Force an unordered query to return the later change first, regardless of the plan.
+    monkeypatch.setattr(Revision._meta, "ordering", ["-number"])
+    body = api_as(lab, "viewer").get(f"/entities/{ref}/signatures").json()
+    assert body["missing"] == [
+        f"Revision 2 was made with signature {first.signature_id}, which is gone.",
+        f"Revision 3 was made with signature {second.signature_id}, which is gone.",
+    ]
+
+
 def test_a_key_this_deployment_doesnt_trust_fails(lab: World) -> None:
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
@@ -1447,10 +1475,11 @@ def test_the_signing_key_command_prints_and_rotates_keys(lab: World) -> None:
     [first] = out.getvalue().splitlines()
     assert first.startswith("test=ed25519:") and first.endswith("signing now")
     out = StringIO()
-    call_command("signing_key", "--rotate", stdout=out, stderr=StringIO())
+    call_command("signing_key", "--operator", "Ada", "--rotate", stdout=out, stderr=StringIO())
     public = out.getvalue().strip().removeprefix("test=")
     assert signing_keys.current()[0].public == public
     rotated = AuditEvent.objects.get(action="signature.key_rotated")
+    assert (rotated.via, rotated.actor_label) == ("cli", "Ada")
     assert rotated.data["key"] == public
     assert rotated.data["retired"] == [first.split("=")[1].split()[0]]
     # What the old key signed still verifies; the next signature is the new key's.

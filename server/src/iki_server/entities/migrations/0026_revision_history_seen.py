@@ -2,17 +2,9 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [
-        ("iki_entities", "0025_migrator_record_guards"),
-        ("iki_plugins", "0006_history_changes"),
-    ]
+    dependencies = [("iki_entities", "0026_revision_history_seen_02_data")]
     operations = [
-        migrations.RunSQL(
-            "CREATE FUNCTION iki_history_seen() RETURNS bigint LANGUAGE sql STABLE "
-            "AS $$ SELECT COALESCE(MAX(id), 0) FROM iki_history_change $$",
-            "DROP FUNCTION iki_history_seen()",
-        ),
-        migrations.AddField(
+        migrations.AlterField(
             model_name="revision",
             name="history_seen",
             field=models.PositiveBigIntegerField(

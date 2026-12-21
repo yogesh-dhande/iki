@@ -44,23 +44,19 @@ output "helm_values" {
     # Plugins' images pinned in the source's registries are pulled from the recovery
     # registry, by the same digest (ADR 0375).
     images = { registryAliases = var.restored_images == null ? {} : var.restored_images.aliases }
-    backupHealth = {
+    backupHealth = merge({
       provider           = "gcp"
       project            = var.project_id
-      database           = module.database.instance
+      database           = local.database.instance
       rule               = var.turbo_replication ? "turbo" : ""
-      replica            = module.database.dr_instance == null ? "" : module.database.dr_instance
       recoveryWindowDays = try(var.recovery_copies.window_days, 0)
-      recoveryCopy = var.vaulted_backups ? {
-        bucket          = var.recovery_copies.files_bucket
-        vault           = var.recovery_copies.vault
-        plan            = var.recovery_copies.plan
-        intervalSeconds = 21600
+      recoveryCopy = var.recovery_copies != null ? {
+        bucket = var.recovery_copies.files_bucket
       } : null
       serviceAccountAnnotations = {
         "iam.gke.io/gcp-service-account" = module.access.backup_health_service_account
       }
-    }
+    }, try(var.standby.authority, null) == null ? {} : { authority = var.standby.authority })
     # Web, tasks and maintenance pods' Google identity, through Workload Identity.
     serviceAccount = { annotations = { "iam.gke.io/gcp-service-account" = module.access.server_service_account } }
     # Google's load balancers keep idle connections to pods for 600 seconds: pods must
@@ -91,7 +87,7 @@ output "helm_values" {
         # Backend workers and run pods reach the server at publicUrl: the load balancer's
         # own address, and nothing else on the internet (ADR 0155).
         server   = { ports = [443], to = [{ ipBlock = { cidr = "${var.internal ? google_compute_address.web[0].address : google_compute_global_address.web[0].address}/32" } }] }
-        database = { to = [{ ipBlock = { cidr = module.network.managed_services_cidr } }] }
+        database = { to = [for cidr in local.database.cidrs : { ipBlock = { cidr = cidr } }] }
         # Cloud Storage and IAM (signing URLs), at private.googleapis.com, where the VPC's
         # DNS sends them.
         objectStorage = { to = [{ ipBlock = { cidr = module.network.google_apis_cidr } }] }
@@ -157,8 +153,10 @@ output "gateway" {
       spec = {
         targetRef = local.web
         default = merge(
-          # Uploads' parts stream through the bucket, not here; a minute covers any page.
-          { timeoutSec = 60, logging = { enabled = true, sampleRate = 1000000 } },
+          # Google cuts a response off this long after the request, even while bytes still
+          # flow. It must cover a long CSV download, and the half hour a live connection stays
+          # open.
+          { timeoutSec = 3600, logging = { enabled = true, sampleRate = 1000000 } },
           local.security_policy == null ? {} : { securityPolicy = local.security_policy },
         )
       }
@@ -219,42 +217,30 @@ output "external_secrets" {
 
 output "put_secrets" {
   description = "The command that fills the secrets, once."
-  value       = "deploy/gcp/scripts/put-secrets.sh ${var.project_id} ${var.name} ${module.database.instance} ${module.database.address}"
+  value       = "deploy/gcp/scripts/put-secrets.sh ${var.project_id} ${var.name} ${local.database.instance} ${local.database.address}"
 }
 
 output "restore_database" {
-  description = "With restored_database: the command that makes the instance this deployment adopts, into its network and under its key, once the network and keys exist (ADR 0375)."
-  value = var.restored_database == null ? null : join(" ", concat(
-    [
-      "deploy/gcp/scripts/restore-database.sh", var.project_id, var.restored_database.instance,
-      var.region, module.network.network_id, module.network.managed_services_range_name,
-      local.database_key, module.database.machine.edition, module.database.machine.tier,
-      var.restored_database.point_in_time,
-    ],
-    var.restored_database.data_source != null
-    ? ["--data-source", var.restored_database.data_source]
-    : ["--source-instance", var.restored_database.source_instance],
-  ))
+  description = "The command that creates the local rollback clone this deployment adopts."
+  value = var.restored_database == null ? null : join(" ", [
+    "deploy/gcp/scripts/restore-database.sh", var.project_id, var.restored_database.instance,
+    var.restored_database.source_instance, var.restored_database.point_in_time,
+  ])
 }
 
 output "create_database_roles" {
   description = "The command that creates Iki's two database roles, once, after put_secrets."
-  value       = "deploy/gcp/scripts/create-database-roles.sh ${var.project_id} ${var.name} ${module.database.instance}"
+  value       = "deploy/gcp/scripts/create-database-roles.sh ${var.project_id} ${var.name} ${local.database.instance}"
 }
 
 output "database_address" {
   description = "The database's host name, which its roles' URIs name and its certificate names."
-  value       = module.database.address
+  value       = local.database.address
 }
 
 output "database_instance" {
   description = "The Cloud SQL instance, for gcloud sql."
-  value       = module.database.instance
-}
-
-output "database_replica" {
-  description = "The replica in the DR region: what to promote after losing this region (the README)."
-  value       = module.database.dr_instance
+  value       = local.database.instance
 }
 
 output "cluster_name" {

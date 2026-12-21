@@ -194,6 +194,24 @@ def service_account(request: HttpRequest, user_id: str) -> HttpResponse:
     )
     credential_form = CredentialForm(request.POST if action == "create_credential" else None)
     new_credential = None
+    # Its tokens' monthly run budgets (ADR 0050): those it signed in for itself.
+    from iki_server.runs.preauthorisation_pages import RunBudgets
+
+    credentials = list(oauth_services.credentials(account))
+    ids = {c.client_id for c in credentials}
+    budgets = RunBudgets(
+        request,
+        me,
+        [
+            c
+            for c in RunBudgets.of(me)
+            if c.key.startswith("token-") and c.grant is None and c.client_id in ids
+        ],
+    )
+    if action in ("set_budget", "revoke_budget"):
+        answer = budgets.post()
+        if answer is not None or not budgets.refused:
+            return answer or redirect(request.path)
     if action in ("deactivate", "activate"):
         services.set_active(account, action == "activate", by=me)
         verb = "Reactivated" if action == "activate" else "Deactivated"
@@ -251,6 +269,13 @@ def service_account(request: HttpRequest, user_id: str) -> HttpResponse:
         .select_related("project__team")
         .order_by("project__name")
     )
+    credentials = list(oauth_services.credentials(account))
+    shown = budgets.shown()
+    run_budgets = [
+        (c, [b for b in shown if b.credential.client_id == c.client_id])
+        for c in credentials
+        if "run" in c.allowed_scopes.split()
+    ]
     return render(
         request,
         "org/service_account.html",
@@ -262,7 +287,9 @@ def service_account(request: HttpRequest, user_id: str) -> HttpResponse:
             "grants": grants,
             "credential_form": credential_form,
             "new_credential": new_credential,
-            "credentials": oauth_services.credentials(account),
+            "credentials": credentials,
+            "run_budgets": run_budgets,
+            "currency": budgets.currency,
             "token_url": request.build_absolute_uri("/oauth/token/"),
             "token_minutes": settings.OAUTH2_PROVIDER["ACCESS_TOKEN_EXPIRE_SECONDS"] // 60,  # type: ignore[operator]
         },

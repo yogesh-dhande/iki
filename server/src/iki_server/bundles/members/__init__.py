@@ -143,6 +143,7 @@ class Planning:
     #: This member's decisions, by row: each a dict with a ``label`` naming the row. They're
     #: compared with the reviewed plan's before applying, as the files' and runs' are.
     decisions: dict[str, dict[str, Any]]
+    notebook_bodies: dict[str, set[int]] = field(default_factory=dict)
     _fates: dict[str, str] | None = None
 
     def lines(self) -> Iterator[dict[str, Any]]:

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { startTransition, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 /** React owns the light DOM of a complex viewer. Its host owns the element itself. */
@@ -7,7 +7,12 @@ export abstract class ReactElement extends HTMLElement {
 
   connectedCallback() {
     this.root ??= createRoot(this);
-    this.invalidate();
+    // Often within the commit of its host's own React tree, whose priority a plain render
+    // would take: drawn whole before the browser can answer the person who opened it. A
+    // transition is drawn in slices, once the host's page is in place.
+    startTransition(() => {
+      this.invalidate();
+    });
   }
 
   disconnectedCallback() {

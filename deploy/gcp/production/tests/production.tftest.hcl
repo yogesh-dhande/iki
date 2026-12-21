@@ -141,6 +141,14 @@ run "the_load_balancer_speaks_only_modern_tls" {
   }
 }
 
+run "a_download_or_live_connection_can_outlast_a_minute" {
+  assert {
+    # realtime/views.py's MAX_LIFETIME: the longest a live connection stays open.
+    condition     = yamldecode(split("---\n", output.gateway)[3]).spec.default.timeoutSec > 30 * 60
+    error_message = "The load balancer must let a live connection last the 30 minutes Iki keeps it open."
+  }
+}
+
 run "only_the_networks_listed_reach_iki" {
   variables {
     ingress_cidrs = ["203.0.113.0/24"]
@@ -295,20 +303,10 @@ run "shared_reference_data_when_asked" {
   }
 }
 
-# Recovering imports the lost deployment's replica and bucket, which OpenTofu's tests can't
-# do; the database and storage modules' tests check adopting them. Here: that the names
-# main.tf's import blocks look for are the ones a deployment makes.
-run "a_recovery_finds_what_this_deployment_leaves_in_its_dr_region" {
-  assert {
-    condition     = output.database_replica == "iki-test-dr" && yamldecode(output.helm_values).files.bucket == "iki-test-files-iki-test-project"
-    error_message = "local.lost in main.tf names iki-test-dr and iki-test-files-iki-test-project: keep them in step with the modules' names."
-  }
-}
-
 run "refuses_to_recover_under_the_lost_deployments_name" {
   command = plan
   variables {
-    recovery = { name = "iki-test", lost_region = "europe-west3" }
+    recovery = { name = "iki-test", lost_region = "europe-west3", database = { instance = "iki-standby", address = "iki-standby.internal", cidrs = ["10.91.0.0/24"] } }
   }
   expect_failures = [var.recovery]
 }
@@ -317,7 +315,7 @@ run "refuses_to_make_anything_in_the_lost_region" {
   command = plan
   variables {
     name     = "iki-test-r1"
-    recovery = { name = "iki-test", lost_region = "europe-west4" }
+    recovery = { name = "iki-test", lost_region = "europe-west4", database = { instance = "iki-standby", address = "iki-standby.internal", cidrs = ["10.91.0.0/24"] } }
   }
   expect_failures = [var.recovery]
 }
@@ -332,7 +330,7 @@ run "refuses_the_same_region_for_dr" {
 
 run "everything_protected_from_deletion_by_default" {
   assert {
-    condition     = module.cluster.deletion_protection && module.database.deletion_protection && module.secrets.deletion_protection
+    condition     = module.cluster.deletion_protection && module.database[0].deletion_protection && module.secrets.deletion_protection
     error_message = "The cluster, the database and the secrets should refuse to be deleted unless told otherwise."
   }
 }
@@ -342,7 +340,7 @@ run "a_teardown_turns_deletion_protection_off_everywhere" {
     deletion_protection = false
   }
   assert {
-    condition     = !module.cluster.deletion_protection && !module.database.deletion_protection && !module.secrets.deletion_protection
+    condition     = !module.cluster.deletion_protection && !module.database[0].deletion_protection && !module.secrets.deletion_protection
     error_message = "deletion_protection = false should let the cluster, the database and the secrets be destroyed."
   }
 }
@@ -388,7 +386,7 @@ run "files_cover_the_configured_database_recovery_window" {
     error_message = "The production bucket must use the configured soft-delete window."
   }
   assert {
-    condition     = module.database.recovery_days == 28
+    condition     = module.database[0].recovery_days == 28
     error_message = "The production database must use the configured point-in-time recovery window."
   }
 }
@@ -401,7 +399,7 @@ run "refuses_a_file_recovery_window_shorter_than_the_database_window" {
   expect_failures = [var.files_soft_delete_days]
 }
 
-run "refuses_shorter_vault_window" {
+run "refuses_shorter_file_copy_window" {
   command = plan
   variables {
     region = "europe-west1"
@@ -409,107 +407,22 @@ run "refuses_shorter_vault_window" {
       project_id   = "iki-recovery-test"
       files_bucket = "iki-test-recovery-iki-recovery-test"
       file_reader  = "serviceAccount:iki-test-recovery-copy@iki-recovery-test.iam.gserviceaccount.com"
-      database_key = "projects/iki-recovery-test/locations/europe-west1/keyRings/iki-test-recovery/cryptoKeys/database"
-      vault        = "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery"
-      plan         = "projects/iki-recovery-test/locations/europe-west1/backupPlans/iki-test-recovery"
       window_days  = 34
 
-      vault_service_account = "vault-agent@gcp-sa-backupdr-pr.iam.gserviceaccount.com"
-      administrators        = ["group:recovery-admins@example.com"]
     }
   }
   expect_failures = [var.recovery_copies]
 }
 
 # The recovery project's copies, as its root's source_configuration output gives them.
-run "the_recovery_administrators_may_attach_and_back_up_and_nothing_more" {
+run "serves_from_the_recovery_owned_standby_and_restores_files_and_images" {
   command = plan
   variables {
-    recovery_copies = {
-      project_id            = "iki-recovery-test"
-      window_days           = 35
-      files_bucket          = "iki-test-recovery-iki-recovery-test"
-      file_reader           = "serviceAccount:iki-test-recovery-copy@iki-recovery-test.iam.gserviceaccount.com"
-      database_key          = "projects/iki-recovery-test/locations/europe-west1/keyRings/iki-test-recovery/cryptoKeys/database"
-      vault                 = "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery"
-      plan                  = "projects/iki-recovery-test/locations/europe-west1/backupPlans/iki-test-recovery"
-      vault_service_account = "vault-agent@gcp-sa-backupdr-pr.iam.gserviceaccount.com"
-      administrators        = ["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"]
-    }
-  }
-  assert {
-    condition     = google_project_iam_member.recovery_vault[0].role == "roles/backupdr.cloudSqlOperator" && google_project_iam_member.recovery_vault[0].member == "serviceAccount:vault-agent@gcp-sa-backupdr-pr.iam.gserviceaccount.com"
-    error_message = "The vault's service account backs the instance up as a Cloud SQL operator."
-  }
-  assert {
-    condition     = google_project_iam_custom_role.recovery_attach[0].role_id == "iki_test_recovery_attach"
-    error_message = "The attach role is named for the deployment, so another deployment's can't clash with it."
-  }
-  assert {
-    condition = alltrue([
-      for p in google_project_iam_custom_role.recovery_attach[0].permissions :
-      endswith(p, "ForCloudSqlInstance") || endswith(p, ".get") || endswith(p, ".list") || p == "cloudsql.instances.updateBackupDrConfig"
-    ])
-    error_message = "The recovery administrators may act only on Cloud SQL's associations, and read."
-  }
-  assert {
-    condition     = contains(google_project_iam_custom_role.recovery_attach[0].permissions, "cloudsql.instances.updateBackupDrConfig")
-    error_message = "Cloud SQL refuses to attach a plan without its instance's backup DR configuration permission."
-  }
-  assert {
-    condition = length([
-      for p in google_project_iam_custom_role.recovery_attach[0].permissions : p
-      if can(regex("^(cloudsql[.]instances[.](update|delete|restoreBackup|clone|export)$|cloudsql[.]users|cloudsql[.]databases|iam[.]|resourcemanager[.]|cloudkms[.])", p))
-    ]) == 0
-    error_message = "Nothing in the attach role changes the instance, its data, its key or who may do what."
-  }
-  assert {
-    condition     = keys(google_project_iam_member.recovery_attach) == ["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"]
-    error_message = "Only the recovery administrators get the attach role."
-  }
-  assert {
-    condition     = google_project_iam_custom_role.recovery_clone[0].permissions == toset(["cloudsql.instances.clone"])
-    error_message = "A point-in-time restore from the vault is checked as a clone of the serving instance, so the recovery administrators may clone it, and nothing more."
-  }
-  assert {
-    condition     = keys(google_project_iam_member.recovery_clone) == ["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"] && google_project_iam_member.recovery_clone["serviceAccount:recovery-admin@iki-recovery-test.iam.gserviceaccount.com"].role == google_project_iam_custom_role.recovery_clone[0].id
-    error_message = "Only the recovery administrators get the clone role."
-  }
-  assert {
-    condition = alltrue([
-      for m in google_project_iam_member.recovery_clone :
-      m.condition[0].expression == "resource.name == \"projects/${var.project_id}/instances/${module.database.instance}\""
-    ])
-    error_message = "The recovery administrators may clone only the instance this deployment serves from."
-  }
-  assert {
-    condition     = local.database_key == "projects/iki-recovery-test/locations/europe-west1/keyRings/iki-test-recovery/cryptoKeys/database"
-    error_message = "The instance is encrypted with the recovery project's key, so its vaulted backups are."
-  }
-}
-
-run "no_recovery_grants_without_recovery_copies" {
-  command = plan
-  assert {
-    condition     = length(google_project_iam_custom_role.recovery_attach) == 0 && length(google_project_iam_member.recovery_vault) == 0 && length(google_project_iam_member.recovery_attach) == 0 && length(google_project_iam_custom_role.recovery_clone) == 0 && length(google_project_iam_member.recovery_clone) == 0
-    error_message = "Without recovery copies, nobody outside this project gets anything in it."
-  }
-  assert {
-    condition     = output.restore_database == null
-    error_message = "Nothing to restore."
-  }
-}
-
-# A restored instance is imported, which OpenTofu's tests plan but can't make: here, that
-# the command restores it where the deployment then looks for it, and the chart reads the
-# source's file records from this deployment's bucket.
-run "restored_from_the_vault_into_this_projects_network_under_its_own_key" {
-  command = plan
-  variables {
-    restored_database = {
-      instance      = "iki-test"
-      point_in_time = "2026-12-07T09:41:00Z"
-      data_source   = "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery/dataSources/ds-1"
+    name = "iki-test-r1"
+    recovery = {
+      name        = "iki-test"
+      lost_region = "europe-west3"
+      database    = { instance = "iki-standby", address = "iki-standby.internal", cidrs = ["10.91.0.0/24"] }
     }
     restored_files = "iki-test-files-iki-source-project"
     vm_tier        = {}
@@ -533,20 +446,11 @@ run "restored_from_the_vault_into_this_projects_network_under_its_own_key" {
     error_message = "The nodes and the VM tier may only read the recovery registry."
   }
   assert {
-    condition = output.restore_database == join(" ", [
-      "deploy/gcp/scripts/restore-database.sh iki-test-project iki-test europe-west1",
-      "projects/iki-test-project/global/networks/iki-test", module.network.managed_services_range_name,
-      module.kms.keys["database"], "ENTERPRISE_PLUS", var.database_tier, "2026-12-07T09:41:00Z --data-source",
-      "projects/iki-recovery-test/locations/europe-west1/backupVaults/iki-test-recovery/dataSources/ds-1",
-    ])
-    error_message = "The restore lands in this deployment's network, under its own database key: the source's are the source's."
+    condition     = length(module.database) == 0 && output.database_instance == "iki-standby" && output.database_address == "iki-standby.internal"
+    error_message = "Attach the existing recovery database in its own state."
   }
   assert {
-    condition     = module.database.adopted == "iki-test" && local.adopted_database.kms_key == module.kms.keys["database"] && output.database_replica == "iki-test-dr"
-    error_message = "The deployment adopts the restored instance, as the import block names it, with its key; under the source's name, its replica keeps the usual name."
-  }
-  assert {
-    condition     = yamldecode(output.helm_values).files.bucketAliases == { "iki-test-files-iki-source-project" = "iki-test-files-iki-test-project" }
+    condition     = yamldecode(output.helm_values).files.bucketAliases == { "iki-test-files-iki-source-project" = "iki-test-r1-files-iki-test-project" }
     error_message = "Records naming the source's bucket are read from this deployment's."
   }
 }
@@ -557,28 +461,13 @@ run "a_rollback_clone_beside_the_failed_instance" {
     restored_database = { instance = "iki-test-r1", point_in_time = "2026-12-07T09:41:00Z", source_instance = "iki-test" }
   }
   assert {
-    condition     = endswith(output.restore_database, " 2026-12-07T09:41:00Z --source-instance iki-test") && module.database.adopted == "iki-test-r1"
+    condition     = endswith(output.restore_database, " iki-test 2026-12-07T09:41:00Z") && module.database[0].adopted == "iki-test-r1"
     error_message = "A rollback clones the deployment's own instance, then serves from the clone."
-  }
-  assert {
-    condition     = output.database_replica == "iki-test-r1-dr"
-    error_message = "The clone's replica is named for it: the failed instance's replica keeps its name, and a deleted one's is held for a week."
   }
   assert {
     condition     = yamldecode(output.helm_values).files.bucketAliases == {}
     error_message = "A rollback keeps its own bucket."
   }
-}
-
-run "refuses_both_a_vault_and_a_clone" {
-  command = plan
-  variables {
-    restored_database = {
-      instance    = "iki-test-r1", point_in_time = "2026-12-07T09:41:00Z", source_instance = "iki-test"
-      data_source = "projects/p/locations/europe-west1/backupVaults/v/dataSources/d"
-    }
-  }
-  expect_failures = [var.restored_database]
 }
 
 run "refuses_a_clone_over_the_instance_it_clones" {
@@ -601,13 +490,13 @@ run "refuses_a_restored_database_in_a_lost_region_recovery" {
   command = plan
   variables {
     name              = "iki-test-r1"
-    recovery          = { name = "iki-test", lost_region = "europe-west3" }
+    recovery          = { name = "iki-test", lost_region = "europe-west3", database = { instance = "iki-standby", address = "iki-standby.internal", cidrs = ["10.91.0.0/24"] } }
     restored_database = { instance = "iki-test-r1-db", point_in_time = "2026-12-07T09:41:00Z", source_instance = "iki-test" }
   }
   expect_failures = [var.restored_database]
 }
 
-run "refuses_restored_files_without_a_vault_restore" {
+run "refuses_restored_files_without_a_recovery_database" {
   command = plan
   variables {
     restored_files = "iki-source-files-iki-source-project"
@@ -615,7 +504,7 @@ run "refuses_restored_files_without_a_vault_restore" {
   expect_failures = [var.restored_files]
 }
 
-run "refuses_restored_images_without_a_vault_restore" {
+run "refuses_restored_images_without_a_recovery_database" {
   command = plan
   variables {
     restored_images = { repository = "projects/p/locations/l/repositories/r", aliases = { "l-docker.pkg.dev/a/b" = "l-docker.pkg.dev/p/r" } }

@@ -1,15 +1,14 @@
 # Cloud SQL for PostgreSQL (ADR 0107): highly available across two zones, private IP only,
 # TLS only with a certificate that names its host, encrypted with a key of its own,
-# logging connections and DDL through pgaudit, 35 days of point-in-time recovery, and a
-# replica in the DR region seconds behind it, to promote if the region is lost.
+# logging connections and DDL through pgaudit, 35 days of point-in-time recovery, and local PITR.
 
 locals {
   labels  = merge(var.labels, { iki-deployment = var.name })
   adopted = var.adopt != null
-  # Recovering, the promoted replica is this database: its name and key come with it.
+  # Recovering, an adopted local restore is this database: its name and key come with it.
   instance = local.adopted ? var.adopt.instance : var.name
   key      = local.adopted ? var.adopt.kms_key : var.kms_key
-  flags = {
+  flags = merge({
     # People sign in with IAM's short-lived tokens, not passwords (iam_principals).
     "cloudsql.iam_authentication" = "on"
     # Who connected, from where, and for how long.
@@ -25,7 +24,15 @@ locals {
     "cloudsql.enable_pgaudit" = "on"
     "pgaudit.log"             = "ddl,role"
     "pgaudit.log_parameter"   = "off"
-  }
+    }, var.standby == null ? {} : {
+    "cloudsql.logical_decoding"                     = "on"
+    "max_slot_wal_keep_size"                        = tostring(var.standby.wal_keep_mib)
+    "password_encryption"                           = "scram-sha-256"
+    "cloudsql.allow_passwordless_local_connections" = "off"
+    "log_parameter_max_length"                      = "0"
+    "log_parameter_max_length_on_error"             = "0"
+    "cloudsql.pgaudit_mask_literals"                = "on"
+  })
 }
 
 resource "google_sql_database_instance" "this" {
@@ -74,22 +81,26 @@ resource "google_sql_database_instance" "this" {
       ssl_mode                         = "ENCRYPTED_ONLY"
       server_ca_mode                   = "GOOGLE_MANAGED_CAS_CA"
       server_certificate_rotation_mode = "AUTOMATIC_ROTATION_DURING_MAINTENANCE"
+      dynamic "psc_config" {
+        for_each = var.standby == null ? [] : [var.standby]
+        content {
+          psc_enabled               = true
+          allowed_consumer_projects = [psc_config.value.project_id]
+        }
+      }
     }
 
-    dynamic "backup_configuration" {
-      for_each = var.vaulted_backups ? [] : [1]
-      content {
-        enabled                        = true
-        start_time                     = var.backup_start_time
-        point_in_time_recovery_enabled = true
-        transaction_log_retention_days = var.backup_retention_days
-        # Daily backups are stored in the DR region, so they outlive this one.
-        location = var.backup_location
-        # One more daily backup than days of logs, as Cloud SQL requires.
-        backup_retention_settings {
-          retained_backups = var.backup_retention_days + 1
-          retention_unit   = "COUNT"
-        }
+    backup_configuration {
+      enabled                        = true
+      start_time                     = var.backup_start_time
+      point_in_time_recovery_enabled = true
+      transaction_log_retention_days = var.backup_retention_days
+      # The source keeps its own local backup and recovery window.
+      location = var.backup_location
+      # One more daily backup than days of logs, as Cloud SQL requires.
+      backup_retention_settings {
+        retained_backups = var.backup_retention_days + 1
+        retention_unit   = "COUNT"
       }
     }
 
@@ -124,7 +135,7 @@ resource "google_sql_database_instance" "this" {
     }
   }
 
-  # Recovering, a promoted replica arrives with no backups and in one zone: the first
+  # Recovering, a restored database may be in one zone: the first
   # apply gives it both. Cloud SQL grows the disk itself; OpenTofu mustn't shrink it.
   lifecycle {
     ignore_changes = [settings[0].disk_size]
@@ -132,7 +143,7 @@ resource "google_sql_database_instance" "this" {
 }
 
 resource "google_sql_database" "iki" {
-  # A promoted replica already holds Iki's database.
+  # An adopted instance already holds Iki's database.
   count    = local.adopted ? 0 : 1
   project  = var.project_id
   instance = google_sql_database_instance.this.name
@@ -205,66 +216,4 @@ resource "google_dns_record_set" "this" {
   type         = "A"
   ttl          = 60
   rrdatas      = [google_sql_database_instance.this.private_ip_address]
-}
-
-# --- The DR region ---------------------------------------------------------------------------
-
-# Cross-region replication, seconds behind: if the region is lost, the replica is
-# promoted and becomes the recovered deployment's database (docs/disaster-recovery.md).
-resource "google_sql_database_instance" "dr" {
-  #checkov:skip=CKV_GCP_51:Set in local.flags, a dynamic block Checkov doesn't read; tests/database.tftest.hcl checks the flags.
-  #checkov:skip=CKV_GCP_52:As above.
-  #checkov:skip=CKV_GCP_53:As above.
-  #checkov:skip=CKV_GCP_54:As above.
-  #checkov:skip=CKV_GCP_109:As above.
-  #checkov:skip=CKV_GCP_110:As above.
-  #checkov:skip=CKV_GCP_111:As above.
-  #checkov:skip=CKV2_GCP_13:log_duration logs every statement's duration, a line per query; pgaudit and log_statement = ddl log what changes, and Query Insights times queries.
-  #checkov:skip=CKV_GCP_108:log_hostname makes a reverse DNS lookup for every connection; connections are logged with their address.
-  #checkov:skip=CKV_GCP_6:ENCRYPTED_ONLY refuses any connection without TLS. Iki verifies the server's certificate (verify-full) and signs in with a password or IAM; client certificates aren't used.
-  #checkov:skip=CKV_GCP_79:PostgreSQL 18 by default. Iki supports and tests PostgreSQL 17 and 18.
-  count                = var.dr_region == null ? 0 : 1
-  project              = var.project_id
-  name                 = local.adopted ? coalesce(var.adopt.replica, "${var.name}-dr") : "${var.name}-dr"
-  region               = var.dr_region
-  database_version     = google_sql_database_instance.this.database_version
-  master_instance_name = google_sql_database_instance.this.name
-  encryption_key_name  = var.dr_kms_key
-  deletion_protection  = var.deletion_protection
-
-  replica_configuration {
-    failover_target = false
-  }
-
-  settings {
-    edition                     = var.edition
-    tier                        = var.tier
-    availability_type           = "ZONAL"
-    disk_type                   = "PD_SSD"
-    disk_autoresize             = true
-    disk_autoresize_limit       = var.max_disk_size_gib
-    deletion_protection_enabled = var.deletion_protection
-    user_labels                 = local.labels
-
-    ip_configuration {
-      ipv4_enabled                     = false
-      private_network                  = var.network_id
-      allocated_ip_range               = var.allocated_ip_range
-      ssl_mode                         = "ENCRYPTED_ONLY"
-      server_ca_mode                   = "GOOGLE_MANAGED_CAS_CA"
-      server_certificate_rotation_mode = "AUTOMATIC_ROTATION_DURING_MAINTENANCE"
-    }
-
-    dynamic "database_flags" {
-      for_each = local.flags
-      content {
-        name  = database_flags.key
-        value = database_flags.value
-      }
-    }
-  }
-
-  lifecycle {
-    ignore_changes = [settings[0].disk_size]
-  }
 }

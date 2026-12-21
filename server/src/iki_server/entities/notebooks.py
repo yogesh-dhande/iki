@@ -307,16 +307,17 @@ def autosave(
     if changed:
         try:
             with drafts.editing_notebook(user, new_files, previous_files - file_ids - replaced):
-                saved = _record(
+                saved = _edit(
                     locked,
                     user,
-                    previous,
+                    _sequence(previous),
                     after,
                     before,
                     "autosave",
                     revision,
                     reason=reason.strip(),
                 )
+                saved.save(force_insert=True)
         except drafts.PrunedDraftError as error:
             raise Invalid({BODY: [str(error)]}) from error
         log.record(
@@ -365,44 +366,97 @@ def checkpoint(
 
 def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> None:
     """Record ordinary body writes too, alongside their entity revision."""
-    from iki_server.entities import notebook_search
-
     field = body_field()
     if BODY in plan.values:
         before = to_json(field, was.get(BODY) or [])
         after = to_json(field, plan.values[BODY])
     else:
         before = after = _current(plan.entity)
-    previous = latest(plan.entity)
-    edit = _record(
-        plan.entity,
-        plan.user,
-        previous,
-        after,
-        before,
-        plan.notebook_checkpoint or "checkpoint",
-        max(1, revision.number - 1),
-        revision=revision,
-        reason=revision.reason,
+    write_checkpoints(
+        [Checkpoint(plan.entity, revision, after, before, plan.notebook_checkpoint or "checkpoint")]
     )
-    notebook_search.index(edit)
 
 
-def _record(
+@dataclass(frozen=True)
+class Checkpoint:
+    entity: Entity
+    revision: Revision
+    body: list[dict[str, Any]]
+    before: Sequence[dict[str, Any]] = ()
+    kind: str = "checkpoint"
+
+
+def write_checkpoints(entries: Sequence[Checkpoint]) -> None:
+    """Publish one numbered edit per entry, under its revision's authority and lock."""
+    existing = [item.entity.pk for item in entries if item.revision.number > 1]
+    previous = dict(
+        NotebookEdit.objects.filter(entity_id__in=existing)
+        .order_by("entity_id", "-sequence")
+        .distinct("entity_id")
+        .values_list("entity_id", "sequence")
+    )
+    edits = [
+        _edit(
+            item.entity,
+            item.revision.user,
+            previous.get(item.entity.pk, 0),
+            item.body,
+            item.before,
+            item.kind,
+            max(1, item.revision.number - 1),
+            revision=item.revision,
+            reason=item.revision.reason,
+        )
+        for item in entries
+    ]
+    NotebookEdit.objects.bulk_create(edits)
+    from iki_server.entities import notebook_search
+
+    notebook_search.index(edits)
+
+
+def require_checkpoints(expected: Mapping[UUID, int]) -> None:
+    """Check the latest numbered body and its index together before the writer commits."""
+    if not expected:
+        return
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT b.id, b.number, e.revision
+            FROM unnest(%s::uuid[], %s::integer[]) AS b(id, number)
+            LEFT JOIN LATERAL (
+                SELECT sequence, revision FROM iki_notebook_edit
+                WHERE entity_id = b.id AND revision IS NOT NULL
+                ORDER BY sequence DESC LIMIT 1
+            ) e ON true
+            LEFT JOIN iki_notebook_search_document d
+              ON (d.entity_id, d.sequence, d.revision) = (b.id, e.sequence, b.number)
+            WHERE e.revision IS DISTINCT FROM b.number OR d.entity_id IS NULL
+            LIMIT 1
+            """,
+            [list(expected), list(expected.values())],
+        )
+        if row := cursor.fetchone():
+            entity_id, revision, saved = row
+            missing = "numbered edit" if revision != saved else "search document"
+            raise RuntimeError(f"Notebook {entity_id} revision {revision} has no {missing}.")
+
+
+def _edit(
     entity: Entity,
     user: User | None,
-    previous: NotebookEdit | None,
+    previous: int,
     body: list[dict[str, Any]],
-    before: list[dict[str, Any]],
+    before: Sequence[dict[str, Any]],
     kind: str,
     base_revision: int,
     *,
     revision: Revision | None = None,
     reason: str = "",
 ) -> NotebookEdit:
-    return NotebookEdit.objects.create(
+    return NotebookEdit(
         entity=entity,
-        sequence=_sequence(previous) + 1,
+        sequence=previous + 1,
         base_revision=base_revision,
         revision=revision.number if revision is not None else None,
         kind=kind,

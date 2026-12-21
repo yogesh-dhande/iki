@@ -1006,3 +1006,26 @@ def test_notebook_saves_ask_before_a_correction_or_signature_lapse(
     )
     assert Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
     assert not stored["can"].get("edit_reason_required")
+
+
+def test_an_editor_checkpoint_cannot_commit_without_its_search_document(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import notebook_search
+    from iki_server.entities.models import NotebookSearchDocument
+
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Experiment", body=[section()])
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    pending = response(save(editor, url, draft, [*draft["body"], prose("Observations")]))
+    entity = Entity.objects.get(pk=entry["id"])
+    monkeypatch.setattr(notebook_search, "index", lambda edit: None)
+    with pytest.raises(RuntimeError, match="revision 2 has no search document"):
+        notebooks.checkpoint(
+            world.users["editor"], entity, "checkpoint", revision=1, edit=pending["edit"], reason=""
+        )
+    entity.refresh_from_db()
+    assert entity.revision == 1
+    assert response(editor.get(url + "/draft")) == pending
+    assert NotebookSearchDocument.objects.get(entity=entity).revision == 1

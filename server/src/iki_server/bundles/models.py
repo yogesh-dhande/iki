@@ -99,7 +99,7 @@ class ImportState(models.TextChoices):
     APPLYING = "applying", "Applying"
     APPLIED = "applied", "Applied"
     FAILED = "failed", "Failed"
-    #: Discarded before it was applied; its archive is deleted.
+    #: Discarded before it was applied; its archive goes under its project's retention.
     DISCARDED = "discarded", "Discarded"
 
 
@@ -131,6 +131,8 @@ class BundleImport(models.Model):
     state = models.CharField(
         max_length=16, choices=ImportState.choices, default=ImportState.UPLOADING
     )
+    #: A discard commits before storage cleanup. Maintenance retries after a hold or outage.
+    archive_pending_deletion = models.BooleanField(default=False)
     #: Why it was refused or failed, said to the person importing it.
     error = models.TextField(blank=True, default="")
     sha256 = models.CharField(max_length=64, db_comment="The archive's, as uploaded.")
@@ -157,6 +159,9 @@ class BundleImport(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     planned_at = models.DateTimeField(null=True, blank=True)
     #: Who confirmed applying it, and why.
+    confirmation = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     applied_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -467,6 +472,9 @@ class Move(models.Model):
     #: project's import: ``csv`` and the file's ``name``. Empty: none.
     people_mapping = models.JSONField(default=dict, blank=True)
     #: Who last confirmed applying it, and why.
+    confirmation = models.ForeignKey(
+        "iki_audit.AuditEvent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     applied_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )

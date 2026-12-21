@@ -73,12 +73,12 @@ invitation if the deployment is still being set up.
 
 ```sh
 kubectl -n iki exec -i deploy/iki-web -c web -- \
-  iki-server operator_bootstrap --config - < bootstrap.json
+  iki-server operator_bootstrap --operator "$USER" --config - < bootstrap.json
 ```
 
 After setup completes, the command refuses further bootstrap requests. If
 you issued an invitation by mistake or want to switch to the wizard before
-completion, run `iki-server setup_link` inside the deployment to withdraw
+completion, run `iki-server setup_link --operator "$USER"` inside the deployment to withdraw
 the operator invitation and start manual setup. Use the existing
 `setup_link --recover` flow if you later need to recover sign-in.
 
@@ -107,7 +107,7 @@ filesystem.
 
 ```sh
 kubectl -n iki exec -i "$TASK_POD" -c tasks -- \
-  iki-server operator_bootstrap --config - --invitation-out /tmp/first-admin.code \
+  iki-server operator_bootstrap --operator "$USER" --config - --invitation-out /tmp/first-admin.code \
   < personal.json
 (umask 077; set -C; kubectl -n iki exec "$TASK_POD" -c tasks -- \
   cat /tmp/first-admin.code > ./first-admin.code)
@@ -135,7 +135,7 @@ callback as described above and stage the switch in the deployment.
 
 ```sh
 kubectl -n iki exec -i "$TASK_POD" -c tasks -- \
-  iki-server operator_bootstrap --convert-to-sso --config - < bootstrap.json
+  iki-server operator_bootstrap --operator "$USER" --convert-to-sso --config - < bootstrap.json
 ```
 
 The owner signs out, opens the usual sign-in page, and chooses **Transfer

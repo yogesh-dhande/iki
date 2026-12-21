@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from django.apps import apps
-from django.db import connection, models, transaction
+from django.db import DEFAULT_DB_ALIAS, connection, connections, models, transaction
 from django.db.models.functions import Now
 from psycopg import sql
 
@@ -80,7 +80,7 @@ from iki_server.entities import (
 )
 from iki_server.entities.values import row_tables, shape
 from iki_server.graph import edges
-from iki_server.plugins import baseline, physical
+from iki_server.plugins import baseline, physical, purge
 from iki_server.plugins.models import PluginState
 from iki_server.reviews import sync as reviews
 from iki_spec import naming
@@ -148,17 +148,25 @@ def _start_past_records(cursor: Any, prefix: str, name: str) -> None:  # noqa: A
         cursor.execute("SELECT setval(%s::regclass, %s)", [name, max(numbers)])
 
 
-@transaction.atomic
 def sync(
-    analyst_role: str | None = None, *, word_indexes: Mapping[str, physical.Prepared] | None = None
+    analyst_role: str | None = None,
+    *,
+    using: str = DEFAULT_DB_ALIAS,
+    schema_only: bool = False,
+    word_indexes: Mapping[str, physical.Prepared] | None = None,
 ) -> Report:
-    """Runs every step in one transaction, within the caller's transaction if it has one."""
-    holds.lock_rule_deploy(shared=False)
-    # Fresh columns need ordinary DDL before the seed writes queue deferred triggers.
-    report = Report(word_indexes=physical.apply(word_index_plan(online=False), word_indexes))
-    with connection.cursor() as cursor:
+    """Build current schema and, on the writer, update the rows it supports."""
+    if using != DEFAULT_DB_ALIAS and not schema_only:
+        raise ValueError("Write plugin state through the primary database connection.")
+    with transaction.atomic(using=using), connections[using].cursor() as cursor:
+        holds.lock_rule_deploy(shared=False, using=using)
+        report = Report(
+            word_indexes=physical.apply(
+                word_index_plan(online=False, using=using), word_indexes, using=using
+            )
+        )
         prefixes = sorted(_prefixes())
-        here = hrids.existing(hrids.sequence_name(p) for p in prefixes)
+        here = hrids.existing((hrids.sequence_name(p) for p in prefixes), using=using)
         for prefix in prefixes:
             name = hrids.sequence_name(prefix)
             cursor.execute(
@@ -166,7 +174,7 @@ def sync(
                     sql.Identifier(name)
                 )
             )
-            if name not in here:
+            if name not in here and not schema_only:
                 _start_past_records(cursor, prefix, name)
             cursor.execute(
                 sql.SQL("COMMENT ON SEQUENCE {} IS {}").format(
@@ -181,11 +189,14 @@ def sync(
         report.barcodes = unique.install_barcodes(cursor, _barcode_types())
         report.labels = lists.install_label_indexes(cursor)
         report.graph = edges.install(
-            cursor, edges.tables((plugin, model, fields) for plugin, model, fields, _ in _tables())
+            cursor,
+            edges.tables((plugin, model, fields) for plugin, model, fields, _ in _tables()),
+            fill=not schema_only,
         )
-        report.procedures = reviews.install_procedures()
+        if not schema_only:
+            report.procedures = reviews.install_procedures()
         report.reviewed = reviews.install(cursor, reviews.tables())
-        report.rules = constraints.install(cursor, constraints.wanted())
+        report.rules = constraints.install(cursor, constraints.wanted(), fill=not schema_only)
         report.narrowed = narrowings.install(cursor, narrowings.wanted())
         report.targets = targets.install(
             cursor,
@@ -194,16 +205,18 @@ def sync(
         report.guards = states.install_guards(cursor, states.guarded_tables())
         report.guards += requests.install_guards(cursor, requests.guarded_tables())
         report.views = _views(cursor)
-        report.plugins = _states()
-        report.lists = lists.seed()
-        report.checked = breaches.recheck()
-        # Every record in a state with standing guards (ADR 0320), after the migrations.
-        standing.deployed()
+        if not schema_only:
+            report.plugins = _states()
+            report.lists = lists.seed()
+            report.checked = breaches.recheck()
+            # Every record in a state with standing guards (ADR 0320), after the migrations.
+            standing.deployed()
         if analyst_role:
             for statement in _analyst_grants(analyst_role):
                 cursor.execute(statement)
             report.analyst = analyst_role
-        baseline.keep()
+        if not schema_only:
+            baseline.keep()
     return report
 
 
@@ -291,13 +304,17 @@ def _states() -> list[str]:
                 continue
             for key, value in now.items():
                 setattr(row, key, value)
-            row.changed_at = Now()
+            # While detached, changed_at dates the uninterrupted freeze. Updating
+            # the version or commit alone doesn't start another retention period.
+            if "state" in data or row.state != PluginState.State.DETACHED:
+                row.changed_at = Now()
             row.save()
             if "state" not in data:
                 action = "plugin.updated"
             elif now["state"] == PluginState.State.DETACHED:
                 action = "plugin.detached"
             else:
+                purge.reattaching(row.name)
                 action = "plugin.reattached"
         if entry.get("fetched_from") and (action == "plugin.installed" or "sha" in data):
             # Where the commit came from: its repository, or a mirror of Iki's (ADR 0114).
@@ -391,14 +408,16 @@ def _tables() -> Iterable[tuple[str, type[models.Model], dict[str, Field], str]]
             )
 
 
-def word_index_plan(*, online: bool = True) -> list[physical.PhysicalStep]:
+def word_index_plan(
+    *, online: bool = True, using: str = DEFAULT_DB_ALIAS
+) -> list[physical.PhysicalStep]:
     wanted = (
         physical.WordIndex(model._meta.db_table, _column(model, f.name))
         for _, model, fields, _ in _tables()
         for f in fields.values()
         if f.type == "text" and f.searchable and not f.removed
     )
-    return physical.plan(wanted, online=online)
+    return physical.plan(wanted, online=online, using=using)
 
 
 def _added_cell_tables() -> Iterable[tuple[type[models.Model], str, dict[str, Field]]]:

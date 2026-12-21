@@ -50,11 +50,10 @@ role the `access` module gives it. The production runbook runs all three.
 - Pods can't take a node's role (IMDSv2, one hop), and a node's role can
   only join the cluster and pull images.
 - NetworkPolicies are enforced (the VPC CNI's network policy agent).
-- The database reaches back 35 days to any minute, and its backups are
-  copied to the DR region, so losing the region loses at most 30 minutes of
-  data; with a read replica there (`database_replica`, ADR 0368), about 5. No
-  password of its master user is kept anywhere: it signs in with IAM tokens
-  alone (ADR 0371).
+- The source database has 35 days of local point-in-time recovery. The
+  independent standby covers regional loss with a 30-minute target
+  ([ADR 0377](../../docs/adr/0377-recovery-administrators-own-the-database-standby.md)).
+  The database master uses IAM tokens (ADR 0371).
 - Every version of every file is replicated to the DR region.
 - Each pod that calls AWS has its own role: web, task runners and the
   maintenance job reach only the files bucket under Iki's prefix (and read
@@ -108,12 +107,15 @@ run cost at list prices (`make aws-live-cost` does again;
 in `tests/test_aws_live.py`; what it shares with the Google Cloud one is in
 [`../live`](../live).
 
-It doesn't run on every commit. Run it when `make live-due` says AWS is
-due: something it tests (`deploy/aws/`, the chart, the images, the server's
-AWS code, the harness; `live_runs.py` lists them) changed since its last
-passing run. A run that passes whole, of a clean tree, appends to
-`deploy/live-runs.json`: commit it. A release tag needs one, of a commit it
-descends from with nothing it tests changed since
+Run `make live-due` before planning a live test. For the managed standby,
+it checks each stage against its own pass in `deploy/live-standby-runs.json`.
+A covered lockfile change counts when shipped dependencies change or
+the comparison fails. The report explains which packages changed and
+which lockfiles it ignored.
+
+The original full test records clean passes in `deploy/live-runs.json`.
+Earlier releases use those receipts. The standby suite needs a current
+pass for each stage on both clouds
 ([the release gate](../../docs/supply-chain.md#before-a-release)).
 
 ## What to know before you rely on them

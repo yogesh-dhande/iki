@@ -238,9 +238,17 @@ iki.runs.list(project="kinase-atlas", status="failed").to_pandas()
 iki.runs.cancel("RUN-000045", reason="Wrong pH")
 ```
 
+Container and VM runs wait for your approval in Iki unless a monthly
+pre-authorisation covers the launch. A waiting run has status
+`awaiting_approval`. Its `approval` includes the reason when a budget
+doesn’t cover it. A covered run names its `preauthorisation`.
+
 An action that sends data to an outside API, such as a hosted model, says
-what it sends and where in its `apis`. Starting it needs your agreement, as
-`consent`, and an Org Admin's approval of the API for the project. [ADR 0130](../../docs/adr/0130-outside-apis-are-approved-per-project-and-called-through-the-proxy.md)
+what it sends and where in its `apis`. An Org Admin approves the destination
+for the project. You agree to the transfer when approving the run in Iki
+or including priced APIs in a pre-authorisation.
+[ADR 0130](../../docs/adr/0130-outside-apis-are-approved-per-project-and-called-through-the-proxy.md)
+describes how Iki records your decision.
 
 This example assumes a test deployment with the
 [hosted-model author example](../../examples/plugins/hosted_models/README.md)
@@ -254,21 +262,13 @@ try:
         project="kinase-atlas",
         inputs={"protein": "PRT-000123"},
     )
-except iki.ConsentRequired as refused:
-    for statement in refused.statements:
-        print(statement["statement"])
-    if input("Send the listed data? [y/N] ").strip().lower() != "y":
-        raise SystemExit("Run cancelled")
-    run = iki.run(
-        "acme/hosted_models.predict_structure",
-        project="kinase-atlas",
-        inputs={"protein": "PRT-000123"},
-        consent=refused.apis,
-    )
 except iki.NotApproved as refused:
     print(refused.detail, refused.approvers)  # who can approve it, in Iki's web app
     raise
 
+if run["status"] == "awaiting_approval":
+    print("Open this run in Iki to approve or decline it", run["hrid"])
+run = iki.wait(run)
 for call in iki.runs.api_calls(run):  # the model and version that answered, and hashes
     print(call["model"], call["version"], call["response_sha256"])
 ```

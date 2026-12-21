@@ -3494,6 +3494,8 @@
             ],
             "properties": {
               "id": { "$ref": "#/$defs/uuid" },
+              "enabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+              "enablement": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
               "event": {
                 "description": "What fired it (ADR 0311).",
                 "type": "string",

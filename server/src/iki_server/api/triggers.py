@@ -79,8 +79,8 @@ class TriggerOut(EventSelectorOut):
     format: str = ""
     file_param: str = ""
     tier: Tier | None = Field(
-        description="Where its runs run; on the container and VM tiers each waits for the "
-        "approval of the Admin who turned it on. Null once its action isn't installed."
+        description="Its tier. Costly launches need the enabling Admin’s approval or "
+        "pre-authorisation. Null once its action isn’t installed."
     )
 
 
@@ -362,6 +362,12 @@ class FiringErrorOut(Schema):
 
 
 class FiringOut(Schema):
+    enabled_by: PersonRef | None = Field(description="The Admin whose authority launched this run.")
+
+    @staticmethod
+    def resolve_enabled_by(firing: TriggerFiring) -> User | None:
+        return firing.enablement.actor if firing.enablement else None
+
     id: UUID
     trigger: str = Field(description="The trigger's qualified name.")
     label: str

@@ -15,7 +15,8 @@ from unittest import mock
 import pytest
 import requests
 from api_client import Api, problem
-from django.db import connection, transaction
+from cleanup_fixtures import place_during_cleanup, refused_cleanup
+from django.db import OperationalError, connection, transaction
 from django.db.utils import ProgrammingError
 from django.test import override_settings
 from org_world import World, build_world
@@ -31,7 +32,9 @@ from iki_server.entities import registry, services
 from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import File
+from iki_server.org import holds
 from iki_server.org.models import (
     OrgRole,
     OrgRoleAssignment,
@@ -318,6 +321,92 @@ def test_a_discarded_import_keeps_its_record_and_not_its_archive(
     assert AuditEvent.objects.filter(action="bundle.import_discarded").exists()
     other = Api(world.browser("editor"))
     problem(other.get(f"/imports/{made['id']}"), 404, "not_found")
+
+
+@pytest.mark.parametrize("scanning", [False, True])
+def test_discard_keeps_the_archive_until_the_last_hold_ends(
+    world: World, tmp_path: Path, django_capture_on_commit_callbacks: Any, scanning: bool
+) -> None:
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    if scanning:
+        kept.upload.state = "scanning"
+        kept.upload.save(update_fields=["state"])
+    key = storage.imported_key(kept.upload_id)
+    admin = world.users["admin"]
+    with django_capture_on_commit_callbacks(execute=True):
+        assert api.delete(f"/imports/{made['id']}").status_code == 204
+        first = holds.place(admin, world.project, "Case A")
+    assert storage.exists(key)
+    second = holds.place(admin, world.project, "Case B")
+    holds.release(admin, first, reason="Closed")
+    assert imports.delete_discarded() == 0 and storage.exists(key)
+    holds.release(admin, second, reason="Closed")
+    with refused_cleanup(BundleImport):
+        imports.delete_discarded()
+    assert storage.exists(key)
+    assert imports.delete_discarded() == 1
+    assert not storage.exists(key)
+    assert imports.delete_discarded() == 0
+    assert AuditEvent.objects.filter(action="bundle.import_discarded").count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_archive_removal_allows_edits_and_orders_hold_placement(
+    world: World, tmp_path: Path
+) -> None:
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    made = upload(Api(world.browser("admin")), world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    admin = world.users["admin"]
+    hold = holds.place(admin, world.project, "Case A")
+    imports.discard(admin, kept)
+    holds.release(admin, hold, reason="Closed")
+    place_during_cleanup(world, imports.delete_discarded)
+    assert not storage.exists(storage.imported_key(kept.upload_id))
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("failure", ["storage", "commit"])
+def test_cleanup_retries_a_discard_even_if_its_archive_is_already_gone(
+    world: World, tmp_path: Path, failure: str
+) -> None:
+    admin = world.users["admin"]
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    made = upload(Api(world.browser("admin")), world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    key = storage.imported_key(kept.upload_id)
+    hold = holds.place(admin, world.project, "Case A")
+    imports.discard(admin, kept)
+    holds.release(admin, hold, reason="Closed")
+    assert storage.exists(key)
+
+    if failure == "storage":
+        cleanup = Cleanup()
+        with mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")):
+            assert imports.delete_discarded(cleanup=cleanup) == 0
+        assert cleanup.failures == 1
+        assert storage.exists(key)
+    else:
+        with (
+            mock.patch.object(
+                transaction.get_connection(),
+                "commit",
+                side_effect=OperationalError("Commit failed"),
+            ),
+            pytest.raises(OperationalError, match="Commit failed"),
+        ):
+            imports.delete_discarded()
+        assert not storage.exists(key)
+
+    pending = BundleImport.objects.filter(pk=kept.pk, archive_pending_deletion=True)
+    assert pending.exists()
+    assert imports.delete_discarded() == 1
+    assert not storage.exists(key)
+    assert not pending.exists()
+    assert imports.delete_discarded() == 0
 
 
 @pytest.mark.parametrize("outcome", ["planned", "discarded", "applied"])
@@ -639,6 +728,12 @@ def test_applying_renumbers_taken_hrids_and_adds_later_revisions(
     assert done["state"] == "applied", done
     here.refresh_from_db()
     assert here.revision == 2
+    imported, original = api.every(f"/entities/{here.hrid}/revisions")
+    assert imported["bundle_import"] == done["id"]
+    assert imported["import_project_slug"] == world.project.slug
+    assert original["bundle_import"] is None and original["source_deployment"] is None
+    provenance = api.get(f"/entities/{here.hrid}/provenance").json()
+    assert provenance["name"]["bundle_import"] == done["id"]
     assert api.get(f"/entities/{here.hrid}").json()["values"]["name"] == "changed there"
     moved = Entity.objects.get(pk=renumbered["id"])
     assert moved.hrid != renumbered["hrid"]
@@ -1281,6 +1376,8 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
     done = applied(api, made)
     assert done["state"] == "applied", done
     run = ActionRun.objects.get(pk=line["id"])
+    event = AuditEvent.objects.get(action="run.ended", target_id=line["id"])
+    assert (event.data["bundle_import"], event.data["attempt"]) == (made["id"], 1)
     assert (run.hrid, run.status, run.seed, run.reason) == (
         "RUN-009001",
         "succeeded",
@@ -1596,7 +1693,7 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
     role = "iki_test_bundle_app"
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {role} NOLOGIN")
-    call_command("grant_app_privileges", "--role", role, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", role, stdout=StringIO())
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"SET LOCAL ROLE {role}")
         cursor.execute("SELECT iki_hrid_draw(%s)", [HRID_SEQUENCE])

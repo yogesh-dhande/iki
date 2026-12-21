@@ -5,7 +5,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1611,6 +1611,7 @@ describe("a detached plugin's data", () => {
     const options = within(screen.getByRole("combobox", { name: "Type" })).getAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(["Protein"]);
     // Nor does its table offer one: the page's New makes a record of a type that can be.
+    cleanup();
     await renderApp("/projects/kinase-atlas/entities/?type=lab.Sample");
     await screen.findByRole("link", { name: "Download CSV" });
     expect(screen.queryByRole("link", { name: "New entity" })).not.toBeInTheDocument();

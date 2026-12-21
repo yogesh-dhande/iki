@@ -304,7 +304,7 @@ def options_of(
 
     records = [e for e in entities if e.registry_id is None]
     history = entries.for_records(records) if history is None else history
-    pinned = pins.pins_of(records)
+    pinned = pins.bound(records, pins.pins_of(records))
     asks: list[tuple[Entity, Field, list[State], dict[str, tuple[str, bool] | None]]] = []
     for entity in records:
         for name, f in state_fields_of(entity, pinned).items():

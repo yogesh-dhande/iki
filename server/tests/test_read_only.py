@@ -115,7 +115,7 @@ def test_maintenance_preserves_retention_work_and_defers_application_writes(
         observed.append(name)
         return 0
 
-    monkeypatch.setattr(artifacts, "delete_expired", lambda: saw("artifact_retention"))
+    monkeypatch.setattr(artifacts, "delete_expired", lambda *, cleanup: saw("artifact_retention"))
     monkeypatch.setattr(approvals, "expire", lambda: saw("approval_expiry"))
     task = TaskRecord.objects.create(
         task_path="iki_server.runs.tasks.fire_trigger",

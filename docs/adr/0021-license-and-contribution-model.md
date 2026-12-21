@@ -18,9 +18,9 @@ and nobody is set up to review outside pull requests yet.
   familiar to enterprise legal teams and permits use, modification and
   private plugins.
 - **Pull requests are accepted only from maintainers (people with write
-  access) for now.** A workflow (`.github/workflows/external-prs.yml`)
-  closes PRs from anyone else with a note pointing to issues, which stay
-  open to everyone. Dependabot PRs are allowed.
+  access) for now.** The repository's pull request setting allows only
+  collaborators to open one. Issues stay open to everyone, and the README
+  and CONTRIBUTING.md point there. Dependabot PRs are allowed.
 - Maintainers do **not** sign a Contributor License Agreement (CLA) and do
   **not** add a Developer Certificate of Origin (DCO) `Signed-off-by` line.
   Contributions are made under Apache-2.0 itself (its section 5 covers
@@ -45,9 +45,8 @@ and nobody is set up to review outside pull requests yet.
   changes, and any commit can be deployed or bisected.
 - Negative: outside fixes have to come in as issues, which is slower for
   people who already have a patch.
-- Negative: the auto-close workflow uses `pull_request_target`, which runs
-  with a token for this repo. It is safe only because it never checks out
-  or runs PR code, and it must stay that way.
+- Negative: the rule is a repository setting, so changing it leaves no commit.
+  GitHub shows outsiders no note of ours when they try.
 - Negative: without a CLA, the project cannot relicense contributed code
   later without contributors' consent.
 - Negative: without DCO sign-off, there is no per-commit statement of

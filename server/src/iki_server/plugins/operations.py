@@ -20,7 +20,7 @@ in. They are:
 - Iki's checks of array items, and the core models plugin tables refer to (``ENTITY``,
   ``FILE``, ``USER``).
 
-There's no ``RunPython`` or ``RunSQL``: a plugin migration that changes values gives each
+A plugin migration that changes record values gives each
 record a revision and an audit event, which ``MigrateValues`` does and raw code wouldn't.
 """
 
@@ -218,6 +218,7 @@ class MigrateValues(migrations.operations.base.Operation):
     ) -> None:
         from django.db.models.functions import Now
 
+        from iki_server.audit import log, stream
         from iki_server.entities.fields import StateField
         from iki_spec import naming
 
@@ -274,7 +275,7 @@ class MigrateValues(migrations.operations.base.Operation):
                     raise ValueError(f"{entity.hrid} has no {owner.__name__} history to migrate.")
                 owner.objects.using(alias).filter(pk=entity.pk).update(**values)
                 kept.create(**{**snapshot, **values, "revision": number})
-            revisions.create(
+            revision = revisions.create(
                 entity_id=entity.pk,
                 number=number,
                 kind="migrated",
@@ -289,7 +290,8 @@ class MigrateValues(migrations.operations.base.Operation):
                     ignore_conflicts=True,
                 )
             entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
-            events.create(
+            stream.revision(revision, using=alias, project_id=entity.owner_project_id)
+            event = events.create(
                 action="entity.migrated",
                 via="system",
                 target_type="entity",
@@ -298,6 +300,7 @@ class MigrateValues(migrations.operations.base.Operation):
                 project_id=entity.owner_project_id,
                 data={"revision": number, "changed_fields": changed, "reason": reason},
             )
+            log.on_commit(event, using=alias)
         editor.connection.check_constraints()
 
     def describe(self) -> str:
@@ -332,6 +335,8 @@ class _StateOperation(migrations.operations.base.Operation):
         """Sets ``field`` of the records ``moving`` selects, as ``(entity_id, old, new,
         reason)``: a revision each, by no one, via the system, with its history row: the
         record's latest, with the new state (and ``cleared``, a field going, empty)."""
+        from iki_server.audit import stream
+
         model, history = models
         q = schema_editor.quote_name
         table, hist = q(model._meta.db_table), q(history._meta.db_table)
@@ -361,28 +366,46 @@ class _StateOperation(migrations.operations.base.Operation):
             schema_editor.execute(f"INSERT INTO iki_moving {moving}", params)
             # The database stamps history_seen when present. Archived operations can
             # also run against the earlier revision table during an initial migration.
-            schema_editor.execute(
+            revision_sql = (
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via,"
-                " client, reason, state_field, state_from, state_to, created_at)"
+                " client, reason, state_field, state_from, state_to)"
                 " SELECT public.iki_uuidv7(), e.id, e.revision + 1,"
                 " 'state_changed', ARRAY[%s], 'system',"
-                " '', m.reason, %s, m.old, m.new, now()"
-                " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id",
-                [field, field],
+                " '', m.reason, %s, m.old, m.new"
+                " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id"
             )
-            schema_editor.execute(
+            # Archived migrations can precede the event table’s statement-time default.
+            event_sql = (
                 "INSERT INTO iki_audit_event (id, occurred_at, action, actor_label, via,"
                 " target_type, target_id, target_label, project_id, data, request_id)"
-                " SELECT public.iki_uuidv7(), now(), 'entity.state_changed',"
+                " SELECT public.iki_uuidv7(), statement_timestamp(), 'entity.state_changed',"
                 " '', 'system', 'entity',"
                 " e.id::text, e.hrid, e.owner_project_id, jsonb_build_object("
                 " 'field', %s::text, 'from', m.old, 'to', m.new, 'revision', e.revision + 1,"
                 " 'reason', m.reason), '' FROM iki_entity e"
-                " JOIN iki_moving m ON m.entity_id = e.id",
-                [field],
+                " JOIN iki_moving m ON m.entity_id = e.id"
             )
+            if schema_editor.collect_sql:
+                schema_editor.execute(revision_sql, [field, field])
+                schema_editor.execute(event_sql, [field])
+            else:
+                db = schema_editor.connection
+                with db.cursor() as cursor:
+                    stream.insert(
+                        cursor,
+                        revision_sql,
+                        [field, field],
+                        using=db.alias,
+                        via="system",
+                        record_type=model._meta.label,
+                        field=field,
+                    )
+                    cursor.execute(event_sql + " RETURNING id", [field])
+                    while rows := cursor.fetchmany(1000):
+                        stream.migration_events([row[0] for row in rows], using=db.alias)
             schema_editor.execute(
-                "UPDATE iki_entity e SET revision = e.revision + 1, updated_at = now()"
+                "UPDATE iki_entity e SET revision = e.revision + 1,"
+                " updated_at = statement_timestamp()"
                 " FROM iki_moving m WHERE m.entity_id = e.id"
             )
             schema_editor.execute(
@@ -782,7 +805,9 @@ class ConvertUnit(migrations.operations.base.Operation):
 
     New values are ``old * scale + offset``, which covers every UCUM
     conversion except the logarithmic ones (such as ``[pH]``). The
-    reverse migration converts back.
+    reverse migration converts back. With a history part this records the
+    conversion for signature verification. RewriteHistoryUnit changes the data
+    representation in a separate schema migration.
     """
 
     reversible = True
@@ -866,38 +891,20 @@ class ConvertUnit(migrations.operations.base.Operation):
                 units=units,
                 conversion=(scale, offset),
             )
+            return
+        self.convert_values(app_label, schema_editor, state, scale, offset)
+
+    def convert_values(
+        self,
+        app_label: str,
+        schema_editor: BaseDatabaseSchemaEditor,
+        state: ProjectState,
+        scale: float,
+        offset: float,
+    ) -> None:
         model = state.apps.get_model(app_label, self.model_name)
         field: Any = model._meta.get_field(self.name)
         table, column = (schema_editor.quote_name(n) for n in (model._meta.db_table, field.column))
-        history = getattr(model, "APPEND_ONLY", False) or model.__name__.endswith("_History")
-        if history:
-            # A recorded change of units changes the column's representation. PostgreSQL
-            # rewrites it with its append-only guards installed throughout (ADR 0148).
-            expression = f"{column} * %s + %s"
-            array = field.get_internal_type() == "ArrayField"
-            if array:
-                # ALTER TYPE's USING expression cannot itself contain a subquery.
-                schema_editor.execute("""
-                    CREATE FUNCTION pg_temp.iki_convert_quantities(double precision[],
-                        double precision, double precision) RETURNS double precision[]
-                    LANGUAGE SQL IMMUTABLE STRICT AS $$
-                    SELECT ARRAY(SELECT x * $2 + $3 FROM unnest($1) WITH ORDINALITY AS v(x, i)
-                                 ORDER BY i) $$
-                """)
-                expression = f"pg_temp.iki_convert_quantities({column}, %s, %s)"
-            schema_editor.connection.check_constraints()
-            column_type = field.db_type(schema_editor.connection)
-            schema_editor.execute(
-                f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {column_type} "
-                f"USING ({expression})",
-                [scale, offset],
-            )
-            if array:
-                schema_editor.execute(
-                    "DROP FUNCTION pg_temp.iki_convert_quantities("
-                    "double precision[], double precision, double precision)"
-                )
-            return
         if field.get_internal_type() == "ArrayField":
             value = (
                 f"ARRAY(SELECT item * %s + %s FROM unnest({column}) "  # noqa: S608 - a quoted name
@@ -922,6 +929,57 @@ class ConvertUnit(migrations.operations.base.Operation):
     @property
     def migration_name_fragment(self) -> str:
         return f"convert_{self.model_name.lower()}_{self.name}"
+
+
+class RewriteHistoryUnit(ConvertUnit):
+    """Rewrite the stored representation while preserving append-only history guards."""
+
+    def __init__(
+        self,
+        model_name: str,
+        name: str,
+        from_unit: str,
+        to_unit: str,
+        scale: float,
+        offset: float = 0.0,
+    ) -> None:
+        super().__init__(model_name, name, from_unit, to_unit, scale, offset)
+
+    def convert_values(
+        self,
+        app_label: str,
+        schema_editor: BaseDatabaseSchemaEditor,
+        state: ProjectState,
+        scale: float,
+        offset: float,
+    ) -> None:
+        model = state.apps.get_model(app_label, self.model_name)
+        field: Any = model._meta.get_field(self.name)
+        table, column = (schema_editor.quote_name(n) for n in (model._meta.db_table, field.column))
+        # Keep the append-only guards installed during the representation change.
+        expression = f"{column} * %s + %s"
+        array = field.get_internal_type() == "ArrayField"
+        if array:
+            # ALTER TYPE's USING expression cannot itself contain a subquery.
+            schema_editor.execute("""
+                CREATE FUNCTION pg_temp.iki_convert_quantities(double precision[],
+                    double precision, double precision) RETURNS double precision[]
+                LANGUAGE SQL IMMUTABLE STRICT AS $$
+                SELECT ARRAY(SELECT x * $2 + $3 FROM unnest($1) WITH ORDINALITY AS v(x, i)
+                             ORDER BY i) $$
+            """)
+            expression = f"pg_temp.iki_convert_quantities({column}, %s, %s)"
+        schema_editor.connection.check_constraints()
+        column_type = field.db_type(schema_editor.connection)
+        schema_editor.execute(
+            f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {column_type} USING ({expression})",
+            [scale, offset],
+        )
+        if array:
+            schema_editor.execute(
+                "DROP FUNCTION pg_temp.iki_convert_quantities("
+                "double precision[], double precision, double precision)"
+            )
 
 
 class RenameEntityType(migrations.operations.base.Operation):
@@ -1193,6 +1251,10 @@ class AppendOnly(migrations.operations.base.Operation):
 
 class Migration(migrations.Migration):
     """A plugin's migration: ``class Migration(iki.Migration)``."""
+
+
+class RunSQL(migrations.RunSQL):
+    """SQL with an explicit schema or data effect for recovery standby replay."""
 
 
 class CreateModel(_Django, migrations.CreateModel):
@@ -1631,6 +1693,8 @@ __all__ = [
     "RenameModel",
     "RenameStateField",
     "RetireStateField",
+    "RewriteHistoryUnit",
+    "RunSQL",
     "SearchVector",
     "StateField",
     "SyncStates",

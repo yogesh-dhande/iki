@@ -43,6 +43,7 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
         "setup.link_created",
         "user.created",
         "user.signed_in",
+        "identity_provider.changed",
         "org_role.granted",
         "identity_provider.enabled",
         "setup.completed",
@@ -51,6 +52,9 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
     assert (link.via, link.actor, link.data["recovery"]) == ("cli", None, False)
     done = AuditEvent.objects.get(action="setup.completed")
     assert done.actor == User.objects.get(email="ada@example.com")
+    grant = AuditEvent.objects.get(action="org_role.granted")
+    assert grant.actor is None and grant.target_id == str(done.actor_id)
+    assert grant.data["setup_grant"] == done.data["setup_grant"]
     assert (done.via, done.client_ip) == ("web", "127.0.0.1")
     assert done.request_id
 
@@ -94,9 +98,17 @@ def test_deactivation_and_revoked_sessions_are_recorded() -> None:
 
 
 def test_key_rotation_is_recorded_as_a_command() -> None:
-    call_command("rotate_encryption", stdout=StringIO())
+    call_command("rotate_encryption", "--operator", "Ada", stdout=StringIO())
     event = AuditEvent.objects.get()
     assert (event.action, event.via, event.data) == ("encryption.rotated", "cli", {"secrets": 0})
+
+
+def test_audit_event_uses_the_database_clock() -> None:
+    from iki_server.core.postgresql import clock
+
+    before = clock.now()
+    event = audit.record("setup.completed")
+    assert before <= event.occurred_at <= clock.now()
 
 
 def test_unknown_actions_are_programming_errors() -> None:
@@ -183,7 +195,7 @@ def as_app_role() -> Iterator[Callable[[str], None]]:
     """Creates and grants the app role; runs statements as it, inside the test's transaction."""
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {APP_ROLE} NOLOGIN")
-    call_command("grant_app_privileges", "--role", APP_ROLE, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", APP_ROLE, stdout=StringIO())
 
     def run(statement: str) -> None:
         with transaction.atomic(), connection.cursor() as cursor:
@@ -263,9 +275,13 @@ def test_a_powerful_role_is_named_and_never_ready(settings: object) -> None:
 
 def test_grants_refuse_to_run_without_a_separate_app_role() -> None:
     with pytest.raises(CommandError, match="both"):
-        call_command("grant_app_privileges", "--role", connection.settings_dict["USER"])
+        call_command(
+            "grant_app_privileges", "--operator", "Ada", "--role", connection.settings_dict["USER"]
+        )
     with pytest.raises(CommandError, match="no role"):
-        call_command("grant_app_privileges", "--role", "nobody_here", "--timeout", "0")
+        call_command(
+            "grant_app_privileges", "--operator", "Ada", "--role", "nobody_here", "--timeout", "0"
+        )
 
 
 def test_grants_find_the_role_in_the_app_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -346,6 +362,7 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     import re
 
     from iki_server.audit import views
+    from iki_server.entities.models import Revision
 
     monkeypatch.setattr(views, "PAGE_SIZE", 2)
     auditor = world.browser("auditor")
@@ -355,13 +372,17 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     url = "/admin/audit/"
     while url:
         page = auditor.get(url).content.decode()
-        ids = re.findall(r"<dt>Event ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
+        ids = re.findall(r"<dt>(?:Event|Revision) ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
         assert 1 <= len(ids) <= 2
         seen += ids
         older = re.search(r'href="(\?[^"]*before=[^"]+)"', page)
         url = f"/admin/audit/{html.unescape(older.group(1))}" if older else ""
-    every = [str(pk) for pk in AuditEvent.objects.values_list("pk", flat=True)]
-    assert seen == every  # newest first, each exactly once
+    # Include the revisions of the records installed with the plugins.
+    every = [
+        *AuditEvent.objects.values_list("occurred_at", "pk"),
+        *Revision.objects.values_list("created_at", "pk"),
+    ]
+    assert seen == [str(pk) for _, pk in sorted(every, reverse=True)]
     assert auditor.get("/admin/audit/?before=not-a-uuid").status_code == 200
 
 
@@ -445,7 +466,8 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     result = auditor.get(path, {"record_type": record.type, "actor": world.users["editor"].email})
     rows = list(csv.DictReader(StringIO(result.getvalue().decode())))
     assert str(target.pk) in {r["Event ID"] for r in rows}
-    assert all(r["Target ID"] == str(record.pk) for r in rows)
+    assert {r["Target ID"] for r in rows} == {str(record.pk), str(record.entry_id)}
+    assert {r["Action"] for r in rows} == {"entity.linked", "revision.created"}
     every = auditor.get(path)
     export_event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
     ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.getvalue().decode()))}

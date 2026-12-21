@@ -1,8 +1,8 @@
 # Contributing to Iki
 
 > **We aren't accepting pull requests from outside contributors yet.** Iki is
-> in early development and its architecture is still settling. PRs from
-> anyone without write access to the repo are closed automatically.
+> in early development and its architecture is still settling. Only people
+> with write access to the repo can open one.
 >
 > You can still help: [open an issue](../../issues/new)
 > to report a bug or suggest a change. To report a vulnerability, follow
