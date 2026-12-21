@@ -178,6 +178,12 @@ def _has_id(issuer: str, one: str) -> Q:
     return Q(imported_identity__contains={"identities": [{"issuer": issuer, "ids": [one]}]})
 
 
+def known_at(issuer: str, identities: Iterable[dict[str, Any]]) -> bool:
+    """Whether someone these ``identities`` name can be claimed by an ID the provider whose
+    issuer this is gives (:func:`placeholder_for`'s first rule): it gave them one there."""
+    return bool(issuer) and any(i["issuer"] == issuer and i.get("ids") for i in identities)
+
+
 def placeholder_for(
     provider: IdentityProvider | None, ids: Iterable[str], email: str, email_verified: bool
 ) -> Link | None:

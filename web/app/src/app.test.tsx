@@ -1345,7 +1345,7 @@ describe("an import", () => {
           user: null,
           placeholder: true,
           matched_by: null,
-          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to give their records to their account here.",
+          why: "Nobody here is them, and priya.sharma@gmail.example.com was typed on a personal install and never verified, so it claims nothing: a placeholder stands for them. Name them in the mapping to say which address can claim it.",
           suggested: null,
           claimable_by: "",
         },
@@ -1364,6 +1364,11 @@ describe("an import", () => {
     expect(screen.getByText("Validated primers, for production")).toBeVisible();
     expect(screen.getByText("1 entity is in conflict: see each one’s reason.")).toBeVisible();
     expect(screen.getByText("2 new entities, 1 of them gets a new HRID")).toBeVisible();
+    expect(
+      screen.getByText(
+        "2 people named: 1 new placeholder, for someone with no confirmed account here",
+      ),
+    ).toBeVisible();
     expect(screen.getByText("1 run that made or changed them, with their logs")).toBeVisible();
     const entities = card("Entities");
     expect(await within(entities).findByText("A new HRID")).toBeVisible();
@@ -1544,6 +1549,172 @@ describe("an import", () => {
     });
   });
 
+  it("says what the mapping did for each person, and which address can claim a placeholder", async () => {
+    const made = onImport();
+    const named = {
+      kind: "person" as const,
+      email_verified: false,
+      email_typed: true,
+      user: null,
+      placeholder: true,
+      matched_by: "mapping" as const,
+      suggested: null,
+    };
+    answer(
+      `GET /api/v1/imports/${made.id}/people`,
+      page([
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Ada Lovelace",
+          email: "ada@example.com",
+          user: { id: ME.id, name: ME.name },
+          placeholder: false,
+          why: "The mapping confirms their address here, ada@example.com.",
+          claimable_by: "",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b2",
+          name: "Priya Sharma",
+          email: "priya.sharma@gmail.example.com",
+          why: "The mapping says they're p.sharma@institute.example.org, who isn't here yet.",
+          claimable_by: "p.sharma@institute.example.org",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b3",
+          name: "Jonas Berg",
+          email: "jonas@home.example.net",
+          why: "j.berg@institute.example.org already has an account here, but the bundle gives their address as jonas@home.example.net.",
+          claimable_by: "j.berg@institute.example.org",
+        },
+        {
+          ...named,
+          id: "00000000-0000-7000-8000-0000000000b4",
+          name: "Mira Okafor",
+          email: "mira@home.example.net",
+          matched_by: null,
+          why: "Nobody here is them, so it claims nothing.",
+          claimable_by: "",
+        },
+      ]),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const section = card("People");
+    await within(section).findByText("Priya Sharma");
+    const here = (name: string) => {
+      const cell = within(section)
+        .getByRole("row", { name: new RegExp(`^${name}`) })
+        .querySelector<HTMLElement>("td:last-child");
+      if (!cell) throw new Error(`${name} has no cell saying who they are here.`);
+      return cell;
+    };
+    expect(here("Ada Lovelace")).toHaveTextContent(
+      `${ME.name} Confirmed by the mappingThe mapping confirms their address here`,
+    );
+    expect(here("Priya Sharma")).toHaveTextContent(
+      "A placeholder Named in the mappingReserved for p.sharma@institute.example.orgThe mapping says",
+    );
+    expect(here("Jonas Berg")).toHaveTextContent(
+      "A placeholder Named in the mappingReserved for j.berg@institute.example.orgj.berg@institute.example.org already has an account here",
+    );
+    expect(here("Mira Okafor")).toHaveTextContent("A placeholder Nobody here is them");
+    expect(here("Mira Okafor")).not.toHaveTextContent(/mapping|Reserved for/);
+    expect(
+      within(section).getByText(
+        /The mapping can confirm a matching address, or say which address can claim a placeholder\.$/,
+      ),
+    ).toBeVisible();
+    expect(within(section).getByLabelText("Upload a mapping")).toHaveAccessibleDescription(
+      "A CSV file whose first line is source,target: each source is an email address or person ID from the bundle, and each target their email address here. If the two addresses match and that address has an account here, the mapping confirms that the account is theirs. Otherwise their records stay under a placeholder, and the target is the address that can claim it. Iki plans the import again with it.",
+    );
+  });
+
+  it("says once applied that someone claimed the placeholder the mapping named", async () => {
+    const { plan } = planned();
+    if (!plan) throw new Error("planned() has a plan");
+    const made = onImport(
+      planned({
+        state: "applied",
+        plan: { ...plan, counts: { ...plan.counts, people: 3, placeholders: 2, mapped: 3 } },
+      }),
+    );
+    const row = {
+      kind: "person" as const,
+      email_verified: false,
+      email_typed: true,
+      user: { id: ME.id, name: ME.name },
+      placeholder: false,
+      matched_by: "mapping" as const,
+      why: "As the plan said.",
+      suggested: null,
+      claimable_by: "",
+    };
+    answer(
+      `GET /api/v1/imports/${made.id}/people`,
+      page([
+        { ...row, id: "00000000-0000-7000-8000-0000000000b1", name: "Ada", email: "a@example.com" },
+        {
+          ...row,
+          id: "00000000-0000-7000-8000-0000000000b2",
+          name: "Priya",
+          email: "p@home.example.net",
+          claimable_by: "priya@example.org",
+        },
+        {
+          ...row,
+          id: "00000000-0000-7000-8000-0000000000b3",
+          name: "Jonas",
+          email: "j@home.example.net",
+          placeholder: true,
+          claimable_by: "jonas@example.org",
+        },
+        // The mapping didn't name her: she has claimed her placeholder by her provider's ID.
+        {
+          ...row,
+          id: "00000000-0000-7000-8000-0000000000b4",
+          name: "Mira",
+          email: "m@home.example.net",
+          matched_by: null,
+        },
+      ]),
+    );
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    const people = card("People");
+    await within(people).findByText("Priya");
+    const here = (name: string) =>
+      within(people)
+        .getByRole("row", { name: new RegExp(`^${name}`) })
+        .querySelector("td:last-child")?.textContent;
+    expect(here("Ada")).toBe(`${ME.name} Confirmed by the mappingAs the plan said.`);
+    expect(here("Priya")).toBe(
+      `${ME.name} Named in the mapping, claimed sinceWhen planned: As the plan said.`,
+    );
+    expect(here("Jonas")).toBe(
+      "Their placeholder Named in the mappingReserved for jonas@example.orgAs the plan said.",
+    );
+    expect(here("Mira")).toBe(`${ME.name} When planned: As the plan said.`);
+    expect(
+      within(card("What it imported")).getByText(
+        /^3 people named: 2 new placeholders, for people who had no confirmed account here;/,
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    [1, "1 person named, who has an account or an earlier placeholder here"],
+    [2, "2 people named: each has an account or an earlier placeholder here"],
+  ])("says when none of %i people needs a new placeholder", async (people, said) => {
+    const { plan } = planned();
+    if (!plan) throw new Error("planned() has a plan");
+    onImport(planned({ plan: { ...plan, counts: { ...plan.counts, people, placeholders: 0 } } }));
+    await renderApp(PATH);
+    expect(await screen.findByText(said)).toBeVisible();
+  });
+
   it("shows a move's mapping, changed on the move, not on one of its projects", async () => {
     const move = "0193a1c2-7e00-7000-8000-00000000e0e0";
     onImport(
@@ -1606,7 +1777,9 @@ describe("an import", () => {
     await user.click(apply);
     const dialog = screen.getByRole("alertdialog", { name: "Import into Kinase Atlas?" });
     expect(dialog).toHaveTextContent("2 new entities and 0 entities with newer revisions");
-    expect(dialog).toHaveTextContent("1 placeholder is added for people nobody here is.");
+    expect(dialog).toHaveTextContent(
+      "1 placeholder is added for people with no confirmed account here.",
+    );
     expect(calls("POST", `/api/v1/imports/${made.id}/apply`)).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Import" }));
     expect(await screen.findByText(`Importing ${made.name} into Kinase Atlas.`)).toBeVisible();

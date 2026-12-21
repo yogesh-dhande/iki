@@ -1137,6 +1137,7 @@ class _Writer:
             Revision(
                 id=uuid.uuid5(self.made.pk, f"revision:{r['id']}") if renamed else r["id"],
                 entity_id=entity_id,
+                bundle_import=self.made,
                 number=r["number"],
                 kind=r["kind"],
                 changed_fields=r["changed_fields"],

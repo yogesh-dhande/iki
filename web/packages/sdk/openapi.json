@@ -37947,6 +37947,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -37996,6 +38009,18 @@
             "title": "Holds",
             "type": "array"
           },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
+          },
           "kind": {
             "enum": [
               "created",
@@ -38038,6 +38063,18 @@
             "description": "A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.",
             "title": "Run Withheld",
             "type": "boolean"
+          },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
           },
           "state": {
             "anyOf": [
@@ -45317,6 +45354,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -45377,6 +45427,18 @@
             },
             "title": "Holds",
             "type": "array"
+          },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
           },
           "kind": {
             "enum": [
@@ -45444,6 +45506,18 @@
             "description": "A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.",
             "title": "Run Withheld",
             "type": "boolean"
+          },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
           },
           "state": {
             "anyOf": [
@@ -45530,6 +45604,19 @@
             ],
             "description": "The agent that made it, acting for user, if one did (ADR 0072)."
           },
+          "bundle_import": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import that brought this revision here, for readers who can inspect it.",
+            "title": "Bundle Import"
+          },
           "changed_fields": {
             "items": {
               "type": "string"
@@ -45575,6 +45662,18 @@
             "title": "Holds",
             "type": "array"
           },
+          "import_project_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of the import, when its link is visible.",
+            "title": "Import Project Slug"
+          },
           "kind": {
             "enum": [
               "created",
@@ -45617,6 +45716,18 @@
             "description": "A run made it, in a project you can't read, so `run` is null. When `via` is `run` and both are empty, no run is recorded for it: it was imported, say.",
             "title": "Run Withheld",
             "type": "boolean"
+          },
+          "source_deployment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment whose bundle brought this revision here.",
+            "title": "Source Deployment"
           },
           "state": {
             "anyOf": [
@@ -80529,7 +80640,7 @@
     },
     "/api/v1/entities/{ref}/revisions.csv": {
       "get": {
-        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor's email address there in Email and who that is here in Who, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
+        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor's email address there in Email and who that is here in Who, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere. Imported revisions name the source deployment and, for readers with access,\nthe bundle import ID.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
         "operationId": "iki_server_api_trails_trail_csv",
         "parameters": [
           {
