@@ -156,3 +156,47 @@ def test_shared_s3_bucket_keeps_both_deployments_and_lab_rules(bucket: Any, sett
         "beta/uploads/",
         "lab/",
     }
+
+
+def test_s3_legacy_prefix_and_store_defaults_keep_the_same_rules(
+    bucket: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run()
+    get = bucket.get_bucket_lifecycle_configuration
+    original = get(Bucket=storage.bucket())["Rules"]
+
+    def legacy(**kwargs: str) -> dict[str, Any]:
+        response: dict[str, Any] = get(**kwargs)
+        for rule in response["Rules"]:
+            rule["Prefix"] = rule.pop("Filter")["Prefix"]
+            rule["Transitions"] = []
+        return response
+
+    monkeypatch.setattr(bucket, "get_bucket_lifecycle_configuration", legacy)
+    for _ in range(3):
+        assert "is ready" in run()[0]
+        run("--check")
+        assert get(Bucket=storage.bucket())["Rules"] == original
+
+
+def test_s3_replaces_an_outdated_rule_under_its_own_id(bucket: Any, settings: Any) -> None:
+    settings.IKI_FILES_PREFIX = "alpha"
+    run()
+    original = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+    settings.IKI_FILES_PREFIX = "beta"
+    run()
+    rules = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+    for rule in rules:
+        rule["AbortIncompleteMultipartUpload"]["DaysAfterInitiation"] = 31
+    bucket.put_bucket_lifecycle_configuration(
+        Bucket=storage.bucket(), LifecycleConfiguration={"Rules": rules}
+    )
+    settings.IKI_FILES_PREFIX = "alpha"
+    with pytest.raises(CommandError, match="lifecycle rules"):
+        run("--check")
+    for _ in range(3):
+        run()
+        run("--check")
+        after = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+        assert len(after) == len(rules)
+        assert after == [*original, *rules[len(original) :]]

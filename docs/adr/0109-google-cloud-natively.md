@@ -58,8 +58,10 @@ For both stores, the deployment's own managed files bucket aborts
 unfinished multipart transfers after seven days across the bucket.
 `setup_storage` also serves shared buckets. It accepts that managed
 coverage and adds missing rules only under Iki's object roots within
-the configured prefix. It retains existing lifecycle rules, including
-those for other deployments. In staging (`uploads/`), unfinished
+the configured prefix. It keeps other deployments' rules. On S3 each
+rule it writes has a stable ID derived from the root name and full
+prefix. Setup updates that ID in place and accepts equivalent coverage
+under another ID. In staging (`uploads/`), unfinished
 transfers are aborted and staged objects expire after two days.
 The seven-day rule only aborts incomplete transfers. Completed exports
 follow their retention and legal hold rules.

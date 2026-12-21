@@ -21,8 +21,8 @@ Cloud Storage's own API, and checks too that the bucket encrypts with a
 customer-managed key of its own, which, like versioning, it never changes.
 """
 
+from hashlib import sha256
 from typing import Any
-from uuid import uuid4
 
 from django.conf import settings
 from django.core.management.base import CommandError, CommandParser
@@ -30,7 +30,6 @@ from django.core.management.base import CommandError, CommandParser
 from iki_server.audit.commands import ServiceCommand
 from iki_server.files import storage
 
-RULE_ID = "iki-uploads"
 #: Named for uploads, which it allowed first; kept, so Iki recognizes its own rule.
 CORS_ID = "iki-browser-uploads"
 STALE_DAYS = 2
@@ -57,10 +56,15 @@ def cors_rule() -> dict[str, Any]:
     }
 
 
+def _rule_id(prefix: str) -> str:
+    root = prefix.rstrip("/").rsplit("/", 1)[-1]
+    return f"iki-{root}-{sha256(prefix.encode()).hexdigest()[:16]}"
+
+
 def lifecycle_rule() -> dict[str, Any]:
     prefix = storage.staging_key("").rstrip("/") + "/"
     return {
-        "ID": RULE_ID,
+        "ID": _rule_id(prefix),
         "Status": "Enabled",
         "Filter": {"Prefix": prefix},
         "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": STALE_DAYS},
@@ -68,37 +72,47 @@ def lifecycle_rule() -> dict[str, Any]:
     }
 
 
-def _missing_s3(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Accept managed bucket-wide coverage. On a shared bucket add only our own roots."""
-    staging = lifecycle_rule()
-    wanted = [staging]
+def _covers(found: dict[str, Any], wanted: dict[str, Any]) -> bool:
+    # Older S3 stores return Prefix at the top level. Extra filters would
+    # narrow the scope even if the prefix itself matched.
+    scope = found.get("Filter", {"Prefix": found.get("Prefix", "")})
+    return scope == wanted["Filter"] and _same(
+        {**found, "Filter": scope}, {k: v for k, v in wanted.items() if k != "ID"}
+    )
+
+
+def _s3_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace only our own IDs. Accept another rule covering the same objects."""
     abort = {"DaysAfterInitiation": ABORT_DAYS}
-    if not any(
+    managed = any(
         r.get("Status") == "Enabled"
         and r.get("AbortIncompleteMultipartUpload") == abort
         and r.get("Filter", {}) in ({}, {"Prefix": ""})
         and not r.get("Prefix")
         for r in rules
-    ):
-        wanted.extend(
-            {
-                "ID": "iki-abort-" + prefix.rstrip("/").rsplit("/", 1)[-1],
-                "Status": "Enabled",
-                "Filter": {"Prefix": prefix},
-                "AbortIncompleteMultipartUpload": abort,
-            }
-            for prefix in storage.multipart_prefixes()
-        )
-    absent = []
+    )
+    positions = {r.get("ID"): i for i, r in enumerate(rules)}
+    wanted = [lifecycle_rule()]
+    for prefix in storage.multipart_prefixes():
+        name = _rule_id(prefix)
+        if not managed or name in positions:
+            wanted.append(
+                {
+                    "ID": name,
+                    "Status": "Enabled",
+                    "Filter": {"Prefix": prefix},
+                    "AbortIncompleteMultipartUpload": abort,
+                }
+            )
+    updated = list(rules)
     for rule in wanted:
-        name = rule.pop("ID")
-        if any(r.get("Filter") == rule["Filter"] and _same(r, rule) for r in rules):
-            continue
-        # Preserve even a namesake rule belonging to another installation.
-        if any(r.get("ID") == name for r in rules):
-            name = f"{name}-{uuid4().hex}"
-        absent.append({"ID": name, **rule})
-    return absent
+        index = positions.get(rule["ID"])
+        if index is not None:
+            if not _covers(rules[index], rule):
+                updated[index] = rule
+        elif not any(_covers(existing, rule) for existing in rules):
+            updated.append(rule)
+    return updated
 
 
 class Command(ServiceCommand):
@@ -150,7 +164,8 @@ class Command(ServiceCommand):
                 )
 
         rules = _get(lambda: s3.get_bucket_lifecycle_configuration(Bucket=bucket)["Rules"])
-        if absent := _missing_s3(rules):
+        updated = _s3_rules(rules)
+        if updated != rules:
             missing.append("lifecycle rules for abandoned uploads")
             if not options["check"]:
                 if options["managed_lifecycle"]:
@@ -160,7 +175,7 @@ class Command(ServiceCommand):
                     )
                 s3.put_bucket_lifecycle_configuration(
                     Bucket=bucket,
-                    LifecycleConfiguration={"Rules": [*rules, *absent]},  # type: ignore[list-item]
+                    LifecycleConfiguration={"Rules": updated},  # type: ignore[typeddict-item]
                 )
 
         if not missing:
