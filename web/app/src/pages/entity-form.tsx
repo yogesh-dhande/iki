@@ -34,6 +34,7 @@ import {
   changeReason,
   lapseText,
   MISSING_REASON,
+  onlyAdds,
   pendingSignatures,
 } from "../change-reasons";
 import {
@@ -1012,8 +1013,15 @@ function EditEntityForm({
   );
   const changedNames = new Set(changed.map((f) => f.name));
   // Why what's changed needs a reason (ADR 0392): asked for once it does, never for a first
-  // fill of a regulated record's empty field.
-  const why = canSave ? changeReason(base.entity, [...changedNames]) : null;
+  // fill of a regulated record's empty field, or for items added to its list.
+  const added = changed
+    .filter((f) => {
+      const read = readOf(f, { drafts: base.drafts, values: base.entity.values });
+      return onlyAdds(f, drafts[f.name] ?? null, type, read);
+    })
+    .map((f) => f.name);
+  const replaced = [...changedNames].filter((name) => !added.includes(name));
+  const why = canSave ? changeReason(base.entity, replaced, added) : null;
   const pending = why === "lapse" ? pendingSignatures(base.entity) : [];
   for (const r of returns) {
     proposed[r.field] = r.to;

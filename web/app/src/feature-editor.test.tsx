@@ -388,6 +388,19 @@ describe("on the sequence viewer", () => {
     expect(calls("PATCH")[0]?.body).toMatchObject({ reason: "" });
   });
 
+  it("asks why a feature is added to a regulated record's saved features", async () => {
+    // A features field is JSON, one value to Iki: a feature added changes it (ADR 0392).
+    onSequence(dna({ can: { ...dna().can, correction_reason_required: true } }));
+    const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
+    const rows = await screen.findByRole("application", { name: "Bases of pTest" });
+    rows.focus();
+    await user.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
+    await screen.findByText(/^Bases 1–3/);
+    await user.click(firstAdd());
+    const dialog = await screen.findByRole("dialog", { name: "Add a feature to pTest" });
+    expect(within(dialog).getByRole("textbox", { name: "Reason" })).toBeRequired();
+  });
+
   it("says a change lapses the signature given on its revision", async () => {
     const pending = dna({
       can: {

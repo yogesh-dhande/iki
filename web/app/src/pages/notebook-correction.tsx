@@ -8,7 +8,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type RefObject, type SubmitEvent } from "react";
+import { useEffect, useId, useRef, useState, type SubmitEvent } from "react";
 
 import { meQuery } from "../api";
 import {
@@ -20,6 +20,7 @@ import {
   type ReasonCause,
 } from "../change-reasons";
 import { personName } from "../entities";
+import { useReasonFocus } from "../forms";
 import { blockLabel, serialize } from "../notebook";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import { Button, TextField } from "../ui";
@@ -42,23 +43,6 @@ function liftedText(
     ? `${lifted.user.id === me ? "You" : personName(lifted.user)} returned it`
     : "It was returned";
   return `${returned}${from} to ${lifted.state_to.label}${at}${why}`;
-}
-
-/**
- * Focus for a Reason field, as a form's first problem takes it: `ref` is on what holds the
- * field. The function it gives moves focus there, as does each refusal Iki gives for it.
- */
-export function useReasonFocus(ref: RefObject<HTMLElement | null>, refused: unknown): () => void {
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    if (asked) ref.current?.querySelector<HTMLElement>("textarea, input")?.focus();
-  }, [asked, ref]);
-  useEffect(() => {
-    if (refused) ref.current?.querySelector<HTMLElement>("textarea, input")?.focus();
-  }, [refused, ref]);
-  return () => {
-    setAsked((n) => n + 1);
-  };
 }
 
 /** Under the field while something typed waits for the reason. */

@@ -5,11 +5,11 @@
 Under Regulated QC, an analyst fills in a purity check's empty Run on date without being
 asked why. Changing its recorded purity asks for a reason, on the Reason field, which takes
 focus when it's missing, and saves it on the revision. Archiving and restoring it each ask
-too. On a lot whose approval has one of its two signatures given, any edit says that saving
-lapses that signature and asks why. A Regulated QC notebook entry saves what's added without
-asking. Changing text in a checkpoint asks why, keeps the cursor and what's typed until a
-reason is given, and saves each autosave and its checkpoint with it. Each page and dialog
-passes axe."""
+too. Adding someone to its list of analysts doesn't ask why, and removing one does. On a lot
+whose approval has one of its two signatures given, any edit says that saving lapses that
+signature and asks why. A Regulated QC notebook entry saves what's added without asking.
+Changing text in a checkpoint asks why, keeps the cursor and what's typed until a reason is
+given, and saves each autosave and its checkpoint with it. Each page and dialog passes axe."""
 
 import re
 from typing import Any
@@ -132,6 +132,57 @@ def test_a_regulated_correction_asks_why_and_a_first_fill_doesnt(
         expect(dialog).to_have_count(0)
         assert latest_reason(record) == why
     assert Entity.objects.get(pk=record.pk).archived_at is None
+    assert_clean(page)
+
+
+def test_adding_to_a_regulated_list_saves_without_a_reason_and_removing_asks(
+    open_as: Any, world: World
+) -> None:
+    record = regulated_purity(world)
+    editor, admin = (world.users[who] for who in ("editor", "admin"))
+    entities.update(editor, record, {"analysts": [str(editor.pk)]}, expected_revision=1)
+    hrid = record.hrid
+
+    def analysts() -> list[str]:
+        found = entities.current_values_of([record])[record.pk]["analysts"]
+        return [str(person) for person in found]
+
+    page = open_as("editor", f"/entities/{hrid}/edit/")
+    page.get_by_role("heading", level=1, name=re.compile("^Edit ")).wait_for()
+    page.get_by_role("button", name="Add Analysts", exact=True).click()
+    added = page.get_by_role("combobox", name="Analysts, item 2", exact=True)
+    expect(added).to_be_focused()
+    page.keyboard.type((admin.name or admin.email)[:3])
+    page.get_by_role("option", name=re.compile(re.escape(admin.name or admin.email))).click()
+    optional = page.get_by_role("textbox", name="Reason (optional)")
+    expect(optional).not_to_have_attribute("required", "")
+    assert_clean(page)
+    page.get_by_role("button", name="Save changes").click()
+    page.get_by_text(f"Saved revision 3 of {hrid}.").wait_for()
+    assert analysts() == [str(editor.pk), str(admin.pk)]
+    assert latest_reason(record) == ""
+
+    # Removing a saved one asks why.
+    page.get_by_role("link", name="Edit").click()
+    page.get_by_role("heading", level=1, name=re.compile("^Edit ")).wait_for()
+    optional.wait_for()
+    page.get_by_role("button", name="Remove Analysts, item 2", exact=True).click()
+    # Focus moves to the one before, whose suggestions open over the page: Escape closes them.
+    expect(page.get_by_role("combobox", name="Analysts, item 1", exact=True)).to_be_focused()
+    page.get_by_role("listbox", name=re.compile("Analysts, item 1$")).wait_for()
+    page.keyboard.press("Escape")
+    reason = page.get_by_role("textbox", name="Reason", exact=True)
+    expect(reason).to_have_accessible_description(CORRECTION_HELP)
+    assert_clean(page)
+    page.get_by_role("button", name="Save changes").click()
+    missing(page, reason, "Give a reason for changing a saved value.")
+    assert analysts() == [str(editor.pk), str(admin.pk)]
+
+    reason.fill("Named by mistake: only the first analyst ran the column")
+    page.get_by_role("button", name="Save changes").click()
+    page.get_by_text(f"Saved revision 4 of {hrid}.").wait_for()
+    assert analysts() == [str(editor.pk)]
+    assert latest_reason(record) == "Named by mistake: only the first analyst ran the column"
     assert_clean(page)
 
 

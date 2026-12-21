@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
 import { ACTION, AGENT, run, stepInfo, WORKFLOW_ID, workflowRun } from "./run-fixtures";
-import { answer, calls, FakeEventSource, ME, page } from "./test-server";
+import { answer, calls, FakeEventSource, ME, page, problem } from "./test-server";
 
 const EVENTS = "/api/v1/workflow-runs/WF-000001/events";
 
@@ -306,7 +306,17 @@ describe("a workflow run's page", () => {
         { ...properties, run: null, state: "running" },
       ],
     });
-    answer(`POST /api/v1/workflow-runs/${WORKFLOW_ID}/rerun`, () => again);
+    // Iki asks for a reason where the steps would change a regulated record's saved value.
+    answer(`POST /api/v1/workflow-runs/${WORKFLOW_ID}/rerun`, (call: { body: unknown }) =>
+      (call.body as { reason: string }).reason
+        ? again
+        : problem(422, "validation_failed", "Some values are invalid.", [
+            {
+              pointer: "#/reason",
+              detail: "Give a reason for changing a saved value on this record.",
+            },
+          ]),
+    );
     answer("GET /api/v1/workflow-runs/WF-000002", again);
     const { user, router } = await renderApp("/workflow-runs/WF-000001/");
     await user.click(screen.getByRole("button", { name: "Re-run failed steps" }));
@@ -314,7 +324,13 @@ describe("a workflow run's page", () => {
     expect(dialog).toHaveTextContent(
       "Translate succeeded, so it’s carried over with its results; the other steps run again.",
     );
-    await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "Frame fixed");
+    await user.click(within(dialog).getByRole("button", { name: "Re-run" }));
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveFocus();
+    expect(reason).toHaveAccessibleDescription(
+      /^Give a reason for changing a saved value on this record\./,
+    );
+    await user.type(reason, "Frame fixed");
     await user.click(within(dialog).getByRole("button", { name: "Re-run" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/workflow-runs/WF-000002/");

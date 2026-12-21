@@ -36,6 +36,7 @@ import {
   type Entity,
   type EntityType,
 } from "../entities";
+import { useReasonFocus } from "../forms";
 import {
   childrenQuery,
   draftQuery,
@@ -64,7 +65,6 @@ import {
 } from "../ui";
 import { signaturesQuery } from "./entity-signatures";
 import { EntryContext } from "./notebook-context";
-import { useReasonFocus } from "./notebook-correction";
 import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
 import { WithReferences } from "./notebook-mention";

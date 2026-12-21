@@ -1,14 +1,17 @@
 /**
  * When a change to a record needs the person's reason (ADR 0392), and what the forms say
  * about it. A record reviewed under a regulated flow needs one to change or clear a saved
- * value, and to archive or restore it: a first fill doesn't. In any flow, a change that
+ * value, and to archive or restore it. Filling an empty field doesn't, nor does adding to a
+ * list that keeps every saved item, unchanged and in order. In any flow, a change that
  * lapses a signature given on the record's revision needs one, as does a change after its
- * lock was lifted. The server checks again when it saves, since someone can sign meanwhile.
+ * lock was lifted: an addition too. The server checks again when it saves, since someone can
+ * sign meanwhile.
  */
 
 import type { Problem, Schemas } from "@ikisci/sdk";
 
-import { type Entity } from "./entities";
+import { type Entity, type FieldDef } from "./entities";
+import { itemsToStore, same, type Draft, type Read, type Schemaed } from "./entity-values";
 import { listed } from "./requests";
 
 /** Why a change needs a reason: it lapses a pending signature, it changes a saved value
@@ -22,7 +25,8 @@ export interface ReasonFlags {
   editReasonRequired?: boolean;
   /** A signature is given on its revision: a change lapses it. */
   lapsesSignature?: boolean;
-  /** Under a regulated flow, the fields holding saved values: changing one needs a reason. */
+  /** Under a regulated flow, the fields holding saved values: changing one needs a reason,
+   * unless it's a list that's only added to. */
   savedFields?: string[];
 }
 
@@ -33,6 +37,30 @@ export function hasSavedValue(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === "object") return Object.keys(value).length > 0;
   return true;
+}
+
+/**
+ * Whether a list keeps every saved item, unchanged and in the same order, wherever others
+ * are added: each saved item, duplicates too, is matched by an item of its own.
+ *
+ * This is the server's rule, `preserves_items` in
+ * server/src/iki_server/entities/corrections.py: change them together. It's for list fields
+ * only. A JSON field is one value, even when it holds an array.
+ */
+export function keepsItems(saved: readonly unknown[], next: readonly unknown[]): boolean {
+  const rest = next.values();
+  return saved.every((item) => {
+    for (const each of rest) if (same(each, item)) return true;
+    return false;
+  });
+}
+
+/** Whether a form's draft of a field only adds items to its saved list, so it corrects
+ * nothing. Where the form can't tell that an item is still the saved one, it doesn't. */
+export function onlyAdds(field: FieldDef, draft: Draft, type: Schemaed, read: Read): boolean {
+  if (field.type !== "list") return false;
+  const saved = Array.isArray(read.value) ? (read.value as unknown[]) : [];
+  return keepsItems(saved, itemsToStore(field, draft, type, read));
 }
 
 /** A pending signature: given on the record's revision, for the state it would set. */
@@ -65,18 +93,85 @@ export function reasonFlags(entity: Entity): ReasonFlags {
   return flags;
 }
 
-/** Why changing `fields` needs a reason, or null when it doesn't. */
-export function reasonFor(flags: ReasonFlags, fields: readonly string[]): ChangeReason | null {
-  if (!fields.length) return null;
+/** Why changing `fields`, and only adding to the lists in `appends`, needs a reason, or null
+ * when it doesn't. */
+export function reasonFor(
+  flags: ReasonFlags,
+  fields: readonly string[],
+  appends: readonly string[] = [],
+): ChangeReason | null {
+  if (!fields.length && !appends.length) return null;
   if (flags.lapsesSignature) return "lapse";
   if (flags.savedFields?.some((name) => fields.includes(name))) return "correction";
   if (flags.editReasonRequired) return "reopened";
   return null;
 }
 
-/** Why changing these fields of the record needs a reason, or null. */
-export function changeReason(entity: Entity, fields: readonly string[]): ChangeReason | null {
-  return reasonFor(reasonFlags(entity), fields);
+/** Why changing these fields of the record, and only adding to these lists, needs a reason,
+ * or null. */
+export function changeReason(
+  entity: Entity,
+  fields: readonly string[],
+  appends: readonly string[] = [],
+): ChangeReason | null {
+  return reasonFor(reasonFlags(entity), fields, appends);
+}
+
+/** A record that one action changes with others: what it needs, and what changes on it. */
+export interface RecordChange {
+  record: ReasonFlags & { hrid: string };
+  fields: readonly string[];
+  appends?: readonly string[];
+}
+
+/** The records whose changes need a reason, by why, each named once for each. */
+export function recordsNeeding(changes: Iterable<RecordChange>): Map<ChangeReason, string[]> {
+  const needing = new Map<ChangeReason, string[]>();
+  for (const { record, fields, appends } of changes) {
+    const why = reasonFor(record, fields, appends);
+    if (!why) continue;
+    const named = needing.get(why) ?? [];
+    if (!named.includes(record.hrid)) needing.set(why, [...named, record.hrid]);
+  }
+  return needing;
+}
+
+/** What an action's or a workflow's declared updates change on the records chosen for each
+ * input: `fields` it may replace, `appends` it only adds to. */
+export function* updatedRecords(
+  updates: readonly Schemas["UpdatesOut"][],
+  chosen: (input: string) => readonly RecordChange["record"][],
+): Generator<RecordChange> {
+  for (const { input, fields, appends } of updates) {
+    for (const record of chosen(input)) yield { record, fields, appends };
+  }
+}
+
+/** Why the changes need a reason, record by record: “Changing LOT-000012 lapses its
+ * pending signature.” `what` changes them, such as “This run”. */
+export function recordsReasonText(
+  needing: ReadonlyMap<ChangeReason, string[]>,
+  what: string,
+): string {
+  const said: string[] = [];
+  const lapsing = needing.get("lapse");
+  if (lapsing) {
+    const one = lapsing.length === 1;
+    said.push(
+      `Changing ${listed(lapsing)} lapses ${one ? "its pending signature" : "their pending signatures"}.`,
+    );
+  }
+  const corrected = needing.get("correction");
+  if (corrected) {
+    said.push(
+      `${what} changes saved values on ${listed(corrected)}, which ${corrected.length === 1 ? "is" : "are"} regulated.`,
+    );
+  }
+  const reopened = needing.get("reopened");
+  if (reopened) {
+    said.push(`Changes to ${listed(reopened)} need a reason.`);
+  }
+  return said.join(" ");
 }
 
 /** What Iki says a notebook entry's changes need, with its draft and its protocol run. */

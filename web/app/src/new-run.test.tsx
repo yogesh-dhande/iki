@@ -216,6 +216,38 @@ describe("starting a run", () => {
   });
 
   describe("on a target whose change needs a reason (ADR 0392)", () => {
+    /** Approved, with its review signature given on the record's revision: pending. */
+    const SIGNED: Schemas["SignCan"] = {
+      field: "status",
+      field_label: "Status",
+      to: "approved",
+      to_label: "Approved",
+      reason: null,
+      allowed: true,
+      why_not: null,
+      evidence: [],
+      signatures: [
+        {
+          index: 0,
+          meaning: "review",
+          meaning_label: "Review",
+          label: "Review",
+          statement: "I reviewed this protein.",
+          roles: [],
+          role_labels: ["Reviewer"],
+          given: {
+            id: "00000000-0000-7000-8000-00000000e001",
+            signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
+            signed_at: "2026-12-18T15:20:00Z",
+            manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
+          },
+          allowed: false,
+          why_not: null,
+          lapsed: null,
+        },
+      ],
+    };
+
     function onTarget(can: Partial<Schemas["EntityCan"]>, values?: Record<string, unknown>) {
       onProject();
       answer(
@@ -267,42 +299,101 @@ describe("starting a run", () => {
     });
 
     it("says the run lapses a signature given on its target's revision", async () => {
-      const signed: Schemas["SignCan"] = {
-        field: "status",
-        field_label: "Status",
-        to: "approved",
-        to_label: "Approved",
-        reason: null,
-        allowed: true,
-        why_not: null,
-        evidence: [],
-        signatures: [
-          {
-            index: 0,
-            meaning: "review",
-            meaning_label: "Review",
-            label: "Review",
-            statement: "I reviewed this protein.",
-            roles: [],
-            role_labels: ["Reviewer"],
-            given: {
-              id: "00000000-0000-7000-8000-00000000e001",
-              signer: { id: "00000000-0000-7000-8000-00000000a201", name: "Dana Okafor" },
-              signed_at: "2026-12-18T15:20:00Z",
-              manifestation: "Dana Okafor, 2026-12-18 15:20 UTC, Review",
-            },
-            allowed: false,
-            why_not: null,
-            lapsed: null,
-          },
-        ],
-      };
-      await onTarget({ edit_reason_required: true, sign: [signed] });
+      await onTarget({ edit_reason_required: true, sign: [SIGNED] });
       const reason = await screen.findByRole("textbox", { name: "Reason" });
       expect(reason).toBeRequired();
       expect(reason).toHaveAccessibleDescription(
         "Changing PRT-000001 lapses its pending signature. Your reason is kept on each revision the run makes.",
       );
+    });
+
+    describe("that only adds to a list", () => {
+      const ADDS = { input: "protein", fields: [], appends: ["aliases"] };
+      const BOTH = { input: "protein", fields: ["molecular_weight"], appends: ["aliases"] };
+      const VALUES = { name: "ABL1 kinase", aliases: ["ABL"], molecular_weight: null };
+
+      async function onUpdates(
+        updates: Schemas["UpdatesOut"],
+        can: Partial<Schemas["EntityCan"]>,
+        values: Record<string, unknown> = VALUES,
+      ) {
+        onProject();
+        answer(
+          "GET /api/v1/entity-types",
+          page([
+            {
+              ...PROTEIN,
+              fields: [
+                ...PROTEIN.fields,
+                field({ name: "aliases", label: "Aliases", type: "list", items: "string" }),
+              ],
+            },
+          ]),
+        );
+        answer("GET /api/v1/actions", page([{ ...COMPUTE, updates: [updates] }]));
+        answer(
+          "POST /api/v1/entities/search",
+          page([entity({ values, can: { ...entity().can, ...can } })]),
+        );
+        answer(`POST /api/v1/actions/${ACTION.name}/runs`, () => run());
+        answer("GET /api/v1/runs/RUN-000001", run());
+        answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
+        const { user } = await renderApp(
+          "/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=" + ACTION.name,
+        );
+        return { user, reason: await screen.findByRole("textbox", { name: /^Reason/ }) };
+      }
+
+      it("says so, and starts without a reason", async () => {
+        const { user, reason } = await onUpdates(ADDS, { correction_reason_required: true });
+        expect(screen.getByText(/^It adds to/)).toHaveTextContent(
+          "It adds to its aliases on the protein, keeping what’s there.",
+        );
+        expect(screen.queryByText(/^It changes/)).toBeNull();
+        expect(reason).not.toBeRequired();
+        await user.click(screen.getByRole("button", { name: "Start run" }));
+        await waitFor(() => {
+          expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)).toHaveLength(1);
+        });
+        expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`)[0]?.body).toMatchObject({
+          reason: "",
+        });
+      });
+
+      it("says what it changes beside, which needs a reason once it holds a value", async () => {
+        const { reason } = await onUpdates(BOTH, { correction_reason_required: true });
+        expect(screen.getByText(/^It changes/)).toHaveTextContent(
+          "It changes its molecular weight on the protein.",
+        );
+        expect(screen.getByText(/^It adds to/)).toHaveTextContent(
+          "It adds to its aliases on the protein, keeping what’s there.",
+        );
+        expect(reason).not.toBeRequired();
+      });
+
+      it("asks why it replaces a saved value beside", async () => {
+        const { reason } = await onUpdates(
+          BOTH,
+          { correction_reason_required: true },
+          { ...VALUES, molecular_weight: 44_000 },
+        );
+        expect(reason).toBeRequired();
+        expect(reason).toHaveAccessibleDescription(
+          "This run changes saved values on PRT-000001, which is regulated. Your reason is kept on each revision the run makes.",
+        );
+      });
+
+      it("asks why where the record was reopened or a pending signature lapses", async () => {
+        const { reason } = await onUpdates(ADDS, {
+          correction_reason_required: true,
+          edit_reason_required: true,
+          sign: [SIGNED],
+        });
+        expect(reason).toBeRequired();
+        expect(reason).toHaveAccessibleDescription(
+          "Changing PRT-000001 lapses its pending signature. Your reason is kept on each revision the run makes.",
+        );
+      });
     });
 
     it("asks why for a chosen input the run changes", async () => {

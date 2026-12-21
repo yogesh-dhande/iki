@@ -37,11 +37,11 @@ import {
   type Pending,
 } from "../change-reasons";
 import { formatDate, type Entity } from "../entities";
+import { useReasonFocus } from "../forms";
 import { blockLabel, protocolRunQuery, type ProtocolRun, type StepOutcome } from "../notebook";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { Button, ConfirmDialog, RadioField, TextField, useMessages } from "../ui";
-import { useReasonFocus } from "./notebook-correction";
 import type { Outcome } from "./notebook-document";
 
 type Status = "done" | "done_with_deviation" | "skipped";

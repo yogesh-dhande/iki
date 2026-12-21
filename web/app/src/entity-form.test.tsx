@@ -807,6 +807,209 @@ describe("editing an entity", () => {
     });
   });
 
+  describe("a list on a regulated record (ADR 0392)", () => {
+    const HELP =
+      "Changing a saved value on a regulated record needs a reason. It’s kept in its history.";
+    const listed = (values: Record<string, unknown>, can: Partial<Schemas["EntityCan"]> = {}) =>
+      sample({
+        values: { ...sample().values, ...values },
+        can: { ...sample().can, correction_reason_required: true, ...can },
+      });
+
+    it("takes an added item without asking why", async () => {
+      onSample(listed({ aliases: ["PA", "P-01"] }));
+      answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      await user.click(screen.getByRole("button", { name: "Add Aliases" }));
+      await user.type(screen.getByRole("textbox", { name: "Aliases, item 3" }), "Pool A");
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).not.toBeRequired();
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Saved revision 3 of SMP-000001.");
+      expect(calls("PATCH")[0]?.body).toEqual({
+        values: { aliases: ["PA", "P-01", "Pool A"] },
+        reason: "",
+      });
+    });
+
+    it("asks why a saved item is removed or changed", async () => {
+      onSample(listed({ aliases: ["PA", "P-01"] }));
+      answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      const reason = screen.getByRole("textbox", { name: /^Reason/ });
+      await user.click(screen.getByRole("button", { name: "Remove Aliases, item 1" }));
+      await waitFor(() => {
+        expect(screen.getByRole("textbox", { name: "Aliases, item 1" })).toHaveFocus();
+      });
+      expect(reason).toBeRequired();
+      expect(reason).toHaveAccessibleDescription(HELP);
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(reason).toHaveFocus();
+      });
+      expect(screen.getByText("Give a reason for changing a saved value.")).toBeInTheDocument();
+      expect(calls("PATCH")).toEqual([]);
+      await user.type(reason, "PA is another donor’s label");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText("Saved revision 3 of SMP-000001.");
+      expect(calls("PATCH")[0]?.body).toEqual({
+        values: { aliases: ["P-01"] },
+        reason: "PA is another donor’s label",
+      });
+    });
+
+    it("stops asking once only additions are left, keeping what was typed and the focus", async () => {
+      onSample(listed({ aliases: ["PA"] }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      const reason = screen.getByRole("textbox", { name: /^Reason/ });
+      await user.click(screen.getByRole("button", { name: "Add Aliases" }));
+      await user.type(screen.getByRole("textbox", { name: "Aliases, item 2" }), "Pool A");
+      const saved = screen.getByRole("textbox", { name: "Aliases, item 1" });
+      await user.type(saved, "1");
+      expect(reason).toBeRequired();
+      await user.type(reason, "Misread label");
+      await user.click(saved);
+      await user.keyboard("{End}{Backspace}");
+      expect(reason).not.toBeRequired();
+      expect(saved).toHaveFocus();
+      // The same field, not another in its place.
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).toBe(reason);
+      expect(reason).toHaveValue("Misread label");
+      await user.keyboard("2");
+      expect(reason).toBeRequired();
+      expect(reason).toHaveValue("Misread label");
+      expect(saved).toHaveFocus();
+    });
+
+    it("still asks why another field’s saved value changes beside an addition", async () => {
+      onSample(listed({ aliases: ["PA"] }));
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      await user.click(screen.getByRole("button", { name: "Add Aliases" }));
+      await user.type(screen.getByRole("textbox", { name: "Aliases, item 2" }), "Pool A");
+      await user.type(screen.getByRole("textbox", { name: /^Count/ }), "0");
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).toBeRequired();
+    });
+
+    it("asks why an item is added where a pending signature lapses or its lock was lifted", async () => {
+      onSample(
+        listed(
+          { aliases: ["PA"] },
+          { edit_reason_required: true, sign: [pendingApproval("Dana Okafor")] },
+        ),
+      );
+      const { user } = await renderApp("/entities/SMP-000001/edit/");
+      await user.click(screen.getByRole("button", { name: "Add Aliases" }));
+      await user.type(screen.getByRole("textbox", { name: "Aliases, item 2" }), "Pool A");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^Saving lapses Dana Okafor’s signature for Approved\./,
+      );
+      expect(screen.getByRole("textbox", { name: /^Reason/ })).toBeRequired();
+    });
+
+    describe("of rows", () => {
+      const ATTEMPTS = field({ name: "attempts", label: "Attempts", type: "list", items: "row" });
+      const TESTED: Schemas["EntityTypeOut"] = {
+        ...SAMPLE,
+        values_schema: {
+          properties: {
+            ...(SAMPLE.values_schema["properties"] as Record<string, unknown>),
+            attempts: {
+              type: "array",
+              items: { type: "object", properties: { purpose: { default: "reportable" } } },
+            },
+          },
+        },
+        fields: [
+          ...SAMPLE.fields,
+          {
+            ...ATTEMPTS,
+            row: {
+              fields: [
+                field({ name: "test", label: "Test", type: "string", required: true }),
+                field({ name: "purpose", label: "Purpose", type: "string" }),
+                field({
+                  name: "volume",
+                  label: "Volume used",
+                  type: "quantity",
+                  unit: "mL",
+                  unit_symbol: "mL",
+                  entered_unit_field: "volume_unit",
+                  input_units: [
+                    { code: "mL", symbol: "mL", scale: 1, offset: 0 },
+                    { code: "uL", symbol: "μL", scale: 1000, offset: 0 },
+                  ],
+                }),
+                field({
+                  name: "volume_unit",
+                  label: "Volume unit",
+                  type: "string",
+                  made_by: "quantity.units",
+                }),
+              ],
+              identity: [],
+              by: null,
+              closed: false,
+              roles: [],
+            },
+          },
+        ],
+      };
+      const ASSAY = { test: "Assay", purpose: "reportable", volume: 0.0025, volume_unit: "uL" };
+
+      function onTested(attempts: Record<string, unknown>[]): void {
+        onSample(listed({ attempts }));
+        answer("GET /api/v1/entity-types", page([PROTEIN, TESTED]));
+        answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 3 }));
+      }
+
+      it("takes an added row without asking why, even before it's complete", async () => {
+        onTested([ASSAY]);
+        const { user } = await renderApp("/entities/SMP-000001/edit/");
+        const reason = screen.getByRole("textbox", { name: /^Reason/ });
+        await user.click(await screen.findByRole("button", { name: "Add a row to Attempts" }));
+        const row = screen.getByRole("group", { name: "Attempts, row 2" });
+        await user.type(within(row).getByRole("textbox", { name: /^Volume used/ }), "1");
+        // Its test isn't named yet, so it can't be saved, but nothing saved has changed.
+        expect(reason).not.toBeRequired();
+        await user.type(within(row).getByRole("textbox", { name: /^Test/ }), "Endotoxin");
+        expect(reason).not.toBeRequired();
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
+        await screen.findByText("Saved revision 3 of SMP-000001.");
+        expect(calls("PATCH")[0]?.body).toMatchObject({ reason: "" });
+      });
+
+      it("asks why a saved row's field changes, and its unit", async () => {
+        onTested([ASSAY]);
+        const { user } = await renderApp("/entities/SMP-000001/edit/");
+        const reason = screen.getByRole("textbox", { name: /^Reason/ });
+        const row = await screen.findByRole("group", { name: "Attempts, row 1" });
+        await user.selectOptions(within(row).getByRole("combobox", { name: /^Unit/ }), "mL");
+        expect(reason).toBeRequired();
+        await user.selectOptions(within(row).getByRole("combobox", { name: /^Unit/ }), "uL");
+        expect(reason).not.toBeRequired();
+        await user.type(within(row).getByRole("textbox", { name: /^Test/ }), " 2");
+        expect(reason).toBeRequired();
+      });
+
+      it("asks why where saving would fill in a saved row's empty field with its default", async () => {
+        onTested([{ ...ASSAY, purpose: null }]);
+        const { user } = await renderApp("/entities/SMP-000001/edit/");
+        await user.click(await screen.findByRole("button", { name: "Add a row to Attempts" }));
+        const row = screen.getByRole("group", { name: "Attempts, row 2" });
+        await user.type(within(row).getByRole("textbox", { name: /^Test/ }), "Endotoxin");
+        expect(screen.getByRole("textbox", { name: /^Reason/ })).toBeRequired();
+      });
+
+      it("asks why where a saved quantity would be sent back rounded", async () => {
+        onTested([{ ...ASSAY, volume: 0.00123456789012345 }]);
+        const { user } = await renderApp("/entities/SMP-000001/edit/");
+        await user.click(await screen.findByRole("button", { name: "Add a row to Attempts" }));
+        const row = screen.getByRole("group", { name: "Attempts, row 2" });
+        await user.type(within(row).getByRole("textbox", { name: /^Test/ }), "Endotoxin");
+        expect(screen.getByRole("textbox", { name: /^Reason/ })).toBeRequired();
+      });
+    });
+  });
+
   it("says a change lapses the signature given on its revision, and asks why", async () => {
     onSample(
       sample({

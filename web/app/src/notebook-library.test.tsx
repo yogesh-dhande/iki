@@ -590,10 +590,10 @@ describe("a project's protocols", () => {
     );
   }
 
-  it("asks why a regulated version's written method changes, and keeps the edit when Iki refuses", async () => {
-    const message = "Give a reason for changing a saved value on this record.";
+  it("asks why a returned version's written method changes, and keeps the edit when Iki refuses", async () => {
+    const message = "Give a reason for editing this record after its lock was lifted.";
     onVersion(
-      { correction_reason_required: true, archive_reason_required: true },
+      { edit_reason_required: true, archive_reason_required: true },
       message,
       (reason) => reason === "Cut the thaw short",
     );
@@ -606,7 +606,7 @@ describe("a project's protocols", () => {
     await user.click(save);
     const reasonBox = screen.getByRole("textbox", { name: "Your reason for this change" });
     expect(reasonBox).toHaveAccessibleDescription(
-      "Give a reason for changing a saved value. Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+      "Give a reason for this correction. It was returned for changes, so each change needs a reason.",
     );
     expect(reasonBox).toHaveAttribute("aria-invalid", "true");
     await waitFor(() => {
@@ -629,6 +629,17 @@ describe("a project's protocols", () => {
         reason: "The SOP limits the thaw to 2 min",
         body: [{ kind: "step", instruction: "Thaw one vial of HEK293 on ice for 2 min" }],
       });
+    });
+  });
+
+  it("saves a regulated draft's changed method without asking why", async () => {
+    onVersion({ archive_reason_required: true }, "", () => false);
+    const { user } = await renderApp("/entities/NPV-000001/");
+    await user.type(await screen.findByRole("textbox", { name: "Instruction" }), " for 2 min");
+    expect(screen.queryByRole("textbox", { name: "Your reason for this change" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH").at(-1)?.body).toMatchObject({ reason: "" });
     });
   });
 

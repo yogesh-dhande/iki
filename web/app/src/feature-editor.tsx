@@ -186,7 +186,8 @@ interface Asked {
 }
 
 /** What the record says a change of `field` needs, as `entity` was read: a feature added to
- * an empty list is a first fill. */
+ * an empty list is a first fill. A features field is JSON, one value to Iki, so adding a
+ * feature to those saved changes a saved value (ADR 0392). */
 function askedOf(entity: Entity, field: string, refused: unknown): Asked {
   const why = changeReason(entity, [field]);
   const asked = fieldErrors(refused ? problemOf(refused) : undefined)["reason"] !== undefined;

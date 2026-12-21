@@ -5,9 +5,8 @@
  * its author signs and publishes it alone, under Regulated QC an independent approver
  * signs it first and a Protocol publisher publishes it.
  *
- * Saving asks for a reason when the version needs one (ADR 0392): to change a written method
- * under a regulated flow (writing the first doesn't), after its lock was lifted, or when it
- * lapses a signature given on its revision.
+ * Saving asks for a reason when the version needs one (ADR 0392): after its lock was lifted,
+ * or when it lapses a signature given on its revision. A draft's method is written without.
  */
 
 import { ifMatch, unwrap } from "@ikisci/sdk";
@@ -27,9 +26,9 @@ import {
   valueReason,
 } from "../change-reasons";
 import { ENTITIES, entityQuery, formatDate, type Entity } from "../entities";
+import { useReasonFocus } from "../forms";
 import { protocolQuery, protocolVersionQuery, type ProtocolVersion } from "../notebook-library";
 import { Button, Loading, ProblemAlert, TextField, useMessages } from "../ui";
-import { useReasonFocus } from "./notebook-correction";
 import { NotebookDocument } from "./notebook-document";
 import {
   blockProblem,

@@ -26,11 +26,10 @@ import {
   itemField,
   pickedIn,
   type Draft,
-  type Picked,
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
-import { reasonFlags, reasonFor, type ChangeReason } from "../change-reasons";
+import { reasonFlags, recordsNeeding, recordsReasonText, updatedRecords } from "../change-reasons";
 import { fileQuery } from "../files";
 import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
@@ -425,30 +424,6 @@ function ReviewUnready({
   );
 }
 
-/** Why the run's changes need a reason, record by record: “Changing LOT-000012 lapses its
- * pending signature.” */
-function runReasonText(needing: ReadonlyMap<ChangeReason, string[]>): string {
-  const said: string[] = [];
-  const lapsing = needing.get("lapse");
-  if (lapsing) {
-    const one = lapsing.length === 1;
-    said.push(
-      `Changing ${listed(lapsing)} lapses ${one ? "its pending signature" : "their pending signatures"}.`,
-    );
-  }
-  const corrected = needing.get("correction");
-  if (corrected) {
-    said.push(
-      `This run changes saved values on ${listed(corrected)}, which ${corrected.length === 1 ? "is" : "are"} regulated.`,
-    );
-  }
-  const reopened = needing.get("reopened");
-  if (reopened) {
-    said.push(`Changes to ${listed(reopened)} need a reason.`);
-  }
-  return said.join(" ");
-}
-
 function RunForm({
   project,
   action,
@@ -491,22 +466,14 @@ function RunForm({
   }));
   // The records the run changes whose changes need the operator's reason (ADR 0392), by
   // why: a pending signature lapses, a regulated record's saved value changes, or the
-  // record was reopened after a lock.
-  const needing = new Map<ChangeReason, string[]>();
-  for (const { input, fields } of action.updates) {
-    const chosen: Picked[] =
+  // record was reopened after a lock. Only adding to a list changes no saved value.
+  const needing = recordsNeeding(
+    updatedRecords(action.updates, (input) =>
       input === each?.name
-        ? entities
-            .filter((e) => !e.locked)
-            .map((e) => ({ id: e.id, hrid: e.hrid, title: e.title, ...reasonFlags(e) }))
-        : pickedIn([drafts[`inputs/${input}`] ?? null]);
-    for (const record of chosen) {
-      const why = reasonFor(record, fields);
-      if (!why) continue;
-      const named = needing.get(why) ?? [];
-      if (!named.includes(record.hrid)) needing.set(why, [...named, record.hrid]);
-    }
-  }
+        ? entities.filter((e) => !e.locked).map((e) => ({ hrid: e.hrid, ...reasonFlags(e) }))
+        : pickedIn([drafts[`inputs/${input}`] ?? null]),
+    ),
+  );
   const needsChangeReason = needing.size > 0;
   const [reason, setReason] = useState("");
   const [labels, setLabels] = useState("");
@@ -757,12 +724,16 @@ function RunForm({
     });
   }
 
-  const changes = action.updates.map((u) => {
-    const input = action.inputs.find((i) => i.name === u.input);
-    const fields = types.find((t) => t.name === input?.type)?.fields ?? [];
-    const labels = u.fields.map((f) => inSentence(fields.find((x) => x.name === f)?.label ?? f));
-    return `its ${labels.join(", ")} on the ${inSentence(input?.label ?? u.input)}`;
-  });
+  const updated = (kind: "fields" | "appends") =>
+    action.updates.flatMap((u) => {
+      if (!u[kind].length) return [];
+      const input = action.inputs.find((i) => i.name === u.input);
+      const fields = types.find((t) => t.name === input?.type)?.fields ?? [];
+      const labels = u[kind].map((f) => inSentence(fields.find((x) => x.name === f)?.label ?? f));
+      return `its ${labels.join(", ")} on the ${inSentence(input?.label ?? u.input)}`;
+    });
+  const changes = updated("fields");
+  const adds = updated("appends");
   const makes = action.creates.map((c) =>
     c.cardinality === "many"
       ? inSentence(types.find((t) => t.name === c.type)?.label_plural ?? c.type)
@@ -802,6 +773,7 @@ function RunForm({
           </li>
         ) : null}
         {changes.length ? <li>It changes {changes.join("; ")}.</li> : null}
+        {adds.length ? <li>It adds to {adds.join("; ")}, keeping what’s there.</li> : null}
         {makes.length ? <li>It creates {AND.format(makes)}.</li> : null}
         {action.network.length ? (
           <li>It can reach {action.network.join(", ")} on the internet.</li>
@@ -909,7 +881,7 @@ function RunForm({
         multiline
         help={
           needsChangeReason
-            ? `${runReasonText(needing)} Your reason is kept on each revision the run makes.`
+            ? `${recordsReasonText(needing, "This run")} Your reason is kept on each revision the run makes.`
             : "Why, for the record. It’s kept with the run, and with what it changes."
         }
       />
