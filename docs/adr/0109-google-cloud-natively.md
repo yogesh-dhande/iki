@@ -54,6 +54,16 @@ bucket, so OpenTofu sets its CORS and lifecycle rules and
 `setup_storage --check` checks them. The HMAC key, its secret and the
 S3-compatible path go from deploy/gcp.
 
+For both stores, the deployment's own managed files bucket aborts
+unfinished multipart transfers after seven days across the bucket.
+`setup_storage` also serves shared buckets. It accepts that managed
+coverage and adds missing rules only under Iki's object roots within
+the configured prefix. It retains existing lifecycle rules, including
+those for other deployments. In staging (`uploads/`), unfinished
+transfers are aborted and staged objects expire after two days.
+The seven-day rule only aborts incomplete transfers. Completed exports
+follow their retention and legal hold rules.
+
 **The VM tier: a `gcp_gce` provisioner on Compute Engine.** With
 `IKI_RUNS_VM_CLOUD=gcp` (the chart's `vmTier.cloud: gcp`), the provisioner
 starts each run's machine with `instances.insert` from the `vm-tier`

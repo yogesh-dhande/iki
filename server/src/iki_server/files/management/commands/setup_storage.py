@@ -6,8 +6,8 @@
   ``GET`` from those origins only, with links Iki signed. A preview of a large file
   reads it in ranges (ADR 0227), so the rule allows the ``Range`` header, and lets
   pages read ``Content-Range``, which says which bytes came back.
-- **Lifecycle:** multipart uploads abandoned for 2 days are aborted, and
-  staging objects older than 2 days are deleted, in case maintenance never ran.
+- **Lifecycle:** abort unfinished transfers after seven days under Iki's own
+  roots. In staging, abort uploads and delete staged objects after two days.
 - **Versioning** is checked, not changed: turning it on is the bucket
   owner's decision, and Iki says so if it's off. ``--enable-versioning``
   turns it on (the dev cluster does).
@@ -22,6 +22,7 @@ customer-managed key of its own, which, like versioning, it never changes.
 """
 
 from typing import Any
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.management.base import CommandError, CommandParser
@@ -33,6 +34,7 @@ RULE_ID = "iki-uploads"
 #: Named for uploads, which it allowed first; kept, so Iki recognizes its own rule.
 CORS_ID = "iki-browser-uploads"
 STALE_DAYS = 2
+ABORT_DAYS = 7
 
 
 def origins() -> list[str]:
@@ -64,6 +66,39 @@ def lifecycle_rule() -> dict[str, Any]:
         "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": STALE_DAYS},
         "Expiration": {"Days": STALE_DAYS},
     }
+
+
+def _missing_s3(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Accept managed bucket-wide coverage. On a shared bucket add only our own roots."""
+    staging = lifecycle_rule()
+    wanted = [staging]
+    abort = {"DaysAfterInitiation": ABORT_DAYS}
+    if not any(
+        r.get("Status") == "Enabled"
+        and r.get("AbortIncompleteMultipartUpload") == abort
+        and r.get("Filter", {}) in ({}, {"Prefix": ""})
+        and not r.get("Prefix")
+        for r in rules
+    ):
+        wanted.extend(
+            {
+                "ID": "iki-abort-" + prefix.rstrip("/").rsplit("/", 1)[-1],
+                "Status": "Enabled",
+                "Filter": {"Prefix": prefix},
+                "AbortIncompleteMultipartUpload": abort,
+            }
+            for prefix in storage.multipart_prefixes()
+        )
+    absent = []
+    for rule in wanted:
+        name = rule.pop("ID")
+        if any(r.get("Filter") == rule["Filter"] and _same(r, rule) for r in rules):
+            continue
+        # Preserve even a namesake rule belonging to another installation.
+        if any(r.get("ID") == name for r in rules):
+            name = f"{name}-{uuid4().hex}"
+        absent.append({"ID": name, **rule})
+    return absent
 
 
 class Command(ServiceCommand):
@@ -115,9 +150,7 @@ class Command(ServiceCommand):
                 )
 
         rules = _get(lambda: s3.get_bucket_lifecycle_configuration(Bucket=bucket)["Rules"])
-        others = [r for r in rules if r.get("ID") != RULE_ID]
-        mine = next((r for r in rules if r.get("ID") == RULE_ID), None)
-        if mine is None or not _same(mine, lifecycle_rule()):
+        if absent := _missing_s3(rules):
             missing.append("lifecycle rules for abandoned uploads")
             if not options["check"]:
                 if options["managed_lifecycle"]:
@@ -127,7 +160,7 @@ class Command(ServiceCommand):
                     )
                 s3.put_bucket_lifecycle_configuration(
                     Bucket=bucket,
-                    LifecycleConfiguration={"Rules": [*others, lifecycle_rule()]},  # type: ignore[list-item]
+                    LifecycleConfiguration={"Rules": [*rules, *absent]},  # type: ignore[list-item]
                 )
 
         if not missing:
@@ -165,6 +198,12 @@ class Command(ServiceCommand):
             changed = True
         rules = [dict(rule) for rule in bucket.lifecycle_rules]
         absent = [want for want in gcs_lifecycle_rules() if not any(_same(r, want) for r in rules)]
+        if any(
+            rule.get("action", {}).get("type") == "AbortIncompleteMultipartUpload"
+            and rule.get("condition") == {"age": ABORT_DAYS}
+            for rule in rules
+        ):
+            absent = [rule for rule in absent if rule["condition"]["age"] != ABORT_DAYS]
         if absent:
             missing.append("lifecycle rules for abandoned uploads")
             bucket.lifecycle_rules = [*rules, *absent]
@@ -211,13 +250,16 @@ def _iki_gcs_rule(rule: dict[str, Any]) -> bool:
 
 
 def gcs_lifecycle_rules() -> list[dict[str, Any]]:
-    """Abandoned multipart uploads aborted, and staging objects deleted, every version of
-    them, after 2 days."""
+    """Abort transfers under every Iki root. Only staging has a deletion rule."""
     prefix = storage.staging_key("").rstrip("/") + "/"
     when = {"age": STALE_DAYS, "matchesPrefix": [prefix]}
     return [
         {"action": {"type": "AbortIncompleteMultipartUpload"}, "condition": when},
         {"action": {"type": "Delete"}, "condition": when},
+        {
+            "action": {"type": "AbortIncompleteMultipartUpload"},
+            "condition": {"age": ABORT_DAYS, "matchesPrefix": storage.multipart_prefixes()},
+        },
     ]
 
 

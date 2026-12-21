@@ -204,8 +204,15 @@ def test_setup_storage_sets_cors_and_lifecycle_and_checks_versions_and_keys(buck
     assert bucket.cors[1]["method"] == ["GET", "PUT"]
     assert bucket.cors[1]["responseHeader"] == ["content-type", "range", "content-range"]
     actions = [rule["action"]["type"] for rule in bucket.lifecycle]
-    assert actions == ["AbortIncompleteMultipartUpload", "Delete"]
-    assert all(r["condition"]["matchesPrefix"][0].endswith("/uploads/") for r in bucket.lifecycle)
+    assert actions == ["AbortIncompleteMultipartUpload", "Delete", "AbortIncompleteMultipartUpload"]
+    assert all(
+        r["condition"] == {"age": 2, "matchesPrefix": [storage.staging_key("")]}
+        for r in bucket.lifecycle[:2]
+    )
+    assert bucket.lifecycle[2]["condition"] == {
+        "age": 7,
+        "matchesPrefix": storage.multipart_prefixes(),
+    }
     assert run("--check")[0].startswith(f"Bucket {bucket.name} is ready")
 
     bucket.versioning, bucket.kms_key = False, ""
@@ -251,3 +258,36 @@ def test_cloud_storage_out_of_reach_is_a_503(world: World, gcs: FakeGcs, setting
         },
     )
     assert "file storage" in problem(started, 503, "storage_unavailable")["detail"]
+
+
+def test_shared_gcs_bucket_keeps_both_deployments_and_lab_rules(bucket: Any, settings: Any) -> None:
+    lab = {"action": {"type": "Delete"}, "condition": {"age": 28, "matchesPrefix": ["lab/"]}}
+    bucket.lifecycle = [lab]
+    for prefix in ("alpha", "beta", "alpha", "beta"):
+        settings.IKI_FILES_PREFIX = prefix
+        run()
+        run("--check")
+    assert lab in bucket.lifecycle
+    assert len(bucket.lifecycle) == 7
+    assert {
+        prefix
+        for r in bucket.lifecycle
+        if r["action"]["type"] == "AbortIncompleteMultipartUpload"
+        for prefix in r["condition"]["matchesPrefix"]
+    } == {f"{name}/{root}/" for name in ("alpha", "beta") for root in storage.Root}
+    assert {
+        r["condition"]["matchesPrefix"][0]
+        for r in bucket.lifecycle
+        if r["action"]["type"] == "Delete"
+    } == {"alpha/uploads/", "beta/uploads/", "lab/"}
+
+
+def test_gcs_accepts_the_managed_buckets_abort_rule(bucket: Any) -> None:
+    run()
+    bucket.lifecycle = [
+        *bucket.lifecycle[:2],
+        {"action": {"type": "AbortIncompleteMultipartUpload"}, "condition": {"age": 7}},
+    ]
+    run("--check")
+    run()
+    assert len(bucket.lifecycle) == 3

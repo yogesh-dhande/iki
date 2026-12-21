@@ -42,7 +42,15 @@ def test_it_sets_browser_uploads_and_cleanup_rules_and_keeps_others(bucket: Any)
     # Previews read large files in ranges, and check which bytes came back (ADR 0227).
     assert sorted(rules["iki-browser-uploads"]["AllowedHeaders"]) == ["content-type", "range"]
     assert rules["iki-browser-uploads"]["ExposeHeaders"] == ["content-range"]
-    (rule,) = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+    lifecycle = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+    (rule,) = [r for r in lifecycle if "Expiration" in r]
+    assert rule["Expiration"] == {"Days": 2}
+    assert {
+        r["Filter"]["Prefix"]
+        for r in lifecycle
+        if "Expiration" not in r
+        and r["AbortIncompleteMultipartUpload"] == {"DaysAfterInitiation": 7}
+    } == set(storage.multipart_prefixes())
     assert rule["Filter"]["Prefix"].endswith("/uploads/")
     assert rule["AbortIncompleteMultipartUpload"] == {"DaysAfterInitiation": 2}
     assert run("--check")[0].startswith(f"Bucket {storage.bucket()} is ready")
@@ -54,12 +62,20 @@ def test_managed_lifecycle_is_checked_and_cors_can_be_set(bucket: Any) -> None:
         run("--managed-lifecycle")
     with pytest.raises(CommandError, match="missing: lifecycle rules"):
         run("--check")
-    rule = setup_storage.lifecycle_rule()
+    rules = [
+        setup_storage.lifecycle_rule(),
+        {
+            "ID": "abort-incomplete-multipart-uploads",
+            "Status": "Enabled",
+            "Filter": {},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7},
+        },
+    ]
     bucket.put_bucket_lifecycle_configuration(
-        Bucket=storage.bucket(), LifecycleConfiguration={"Rules": [rule]}
+        Bucket=storage.bucket(), LifecycleConfiguration={"Rules": rules}
     )
     assert run("--managed-lifecycle")[0].startswith(f"Bucket {storage.bucket()} is ready")
-    assert bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"] == [rule]
+    assert bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"] == rules
 
 
 def test_versioning_is_reported_not_changed(bucket: Any) -> None:
@@ -112,3 +128,31 @@ def test_it_lets_previews_read_ranges_where_it_let_browsers_read_whole_files(buc
     run()
     (rule,) = bucket.get_bucket_cors(Bucket=storage.bucket())["CORSRules"]
     assert "range" in rule["AllowedHeaders"] and rule["ExposeHeaders"] == ["content-range"]
+
+
+def test_shared_s3_bucket_keeps_both_deployments_and_lab_rules(bucket: Any, settings: Any) -> None:
+    lab = {
+        "ID": "iki-uploads",
+        "Status": "Enabled",
+        "Filter": {"Prefix": "lab/"},
+        "Expiration": {"Days": 28},
+    }
+    bucket.put_bucket_lifecycle_configuration(
+        Bucket=storage.bucket(), LifecycleConfiguration={"Rules": [lab]}
+    )
+    for prefix in ("alpha", "beta", "alpha", "beta"):
+        settings.IKI_FILES_PREFIX = prefix
+        run()
+        run("--check")
+    rules = bucket.get_bucket_lifecycle_configuration(Bucket=storage.bucket())["Rules"]
+    assert lab in rules
+    assert len(rules) == 1 + 2 * len(storage.Root)
+    assert len({rule["ID"] for rule in rules}) == len(rules)
+    assert {r["Filter"]["Prefix"] for r in rules if r != lab} == {
+        f"{name}/{root}/" for name in ("alpha", "beta") for root in storage.Root
+    }
+    assert {r["Filter"]["Prefix"] for r in rules if "Expiration" in r} == {
+        "alpha/uploads/",
+        "beta/uploads/",
+        "lab/",
+    }

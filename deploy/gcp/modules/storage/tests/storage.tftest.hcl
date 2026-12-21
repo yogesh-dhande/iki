@@ -71,8 +71,16 @@ run "abandoned_uploads_go_and_browsers_upload_from_iki_only" {
     error_message = "Abandoned uploads and old staging objects should go."
   }
   assert {
-    condition     = alltrue([for r in google_storage_bucket.files.lifecycle_rule : one(r.condition).matches_prefix == tolist(["prod/uploads/"])])
-    error_message = "Only under Iki's staging prefix: nothing else expires by lifecycle."
+    condition = [for r in google_storage_bucket.files.lifecycle_rule :
+      one(r.condition).age == 2 && one(r.condition).matches_prefix == tolist(["prod/uploads/"]) if one(r.action).type == "Delete"
+    ] == [true]
+    error_message = "Only staging objects expire, after two days."
+  }
+  assert {
+    condition = toset([for r in google_storage_bucket.files.lifecycle_rule :
+      format("%d:%s", one(r.condition).age, try(join(",", one(r.condition).matches_prefix), "")) if one(r.action).type == "AbortIncompleteMultipartUpload"
+    ]) == toset(["2:prod/uploads/", "7:"])
+    error_message = "Abort unfinished staging transfers after two days and all unfinished transfers after seven."
   }
   assert {
     condition     = one(google_storage_bucket.files.cors).origin == tolist(["https://iki.example.com"]) && toset(one(google_storage_bucket.files.cors).method) == toset(["GET", "PUT"]) && toset(one(google_storage_bucket.files.cors).response_header) == toset(["content-type", "range", "content-range"])

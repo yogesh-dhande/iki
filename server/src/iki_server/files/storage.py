@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
+from enum import StrEnum
 from functools import cache
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -91,20 +92,39 @@ def bucket() -> str:
     return str(settings.IKI_FILES_BUCKET)
 
 
-def _key(*parts: str) -> str:
+class Root(StrEnum):
+    """The prefixes Iki owns inside its part of a possibly shared bucket."""
+
+    UPLOADS = "uploads"
+    BLOBS = "blobs"
+    ARTIFACTS = "artifacts"
+    CHECKPOINTS = "checkpoints"
+    IMPORTS = "imports"
+    SPREADSHEETS = "spreadsheets"
+    BUNDLES = "bundles"
+    RECORD_EXPORTS = "record-exports"
+    RECOVERY_RECEIPTS = "recovery-receipts"
+
+
+def _key(root: Root, *parts: str) -> str:
     prefix = settings.IKI_FILES_PREFIX
-    return "/".join([prefix, *parts] if prefix else parts)
+    return "/".join([prefix, root, *parts] if prefix else [root, *parts])
+
+
+def multipart_prefixes() -> list[str]:
+    """Every root except staging, which already has its own shorter deadline."""
+    return [_key(root, "") for root in Root if root != Root.UPLOADS]
 
 
 def recovery_receipt_prefix() -> str:
-    return _key("recovery-receipts") + "/"
+    return _key(Root.RECOVERY_RECEIPTS) + "/"
 
 
 def recovery_receipt_key(
     kind: str, object_id: UUID, result: str, job_id: UUID | None = None
 ) -> str:
     job = (str(job_id),) if job_id is not None else ()
-    return _key("recovery-receipts", kind, *job, str(object_id), result)
+    return _key(Root.RECOVERY_RECEIPTS, kind, *job, str(object_id), result)
 
 
 @_backend
@@ -136,27 +156,27 @@ def recovery_receipts() -> Iterator[tuple[str, datetime]]:
 
 
 def staging_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
-    return _key("uploads", str(upload_id))
+    return _key(Root.UPLOADS, str(upload_id))
 
 
 def blob_key(sha256: str) -> str:
-    return _key("blobs", "sha256", sha256[:2], sha256)
+    return _key(Root.BLOBS, "sha256", sha256[:2], sha256)
 
 
 def artifact_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's artifact is kept (ADR 0068): its own key, never shared, so deleting it
     when its retention ends deletes nothing else."""
-    return _key("artifacts", str(upload_id))
+    return _key(Root.ARTIFACTS, str(upload_id))
 
 
 def checkpoint_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's checkpoint is kept (ADR 0069): its own key, deleted when the run ends."""
-    return _key("checkpoints", str(upload_id))
+    return _key(Root.CHECKPOINTS, str(upload_id))
 
 
 def imported_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a bundle uploaded to import is kept (ADR 0096), until it's applied or discarded."""
-    return _key("imports", f"{upload_id}.tar.gz")
+    return _key(Root.IMPORTS, f"{upload_id}.tar.gz")
 
 
 def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
@@ -171,17 +191,17 @@ def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
 def spreadsheet_key(import_id: Any, round_: int) -> str:  # noqa: ANN401 - a UUID
     """Where a spreadsheet import keeps its rows as it read them, to check (ADR 0178), until
     it's committed or discarded."""
-    return _key("spreadsheets", f"{import_id}.{round_}.ndjson")
+    return _key(Root.SPREADSHEETS, f"{import_id}.{round_}.ndjson")
 
 
 def bundle_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where an export's archive is kept until it expires (ADR 0096)."""
-    return _key("bundles", f"{export_id}.tar.gz")
+    return _key(Root.BUNDLES, f"{export_id}.tar.gz")
 
 
 def record_export_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where many records' file is kept until it expires (ADR 0229)."""
-    return _key("record-exports", str(export_id))
+    return _key(Root.RECORD_EXPORTS, str(export_id))
 
 
 def scheme() -> str:

@@ -197,6 +197,12 @@ run "the_file_bucket_expires_only_staged_uploads" {
     ] == [true]
     error_message = "Staged objects and abandoned staging uploads expire after two days."
   }
+  assert {
+    condition = [for r in aws_s3_bucket_lifecycle_configuration.files.rule :
+      one(r.abort_incomplete_multipart_upload).days_after_initiation == 7 && length(r.filter) == 1 && length(r.expiration) == 0 if r.id == "abort-incomplete-multipart-uploads"
+    ] == [true]
+    error_message = "The bucket-wide seven-day rule must abort incomplete transfers only."
+  }
 }
 
 run "replication_metrics_do_not_require_time_control" {
