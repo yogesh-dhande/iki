@@ -127,7 +127,8 @@ it, and trusting it is in the audit log (`bundle.signing_key_trusted`).
 
 **The organization certifies first (§11.100(c)).** Nobody signs until an Org
 Admin records the organization's certification letter to the FDA (when it was
-sent, and where it's kept) in Settings → Signatures. Each person agrees, at
+sent, and where it's kept) in Settings → Signatures. Only a person signed in
+to the web app can record it, just as for unlocking signing. Each person agrees, at
 their first signature, that it's the legally binding equivalent of their
 handwritten one.
 

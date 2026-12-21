@@ -151,6 +151,25 @@ def test_no_role_can_truncate_events(event: AuditEvent) -> None:
         cursor.execute("TRUNCATE iki_audit_event CASCADE")
 
 
+def test_every_append_only_table_refuses_changes(
+    migrated_guards: set[tuple[str, int, str]],
+) -> None:
+    # pg_trigger.tgtype bits: row, before, delete, update, truncate.
+    before_change = 1 | 2 | 8 | 16
+    before_truncate = 2 | 32
+    required = set()
+    for table in db_roles.append_only_tables():
+        refuse = (
+            "iki_refuse_audit_change"
+            if table in {"iki_audit_event", "iki_audit_agent"}
+            else "iki_refuse_history_change"
+        )
+        row = "iki_amount_movement_only_links_arrive" if table == "iki_amount_movement" else refuse
+        required.add((table, before_change, row))
+        required.add((table, before_truncate, refuse))
+    assert not required - migrated_guards
+
+
 def test_django_cant_delete_events_either(event: AuditEvent) -> None:
     with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
         event.delete()
@@ -188,6 +207,8 @@ def test_the_app_role_reads_and_writes_rows(as_app_role: Callable[[str], None]) 
 @pytest.mark.parametrize(
     "statement",
     [
+        "UPDATE iki_entity SET locked_by = locked_by",
+        "UPDATE iki_entity SET has_been_locked = true",
         "UPDATE iki_audit_event SET action = 'x'",
         "DELETE FROM iki_audit_event",
         "TRUNCATE iki_audit_event",
@@ -213,6 +234,22 @@ def test_a_least_privileged_role_passes_the_readiness_check(
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
         assert db_roles.problems() == []
+
+
+def test_readiness_checks_individual_record_lock_grants(as_app_role: Callable[[str], None]) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"GRANT UPDATE (locked_by) ON iki_entity TO {APP_ROLE}")
+        cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        assert db_roles.problems() == ["can UPDATE iki_entity.locked_by"]
+
+
+def test_readiness_requires_the_record_lock_transition_for_writers(
+    as_app_role: Callable[[str], None],
+) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(f"REVOKE EXECUTE ON FUNCTION {db_roles.LOCK_TRANSITION} FROM {APP_ROLE}")
+        cursor.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        assert db_roles.problems() == ["cannot execute the record lock transition"]
 
 
 def test_a_powerful_role_is_named_and_never_ready(settings: object) -> None:

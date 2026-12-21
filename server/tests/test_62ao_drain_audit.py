@@ -41,6 +41,7 @@ from test_passkeys import ORIGIN, PersonalBrowser, enroll
 from test_passkeys import invitation as invitation
 from test_saml import ADA, start_sign_in
 from test_scim import Scim
+from test_states import sample
 from test_triggers import due as scheduled_trigger
 from test_triggers import robot, scheduled_on
 from test_workers import queued, worker
@@ -62,7 +63,10 @@ from iki_server.core import (
 )
 from iki_server.core.models import DeploymentMode
 from iki_server.core.standby_verify import _relations
+from iki_server.entities import states
+from iki_server.entities.models import Entity
 from iki_server.files import storage
+from iki_server.plugins.models import PluginMigration
 from iki_server.runs import triggers
 from iki_server.runs.models import TriggerFiring, Worker, WorkerProof
 from iki_server.scim import tokens as scim_tokens
@@ -525,6 +529,29 @@ def test_a_deferred_bundle_export_resumes_its_existing_write(
     export.refresh_from_db()
     assert export.state == ExportState.READY
     assert AuditEvent.objects.filter(action="bundle.exported").count() == 1
+
+
+def test_the_drain_covers_owner_executed_lock_transitions() -> None:
+    record = Entity.objects.get(pk=sample(build_world())["id"])
+    with standby_drain.window(EXPLANATION), _application(), pytest.raises(DatabaseError) as raised:
+        states.transition_lock(record.pk, [], ["status"], remember=True)
+    assert standby_drain.refusal(raised.value) == standby_drain.Refusal(EXPLANATION)
+    record.refresh_from_db()
+    assert not record.locked_by and not record.has_been_locked
+
+
+def test_drain_refresh_and_removal_preserve_append_only_migration_history() -> None:
+    with standby_drain.window(EXPLANATION):
+        archived = PluginMigration.objects.create(
+            app="example", name="0001_initial", sha256="a" * 64, source=""
+        )
+        with transaction.atomic():
+            standby_drain.refresh()
+        with pytest.raises(DatabaseError, match="history is append-only"):
+            PluginMigration.objects.filter(pk=archived.pk).update(source="replacement")
+    with pytest.raises(DatabaseError, match="history is append-only"):
+        PluginMigration.objects.filter(pk=archived.pk).delete()
+    assert PluginMigration.objects.get(pk=archived.pk).source == ""
 
 
 def test_a_new_publication_member_is_guarded_at_schema_commit() -> None:

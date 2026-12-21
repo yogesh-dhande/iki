@@ -132,7 +132,8 @@ read and review that result.
 After the final signature, sign back in as the tutorial operator. In the requesting project,
 open **Requests → We sent** and select the same request. The **Results** section shows the
 released revision. Open the result and choose
-**Check signatures** to verify who signed each revision.
+**Check record and signatures** to verify who signed each revision, and that the result's
+current values match its latest revision.
 
 Once both signed fits have been returned, the Research reviewer or the Regulated QC QA signer
 can open the request in the tutorial assay project and set it to **Delivered**. If a compound

@@ -28,6 +28,7 @@ from iki_server.bundles.models import BundleImport, ImportEntity
 from iki_server.core import identity
 from iki_server.core.models import UsageJournal
 from iki_server.entities import registry, services
+from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.models import File
@@ -491,6 +492,11 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     structure = Entity.objects.get(pk=lines["acme/protein.ProteinStructure"]["id"])
     detail = api.get(f"/entities/{structure.hrid}").json()
     assert detail["values"]["chains"] == [str(kinase.entry_id)]
+    assert kinase.entry_id is not None
+    keys = [kinase.pk, kinase.entry_id, structure.pk]
+    checks = check_current(keys)
+    assert all(checks[key].ok for key in keys)
+    assert checks[kinase.pk].entry_revision == checks[kinase.entry_id].revision
     content = api.get(f"/files/{detail['values']['structure']}/content")
     assert content.status_code == 302
     assert requests.get(content["Location"], timeout=30).content == PDB
@@ -1248,10 +1254,13 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
         run.jobs.update(volumes=reference)
         # How it was made (ADR 0106): Iki's record, and its source's word.
         origin = ExternalOrigin.objects.create(
-            run=run, entity_id=made.pk, revision=1, source="AlphaFold DB", identifier="AF-1"
+            run=run,
+            entity_id=made.pk,
+            revision=1,
+            source="AlphaFold DB",
+            identifier="AF-1",
+            made=said,
         )
-        origin.made = said
-        origin.save(update_fields=["made"])
         from iki_server.runs import makings
         from iki_spec.model import Software
 

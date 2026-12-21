@@ -431,11 +431,11 @@ class _StateOperation(migrations.operations.base.Operation):
         table = schema_editor.quote_name(model._meta.db_table)
         column = schema_editor.quote_name(model._meta.get_field(field).column)
         schema_editor.execute(
-            "UPDATE iki_entity e SET locked_by = CASE"  # noqa: S608 - quoted names
+            "SELECT public.iki_transition_record_lock(e.id, e.locked_by, CASE"  # noqa: S608
             f" WHEN t.{column} = ANY(%s) THEN array_append(array_remove(e.locked_by, %s), %s)"
-            " ELSE array_remove(e.locked_by, %s) END"
-            f" FROM {table} t WHERE t.entity_id = e.id"
-            f" AND (%s = ANY(e.locked_by)) IS DISTINCT FROM (t.{column} = ANY(%s))",
+            " ELSE array_remove(e.locked_by, %s) END, false)"
+            f" FROM iki_entity e JOIN {table} t ON t.entity_id = e.id"
+            f" WHERE (%s = ANY(e.locked_by)) IS DISTINCT FROM (t.{column} = ANY(%s))",
             [list(locking), field, field, field, field, list(locking)],
         )
 
@@ -447,8 +447,9 @@ class _StateOperation(migrations.operations.base.Operation):
     ) -> None:
         table = schema_editor.quote_name(model._meta.db_table)
         schema_editor.execute(
-            "UPDATE iki_entity e SET locked_by = array_remove(e.locked_by, %s)"  # noqa: S608 - a quoted name
-            f" FROM {table} t WHERE t.entity_id = e.id AND %s = ANY(e.locked_by)",
+            "SELECT public.iki_transition_record_lock(e.id, e.locked_by,"  # noqa: S608
+            " array_remove(e.locked_by, %s), false)"
+            f" FROM iki_entity e JOIN {table} t ON t.entity_id = e.id WHERE %s = ANY(e.locked_by)",
             [field, field],
         )
 
@@ -708,8 +709,9 @@ class RenameStateField(_StateOperation):
         model = state.apps.get_model(app_label, self.model_name)
         table = schema_editor.quote_name(model._meta.db_table)
         schema_editor.execute(
-            "UPDATE iki_entity e SET locked_by = array_replace(e.locked_by, %s, %s)"  # noqa: S608 - a quoted name
-            f" FROM {table} t WHERE t.entity_id = e.id AND %s = ANY(e.locked_by)",
+            "SELECT public.iki_transition_record_lock(e.id, e.locked_by,"  # noqa: S608
+            " array_replace(e.locked_by, %s, %s), false)"
+            f" FROM iki_entity e JOIN {table} t ON t.entity_id = e.id WHERE %s = ANY(e.locked_by)",
             [old, new, old],
         )
         self._settle(schema_editor)

@@ -1056,7 +1056,8 @@ class _Writer:
             raise reading.BundleError(f"{instance.hrid} has been released and cannot be changed.")
         # The source's revisions come with its state changes (ADR 0125): its state fields
         # are values like any, and whether they lock it is set again once they're written.
-        Entity.objects.filter(pk=instance.pk).update(locked_by=[])
+        if instance.locked_by:
+            states.transition_lock(instance.pk, instance.locked_by, [])
         self._set_values(form, instance, values)
         instance.save()
         self._extensions_and_lists(form, instance.pk, values, fresh=False)
@@ -1076,7 +1077,7 @@ class _Writer:
         fields = states.state_fields_of(Entity.objects.get(pk=entity_id))
         found = states.locking(fields, values)
         if found or line.get("has_been_locked"):
-            Entity.objects.filter(pk=entity_id).update(locked_by=found, has_been_locked=True)
+            states.transition_lock(entity_id, [], found, remember=True)
 
     @staticmethod
     def _set_values(form: Shape, instance: Any, values: dict[str, Any]) -> None:  # noqa: ANN401

@@ -14,6 +14,7 @@ from iki_server.audit import log as audit
 from iki_server.core import (
     cutover_data,
     database_cutover,
+    db_roles,
     read_only,
     recovery,
     recovery_mode,
@@ -211,4 +212,6 @@ def test_preview_role_cannot_inherit_function_execution_from_public() -> None:
             )
         cursor.execute("SET LOCAL ROLE cutover_test_reader")
         cutover_data.require_read_only_role()
+        # The preview pod must also pass ordinary role readiness with SELECT alone.
+        assert db_roles.problems() == []
         transaction.set_rollback(True)

@@ -368,8 +368,8 @@ def _write_pin(user: User, locked: Entity, pin: Pin, service: Project, reason: s
     """Writes a request's pin as its ``sent`` revision, checked as any change is, under the
     row's lock. A state that locks the request doesn't stop it, as it doesn't stop a hold
     (ADR 0321): the pin isn't an edit of what the lock keeps."""
-    from iki_server.entities import pipeline, services
-    from iki_server.entities.models import Entity, RevisionKind
+    from iki_server.entities import pipeline, services, states
+    from iki_server.entities.models import RevisionKind
     from iki_server.entities.values import shape
 
     note = reason.strip()
@@ -390,12 +390,12 @@ def _write_pin(user: User, locked: Entity, pin: Pin, service: Project, reason: s
     )
     checked = pipeline.evaluate(plan)
     if before:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=[])
+        states.transition_lock(locked.pk, before, [])
         plan.rows = services.Rows.of(services.specific(locked))
     revision = pipeline.commit(plan, checked).revision
     assert revision is not None  # noqa: S101 - a pin's revision
     if before:
-        Entity.objects.filter(pk=locked.pk).update(locked_by=before)
+        states.transition_lock(locked.pk, [], before)
     locked.revision = revision.number
     return revision
 

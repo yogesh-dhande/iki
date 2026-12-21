@@ -4485,7 +4485,7 @@ def test_creating_a_project(open_as: Any, world: World) -> None:
 
     page.get_by_role("button", name="Create project").click()
     name = page.get_by_role("textbox", name="Project name")
-    assert name.get_attribute("aria-invalid") == "true"
+    expect(name).to_have_attribute("aria-invalid", "true")
     page.wait_for_function("id => document.activeElement?.id === id", arg=name.get_attribute("id"))
     assert_clean(page)
 
@@ -6289,10 +6289,13 @@ def test_signing_a_record_signs_in_again_and_shows_the_signature(
     states.get_by_text("Status: In review").wait_for()
     page.get_by_text(re.compile(r"^Authored by Editor on \d{4}-\d\d-\d\d at ")).wait_for()
     assert_clean(page)
-    section.get_by_role("button", name="Check signatures").click()
+    section.get_by_role("button", name="Check record and signatures").click()
     section.get_by_text(
         "Its key, what it signed and the record’s history all check out."
     ).wait_for()
+    expect(section.get_by_role("status").filter(has_text="current values")).to_have_text(
+        "Verified This record’s current values match revision 2."
+    )
     section.get_by_role("button", name="Dismiss").click()
     page.wait_for_url(re.compile(rf"/entities/{hrid}/$"))
     assert fake_idp.authorizations[-1]["prompt"] == "login"

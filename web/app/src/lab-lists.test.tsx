@@ -282,6 +282,56 @@ describe("a record's dropdown of a lab list", () => {
     expect(sent.values).toEqual({ name: "Anti-HER2 prep 12b" });
   });
 
+  it("says it's loading its options in the dropdown, so nothing under it moves when they come", async () => {
+    onLab();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    answer(`GET ${OPTIONS}`, async ({ query }: Sent) => {
+      await held;
+      return optionPage(EVERY, query);
+    });
+    const record = prep({ method: DIALYSIS.id }, { [DIALYSIS.id]: ref(DIALYSIS) });
+    onPrep(record);
+    await renderApp("/entities/PRP-000001/edit/");
+    const method = await screen.findByRole("combobox", { name: /^Method/ });
+    // The option the record names, and the rest to come, said in the dropdown: no line
+    // under it that would go when they come, taking Save up with it.
+    expect(method).toHaveDisplayValue("Dialysis (archived)");
+    expect(method).toHaveAttribute("aria-busy", "true");
+    expect(method).not.toHaveAccessibleDescription();
+    const loading = within(method).getByRole("option", { name: "Loading its options…" });
+    expect(loading).toBeDisabled();
+    const save = screen.getByRole("button", { name: /^Save/ });
+    const field = method.closest(".field");
+    const before = field?.innerHTML.replace(/<select[\s\S]*<\/select>/, "");
+
+    release();
+    await waitFor(() => {
+      expect(
+        within(method)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Not set", "Dialysis (archived)", "Protein A affinity", "Size exclusion"]);
+    });
+    expect(method).not.toHaveAttribute("aria-busy");
+    expect(method).not.toHaveAccessibleDescription();
+    // Around the dropdown, the field is as it was.
+    expect(field?.innerHTML.replace(/<select[\s\S]*<\/select>/, "")).toBe(before);
+    expect(screen.getByRole("button", { name: /^Save/ })).toBe(save);
+  });
+
+  it("says it's loading its options in place of a choice, when the record names none", async () => {
+    onLab();
+    answer(`GET ${OPTIONS}`, () => new Promise<never>(() => undefined));
+    await renderApp(`/projects/kinase-atlas/entities/new/?type=${PREP_TYPE}`);
+    const method = screen.getByRole("combobox", { name: /^Method/ });
+    expect(method).toHaveDisplayValue("Loading its options…");
+    expect(method).toBeDisabled();
+    expect(method).not.toHaveAccessibleDescription();
+  });
+
   it("searches a long list by label or code as people type", async () => {
     onLab();
     const many = Array.from({ length: 18 }, (_, i) =>

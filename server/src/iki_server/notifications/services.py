@@ -373,8 +373,13 @@ def mark_all_read(user: User, *, up_to: dt.datetime | None = None) -> int:
 
 def kinds_for(user: User) -> list[Kind]:
     """The kinds this person can receive, in settings-page order."""
-    admin = OrgRole.ORG_ADMIN in permissions.org_roles(user)
-    return [k for k in kinds.every() if k.audience is Audience.EVERYONE or admin]
+    roles = permissions.org_roles(user)
+    audiences = {Audience.EVERYONE}
+    if OrgRole.ORG_ADMIN in roles:
+        audiences.add(Audience.ORG_ADMINS)
+    if OrgRole.AUDITOR in roles:
+        audiences.add(Audience.AUDITORS)
+    return [k for k in kinds.every() if k.audience in audiences]
 
 
 def default_of(kind: Kind) -> Delivery:

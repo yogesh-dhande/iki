@@ -7446,7 +7446,7 @@ export interface paths {
          * Record the organization's certification
          * @description Records that the organization certified to the FDA that its electronic signatures
          *     are the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins
-         *     only; each is kept, and the latest is in force.
+         *     only, signed in to Iki's web app. Each is kept, and the latest is in force.
          */
         post: operations["iki_server_api_signatures_certify"];
         delete?: never;
@@ -12861,6 +12861,26 @@ export interface components {
             receive_into?: string | null;
             /** Type */
             type: string;
+        };
+        /**
+         * CurrentCheckOut
+         * @description Whether current values match the latest revision, independently of signatures.
+         */
+        CurrentCheckOut: {
+            /**
+             * Detail
+             * @description Why the record could not be checked.
+             */
+            detail?: string | null;
+            /** Entry Revision */
+            entry_revision: number | null;
+            /**
+             * Ok
+             * @description True for a match, false for a mismatch, null when the type isn’t installed.
+             */
+            ok: boolean | null;
+            /** Revision */
+            revision: number;
         };
         /** CustodyOut */
         CustodyOut: {
@@ -31183,9 +31203,10 @@ export interface components {
         SignatureVerificationOut: {
             /** Checks */
             checks: components["schemas"]["SignatureCheckOut"][];
+            current?: components["schemas"]["CurrentCheckOut"] | null;
             /**
              * Valid
-             * @description Every check passed.
+             * @description Every check of the historical signature passed.
              */
             valid: boolean;
             /**
@@ -31196,6 +31217,8 @@ export interface components {
         };
         /** SignaturesOut */
         SignaturesOut: {
+            /** @description With `verify=true`, checks current values even for an unsigned record. */
+            current?: components["schemas"]["CurrentCheckOut"] | null;
             /**
              * Missing
              * @description Signatures the record's states were set with that are gone from the database. Empty, unless something outside Iki deleted them.

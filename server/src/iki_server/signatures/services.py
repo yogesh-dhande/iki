@@ -40,7 +40,8 @@ from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
 from iki_server.core.ids import uuid7
-from iki_server.entities import requests, states
+from iki_server.entities import registry, requests, states
+from iki_server.entities.consistency import type_not_installed
 from iki_server.entities.history import history_changes as history_changes
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import Invalid, exact_reference_ids, shape
@@ -1585,6 +1586,9 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
     if document.get("evidence"):
         checks.append(_signed_on_check(signature, document["evidence"]))
     if entity is not None:
+        if entity.type not in registry.types():
+            checks.append(proof.Check("record", False, type_not_installed(entity.type)))
+            return checks
         checks.append(_record_check(signature, entity))
         if "reviewed" in document:
             reference = _review_reference(
@@ -1833,7 +1837,12 @@ def missing(entity: Entity) -> list[str]:
 def _by_a_person(by: User, what: str) -> None:
     """Refuses a token, an app or an AI agent: as only a person signs, only a person, in
     Iki's web app, does ``what``."""
-    if permissions.token_limits(by) is not None or log.current_agent_info() is not None:
+    if (
+        by.is_service_account
+        or not by.is_active
+        or permissions.token_limits(by) is not None
+        or log.current_agent_info() is not None
+    ):
         raise PermissionDenied(
             f"{what} is done by a person in Iki’s web app: no token, app or AI agent can."
         )
@@ -1841,6 +1850,7 @@ def _by_a_person(by: User, what: str) -> None:
 
 def certify(by: User, submitted_on: dt.date, reference: str) -> Certification:
     """An Org Admin records the organization's certification to the FDA (21 CFR 11.100(c))."""
+    _by_a_person(by, "Recording the organization’s certification")
     if not permissions.can(by, Action.ORG_MANAGE):
         raise PermissionDenied("Recording the organization’s certification needs an Org Admin.")
     reference = reference.strip()

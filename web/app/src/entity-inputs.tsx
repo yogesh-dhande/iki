@@ -16,6 +16,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
 import {
@@ -72,7 +73,7 @@ import {
   type ListOption,
   type ListScope,
 } from "./lab-lists";
-import { useMedia } from "./media";
+import { formatsQuery, useMedia } from "./media";
 import { browserZone } from "./time-zone";
 import { nameableQuery } from "./people";
 import { registriesQuery } from "./registries";
@@ -83,6 +84,7 @@ import {
   sizeAgainstLimit,
   upload,
   uploadError,
+  uploadLimitsQuery,
   type Progress,
 } from "./uploads";
 import { Button } from "./ui";
@@ -918,7 +920,7 @@ function OptionChoice(props: InputProps & { list: EntityType; offered: Offered }
   const chosen = listed ?? own ?? null;
   const none = offered.whole && offered.choices.length === 0;
   const status = offered.loading
-    ? "Loading its options…"
+    ? LOADING_OPTIONS
     : offered.failed
       ? "Couldn’t load its options. Try again in a moment."
       : none
@@ -938,6 +940,8 @@ function OptionChoice(props: InputProps & { list: EntityType; offered: Offered }
   }
   return <OptionSelect {...props} choices={choices} chosen={chosen} status={status} />;
 }
+
+const LOADING_OPTIONS = "Loading its options…";
 
 interface ChoiceProps extends InputProps {
   list: EntityType;
@@ -970,7 +974,12 @@ function OptionSelect({
   itemLabel,
 }: ChoiceProps) {
   const id = useId();
-  const help = [helpText(field, note), status].filter(Boolean).join(" ") || undefined;
+  // Loading is said in the dropdown, not in a line under it: a line that went as the
+  // options came would move everything below it, the form's buttons too, as they're
+  // pressed. What stays (none to choose, or unreadable) is said under it.
+  const loading = status === LOADING_OPTIONS;
+  const help =
+    [helpText(field, note), loading ? undefined : status].filter(Boolean).join(" ") || undefined;
   const groups = [...new Set(choices.map((c) => c.group ?? ""))];
   const option = (c: Choice) => (
     <option key={c.id} value={c.id} title={c.note}>
@@ -993,12 +1002,14 @@ function OptionSelect({
         aria-invalid={error ? "true" : undefined}
         aria-describedby={describedBy(error && `${id}-error`, help && `${id}-help`)}
         aria-required={field.required || undefined}
-        aria-busy={status === "Loading its options…" || undefined}
+        aria-busy={loading || undefined}
         onChange={(event) => {
           onChange(chosenDraft(choices.find((c) => c.id === event.target.value) ?? null));
         }}
       >
-        <option value="">{field.required ? "Choose one" : "Not set"}</option>
+        <option value="">
+          {loading && !chosen ? LOADING_OPTIONS : field.required ? "Choose one" : "Not set"}
+        </option>
         {groups.length > 1
           ? groups.map((g) => (
               <optgroup key={g} label={g || "Chosen"}>
@@ -1006,6 +1017,7 @@ function OptionSelect({
               </optgroup>
             ))
           : choices.map(option)}
+        {loading && chosen ? <option disabled>{LOADING_OPTIONS}</option> : null}
       </select>
     </Shell>
   );
@@ -1200,6 +1212,20 @@ function PersonInput({
 export function inSentenceLabel(label: string): string {
   const article = /^[aeiou]/i.test(label) ? "an" : "a";
   return `${article} ${inSentence(label)}`;
+}
+
+/**
+ * What a form's file fields say they take, asked for as the form's page loads: the
+ * formats they're named by, and the deployment's upload limit. A file field says them in
+ * the help line above its buttons, so words that came after the form would move those
+ * buttons as they're pressed. A read that fails is said in place, as before.
+ */
+export async function loadFileRules(client: QueryClient): Promise<void> {
+  const noop = () => undefined;
+  await Promise.all([
+    client.query(formatsQuery).catch(noop),
+    client.query(uploadLimitsQuery).catch(noop),
+  ]);
 }
 
 /** A file: one uploaded from this computer, or one already in the project. In a list,

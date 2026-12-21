@@ -1,10 +1,10 @@
 import { unwrap } from "@ikisci/sdk";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { creatableTeamsQuery, iki, meQuery, useApiMutation } from "../api";
-import { deploymentCalendarQuery, TimeZonePicker, zoneLabel } from "../calendar";
+import { deploymentCalendarQuery, TimeZonePicker, timeZonesQuery, zoneLabel } from "../calendar";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { TopBar } from "../page-top";
@@ -17,6 +17,34 @@ function preferred(registries: Registry[]): string {
   return (registries.find((r) => r.default) ?? registries[0])?.id ?? "";
 }
 
+/** The team a new project starts in: the one the address names, else the first. */
+function firstTeam(
+  teams: readonly { id: string; slug: string }[],
+  preselected: string | undefined,
+): string {
+  return (teams.find((t) => t.slug === preselected) ?? teams[0])?.id ?? "";
+}
+
+/**
+ * What the form shows, asked for together before it's drawn: the teams, the deployment's
+ * time zone and the zones to choose from, and the first team's registries. Each arriving
+ * after the form would add a field above Create project and move it under someone's
+ * pointer. A read that fails is said where it's used, as before.
+ */
+export async function loadProjectNew(
+  client: QueryClient,
+  preselected: string | undefined,
+): Promise<void> {
+  const noop = () => undefined;
+  const [teams] = await Promise.all([
+    client.query(creatableTeamsQuery).catch(noop),
+    client.query(deploymentCalendarQuery).catch(noop),
+    client.query(timeZonesQuery).catch(noop),
+  ]);
+  const team = firstTeam(teams ?? [], preselected);
+  if (team) await client.query(registriesQuery(team)).catch(noop);
+}
+
 export function ProjectNew() {
   usePageTitle("New project");
   const me = useSuspenseQuery(meQuery).data;
@@ -24,9 +52,7 @@ export function ProjectNew() {
   const navigate = useNavigate();
   const { say } = useMessages();
   const { team: preselected } = useSearch({ from: "/projects/new" });
-  const [team, setTeam] = useState(
-    (teams.find((t) => t.slug === preselected) ?? teams[0])?.id ?? "",
-  );
+  const [team, setTeam] = useState(firstTeam(teams, preselected));
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   // The registries the team's projects may be in (ADR 0115): a choice only when there are
