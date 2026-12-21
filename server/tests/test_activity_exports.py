@@ -161,7 +161,7 @@ def test_a_writer_committing_between_the_snapshot_and_the_csv_reads_is_excluded(
         done = pool.submit(writer)
         try:
             assert inserted.wait(30)
-            url = ask(auditor)
+            url = ask(auditor, project=str(world.project.pk))
 
             def after_commit(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]]:
                 finish.set()
@@ -174,13 +174,13 @@ def test_a_writer_committing_between_the_snapshot_and_the_csv_reads_is_excluded(
         finally:
             finish.set()
     late = AuditEvent.objects.get(action="project.updated")
-    changes = Revision.objects.all()
+    changes = Revision.objects.filter(entity__owner_project=world.project)
     assert changes.exists()
     cutoff = RecordExport.objects.get().created_at
     assert late.occurred_at <= cutoff and not changes.filter(created_at__gt=cutoff).exists()
     rows = list(csv.DictReader(StringIO(download(auditor, url).decode())))
     assert {r["Event ID"] for r in rows} == {str(early.pk)}
-    later = ask(auditor)
+    later = ask(auditor, project=str(world.project.pk))
     assert Runner(queues=["default"]).run_ready() == 1
     after = csv.DictReader(StringIO(download(auditor, later).decode()))
     ids = {r["Event ID"] for r in after}
