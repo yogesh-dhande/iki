@@ -752,6 +752,12 @@ restic snapshots --tag iki-part=point
 restic dump <point snapshot> /run/iki-backup/point/point.json
 ```
 
+Retention can remove a point between two restic commands. Before a long
+restore, use `restic copy` to copy the point and the snapshots it names to a
+repository of your own. The copies get new snapshot IDs, but the point still
+names the old ones. To match them, run `restic snapshots --json` on your
+repository: `original` is the old ID and `id` is the new one.
+
 Each point names its database dump (a PostgreSQL custom-format dump, which
 `pg_restore` reads) and the file archives that hold its files' versions.
 Restoring an installation on another machine from them comes with moving

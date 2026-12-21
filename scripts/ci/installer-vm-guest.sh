@@ -224,8 +224,8 @@ test -z "$(ls -A /var/lib/iki-drill/iki/restore-test 2>/dev/null)"
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   passed /srv/iki-backup
 
-step "Take a point the way the timer does"
-systemctl start iki-backup.service
+step "Finish a backup while the restore test still needs its point"
+python3 -B ../installer_vm_check.py overlap
 test "$(systemctl show -P Result iki-backup.service)" = success
 journalctl -u iki-backup.service --no-pager | tail -n 5
 python3 -IB install.py backup status
