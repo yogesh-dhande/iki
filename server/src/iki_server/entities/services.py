@@ -1890,8 +1890,7 @@ def entries_at(
     wanted: Sequence[tuple[Entity, int, int | None]],
 ) -> list[tuple[Any, int] | None]:
     """:func:`entry_at` for each (entity, revision, entry revision) of ``wanted``, reading
-    their records' moves once for all of them. Only a record without its entry's revision,
-    which no run pins, reads its entry's revisions on its own."""
+    their records' moves and any unpinned entry revisions in batches."""
     records = {entity.pk for entity, _, _ in wanted if entity.registry_id is None}
     moves: dict[Any, list[tuple[int, Any]]] = defaultdict(list)
     if records:
@@ -1902,29 +1901,38 @@ def entries_at(
         ):
             moves[owner].append((number, moved_from))
     out: list[tuple[Any, int] | None] = []
+    missing: list[tuple[int, uuid.UUID, int, uuid.UUID]] = []
     for entity, number, entry_revision in wanted:
         if entity.registry_id is not None:
             out.append((entity.pk, number))
             continue
         moved = next((source for at, source in moves[entity.pk] if at > number), None)
         entry_id = moved or entity.entry_id
-        if entry_id is None:
-            out.append(None)
-        elif entry_revision is not None:
-            out.append((entry_id, entry_revision))
-        else:
-            out.append((entry_id, _entry_revision_then(entity, number, entry_id)))
+        if entry_id is not None and entry_revision is None:
+            missing.append((len(out), entity.pk, number, entry_id))
+        out.append((entry_id, entry_revision) if entry_id and entry_revision is not None else None)
+    if missing:
+        # The entry's latest revision before the record changed again, or the
+        # latest now if this is still the record's current revision.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT p.position, p.entry_id, coalesce((
+                    SELECT e.number FROM iki_revision e
+                    WHERE e.entity_id = p.entry_id
+                      AND (following.id IS NULL OR e.created_at < following.created_at)
+                    ORDER BY e.number DESC LIMIT 1
+                ), 0)
+                FROM unnest(%s::integer[], %s::uuid[], %s::integer[], %s::uuid[])
+                    AS p(position, record_id, revision, entry_id)
+                LEFT JOIN iki_revision following ON following.entity_id = p.record_id
+                    AND following.number = p.revision + 1
+                """,
+                [list(values) for values in zip(*missing, strict=True)],
+            )
+            for index, entry_id, revision in cursor.fetchall():
+                out[index] = (entry_id, revision)
     return out
-
-
-def _entry_revision_then(entity: Entity, number: int, entry_id: Any) -> int:  # noqa: ANN401 - an ID
-    """The entry's latest revision while the record's revision ``number`` was its latest:
-    now, for its latest."""
-    after = entity.revisions.filter(number=number + 1).values_list("created_at", flat=True).first()
-    then = Revision.objects.filter(entity_id=entry_id)
-    if after is not None:
-        then = then.filter(created_at__lt=after)
-    return then.order_by("-number").values_list("number", flat=True).first() or 0
 
 
 def entry_revision(entity: Entity) -> int | None:

@@ -70,13 +70,13 @@ from iki_server.files import drafts
 from iki_server.files.models import FileUse
 from iki_server.notifications import declared
 from iki_server.org.calendar import Evaluation
+from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_spec.model import Field, names_people, stored_in_list_table
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.entities.services import Rows
-    from iki_server.org.models import Project
     from iki_server.runs.calculations import Calculation
 
 __all__ = [
@@ -556,6 +556,11 @@ def commit_alike(
         else {}
     )
     touched = _write_each(form, ids, values)
+    projects = dict(
+        Project.objects.filter(
+            pk__in={r.owner_project_id for r in records if r.owner_project_id}
+        ).values_list("pk", "name")
+    )
     revisions = Revision.objects.bulk_create(
         [
             Revision(
@@ -564,6 +569,9 @@ def commit_alike(
                 kind=RevisionKind.EDITED,
                 changed_fields=sorted(changed[r.pk]),
                 user=user,
+                user_name=user.name if user else "",
+                user_email=user.email if user else "",
+                project_name=projects[r.owner_project_id] if r.owner_project_id else "",
                 via=current_via() if user is not None else "system",
                 client=current_oauth_client() if user is not None else "",
                 agent=current_agent() if user is not None else None,
@@ -661,6 +669,8 @@ def curate_each(
                 kind=RevisionKind.CURATED,
                 changed_fields=names,
                 user=user,
+                user_name=user.name,
+                user_email=user.email,
                 via=via,
                 client=client,
                 agent=agent,
@@ -879,6 +889,11 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         kind=plan.kind,
         changed_fields=changed,
         user=plan.user,
+        user_name=plan.user.name if plan.user else "",
+        user_email=plan.user.email if plan.user else "",
+        project_name=place.name
+        if (place := plan.through or plan.project or entity.owner_project)
+        else "",
         via=plan.via or current_via(),
         client=current_oauth_client(),
         agent=current_agent(),

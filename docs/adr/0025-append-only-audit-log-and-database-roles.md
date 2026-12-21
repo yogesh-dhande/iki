@@ -153,6 +153,15 @@ the affected records in the audit log.
 - **Dev cluster:** CloudNativePG manages `iki_app` next to the owner `iki`,
   with a random password per cluster.
 
+### Names in the organization export
+
+An event records the actor's name and address and the names of the project
+and team it concerns. A revision records the person's name and address and
+the project's name. The organization CSV keeps those labels beside stable
+IDs. Separate columns marked current show how the directory names them
+when the export is read. An empty historical cell means no label was
+recorded. Renaming a person or project leaves the evidence unchanged.
+
 ## Consequences
 
 - Positive:

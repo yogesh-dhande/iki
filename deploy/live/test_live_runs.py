@@ -327,6 +327,26 @@ assert "iki_server.core.db_roles" not in sys.modules
     [
         (None, None, []),
         ("deploy/gcp/scripts/prepare-standby-serving.sh", None, ["gcp B"]),
+        ("deploy/gcp/production/outputs.tf", None, ["gcp B"]),
+        (
+            "deploy/live/standby_wal_reserve.py",
+            None,
+            ["gcp A PG17", "gcp A PG18", "aws A PG17", "aws A PG18"],
+        ),
+        (
+            "server/src/iki_server/core/standby_verify.py",
+            None,
+            [
+                "gcp A PG17",
+                "gcp A PG18",
+                "gcp B",
+                "gcp C",
+                "aws A PG17",
+                "aws A PG18",
+                "aws B",
+                "aws C",
+            ],
+        ),
         ("deploy/live/standby_promotion_evidence.py", None, ["gcp B", "aws B"]),
         *[
             (path, None, ["gcp B", "aws B"])
@@ -370,6 +390,9 @@ assert "iki_server.core.db_roles" not in sys.modules
                 "server/tests/iki_test_settings.py",
                 "server/src/iki_server/observability/logging.py",
                 "server/src/iki_server/core/standby_drain.py",
+                "server/src/iki_server/core/recovery_authority.py",
+                "server/src/iki_server/core/standby_operations.py",
+                "server/src/iki_server/core/standby_metrics.py",
             )
         ],
         ("server/src/iki_server/web/standby_conflict.py", None, ["gcp B", "aws B"]),

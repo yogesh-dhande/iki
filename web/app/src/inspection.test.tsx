@@ -130,7 +130,7 @@ describe("an inspection export's page", () => {
           records: 3,
           copies: 4,
           withheld: 2,
-          omissions: { files_held: 1, not_yet_described: 1 },
+          omissions: { evidence_unavailable: 1, files_held: 1, not_yet_described: 1 },
         },
         verify_with: { deployment: "production", key: "ed25519:abc" },
         contents: [
@@ -158,6 +158,9 @@ describe("an inspection export's page", () => {
     );
     expect(completeness).toHaveTextContent(
       "Original files the scan policy holds are listed by checksum, without their bytes.",
+    );
+    expect(completeness).toHaveTextContent(
+      "Some history or signatures from when you asked for it are missing. They were deleted, or your access changed, before it was written.",
     );
     expect(completeness).toHaveTextContent("Left out: not yet described.");
     expect(completeness).toHaveTextContent("It holds 4 readable copies of 3 records.");

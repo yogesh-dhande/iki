@@ -88,6 +88,33 @@ class BundleExport(models.Model):
         return f"Bundle of {self.selection}"[:254]
 
 
+EVIDENCE_BATCH = 1024
+
+
+class InspectionBatch(models.Model):
+    """Evidence visible when a request was made. Source rows can be purged independently."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    export = models.ForeignKey(
+        BundleExport, on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    record_id = models.UUIDField()
+    kind = models.CharField(max_length=12)
+    ids = ArrayField(models.UUIDField(), size=EVIDENCE_BATCH)
+
+    class Meta:
+        db_table = "iki_inspection_batch"
+        db_table_comment = "Frozen inspection evidence until the export is written."
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["export", "record_id", "kind"], name="iki_inspection_evidence"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(ids__len__range=(1, EVIDENCE_BATCH)), name="iki_inspection_batch_size"
+            ),
+        ]
+
+
 class ImportState(models.TextChoices):
     #: Its archive is being uploaded (see its upload).
     UPLOADING = "uploading", "Uploading"
@@ -318,6 +345,8 @@ class ImportedEvent(models.Model):
     origin = models.CharField(max_length=100, blank=True)
     #: That deployment's ID (ADR 0380), when the line gave it.
     origin_id = models.CharField(max_length=36, blank=True, default="")
+    actor_name = models.CharField(max_length=200, blank=True, default="", db_default="")
+    project_name = models.CharField(max_length=100, blank=True, default="", db_default="")
     #: The actor's email address there, when they acted.
     actor_label = models.CharField(max_length=254, blank=True)
     #: Who the actor is here, as the import matched them (or their placeholder).

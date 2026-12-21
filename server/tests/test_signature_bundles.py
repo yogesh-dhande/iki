@@ -407,6 +407,60 @@ def test_an_import_brings_signatures_that_still_verify(world: World, tmp_path: P
     assert shown[1]["signer"]["name"] == "Editor"
 
 
+def test_inspection_preserves_a_source_clock_ahead_of_the_request(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tarfile
+    from datetime import datetime, timedelta
+
+    from test_inspection_exports import _text, download, start
+
+    from iki_server.core.postgresql import clock
+    from iki_server.signatures.models import Withdrawal
+
+    ready(world)
+    ahead = clock.now() + timedelta(hours=1)
+    withdrawn = ahead + timedelta(minutes=5)
+
+    def make() -> list[Any]:
+        with monkeypatch.context() as patch:
+            patch.setattr(clock, "now", lambda: ahead)
+            records = signed_lot(world)
+        pending = Signature.objects.get(state="approved")
+        Withdrawal.objects.create(
+            signature=pending, by=pending.signer, withdrawn_at=withdrawn, reason="Check again"
+        )
+        return records
+
+    source = bundle_of(world, tmp_path, make, source=SOURCE)
+    admin = Api(world.browser("admin"))
+    done = applied(admin, upload(admin, world.project, source))
+    assert done["state"] == "applied", done
+    (row,) = entities_of(admin, done)
+    record = Entity.objects.get(hrid=row["hrid_here"])
+    data, ready_copy = download(*start(world, [{"record": str(record.pk)}]))
+    assert datetime.fromisoformat(ready_copy["frozen_at"]) < ahead
+    archive = tmp_path / "inspection.tar.gz"
+    archive.write_bytes(data)
+    bundle = reading.read(archive, TRUSTED, limit=1024**3)
+    lines = list(bundle.lines("signatures.ndjson"))
+    assert len(lines) == 2
+    assert all(datetime.fromisoformat(line["signed_at"]) == ahead for line in lines)
+    (taken_back,) = [line["withdrawn"] for line in lines if line["withdrawn"]]
+    assert datetime.fromisoformat(taken_back["at"]) == withdrawn
+    (history,) = bundle.lines("entities.ndjson")
+    carried = Revision.objects.get(entity=record, number=2).signatures
+    assert history["revisions"][1]["signatures"] == [str(pk) for pk in carried]
+    (copy,) = bundle.lines("inspection.ndjson")
+    with tarfile.open(archive) as tar:
+        pdf = tar.extractfile(copy["path"])
+        assert pdf is not None
+        text = _text(pdf.read())
+    for line in lines:
+        assert proof.manifestation(json.loads(line["document"])) in text
+    assert "Check again" in text
+
+
 def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

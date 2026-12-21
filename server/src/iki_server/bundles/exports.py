@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import export
+from iki_server.bundles import export, inspection_batches
 from iki_server.bundles.models import BundleExport, ExportState
 from iki_server.core import standby_drain
 from iki_server.entities import access, collections, registry
@@ -222,11 +222,14 @@ def write_export(export_id: str) -> str:
     return made.state
 
 
+@transaction.atomic
 def _failed(made: BundleExport, message: str) -> str:
     made.state = ExportState.FAILED
     made.error = message
     made.finished_at = timezone.now()
     made.save(update_fields=["state", "error", "finished_at"])
+    if made.inspection is not None:
+        inspection_batches.release(made)
     _told(made)
     return made.state
 
@@ -275,7 +278,7 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
     due = BundleExport.objects.filter(state=ExportState.READY, expires_at__lte=timezone.now()).only(
         "project"
     )
-    return expire_exports(
+    count = expire_exports(
         cleanup or Cleanup(),
         due,
         Q(project__in=holds.held_projects()),
@@ -283,3 +286,29 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
         storage.bundle_key,
         ExportState.EXPIRED,
     )
+    _clean_inspections()
+    return count
+
+
+def _clean_inspections() -> None:
+    """Release ended requests, including writers that exhausted their leases."""
+    from django.db.models import Exists, OuterRef, UUIDField
+    from django.db.models.fields.json import KeyTextTransform
+    from django.db.models.functions import Cast
+    from django.tasks import TaskResultStatus
+
+    from iki_server.bundles.models import InspectionBatch
+    from iki_server.tasks.models import TaskRecord
+
+    pending = [ExportState.QUEUED, ExportState.WRITING]
+    active = TaskRecord.objects.filter(
+        pk=Cast(KeyTextTransform("task", OuterRef("inspection")), UUIDField()),
+        status__in=[TaskResultStatus.READY, TaskResultStatus.RUNNING],
+    )
+    abandoned = BundleExport.objects.filter(inspection__has_key="task", state__in=pending).filter(
+        ~Exists(active)
+    )
+    with transaction.atomic():
+        for made in abandoned.select_for_update():
+            _failed(made, "The inspection task ended. Request another export.")
+    InspectionBatch.objects.exclude(export__state__in=pending).delete()
