@@ -1008,6 +1008,27 @@ def test_selection_waits_for_the_plan_and_all_its_forgets(
     assert reports[0]["point"]["id"] == latest["id"]
 
 
+@pytest.mark.parametrize("status", [backup.LOCKED, 1])
+def test_retention_defers_only_a_locked_cleanup(tmp_path: Path, status: int) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    cluster.snapshots["files"] = [{"id": "unused", "time": "2026-12-06T09:06:00Z"}]
+    cluster.on("forget", "unused")((status, ""))
+    if status == backup.LOCKED:
+        subject.run_backup()
+        assert cluster.reports[-1]["result"] == "ok"
+        assert "waits for the restore test" in output(subject)
+    else:
+        with pytest.raises(backup.StageError, match="retention"):
+            subject.run_backup()
+        assert cluster.reports[-1]["result"] == "failed"
+    assert not cluster.ran("prune")
+    cluster.on("forget", "unused")(cluster.forget)
+    subject.run_backup()
+    assert "unused" in cluster.forgotten
+
+
 def test_retention_waits_for_a_restore_test_holding_the_repository(tmp_path: Path) -> None:
     cluster = Cluster([])
     subject = manager(tmp_path, cluster)

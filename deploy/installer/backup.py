@@ -1530,15 +1530,8 @@ class Backups(install.ClusterTools):
             ]
             if dropped:
                 planned = self.restic(configuration, "forget", *dropped, timeout=3600, check=False)
-        if planned.returncode == LOCKED:
-            # A long restore test is reading the repository: the next point applies retention.
-            self.say("Retention waits for the restore test reading the backups.")
+        if not self.retention_succeeded(planned):
             return False
-        if planned.returncode:
-            raise InstallError(
-                "restic couldn't apply retention: "
-                + planned.stderr.decode(errors="replace").strip()[-300:]
-            )
         points = self.points(configuration)
         needed = {s for p in points.values() for s in (p["database"], *p["files"]) if s}
         ids = {p["id"] for p in points.values()}
@@ -1549,9 +1542,23 @@ class Backups(install.ClusterTools):
             if snapshot["id"] not in needed
             and (part != "evidence" or point_tag(snapshot) not in ids)
         ]
-        if stale:
-            self.restic(configuration, "forget", *stale, timeout=3600)
-        return bool(stale)
+        if not stale:
+            return False
+        return self.retention_succeeded(
+            self.restic(configuration, "forget", *stale, timeout=3600, check=False)
+        )
+
+    def retention_succeeded(self, result: subprocess.CompletedProcess[bytes]) -> bool:
+        if result.returncode == LOCKED:
+            # A long restore test is reading the repository: the next point applies retention.
+            self.say("Retention waits for the restore test reading the backups.")
+            return False
+        if result.returncode:
+            raise InstallError(
+                "restic couldn't apply retention: "
+                + result.stderr.decode(errors="replace").strip()[-300:]
+            )
+        return True
 
     # -- telling Iki --
 
