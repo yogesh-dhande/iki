@@ -232,13 +232,16 @@ class Availability:
 
     def __init__(self, answers: Callable[[], bool]) -> None:
         self.answers = answers
-        self.down = 0.0
         self.before = False
+        self._down = 0.0
+        #: Since when Iki hasn't answered, or None while it does.
+        self._since: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def __enter__(self) -> Availability:
         self.before = self.answers()
+        self._since = None if self.before else time.monotonic()
         self._thread = threading.Thread(target=self._sample, daemon=True)
         self._thread.start()
         return self
@@ -249,14 +252,19 @@ class Availability:
             self._thread.join()
 
     def _sample(self) -> None:
-        up, since = self.before, time.monotonic()
         while not self._stop.wait(self.interval):
-            answered, now = self.answers(), time.monotonic()
-            if not up:
-                self.down += now - since
-            up, since = answered, now
-        if not up:
-            self.down += time.monotonic() - since
+            asked, answered = time.monotonic(), self.answers()
+            if not answered:
+                self._since = self._since or asked
+            elif self._since is not None:
+                self._down += time.monotonic() - self._since
+                self._since = None
+
+    @property
+    def seconds(self) -> int:
+        """How long Iki hasn't answered until now, in all."""
+        since = self._since
+        return round(self._down + (time.monotonic() - since if since is not None else 0))
 
 
 # --- The change ---------------------------------------------------------------------------------
@@ -469,7 +477,7 @@ class ChangeSettings(install.ClusterTools):
                 self.step(total, "Check that Iki works with them", "about a minute",
                           lambda: self.check_health(candidate))  # fmt: skip
             except (Exception, KeyboardInterrupt) as error:
-                self.go_back(explained(error))
+                self.go_back(explained(error), sampled)
         self.commit(candidate, sampled)
         self.finish(total)
         return 0
@@ -812,7 +820,8 @@ class ChangeSettings(install.ClusterTools):
         the new ones are tried at the old address."""
         key = secrets.randbits(62)
         uris = [self.current.uris[what] for what in URI_SECRETS]
-        if any(c["setting"] == "database.address" for c in candidate.changes):
+        moved = {"database.address", "database.name"}
+        if any(c["setting"] in moved for c in candidate.changes):
             old = urllib.parse.urlsplit(uris[0])
             address = old.netloc.rpartition("@")[2]
             for found in candidate.uris.values():
@@ -967,7 +976,7 @@ class ChangeSettings(install.ClusterTools):
 
     # -- going back --
 
-    def go_back(self, message: str) -> None:
+    def go_back(self, message: str, sampled: Availability) -> None:
         """The old settings, whatever state their logins are in: only Helm and Kubernetes."""
         self.trace(sys.exception())
         self.say(f"The change failed: {message}")
@@ -979,6 +988,7 @@ class ChangeSettings(install.ClusterTools):
                 f"Putting the old settings back didn't finish: {explained(again)} Run "
                 "install.py change-settings again to finish it."
             ) from None
+        self.record["unavailable_seconds"] = sampled.seconds
         self.settle("rolled_back", message)
 
     def trace(self, error: BaseException | None) -> None:
@@ -1044,7 +1054,10 @@ class ChangeSettings(install.ClusterTools):
         recorded = answers and self.tell_iki(result)
         self.close(result, recorded)
         if answers:
-            state = "Iki has its old settings back and works."
+            down = self.state.changes[-1]["unavailable_seconds"]
+            state = "Iki has its old settings back and works. " + (
+                f"It was unavailable for {upgrade.took(down)}." if down else "It stayed available."
+            )
         elif self.state.changes[-1].get("was_available"):
             state = "Iki has its old settings back, but doesn't answer. Check that they still work."
         else:
@@ -1095,7 +1108,7 @@ class ChangeSettings(install.ClusterTools):
         """The installation has the new settings, in one write."""
         record = self.record
         record["phase"] = "finishing"
-        record["unavailable_seconds"] = int(sampled.down)
+        record["unavailable_seconds"] = sampled.seconds
         if self.args.certificate and self.args.ca_file:
             record["ca_pem"] = install.read_public_file(self.args.ca_file, "CA").decode()
         record["finished_at"] = install.stamp()
@@ -1213,6 +1226,7 @@ class ChangeSettings(install.ClusterTools):
                 "settings": [c["setting"] for c in record["changes"]],
                 "result": result,
                 "was_available": record["was_available"],
+                "unavailable_seconds": record.get("unavailable_seconds"),
                 "started_at": record["started_at"],
                 "finished_at": finished,
                 "receipt": {"path": str(path), "sha256": install.sha256_bytes(payload)},

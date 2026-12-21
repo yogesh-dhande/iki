@@ -587,6 +587,27 @@ def test_a_failed_recovery_point_warns_and_says_whose_settings_the_last_one_has(
     assert lab.output.index("Warning") < lab.output.index("Remove the old settings (")
 
 
+def test_the_install_records_which_database_it_reached(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = install.Settings(**lab.state().settings).arguments()
+    subject = install.Installer(args, package=lab.package, paths=lab.paths, runner=lab.host)
+    subject._state = lab.state()
+    identity = {"deployment_id": DEPLOYMENT, "system_identifier": "7401"}
+    said = f"a log line\n{json.dumps(identity)}\n".encode()
+    monkeypatch.setattr(install.Installer, "exec_web", lambda *_, **__: said)
+    subject.identify_database()
+    assert subject.state.steps["database"]["identity"] == identity
+
+    def fails(*_: Any, **__: Any) -> bytes:
+        raise install.InstallError("No module named iki_server.core.installer_settings")
+
+    # A release from before this command has nothing to say, and is left to run.
+    monkeypatch.setattr(install.Installer, "exec_web", fails)
+    subject.identify_database()
+    assert subject.state.steps["database"]["identity"] is None
+
+
 # --- What is refused ----------------------------------------------------------------------------
 
 
@@ -605,6 +626,13 @@ def test_a_finished_move_with_the_old_server_shut_down_is_accepted(lab: Lab, ans
     lab.settled()
     assert lab.told[0]["same_database"] == "marker"
     assert lab.state().steps["database"]["identity"]["system_identifier"] == "9902"
+
+
+def test_new_logins_find_the_old_database_when_its_own_are_dead(lab: Lab) -> None:
+    """The passwords are rotated and a copy is offered: the old database still answers."""
+    lab.servers[OLD].password = SECRET + "new"
+    lab.servers[NEW] = Server(SECRET + "new")
+    refused(lab, "still answers at", *lab.passwords("new", NEW))
 
 
 def test_an_old_server_that_answers_with_an_error_is_asked_again_later(lab: Lab) -> None:
@@ -783,6 +811,7 @@ def test_a_failed_health_check_puts_the_old_settings_back(lab: Lab) -> None:
     assert lab.secrets == before and not lab.state().secret_names
     (told,) = lab.told
     assert told["result"] == "rolled_back" and "task runner" in told["message"]
+    assert told["unavailable_seconds"] == 0
     assert lab.state().changes[0]["result"] == "rolled_back"
 
 

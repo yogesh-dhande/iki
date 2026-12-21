@@ -3320,8 +3320,11 @@ class Installer(ClusterTools):
             "import json; from iki_server.core import installer_settings as s; "
             "print(json.dumps(s.identity()))"
         )
-        lines = self.exec_web("shell", "-c", code).decode().strip().splitlines()
-        self.state.steps.setdefault("database", {})["identity"] = json.loads(lines[-1])
+        # A release from before that command can't tell, and Iki works without it.
+        found = None
+        with contextlib.suppress(InstallError, ValueError, IndexError):
+            found = json.loads(self.exec_web("shell", "-c", code).decode().strip().splitlines()[-1])
+        self.state.steps.setdefault("database", {})["identity"] = found
 
     def check_file_path(self) -> dict[str, Any]:
         """Two writes to one key through the browsers' signed URLs, then a read of the
