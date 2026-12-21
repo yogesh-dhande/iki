@@ -2514,6 +2514,8 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         return []
     # Their projects, for their states' and signatures' checks: one read for the page.
     prefetch_related_objects(entities, "owner_project")
+    # Everything below that depends on the caller's roles in them: read once too.
+    permissions.remember_roles(user, [e.owner_project for e in entities if e.owner_project])
     # Read these versions before the values. A concurrent change may show newer values
     # alongside an older version, which the review or signature then refuses.
     entries = _entries_of(user, entities)
@@ -2610,10 +2612,6 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         ],
     )
     calendar_batch = Evaluation()
-    restricted_projects = {
-        e.owner_project_id for e in entities if eligibility.purpose_roles(e.type)
-    }
-    permissions.remember_roles(user, [p for p in projects.values() if p.pk in restricted_projects])
     offered = states.options_of(user, entities, values, history=signed_history)
     signs = _signs_can(user, entities, values, signing, offered)
     on_hold = current_of(entities, values)
