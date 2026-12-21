@@ -48,7 +48,7 @@ from iki_server.bundles.models import (
 )
 from iki_server.core import standby_drain
 from iki_server.core.identity import deployment_id
-from iki_server.entities import access, identity, registry, requests, unique
+from iki_server.entities import access, identity, notebooks, registry, requests, unique
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.services import frozen
@@ -383,6 +383,8 @@ class _Planner:
     #: Each file's SHA-256, by its ID, for identities that name a file.
     file_sha: dict[str, str] = field(default_factory=dict)
     ids: set[uuid.UUID] = field(default_factory=set)
+    #: Body revisions that need their numbered edits, collected on the entity pass.
+    notebook_bodies: dict[str, set[int]] = field(default_factory=dict)
     #: The bundle's registry entries, by their ID there, and what each is here.
     entries: dict[str, dict[str, Any]] = field(default_factory=dict)
     resolved: dict[str, _Entry] = field(default_factory=dict)
@@ -514,6 +516,7 @@ class _Planner:
                     bundle=self.bundle,
                     member=m,
                     problems=self.problems,
+                    notebook_bodies=self.notebook_bodies,
                     decisions=self.members.setdefault(m.name, {}),
                 )
             )
@@ -869,6 +872,18 @@ class _Planner:
         entity_id = uuid.UUID(line["id"])
         revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
         values = _current(line)
+        # A title or state change can repeat the body in history without editing it.
+        bodies = {
+            h["revision"]
+            for h in line["history"]
+            if h["table"] == notebooks.ENTRY and h["values"].get(notebooks.BODY)
+        }
+        if bodies:
+            self.notebook_bodies[line["id"]] = {min(bodies)} | {
+                r["number"]
+                for r in line["revisions"]
+                if r["number"] in bodies and notebooks.BODY in r["changed_fields"]
+            }
         entry = self.resolved.get(line.get("entry") or "")
         # How many revisions of its entry's history the bundle has (ADR 0378): none from
         # a bundle made before, or for an entry whose history didn't go.

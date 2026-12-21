@@ -50,7 +50,10 @@ phases:
    covers entities, their tables, history and list items, revisions, project
    links, the run's effects, external origins and lineage. It also includes
    the rest of the output (`updates`), re-checked against the launcher's access
-   as any result is.
+   as any result is. For a new notebook with content, the ordinary checkpoint
+   writer records its first edit and search document in that transaction. The
+   edit carries the revision's person, client and agent. Its run effect links
+   the entry to the run and the job that wrote the file.
 
 Duplicates are resolved in SQL as a run's creates resolve them. For types
 that reuse duplicates, an entity the launcher can read with the same identity

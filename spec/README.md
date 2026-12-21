@@ -4906,7 +4906,8 @@ bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
 Optional members may follow the signatures (ADR 0378): each is one more
 `<name>.ndjson` of a kind of history, listed in `bundle.json` with its SHA-256
 and size and counted under its name. A bundle without one has nothing of that
-kind, so a reader never needs it. Each is described here as it's added.
+kind. A bundle that carries notebook content carries its numbered edits.
+One without them can be read and checked, but not imported.
 
 ```text
 audit.ndjson       # the source's audit events about what goes, or all of a whole project's: kept as provenance, never in the importer's audit log
