@@ -27,6 +27,8 @@ the people waiting for a run want to know why it hasn't started.
 Iki that talks to the Kubernetes API. One provisioner acts at a time (it
 holds a Postgres advisory lock), so a rollout never starts pods twice. It
 wakes when a container-tier job is queued, and otherwise every ten seconds.
+SIGTERM or SIGINT wakes an idle provisioner so it can give up the lock and
+stop, including while it waits for a database notification.
 
 - **Which template:** each job goes to the first template bound to its
   environment that fits it and has the lifecycle its action asks for. That's
