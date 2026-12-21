@@ -27,6 +27,7 @@ from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import coverage, keys, members
 from iki_server.core import identity
+from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
@@ -269,11 +270,12 @@ def _collect(
         picked = list(
             Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
         )
-    named = (
-        {i for m in members.registered() if m.names is not None for i in m.names(project)}
-        if whole
-        else set()
-    )
+    named: set[uuid.UUID] = set()
+    if whole:
+        for member in members.registered():
+            if member.names is not None:
+                with cursors.consuming(member.names(project)) as ids:
+                    named.update(ids)
     found = _find(project, picked, named)
     entry_histories = _entry_histories(project, found)
     amendments = notebook_amendments.chains(by, found.entities.values())
@@ -1502,8 +1504,8 @@ def _write_counted(
     """:func:`_write_lines`, and how many lines it wrote."""
     sha = hashlib.sha256()
     size = count = 0
-    with path.open("wb") as stream:
-        for row in rows:
+    with cursors.consuming(rows) as source, path.open("wb") as stream:
+        for row in source:
             line = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
             sha.update(line)
             size += len(line)

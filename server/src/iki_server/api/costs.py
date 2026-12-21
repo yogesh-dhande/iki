@@ -22,6 +22,7 @@ from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.audit import log as audit
+from iki_server.core.postgresql import cursors
 from iki_server.org import permissions
 from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action
@@ -147,25 +148,26 @@ def org_cost_records(request: HttpRequest, params: Query[PeriodParams]) -> Strea
 
     def rows() -> Iterator[list[Any]]:
         yield columns
-        for record in records.iterator(chunk_size=1000):
-            yield [
-                record.kind,
-                record.run.hrid if record.run else "",
-                record.action,
-                record.project_id or "",
-                record.project.name if record.project else "",
-                record.team_id or "",
-                record.team.name if record.team else "",
-                record.template,
-                record.api,
-                record.tier,
-                record.started_at.isoformat(),
-                record.ended_at.isoformat(),
-                record.seconds,
-                "" if record.price_per_hour is None else record.price_per_hour,
-                record.currency,
-                "" if record.amount is None else record.amount,
-            ]
+        with cursors.rows(records, chunk_size=1000) as scan:
+            for record in scan:
+                yield [
+                    record.kind,
+                    record.run.hrid if record.run else "",
+                    record.action,
+                    record.project_id or "",
+                    record.project.name if record.project else "",
+                    record.team_id or "",
+                    record.team.name if record.team else "",
+                    record.template,
+                    record.api,
+                    record.tier,
+                    record.started_at.isoformat(),
+                    record.ended_at.isoformat(),
+                    record.seconds,
+                    "" if record.price_per_hour is None else record.price_per_hour,
+                    record.currency,
+                    "" if record.amount is None else record.amount,
+                ]
 
     return csvs.streamed(request, csvs.chunks(rows()), f"iki-costs-{since}-{until}.csv")
 

@@ -10,6 +10,7 @@ import structlog
 from django.db import transaction
 from django.db.models import Model, Q, QuerySet
 
+from iki_server.core.postgresql import cursors
 from iki_server.files import storage
 from iki_server.org import holds
 
@@ -115,6 +116,6 @@ def expire_exports[T: Model](
         return True
 
     # A long-standing hold can cover many exports. Skip them in one query.
-    selected = due.exclude(held).order_by("pk").iterator()
-    candidates = ((projects(made), made.pk) for made in selected)
-    return cleanup.singles(due.model._meta.label_lower, candidates, expire)
+    with cursors.rows(due.exclude(held).order_by("pk")) as selected:
+        candidates = ((projects(made), made.pk) for made in selected)
+        return cleanup.singles(due.model._meta.label_lower, candidates, expire)

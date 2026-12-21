@@ -10,6 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access, notebook_references, notebooks
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.entities.values import RowProblems, media_type_allowed
@@ -89,20 +90,21 @@ def backlinks(user: User, record: Entity) -> list[dict[str, Any]]:
         .order_by("entity_id", F("revision").desc(nulls_last=True), "-sequence")
     )
     found: dict[tuple[UUID, str, str], dict[str, Any]] = {}
-    for edit in edits.iterator():
-        for block in edit.body:
-            if block["kind"] == "file" and (file_id := block["file"]) in file_ids:
-                found.setdefault(
-                    (edit.entity_id, block["block_id"], file_id),
-                    {
-                        "entry_id": edit.entity_id,
-                        "entry_hrid": edit.entity.hrid,
-                        "block_id": block["block_id"],
-                        "file_id": file_id,
-                        "revision": edit.revision,
-                        "edit": edit.sequence,
-                    },
-                )
+    with cursors.rows(edits) as scan:
+        for edit in scan:
+            for block in edit.body:
+                if block["kind"] == "file" and (file_id := block["file"]) in file_ids:
+                    found.setdefault(
+                        (edit.entity_id, block["block_id"], file_id),
+                        {
+                            "entry_id": edit.entity_id,
+                            "entry_hrid": edit.entity.hrid,
+                            "block_id": block["block_id"],
+                            "file_id": file_id,
+                            "revision": edit.revision,
+                            "edit": edit.sequence,
+                        },
+                    )
     return list(found.values())
 
 

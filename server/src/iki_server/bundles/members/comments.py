@@ -28,6 +28,7 @@ from django.db.models import Prefetch, prefetch_related_objects
 from iki_server.bundles import members, reading
 from iki_server.bundles.members import audit
 from iki_server.bundles.models import ImportedEvent, ImportEntity
+from iki_server.core.postgresql import cursors
 from iki_server.entities.models import (
     CommentMention,
     CommentMessage,
@@ -64,11 +65,12 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
             Prefetch("mentions", CommentMention.objects.order_by("recipient_id")),
         ),
     )
-    for batch in batched(threads.iterator(BATCH), BATCH):
-        prefetch_related_objects(list(batch), messages)
-        for thread in batch:
-            context.people.add(thread.author_id)
-            yield _thread(context, thread)
+    with cursors.rows(threads, BATCH) as scan:
+        for batch in batched(scan, BATCH):
+            prefetch_related_objects(list(batch), messages)
+            for thread in batch:
+                context.people.add(thread.author_id)
+                yield _thread(context, thread)
 
 
 def _thread(context: members.Exporting, thread: CommentThread) -> dict[str, Any]:

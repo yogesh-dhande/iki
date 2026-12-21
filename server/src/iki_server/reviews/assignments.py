@@ -15,6 +15,7 @@ from django.db.models import Q, QuerySet
 
 from iki_server.accounts.models import User
 from iki_server.audit import log
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access, guards, people, requests, services, states
 from iki_server.entities.assignments import NamedWork
 from iki_server.entities.models import Entity, Revision, RevisionKind
@@ -541,31 +542,32 @@ def preview_role_losses(
     if after is not None:
         rows = rows.filter(pk__gt=after)
     result = []
-    for row in rows.order_by("pk").iterator():
-        plan = plan_of(row.entity)
-        if plan is None or plan.project.pk not in readable:
-            continue
-        stage = plan.stages.get(row.stage)
-        if stage is None or not lab_roles_after[plan.project.pk].isdisjoint(stage.set_by):
-            continue
-        if not candidates(plan, stage).filter(pk=reviewer.pk).exists():
-            continue
-        result.append(
-            NamedReview(
-                id=row.entity_id,
-                hrid=row.entity.hrid,
-                type=row.entity.type,
-                project_id=plan.project.pk,
-                field=plan.field,
-                field_label=stage.label,
-                required_lab_role=stage.set_by[0] if len(stage.set_by) == 1 else None,
-                eligible_after=False,
-                stage=row.stage,
-                review_assignment_id=row.pk,
+    with cursors.rows(rows.order_by("pk")) as scan:
+        for row in scan:
+            plan = plan_of(row.entity)
+            if plan is None or plan.project.pk not in readable:
+                continue
+            stage = plan.stages.get(row.stage)
+            if stage is None or not lab_roles_after[plan.project.pk].isdisjoint(stage.set_by):
+                continue
+            if not candidates(plan, stage).filter(pk=reviewer.pk).exists():
+                continue
+            result.append(
+                NamedReview(
+                    id=row.entity_id,
+                    hrid=row.entity.hrid,
+                    type=row.entity.type,
+                    project_id=plan.project.pk,
+                    field=plan.field,
+                    field_label=stage.label,
+                    required_lab_role=stage.set_by[0] if len(stage.set_by) == 1 else None,
+                    eligible_after=False,
+                    stage=row.stage,
+                    review_assignment_id=row.pk,
+                )
             )
-        )
-        if len(result) == limit:
-            break
+            if len(result) == limit:
+                break
     return result
 
 

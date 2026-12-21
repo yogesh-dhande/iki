@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from iki_server.bundles.models import BundleImport, ImportEntity, ImportPerson
+from iki_server.core.postgresql import cursors
 
 
 @dataclass(frozen=True)
@@ -65,11 +66,12 @@ class ReviewedPlan:
             "claimable_by",
             "suggested_id",
         )
-        return cls(
-            made.plan,
-            {r["entity_id"]: r for r in entities.iterator()},
-            {p["source_id"]: p for p in people.iterator()},
-        )
+        with cursors.rows(entities) as records, cursors.rows(people) as users:
+            return cls(
+                made.plan,
+                {r["entity_id"]: r for r in records},
+                {p["source_id"]: p for p in users},
+            )
 
     def difference(self, new: ReviewedPlan, *, settled: Settled | None = None) -> str:
         """Name the first changes. All decisions must agree for an empty result, but those

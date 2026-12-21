@@ -55,6 +55,7 @@ from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
+from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
     breaches,
@@ -1722,18 +1723,19 @@ def _notebook_checkpoints(table: str, type_name: str) -> None:
         .exclude(body=[])
         .values_list("entity_id", "body")
     )
-    for batch in batched(bodies.iterator(chunk_size=32), 32):
-        documents = dict(batch)
-        revisions = Revision.objects.filter(entity_id__in=list(documents), number=1).select_related(
-            "entity", "user", "agent"
-        )
-        entries = []
-        for revision in revisions:
-            body = documents[revision.entity_id]
-            assert body is not None  # noqa: S101 - filtered above
-            entries.append(notebooks.Checkpoint(revision.entity, revision, body))
-        notebooks.write_checkpoints(entries)
-        notebooks.require_checkpoints(dict.fromkeys(documents, 1))
+    with cursors.rows(bodies, chunk_size=32) as scan:
+        for batch in batched(scan, 32):
+            documents = dict(batch)
+            revisions = Revision.objects.filter(
+                entity_id__in=list(documents), number=1
+            ).select_related("entity", "user", "agent")
+            entries = []
+            for revision in revisions:
+                body = documents[revision.entity_id]
+                assert body is not None  # noqa: S101 - filtered above
+                entries.append(notebooks.Checkpoint(revision.entity, revision, body))
+            notebooks.write_checkpoints(entries)
+            notebooks.require_checkpoints(dict.fromkeys(documents, 1))
 
 
 def _refuse_unregistrable(cursor: Any) -> None:  # noqa: ANN401 - a cursor

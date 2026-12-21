@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
+from iki_server.core.postgresql import cursors
+
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.audit.models import Agent
@@ -407,4 +409,5 @@ def fates(made: BundleImport) -> dict[str, str]:
     from iki_server.bundles.models import ImportEntity
 
     rows = ImportEntity.objects.filter(bundle_import=made).values_list("entity_id", "action")
-    return {str(entity): action for entity, action in rows.iterator()}
+    with cursors.rows(rows) as scan:
+        return {str(entity): action for entity, action in scan}
