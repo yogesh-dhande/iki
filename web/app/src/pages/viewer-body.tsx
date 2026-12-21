@@ -7,6 +7,11 @@
 
 import { createElement, useCallback, useMemo } from "react";
 import "@ikisci/science/sequence-viewer";
+// Each viewer loads its own styles as it's drawn. They're part of this page too, which isn't
+// shown until they're in: so nobody sees a viewer without them, or its rows move as they come.
+import "@ikisci/science/alignment-viewer.css";
+import "@ikisci/science/sequence-viewer.css";
+import "@ikisci/science/viewer-theme.css";
 import type {
   FeatureEditRequest,
   SequenceViewerElement,
