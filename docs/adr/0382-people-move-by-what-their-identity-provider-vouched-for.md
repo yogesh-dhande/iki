@@ -195,9 +195,11 @@ applied, so the admin's review stays explicit:
 A reviewed mapping can confirm an existing account when its address
 matches the source person's address. For a different address or a new
 account, the import keeps the person's records and signatures under a
-placeholder. The mapping names its claim address. While another account
-holds that address the two accounts stay separate. Claiming still requires
-the evidence below.
+placeholder. The mapping names its claim address. Claiming still requires
+the evidence below. While another account holds that address, the two stay
+separate, and the address claims nothing. Someone new here still claims the
+placeholder with an ID the source knew them by, if this deployment's
+provider gave it. The plan says which of these can happen.
 
 The plan says what each line did. The mapping is kept with the import:
 its entries, who gave it, when, and the file's name. Uploading it is audited
@@ -313,4 +315,6 @@ What the mapping says decides whose their records are here:
 
 - The plan, its people page and the import's page show each person's rule,
   reason and suggestion. The import's page takes the mapping as a CSV
-  upload.
+  upload. It says which address each placeholder is reserved for. Once
+  someone claims a placeholder the mapping named, the page says it was
+  claimed since: the mapping never confirmed that account.

@@ -2699,13 +2699,13 @@ def test_importing_a_bundle_and_reading_its_plan(
     expect(here(vera[1])).not_to_contain_text("placeholder")
     expect(here(priya[1])).to_contain_text("A placeholder")
     expect(here(priya[1])).to_contain_text("Named in the mapping")
-    expect(here(priya[1])).to_contain_text(f"Can be claimed by {claims}")
+    expect(here(priya[1])).to_contain_text(f"Reserved for {claims}")
     expect(here(jonas[1])).to_contain_text("Named in the mapping")
     expect(here(jonas[1])).to_contain_text(f"{occupied} already has an account here")
     expect(here(mira[1])).to_contain_text(
         "Name them in the mapping to say which address can claim it."
     )
-    expect(here(mira[1])).not_to_contain_text("Can be claimed by")
+    expect(here(mira[1])).not_to_contain_text("Reserved for")
     on_each_screen(page, "import-plan")
 
     # Applying it asks why, and to confirm: then it's here, and its page says where from.

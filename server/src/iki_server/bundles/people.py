@@ -541,7 +541,9 @@ class People:
                             "verified, or are provisioned, as the mapping says."
                             if user is None
                             else f"here. {target} already has an account here, so it can be "
-                            f"claimed only if {target} stops belonging to that account."
+                            + self._claimed_only(
+                                target, row.user.imported_identity.get("identities") or []
+                            )
                         )
                     )
                 continue
@@ -558,8 +560,8 @@ class People:
                 row.why = (
                     f"{target} already has an account here, but the bundle gives their address "
                     f"as {person.email}. Iki doesn't merge the two: a placeholder keeps their "
-                    f"records and signatures. It can be claimed only if {target} stops "
-                    "belonging to that account."
+                    "records and signatures. It can be "
+                    + self._claimed_only(target, person.identities)
                 )
             else:
                 row.claimable_by = target
@@ -568,6 +570,16 @@ class People:
                     "stands for them, and becomes theirs when they first sign in with that "
                     "address verified, or are provisioned."
                 )
+
+    def _claimed_only(self, target: str, identities: list[dict[str, Any]]) -> str:
+        """How a placeholder is claimed while ``target`` is someone's address here: by it once
+        it isn't, or by an ID at this deployment's provider, if the source knew them by one."""
+        by_id = linking.known_at(self.issuer_here, identities)
+        return f"claimed only if {target} stops belonging to that account" + (
+            ", or by someone new here who signs in with the same identity provider ID."
+            if by_id
+            else "."
+        )
 
     @staticmethod
     def _unmappable(user: User) -> str:

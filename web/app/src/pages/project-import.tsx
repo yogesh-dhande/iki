@@ -252,8 +252,8 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
             {plural(c.people, "person", "people")} named
             {c.placeholders
               ? done
-                ? `: ${plural(c.placeholders, "was", "were")} nobody here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
-                : `: ${plural(c.placeholders, "is", "are")} nobody here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
+                ? `: ${c.placeholders.toLocaleString()} had no confirmed account here, and became${c.placeholders === 1 ? " a placeholder" : " placeholders"} who can’t sign in`
+                : `: ${plural(c.placeholders, "has", "have")} no confirmed account here, and become${c.placeholders === 1 ? "s a placeholder" : " placeholders"} who can’t sign in`
               : ", each someone here"}
             {c.mapped ? `; ${plural(c.mapped, "is", "are")} named by the mapping` : ""}
             {!done && c.suggested
@@ -373,10 +373,13 @@ const MATCHED_BY: Record<NonNullable<Person["matched_by"]>, string> = {
 };
 
 /** The rule that says who they are here. A mapping confirms an account whose address
- * matches; for anyone else, it names who can claim their placeholder (ADR 0382). */
+ * matches, and only then names no claim address. For anyone else it names who their
+ * placeholder is reserved for (ADR 0382), and the import's page says so once it's claimed. */
 function matchedBy(person: Person): string | null {
   if (!person.matched_by) return null;
-  if (person.matched_by === "mapping" && person.placeholder) return "Named in the mapping";
+  if (person.matched_by === "mapping" && person.claimable_by) {
+    return person.placeholder ? "Named in the mapping" : "Named in the mapping, claimed since";
+  }
   return MATCHED_BY[person.matched_by];
 }
 
@@ -433,7 +436,7 @@ function People({ made }: { made: Import }) {
                   )}{" "}
                   {p.matched_by ? <Badge muted>{matchedBy(p)}</Badge> : null}
                   {p.placeholder && p.claimable_by ? (
-                    <p className="muted">Can be claimed by {p.claimable_by}</p>
+                    <p className="muted">Reserved for {p.claimable_by}</p>
                   ) : null}
                   {p.why ? <p className="muted">{p.why}</p> : null}
                 </td>
@@ -548,9 +551,9 @@ function PeopleMapping({ made }: { made: Import }) {
               <p className="field-help" id={`${id}-help`}>
                 A CSV file whose first line is <code>source,target</code>: each source is an email
                 address or person ID from the bundle, and each target their email address here. If
-                the two addresses match, the mapping confirms that the account here is theirs.
-                Otherwise their records stay under a placeholder, and the target is the address that
-                can claim it. Iki plans the import again with it.
+                the two addresses match and that address has an account here, the mapping confirms
+                that the account is theirs. Otherwise their records stay under a placeholder, and
+                the target is the address that can claim it. Iki plans the import again with it.
               </p>
             )}
           </div>
@@ -886,7 +889,7 @@ function Apply({
           {plural(c.new, "new entity", "new entities")} and {plural(c.update, "entity", "entities")}{" "}
           with newer revisions, from {made.trusted_as || "another deployment"}.
           {c.placeholders
-            ? ` ${plural(c.placeholders, "placeholder is", "placeholders are")} added for people nobody here is.`
+            ? ` ${plural(c.placeholders, "placeholder is", "placeholders are")} added for people with no confirmed account here.`
             : ""}
         </p>
         <p>What it imports stays, with its history: it can’t be undone.</p>

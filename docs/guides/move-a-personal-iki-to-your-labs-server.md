@@ -134,9 +134,9 @@ address already has an account on the server, Iki doesn't merge the two: the
 placeholder keeps your records and signatures. So have the move applied before
 you get an account there.
 
-If you typed the same address on your laptop as you have on the server, name it
-as both the source and the target. The mapping then confirms that the account
-there is yours.
+If the address you typed on your laptop already has an account on the server,
+name it as both the source and the target. The mapping then confirms that the
+account is yours.
 
 One mapping covers every project of the move. A line can name someone only
 some projects have.
