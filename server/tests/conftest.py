@@ -1,6 +1,6 @@
 import os
 import socket
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
@@ -19,8 +19,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from iki_server.observability.telemetry import configure_telemetry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from django.test import Client
     from fake_gcs import FakeGcs
     from fake_idp import FakeIdP
@@ -736,14 +734,42 @@ def s3(
     storage.reset()
 
 
+def _delete_test_bucket(s3: Any, name: str) -> None:
+    # An interrupted test can leave parts, old versions and delete markers behind.
+    # The test may also have deleted the bucket itself.
+    with suppress(s3.exceptions.NoSuchBucket):
+        for page in s3.get_paginator("list_multipart_uploads").paginate(Bucket=name):
+            for upload in page.get("Uploads", []):
+                s3.abort_multipart_upload(
+                    Bucket=name, Key=upload["Key"], UploadId=upload["UploadId"]
+                )
+        for page in s3.get_paginator("list_object_versions").paginate(Bucket=name):
+            for entry in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]:
+                s3.delete_object(Bucket=name, Key=entry["Key"], VersionId=entry["VersionId"])
+        s3.delete_bucket(Bucket=name)
+
+
 @pytest.fixture
-def versioned_s3(s3: Any, settings: Any) -> Any:
-    """A fresh bucket for tests that need versions or change bucket settings.
-    Suspending versioning can't return a bucket to its original unversioned state."""
+def new_s3_bucket(s3: Any, request: pytest.FixtureRequest) -> Callable[[], str]:
+    """A bucket per call. Deleting it releases its SeaweedFS volume for the next test."""
     import uuid
 
-    name = f"iki-versioned-{uuid.uuid4().hex}"
-    s3.create_bucket(Bucket=name)
+    def create() -> str:
+        name = f"iki-test-{uuid.uuid4().hex}"
+        s3.create_bucket(Bucket=name)
+        # Keep the original name even if the test changes settings. Pytest reports
+        # each teardown error separately from a failure in the test itself.
+        request.addfinalizer(lambda: _delete_test_bucket(s3, name))
+        return name
+
+    return create
+
+
+@pytest.fixture
+def versioned_s3(s3: Any, settings: Any, new_s3_bucket: Callable[[], str]) -> Any:
+    """A fresh bucket for tests that need versions or change bucket settings.
+    Suspending versioning can't return a bucket to its original unversioned state."""
+    name = new_s3_bucket()
     s3.put_bucket_versioning(Bucket=name, VersioningConfiguration={"Status": "Enabled"})
     settings.IKI_FILES_BUCKET = name
     return s3
