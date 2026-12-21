@@ -239,7 +239,7 @@ def pytest_configure(config: pytest.Config) -> None:
         # Workers share one Postgres and one object store, each test database and key
         # prefix its own, rather than start a server each. They inherit these.
         if "IKI_TEST_DATABASE_URL" not in os.environ:
-            os.environ["IKI_TEST_DATABASE_URL"] = _SHARED.enter_context(_postgres_server())
+            os.environ["IKI_TEST_DATABASE_URL"] = _SHARED.enter_context(_postgres_server(config))
         if "IKI_TEST_S3_URL" not in os.environ:
             os.environ["IKI_TEST_S3_URL"] = _SHARED.enter_context(_seaweedfs_server())
 
@@ -300,17 +300,26 @@ def _test_service(
         yield url
 
 
-def _postgres_server() -> AbstractContextManager[str]:
-    return _test_service("IKI_TEST_DATABASE_URL", POSTGRES_IMAGE, _postgres_container())
+def _postgres_server(config: pytest.Config) -> AbstractContextManager[str]:
+    # Dropping a scratch database forces a checkpoint across the whole server.
+    # Keep durable writes for measured runs and the two-server recovery exercise.
+    settings = POSTGRES_SETTINGS
+    if not (
+        config.getoption("--scale")
+        or config.getoption("--performance")
+        or os.environ.get("IKI_TEST_RECOVERY_DATABASE_URL")
+    ):
+        settings += " -c fsync=off -c full_page_writes=off"
+    return _test_service("IKI_TEST_DATABASE_URL", POSTGRES_IMAGE, _postgres_container(settings))
 
 
 @contextmanager
-def _postgres_container() -> Iterator[str]:
+def _postgres_container(settings: str) -> Iterator[str]:
     """A throwaway Postgres container, removed afterwards."""
     from testcontainers.community.postgres import PostgresContainer
 
     container = PostgresContainer(POSTGRES_IMAGE, username="iki", password="iki", dbname="iki")
-    container.with_command(POSTGRES_SETTINGS)
+    container.with_command(settings)
     # Parallel queries share memory through /dev/shm, which Docker gives 64MB by default:
     # too little for a search over millions of rows. A deployment's database has more.
     container.with_kwargs(shm_size="1g")
@@ -319,14 +328,14 @@ def _postgres_container() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def _postgres_url() -> Iterator[str]:
+def _postgres_url(pytestconfig: pytest.Config) -> Iterator[str]:
     """A Postgres server for the test run.
 
     CI provides one through ``IKI_TEST_DATABASE_URL``, and so does the controller of a
     parallel run (``-n``) for its workers. Otherwise a throwaway container is started
     with Docker and removed at the end of the session.
     """
-    with _postgres_server() as url:
+    with _postgres_server(pytestconfig) as url:
         yield url
 
 
