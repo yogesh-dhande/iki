@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
@@ -305,3 +306,38 @@ def test_compact_save_retries_the_same_edit_and_etag(world: World) -> None:
     retried = api.put(url + "?changes_only=true", {**payload, "reason": WHY}, headers=headers)
     compact = response(retried)
     assert compact["block_count"] == 0 and compact["edit"] == draft["edit"] + 1
+
+
+async def test_even_a_reason_keeps_submitted_cells_intact(world: World, editor: Editor) -> None:
+    from test_notebook_capture import submit
+
+    draft = await initial(world, [section()])
+    block = {
+        "kind": "table",
+        "table": {
+            "type": "acme/protein.Sample",
+            "columns": [{"field": "label"}, {"field": "concentration", "unit": "ug/mL"}],
+            "rows": [row("S-1", 1250)],
+        },
+    }
+    saved = await editor.write(draft, [*draft["body"], block])
+    url = draft_path(saved)
+    target = f"{url}/result-tables/{saved['body'][1]['block_id']}"
+    submitted = await sync_to_async(submit)(editor.api, target, saved, str(uuid4()))
+    assert response(submitted)["complete"]
+    payload = {"edit": saved["edit"], "body": [saved["body"][0]], "reason": WHY}
+    if editor.token:
+        result = await tool(
+            editor.token,
+            "save_notebook_draft",
+            ref=saved["id"],
+            revision=saved["revision"],
+            draft=payload,
+        )
+        assert "409, refused" in error(result)
+    else:
+        refused = await sync_to_async(editor.api.put)(
+            url + "/draft", payload, headers=seen(saved["revision"])
+        )
+        problem(refused, 409, "refused")
+    assert (await editor.write(saved))["body"] == saved["body"]

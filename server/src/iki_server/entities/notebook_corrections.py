@@ -114,8 +114,9 @@ def check(
     causes: dict[str, set[str]] = {}
     if rule.reopened or rule.pending:
         # Only saved IDs can identify a block on retry. New blocks have no ID yet.
-        known = {block["block_id"] for block in before}
-        touched = {c["block_id"] for c in block_changes(before, after)} & known
+        touched = {c["block_id"] for c in block_changes(before, after)}
+        if author is not None:
+            touched.intersection_update(block["block_id"] for block in before)
         if rule.reopened:
             causes["reopened"] = touched
         if rule.pending:

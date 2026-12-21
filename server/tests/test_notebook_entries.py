@@ -423,11 +423,11 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
     assert lifted["revision"] == returned["revision"]
     assert returned["correction"]["reason"] == ""
 
-    body = [prose("Plate 3 read 1.92 at 450 nm."), prose("Lane 3: positive control 1.88.")]
+    body = [*returned["body"], prose("Lane 3: positive control 1.88.")]
     refused = save(author, url, returned, body, reason="  ")
     failure = problem(refused, 422, "notebook_reason_required")
     assert failure["errors"][0]["pointer"] == "#/reason"
-    assert {c["cause"] for c in failure["causes"]} == {"reopened", "recorded_content"}
+    assert failure["causes"] == [{"cause": "reopened", "block_ids": []}]
     why = "Added the positive control review asked for"
     again = response(save(author, url, returned, body, reason=why))
     # The author's editor reads the reason back, for their next save in this round.
