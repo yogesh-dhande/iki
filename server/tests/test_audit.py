@@ -43,6 +43,7 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
         "setup.link_created",
         "user.created",
         "user.signed_in",
+        "identity_provider.changed",
         "org_role.granted",
         "identity_provider.enabled",
         "setup.completed",
@@ -51,6 +52,9 @@ def test_setup_and_sign_ins_are_recorded(client: Browser, fake_idp: FakeIdP) -> 
     assert (link.via, link.actor, link.data["recovery"]) == ("cli", None, False)
     done = AuditEvent.objects.get(action="setup.completed")
     assert done.actor == User.objects.get(email="ada@example.com")
+    grant = AuditEvent.objects.get(action="org_role.granted")
+    assert grant.actor is None and grant.target_id == str(done.actor_id)
+    assert grant.data["setup_grant"] == done.data["setup_grant"]
     assert (done.via, done.client_ip) == ("web", "127.0.0.1")
     assert done.request_id
 
@@ -94,7 +98,7 @@ def test_deactivation_and_revoked_sessions_are_recorded() -> None:
 
 
 def test_key_rotation_is_recorded_as_a_command() -> None:
-    call_command("rotate_encryption", stdout=StringIO())
+    call_command("rotate_encryption", "--operator", "Ada", stdout=StringIO())
     event = AuditEvent.objects.get()
     assert (event.action, event.via, event.data) == ("encryption.rotated", "cli", {"secrets": 0})
 
@@ -183,7 +187,7 @@ def as_app_role() -> Iterator[Callable[[str], None]]:
     """Creates and grants the app role; runs statements as it, inside the test's transaction."""
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {APP_ROLE} NOLOGIN")
-    call_command("grant_app_privileges", "--role", APP_ROLE, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", APP_ROLE, stdout=StringIO())
 
     def run(statement: str) -> None:
         with transaction.atomic(), connection.cursor() as cursor:
@@ -263,9 +267,13 @@ def test_a_powerful_role_is_named_and_never_ready(settings: object) -> None:
 
 def test_grants_refuse_to_run_without_a_separate_app_role() -> None:
     with pytest.raises(CommandError, match="both"):
-        call_command("grant_app_privileges", "--role", connection.settings_dict["USER"])
+        call_command(
+            "grant_app_privileges", "--operator", "Ada", "--role", connection.settings_dict["USER"]
+        )
     with pytest.raises(CommandError, match="no role"):
-        call_command("grant_app_privileges", "--role", "nobody_here", "--timeout", "0")
+        call_command(
+            "grant_app_privileges", "--operator", "Ada", "--role", "nobody_here", "--timeout", "0"
+        )
 
 
 def test_grants_find_the_role_in_the_app_database_url(monkeypatch: pytest.MonkeyPatch) -> None:

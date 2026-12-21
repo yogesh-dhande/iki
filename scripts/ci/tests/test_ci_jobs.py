@@ -315,6 +315,17 @@ def test_dependency_review_compares_the_right_commits() -> None:
     assert inputs["head-ref"] == "${{ github.event.pull_request.head.sha || github.sha }}"
 
 
+def test_dependency_review_uses_the_local_license_allowlist() -> None:
+    workflow_config = WORKFLOWS.parent / "dependency-review-config.yml"
+    local_allowlist = WORKFLOWS.parent.parent / "scripts/supply-chain/allowed-licenses.txt"
+    allowed = {
+        line.strip()
+        for line in local_allowlist.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert set(yaml.safe_load(workflow_config.read_text())["allow-licenses"]) == allowed
+
+
 def test_contract_shards_run_the_same_selection_with_the_same_worker_count() -> None:
     contracts = workflow("ci.yml")["jobs"]["contracts"]
     strategy = contracts["strategy"]
@@ -342,7 +353,12 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["python-tests"]["needs"] == "shard-durations"
     assert jobs["python-summary"]["needs"] == "python-tests"
     matrix = jobs["python-tests"]["strategy"]["matrix"]["include"]
-    assert Counter(shard["kind"] for shard in matrix) == {"plain": 5, "browser": 3, "worker": 1}
+    assert jobs["python-tests"]["timeout-minutes"] == "60"
+    assert Counter((row["kind"], row["shard"], row["shards"]) for row in matrix) == Counter(
+        (kind, str(shard), str(count))
+        for kind, count in (("plain", 8), ("browser", 3), ("worker", 1))
+        for shard in range(1, count + 1)
+    )
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 

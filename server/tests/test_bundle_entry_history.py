@@ -314,7 +314,7 @@ def test_an_entry_filled_through_another_project_goes_without_its_history(
     record = Entity.objects.get(pk=record.pk)
     entry = record.entry
     assert entry is not None
-    assert [r.project_id for r in Revision.objects.filter(entity=entry)] == [
+    assert list(entry.revisions.order_by("number").values_list("project_id", flat=True)) == [
         world.project.pk,
         other.pk,
     ]

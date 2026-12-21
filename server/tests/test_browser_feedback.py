@@ -415,8 +415,7 @@ def test_an_entrys_saves_move_nothing_below_what_says_them(
     settled(page, reading)
     seen["checkpointed"] = tops(sign.first, results)
     # Its confirmation is said at the foot of the window, over what scrolls under it.
-    page.get_by_text(re.compile(r"^Saved revision 2\.")).wait_for()
-    dismiss_notices(page)
+    dismiss_notices(page, "Saved revision 2.")
     type_in("Purity", "0.811", 1)
     # The save answers under a press on Submit results.
     press(page, submit)

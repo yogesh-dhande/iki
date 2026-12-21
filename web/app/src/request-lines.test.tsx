@@ -6,10 +6,26 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { answer, calls, page, project } from "./test-server";
+
+/** Each time a line says when it last changed, which it does each time it's drawn. */
+const linesDrawn = vi.hoisted(() => [] as string[]);
+vi.mock("./ui", async (original) => {
+  const ui = await original<typeof import("./ui")>();
+  return {
+    ...ui,
+    RelativeTime: (props: { value: string }) => {
+      linesDrawn.push(props.value);
+      return ui.RelativeTime(props);
+    },
+  };
+});
+beforeEach(() => {
+  linesDrawn.length = 0;
+});
 
 const CORE = project({
   id: "00000000-0000-7000-8000-0000000000p2",
@@ -209,6 +225,29 @@ describe("a request's samples", () => {
     // Theirs to follow, not to set.
     expect(within(card).queryByRole("checkbox")).toBeNull();
     expect(within(card).queryByRole("button", { name: "Start work" })).toBeNull();
+  });
+
+  it("draws only the line whose box is checked or unchecked", async () => {
+    // A request can send a thousand: drawing every line shown for one box is slow.
+    const at = (n: number) => `2026-12-1${String(n)}T09:00:00Z`;
+    onRequest(
+      "service",
+      LINES.map((l) => ({ ...l, updated_at: at(l.number) })),
+    );
+    const { user } = await renderApp("/entities/REQ-000001/");
+    const card = await screen.findByRole("region", { name: "Samples" });
+    const box = await within(card).findByRole("checkbox", { name: "Choose TUBE-000003" });
+    const drawn = () => new Set(linesDrawn.filter((v) => LINES.some((l) => at(l.number) === v)));
+    expect(drawn().size).toBe(LINES.length);
+    for (const checked of [true, false]) {
+      linesDrawn.length = 0;
+      // The press, the change and the release: each draws the table again.
+      await user.click(box);
+      await waitFor(() => {
+        expect((box as HTMLInputElement).checked).toBe(checked);
+      });
+      expect([...drawn()]).toEqual([at(3)]);
+    }
   });
 
   it("lets the service start work on what it chose, and fail it with a reason", async () => {

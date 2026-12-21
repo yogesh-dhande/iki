@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVector
-from django.db import DatabaseError, connection
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, connection, connections
 from django.db.backends.utils import CursorWrapper
 from django.db.migrations.state import ProjectState
 from django.db.models import F, Index, TextField, Value
@@ -254,9 +254,9 @@ def _step(
     )
 
 
-def legacy_adoptions() -> list[PhysicalStep]:
+def legacy_adoptions(*, using: str = DEFAULT_DB_ALIAS) -> list[PhysicalStep]:
     """Mark legacy indexes before logical changes can rename their columns or tables."""
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         found = _catalog(cursor)
     return [
         _step("adopt", WordIndex(index.table, index.column), name, index)
@@ -302,11 +302,13 @@ def _matches(index: _Index, limit: int) -> bool:
     )
 
 
-def plan(wanted: Iterable[WordIndex], *, online: bool = True) -> list[PhysicalStep]:
+def plan(
+    wanted: Iterable[WordIndex], *, online: bool = True, using: str = DEFAULT_DB_ALIAS
+) -> list[PhysicalStep]:
     """Inspect the current database. Target tables may still need their logical migrations."""
     expected = {index.name: index for index in wanted}
     sides = {index.side for index in expected.values()}
-    with connection.cursor() as cursor:
+    with connections[using].cursor() as cursor:
         found = _catalog(cursor)
         taken = _taken(
             cursor, expected.keys() | sides | {index.swap for index in expected.values()}
@@ -437,16 +439,20 @@ def _prepare_side(
 
 
 def apply(
-    steps: Sequence[PhysicalStep], prepared: Mapping[str, Prepared] | None = None
+    steps: Sequence[PhysicalStep],
+    prepared: Mapping[str, Prepared] | None = None,
+    *,
+    using: str = DEFAULT_DB_ALIAS,
 ) -> list[AppliedStep]:
     """Activate prepared indexes in the guarded transaction. Build new columns there."""
     _check_conflicts(steps)
     if not steps:
         return []
-    if not connection.in_atomic_block:
+    database = connections[using]
+    if not database.in_atomic_block:
         raise PhysicalError("Apply word indexes in the deployment transaction.")
     applied = []
-    with connection.cursor() as cursor:
+    with database.cursor() as cursor:
         live = (
             _live_columns(cursor, (WordIndex(step.table, step.column) for step in steps))
             if prepared

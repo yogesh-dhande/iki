@@ -92,7 +92,7 @@ For an install set up from code, an operator can make one inside the
 cluster instead; it prints only the token:
 
 ```sh
-kubectl exec -n iki deploy/iki-web -- iki-server create_registration_token \
+kubectl exec -n iki deploy/iki-web -- iki-server create_registration_token --operator "$USER" \
   --tier backend --label "Backend pool"
 ```
 

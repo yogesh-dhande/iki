@@ -2205,7 +2205,6 @@ class Runs(_Part):
         reuse: bool = True,
         add_to_project: bool = False,
         labels: Iterable[str] = (),
-        consent: Iterable[str] = (),
     ) -> RunOut:
         """Queues a run. `inputs` name entities by ID, HRID or the entity itself:
         ``{"protein": "PRT-000123"}``, or a list for inputs that take many.
@@ -2221,11 +2220,9 @@ class Runs(_Part):
         For a self-hosted action, ``labels`` narrow which machines take it: only one with
         every label, besides the ones the action needs, such as ``["lab-3"]``.
 
-        An action that sends data to outside APIs (its ``apis``) needs ``consent``
-        naming each, such as ``["acme/hosted_models.foldcloud"]``: you agree to what its
-        ``statement`` says is sent. Without it, :class:`ConsentRequired` gives the
-        statements; :class:`NotApproved` means an Org Admin hasn't approved the API for
-        the project (ADR 0130)."""
+        Costly launches wait for approval in Iki unless a person's monthly
+        pre-authorisation covers them. Sending data to an outside API also needs
+        an Org Admin's approval for the project (ADR 0130)."""
         client = self._client
         body = {
             "project": client._project_id(project),
@@ -2235,7 +2232,6 @@ class Runs(_Part):
             "reuse": reuse,
             "add_to_project": add_to_project,
             "labels": list(labels),
-            "consent": list(consent),
         }
         return cast(
             "RunOut",
@@ -2255,12 +2251,11 @@ class Runs(_Part):
         reuse: bool = True,
         add_to_project: bool = False,
         labels: Iterable[str] = (),
-        consent: Iterable[str] = (),
     ) -> builtins.list[RunOut]:
         """Queues one run for each of `entities` as its `each` input, all or none:
         if any can't run, none is queued, and the error says which. Runs identical to
         earlier ones reuse their results, and inputs from other projects need
-        `add_to_project`, as for :meth:`start`, as do `labels` and `consent`."""
+        `add_to_project`, as for :meth:`start`, as do `labels`."""
         client = self._client
         body = {
             "project": client._project_id(project),
@@ -2272,7 +2267,6 @@ class Runs(_Part):
             "reuse": reuse,
             "add_to_project": add_to_project,
             "labels": list(labels),
-            "consent": list(consent),
         }
         batch = client.request("POST", _path("/actions/{n}/runs/batch", n=_Name(action)), json=body)
         return cast("builtins.list[RunOut]", batch["runs"])
@@ -2303,19 +2297,17 @@ class Runs(_Part):
 
         return _pages(client, "/runs", params, limit=limit, frame=frames.runs)
 
-    def reproduce(
-        self, ref: str | Mapping[str, Any], *, reason: str = "", consent: Iterable[str] = ()
-    ) -> RunOut:
+    def reproduce(self, ref: str | Mapping[str, Any], *, reason: str = "") -> RunOut:
         """Queues a run that does this one again exactly: the same plugin commit, params,
         settings, seed, and inputs at the revisions it read. It writes nothing; once it
-        ends, its ``reproduction`` says whether its results match. A run that sent data to
-        outside APIs needs ``consent`` to send it again, as :meth:`start` does."""
+        ends, its ``reproduction`` says whether its results match. The same approval rules
+        apply as for :meth:`start`."""
         return cast(
             "RunOut",
             self._client.request(
                 "POST",
                 _path("/runs/{r}/reproduce", r=_ref(ref)),
-                json={"reason": reason, "consent": list(consent)},
+                json={"reason": reason},
             ),
         )
 

@@ -3,15 +3,16 @@
 import json
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.org.services import Refused
 from iki_server.samples import loading as samples
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = (
         "Load a sample into a project of its own, in a registry named for it that no team "
         "is offered for new projects. Running it again changes nothing that's there."

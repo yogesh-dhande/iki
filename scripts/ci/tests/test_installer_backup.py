@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -866,6 +867,166 @@ def test_retention_keeps_the_points_the_last_upgrades_started_from(tmp_path: Pat
     # Each forgotten point's database dump goes with it; the kept points keep theirs.
     kept = {backup.point_tag(p) for p in cluster.snapshots["point"]}
     assert {backup.point_tag(d) for d in cluster.snapshots["database"]} == kept
+
+
+def keep_latest(cluster: Cluster) -> None:
+    def plan(command: tuple[str, ...], stdin: bytes | None) -> str:
+        points = cluster.snapshots["point"]
+        return json.dumps([{"keep": points[-1:], "remove": points[:-1]}])
+
+    cluster.on("forget", "--dry-run")(plan)
+
+
+def test_ordinary_backups_do_not_displace_the_rollback_point(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    keep_latest(cluster)
+    rollback = subject.run_backup(upgrade=True)
+    for _ in range(4):
+        latest = subject.run_backup()
+        assert [s["id"] for s in cluster.snapshots["point"]] == [
+            rollback["snapshot"],
+            latest["snapshot"],
+        ]
+        assert rollback["database"]["snapshot"] not in cluster.forgotten
+
+
+def test_a_backup_finishes_between_restore_reads_without_forgetting_the_point(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = Cluster([version("gel", "v1", "2026-12-05T16:20:00+00:00")])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    keep_latest(cluster)
+    point = subject.run_backup()
+    cluster.listing.clear()
+    cluster.snapshots["evidence"].append(
+        {"id": "prior", "time": "2026-12-06T09:06:00Z", "tags": [f"iki-point={point['id']}"]}
+    )
+    protected = {
+        point["snapshot"],
+        point["database"]["snapshot"],
+        *point["files"]["snapshots"],
+        "prior",
+    }
+    assert point["files"]["snapshots"]
+
+    def verify(
+        configuration: backup.Configuration, snapshot: str, selected: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        assert selected["id"] == point["id"]
+        other = subject.run_backup()
+        subject.run_backup()
+        assert other["snapshot"] in cluster.forgotten
+        assert protected.isdisjoint(cluster.forgotten)
+        return EVIDENCE, {
+            "data_until": selected["taken_at"],
+            "files_checked": 1,
+            "versions": b"{}\n",
+        }
+
+    monkeypatch.setattr(subject, "remove_restore", lambda: None)
+    monkeypatch.setattr(subject, "restore_and_verify", verify)
+    report = subject.restore_test()
+    assert report["result"] == "passed", report.get("message")
+    assert protected.isdisjoint(cluster.forgotten)
+    subject.run_backup()
+    assert protected <= set(cluster.forgotten)
+    assert not cluster.snapshots["evidence"]
+
+
+def test_a_crashed_reader_leaves_no_protection(tmp_path: Path) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    keep_latest(cluster)
+    old = subject.run_backup()
+    # Die without running any cleanup. The ID remains, but the kernel releases the lock.
+    ran = subprocess.run(  # noqa: S603 - fixed Python program
+        [
+            sys.executable,
+            "-c",
+            "import fcntl, os, sys; f = open(sys.argv[1], 'w'); "
+            "fcntl.flock(f, fcntl.LOCK_EX); f.write(sys.argv[2]); f.flush(); os._exit(17)",
+            str(subject.restore_point_lock),
+            old["snapshot"],
+        ],
+        check=False,
+    )
+    assert ran.returncode == 17
+    assert subject.restore_point_lock.read_text() == old["snapshot"]
+    subject.run_backup()
+    assert old["snapshot"] in cluster.forgotten
+
+
+def test_selection_waits_for_the_plan_and_all_its_forgets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    old = subject.run_backup()
+    latest = subject.run_backup()
+    keep_latest(cluster)
+    waiting = threading.Event()
+    order: list[str] = []
+    original = fcntl.flock
+
+    def observe(fd: int, operation: int) -> None:
+        if threading.current_thread() is reader and operation == fcntl.LOCK_EX:
+            try:
+                original(fd, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                waiting.set()
+            else:
+                raise AssertionError("Selection could enter during retention")
+        original(fd, operation)
+
+    def forget(command: tuple[str, ...], stdin: bytes | None) -> str:
+        if old["snapshot"] in command:
+            reader.start()
+            assert waiting.wait(timeout=5)
+            order.append("point")
+        else:
+            order.append("dump")
+        return cluster.forget(command, stdin)
+
+    def stop_after_selection() -> None:
+        order.append("selected")
+        raise install.InstallError("stop here")
+
+    reports: list[dict[str, Any]] = []
+    reader = threading.Thread(target=lambda: reports.append(subject.restore_test()))
+    monkeypatch.setattr(fcntl, "flock", observe)
+    monkeypatch.setattr(subject, "remove_restore", stop_after_selection)
+    cluster.on("forget", old["snapshot"])(forget)
+    cluster.on("forget", old["database"]["snapshot"])(forget)
+    subject.apply_retention(subject.configuration)
+    reader.join(timeout=5)
+    assert order[:3] == ["point", "dump", "selected"]
+    assert reports[0]["point"]["id"] == latest["id"]
+
+
+@pytest.mark.parametrize("status", [backup.LOCKED, 1])
+def test_retention_defers_only_a_locked_cleanup(tmp_path: Path, status: int) -> None:
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    cluster.snapshots["files"] = [{"id": "unused", "time": "2026-12-06T09:06:00Z"}]
+    cluster.on("forget", "unused")((status, ""))
+    if status == backup.LOCKED:
+        subject.run_backup()
+        assert cluster.reports[-1]["result"] == "ok"
+        assert "waits for the restore test" in output(subject)
+    else:
+        with pytest.raises(backup.StageError, match="retention"):
+            subject.run_backup()
+        assert cluster.reports[-1]["result"] == "failed"
+    assert not cluster.ran("prune")
+    cluster.on("forget", "unused")(cluster.forget)
+    subject.run_backup()
+    assert "unused" in cluster.forgotten
 
 
 def test_retention_waits_for_a_restore_test_holding_the_repository(tmp_path: Path) -> None:

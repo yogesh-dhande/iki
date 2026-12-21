@@ -24,15 +24,19 @@ import {
 import { usePageTitle } from "../layout";
 import { changedProblem, useRevisioned, type Precondition } from "../revisioned";
 import {
+  actionsQuery,
   fromPlugin,
   pluginOf,
   projectCalculationsQuery,
   projectTriggersQuery,
+  runCredentialsQuery,
   RUNS,
   triggerFiringsQuery,
   type Firing,
   type ProjectCalculation,
   type ProjectTrigger,
+  type RunBudgetKind,
+  type RunCredential,
 } from "../runs";
 import {
   Button,
@@ -47,6 +51,7 @@ import {
 import { listed } from "../views";
 import { useProject } from "../project";
 import { FIRING_STATE } from "../status-words";
+import { RunBudgetSection } from "./run-budget";
 
 /** How often the firings are read again while some wait to be fired. */
 const FIRINGS_REFRESH_MS = 5_000;
@@ -67,6 +72,19 @@ function firingTone(state: Firing["state"]): string {
 /** Tiers whose runs wait for the approval of the Admin a trigger runs as. */
 function waits(trigger: ProjectTrigger): boolean {
   return trigger.tier === "container" || trigger.tier === "vm";
+}
+
+/** What a run budget for the trigger covers unless its Admin chooses otherwise: its tier.
+ * Priced outside APIs agree to send data, so they're the Admin's own choice. */
+function budgetKinds(trigger: ProjectTrigger): RunBudgetKind[] {
+  return trigger.tier === "container" || trigger.tier === "vm" ? [trigger.tier] : [];
+}
+
+/** Why its runs wait for approval unless a run budget covers them, after its action's
+ * name: “, on the vm tier”; "" if they don't. */
+function costlyWords(trigger: ProjectTrigger, priced: boolean): string {
+  if (waits(trigger)) return `, on the ${trigger.tier ?? ""} tier`;
+  return priced ? ", which calls priced outside APIs" : "";
 }
 
 /** "a, b or c". */
@@ -179,6 +197,16 @@ export function ProjectTriggers() {
   usePageTitle(`Triggers · ${project.name}`);
   const triggers = useQuery(projectTriggersQuery(project.id));
   const types = useQuery(typesQuery).data;
+  const actions = useQuery(actionsQuery).data;
+  // The run budgets of the triggers the reader turned on here (ADR 0050).
+  const anyOn = triggers.data?.some((t) => t.enabled) ?? false;
+  const credentials = useQuery({ ...runCredentialsQuery, enabled: anyOn });
+  const credentialOf = (trigger: ProjectTrigger) =>
+    credentials.data?.find(
+      (c) => c.kind === "trigger" && c.project === project.id && c.label === trigger.name,
+    );
+  const priced = (trigger: ProjectTrigger) =>
+    actions?.find((a) => a.name === trigger.action)?.apis.some((api) => api.priced) ?? false;
   const label = (name: string) => inSentence(typeLabel(types, name));
   return (
     <>
@@ -188,12 +216,15 @@ export function ProjectTriggers() {
         A trigger runs one of a plugin’s actions by itself when entities in {project.name} are
         created or change, when a file is added, when another project sends it a request, or on a
         schedule. It’s off until one of the project’s Admins turns it on, and its runs are launched
-        as that Admin, or for a schedule or a request as the service account they choose; those on
-        the container and VM tiers wait for the Admin’s approval. What a triggered run changes never
-        fires a trigger, so triggers can’t set each other off.
+        as that Admin, or for a schedule or a request as the service account they choose. Runs on
+        the container and VM tiers, and runs that call priced outside APIs, wait for the Admin’s
+        approval, unless the Admin gives the trigger a monthly run budget. What a triggered run
+        changes never fires a trigger, so triggers can’t set each other off.
       </p>
       {triggers.isPending ? <Loading label="Loading triggers…" /> : null}
       {triggers.error ? <ProblemAlert problem={problemOf(triggers.error)} /> : null}
+      {anyOn && credentials.isPending ? <Loading label="Loading run budgets…" /> : null}
+      {credentials.error ? <ProblemAlert problem={problemOf(credentials.error)} /> : null}
       {triggers.data?.length === 0 ? (
         <p className="muted empty">No installed plugin has a trigger.</p>
       ) : null}
@@ -204,6 +235,8 @@ export function ProjectTriggers() {
               key={t.name}
               project={project}
               trigger={t}
+              credential={credentialOf(t)}
+              priced={priced(t)}
               fires={firedBy(
                 t,
                 label(t.type),
@@ -456,10 +489,16 @@ function TriggerRow({
   project,
   trigger,
   fires,
+  credential,
+  priced,
 }: {
   project: Project;
   trigger: ProjectTrigger;
   fires: string;
+  /** Its enablement, when the reader turned it on: its run budget is theirs to set. */
+  credential: RunCredential | undefined;
+  /** Its action calls priced outside APIs. */
+  priced: boolean;
 }) {
   const [asking, setAsking] = useState<"enable" | "disable" | null>(null);
   const scheduled = trigger.event.includes("schedule");
@@ -491,6 +530,8 @@ function TriggerRow({
   const enableLabel = !onAsSomeoneElse ? "Turn on" : byAccount ? "Change" : "Run as me";
   // Another plugin's action (ADR 0298): “, from the iki/protein plugin”.
   const other = fromPlugin(trigger.action, trigger.plugin);
+  const costly = costlyWords(trigger, priced);
+  const budgeted = Boolean(credential?.preauthorisation);
   return (
     <li className="row">
       <div className="row-main">
@@ -509,7 +550,7 @@ function TriggerRow({
               {other}
             </>
           )}
-          {waits(trigger) ? `, on the ${trigger.tier ?? ""} tier: each waits for approval` : ""}.
+          {costly ? `${costly}: each waits for approval unless a run budget covers it` : ""}.
           {trigger.description ? ` ${trigger.description}` : ""}
         </span>
         {relatedText(trigger) ? (
@@ -521,6 +562,14 @@ function TriggerRow({
         <span className="row-meta">{stateLine(trigger)}</span>
         {trigger.why_not_enable && !trigger.enabled ? (
           <span className="row-meta">You can’t turn it on: {trigger.why_not_enable}</span>
+        ) : null}
+        {trigger.enabled && credential && (costly || budgeted) ? (
+          <RunBudgetSection
+            credential={credential}
+            what={`“${trigger.label}”`}
+            kinds={budgetKinds(trigger)}
+            where={project.name}
+          />
         ) : null}
       </div>
       <div className="row-tags">
@@ -625,10 +674,13 @@ function TriggerRow({
             may change. This trigger decides only when they start.
           </p>
         ) : null}
-        {waits(trigger) ? (
+        {costly ? (
           <p>
-            Its runs are on the {trigger.tier} tier, so each waits for your approval before it
-            starts.
+            {waits(trigger)
+              ? `Its runs are on the ${trigger.tier ?? ""} tier`
+              : "Its runs call priced outside APIs"}
+            , so each waits for your approval before it starts. Once it’s on, you can give it a
+            monthly run budget: runs within it start without asking.
           </p>
         ) : (
           <p>
@@ -666,10 +718,18 @@ function TriggerRow({
                 ? "Requests sent from now on start nothing"
                 : "Changes from now on start nothing"
           }. Runs it already started carry on, and an Admin can turn it on again.`}
+          {budgeted ? " Its run budget ends with it. Turned on again, it needs a new one." : ""}
         </p>
       </ConfirmDialog>
     </li>
   );
+}
+
+/** Whose authority a firing launched its run on: the Admin who had turned its trigger on
+ * then (ADR 0080), never whoever has it now. */
+function authorityText(f: Firing): string {
+  if (f.enabled_by) return ` · on ${f.enabled_by.name}’s authority`;
+  return f.state === "launched" ? " · the Admin who authorised it isn’t recorded" : "";
 }
 
 function Firings({ project, triggers }: { project: Project; triggers: ProjectTrigger[] }) {
@@ -776,6 +836,7 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
                     </>
                   ) : null}
                   {f.related ? ` · given ${givenText(f.related)}` : ""}
+                  {authorityText(f)}
                   {f.error ? ` · ${f.error.message}` : ""}
                 </span>
               </div>

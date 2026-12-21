@@ -12,14 +12,15 @@ import os
 from pathlib import Path
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.db import transaction
 
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.setup import bootstrap, personal
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Invite a personal installation's owner to set up or replace their passkey."
 
     def add_arguments(self, parser: CommandParser) -> None:

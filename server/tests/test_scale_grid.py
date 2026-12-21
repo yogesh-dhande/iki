@@ -17,13 +17,15 @@ import statistics
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, cast
 
 import pytest
 from api_client import Api
-from django.db import connection, models, transaction
+from django.db import OperationalError, connection, models, transaction
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
+from psycopg.errors import QueryCanceled
 
 from iki_server.entities import identity, registry, search
 from iki_server.entities import services as entities
@@ -223,14 +225,55 @@ def fill(template: Entity, rows: int) -> None:
     print(f"the database is {size}", flush=True)  # noqa: T201
 
 
+@contextmanager
+def _explain_timeout(body: dict[str, Any]) -> Iterator[None]:
+    """Save the cancelled statement until the API has rolled its transaction back."""
+    cancelled: list[tuple[str, Any]] = []
+
+    def capture(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        try:
+            return execute(sql, params, many, context)
+        except OperationalError as error:
+            if isinstance(error.__cause__, QueryCanceled):
+                cancelled.append((sql, params))
+            raise
+
+    with connection.execute_wrapper(capture):
+        yield
+    for sql, params in cancelled:
+        # Just the plan. ANALYZE would run the timed-out query again.
+        with (
+            search.time_limit(indexed_joins=body.get("project") is not None),
+            connection.cursor() as cursor,
+        ):
+            cursor.execute("EXPLAIN (SETTINGS) " + sql, params)
+            print("\n".join(row[0] for row in cursor.fetchall()), flush=True)  # noqa: T201
+
+
+def test_a_grid_timeout_prints_its_plan_after_rollback(capsys: pytest.CaptureFixture[str]) -> None:
+    with (
+        _explain_timeout({"project": "one"}),
+        pytest.raises(search.TooSlow),
+        search.time_limit(10),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute("SELECT pg_sleep(%s)", [1])
+    plan = capsys.readouterr().out
+    assert "Result" in plan
+    assert "enable_hashjoin = 'off'" in plan
+    assert "actual time" not in plan
+
+
 def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
-    answer = client.call("POST", "/entities/search", body)
+    with _explain_timeout(body):
+        answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, (body, answer.content[:300])
     took = []
     for _ in range(5):
         began = time.perf_counter()
-        again = client.call("POST", "/entities/search", body)
+        with _explain_timeout(body):
+            again = client.call("POST", "/entities/search", body)
         took.append(time.perf_counter() - began)
         assert again.status_code == 200, (body, again.content[:300])
     return statistics.median(took), answer.json()
@@ -238,18 +281,21 @@ def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
 
 def _plans_of(client: Api, body: dict[str, Any], fragment: str) -> list[dict[str, Any]]:
     """Explain the page's queries containing ``fragment`` in the search's own settings."""
-    with CaptureQueriesContext(connection) as ran:
+    with _explain_timeout(body), CaptureQueriesContext(connection) as ran:
         answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, answer.content[:300]
     statements = [q["sql"] for q in ran.captured_queries if fragment in q["sql"]]
     assert statements, fragment
     plans = []
-    with search.time_limit(), connection.cursor() as cursor:
+    with (
+        search.time_limit(indexed_joins=body.get("project") is not None),
+        connection.cursor() as cursor,
+    ):
         for statement in statements:
             cursor.execute(f"EXPLAIN (FORMAT JSON) {statement}")
             plans.append(cursor.fetchone()[0][0]["Plan"])
             # And as it ran, for the load test's report.
-            cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) {statement}")
+            cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS) {statement}")
             print("\n".join(row[0] for row in cursor.fetchall()))  # noqa: T201 - the report
     return plans
 
@@ -280,6 +326,25 @@ def _check_copies(world: World, rows: int) -> None:
     )
     assert again.reused
     assert again.entity.pk == entity_id(rows // 2)
+
+
+def _prefix_pages(client: Api, grid: dict[str, Any]) -> None:
+    """Every protein here starts with PRT-0. Compare each page with the same
+    ordering without text, following each result’s own cursor."""
+    for field in ("hrid", "created_at", "updated_at", "molecular_weight"):
+        for descending in (False, True):
+            page = grid | {"sort": {"field": field, "descending": descending}}
+            prefix = page | {"q": "PRT-0"}
+            for _ in range(3):
+                reference = client.post("/entities/search", page)
+                found = client.post("/entities/search", prefix)
+                assert reference.status_code == found.status_code == 200
+                expected, actual = reference.json(), found.json()
+                assert len(expected["items"]) == LIMIT
+                assert [r["id"] for r in actual["items"]] == [r["id"] for r in expected["items"]]
+                assert expected["next_cursor"] and actual["next_cursor"]
+                page["cursor"] = expected["next_cursor"]
+                prefix["cursor"] = actual["next_cursor"]
 
 
 @pytest.mark.parametrize(
@@ -343,6 +408,57 @@ def test_the_grid_stays_responsive(rows: int) -> None:
                 client, body | {"cursor": answer["next_cursor"]}
             )
             assert after["items"], name
+    # Test a single hit and ranges spanning almost all, some or none of a
+    # page. A late cursor sits inside all three prefixes on the 10M fixture.
+    anchor = min(3_333_333, rows // 2)
+    exact = f"PRT-{anchor:09d}"
+    prefixes = ("PRT-0", "PRT-00", "PRT-003") if rows >= 4_000_000 else ("PRT-0",)
+    for q in (*prefixes, exact):
+        for descending in (False, True):
+            key = search._encode(("hrid", descending), exact, entity_id(anchor))
+            request = grid | {"q": q, "sort": {"field": "hrid", "descending": descending}}
+            label = f"{q} by ID, {'descending' if descending else 'ascending'}"
+            took[label], answer = _timed(client, request)
+            assert answer["items"], label
+            took[f"{label}, later"], after = _timed(client, request | {"cursor": key})
+            if q == exact:
+                assert [item["hrid"] for item in answer["items"]] == [exact]
+                assert not after["items"]
+            else:
+                assert len(answer["items"]) == len(after["items"]) == LIMIT
+                next_n = anchor - 1 if descending else anchor + 1
+                assert after["items"][0]["hrid"] == f"PRT-{next_n:09d}"
+    if rows == SMALL:
+        _prefix_pages(client, grid)
+        selected = grid | {"where": {"field": "lims_id", "op": "eq", "value": f"LIMS-{anchor}"}}
+        assert [
+            r["hrid"]
+            for r in client.post("/entities/search", selected | {"q": "PRT-0"}).json()["items"]
+        ] == [exact]
+    # One reader has only 400 links, spread across the whole range. Restrict
+    # visibility before slicing the page, even with no project in the request.
+    sparse = Project.objects.create(team=world.other_team, name="Selected proteins")
+    ProjectMembership.objects.create(
+        project=sparse, user=world.users["outsider"], role=ProjectRole.EDITOR
+    )
+    selected_ids = [entity_id(1 + i * rows // 400) for i in range(400)]
+    ProjectLink.objects.bulk_create(
+        [ProjectLink(project=sparse, entity_id=pk) for pk in selected_ids]
+    )
+    _sql("ANALYZE iki_entity_project")
+    reader = Api(world.browser("outsider"))
+    if rows == SMALL:
+        _prefix_pages(reader, grid | {"project": str(sparse.pk)})
+    for descending in (False, True):
+        sparse_page = {
+            "type": TYPE,
+            "q": "PRT-0",
+            "limit": LIMIT,
+            "sort": {"field": "hrid", "descending": descending},
+        }
+        took[f"sparse prefix descending={descending}"], answer = _timed(reader, sparse_page)
+        expected = list(reversed(selected_ids)) if descending else selected_ids
+        assert [r["id"] for r in answer["items"]] == [str(pk) for pk in expected[:LIMIT]]
     for name, seconds in took.items():
         print(f"{name}: {seconds * 1000:.0f} ms")  # noqa: T201 - the load test's report
     if rows > SMALL:

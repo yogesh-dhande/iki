@@ -10,6 +10,7 @@ from django.utils import timezone
 from org_world import World
 from test_api_entities import api_as, patch
 from test_files import run_tasks
+from test_oauth import bearer, signed_in_token
 from test_run_imports import IMPORT, importing, origin, stored
 from test_run_results import done, output, weight
 from test_runs import launch, launch_each, protein, world
@@ -19,6 +20,8 @@ from iki_server.audit.models import AuditEvent
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.files import services as files
 from iki_server.files.services import EMPTY_SHA256
+from iki_server.oauth import services as oauth
+from iki_server.oauth.models import Consent
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import reuse, services
 from iki_server.runs.models import ActionRun, Job, RunEffect
@@ -87,6 +90,8 @@ def test_an_identical_run_reuses_the_results_instead_of_running(world: World) ->
     assert run["status"] == "succeeded"
     assert (run["reused"], run["reused_from"]["hrid"]) == (True, first["hrid"])
     assert run["attempts"] == 0
+    event = AuditEvent.objects.get(action="run.ended", target_id=run["id"])
+    assert (event.data["outcome"], event.data["attempt"]) == ("succeeded", None)
     assert run["can"] == {"cancel": False, "reproduce": True, "run_again": True}
     assert seen(world, first)["can"]["run_again"] is False
     assert not Job.objects.filter(run_id=run["id"]).exists()
@@ -269,6 +274,60 @@ def reproduce(world: World, run: dict[str, Any], principal: str = "editor") -> A
     return api_as(world, principal).post(f"/runs/{run['hrid']}/reproduce", {"reason": "Audit"})
 
 
+def test_only_readers_of_the_original_see_its_grant_restriction(world: World) -> None:
+    client, tokens = signed_in_token(world, scope="read write run")
+    made = bearer(
+        tokens["access_token"],
+        "POST",
+        f"/actions/{IMPORT}/runs",
+        {"project": str(world.project.pk), "inputs": {}, "params": {"file": stored(world)}},
+    )
+    assert made.status_code == 201, made.content
+    first = made.json()
+    worker_ = pod(world)
+    finished = done(worker_, worker_.lease().json(), output(metrics={"records": 0}))
+    assert finished["run_status"] == "succeeded", finished
+    second = Project.objects.create(team=world.team, name="Second")
+    for principal in ("editor", "outsider"):
+        ProjectMembership.objects.create(
+            project=second, user=world.users[principal], role=ProjectRole.EDITOR
+        )
+    reused = launch(
+        api_as(world), second, {}, IMPORT, params={"file": stored(world, project=second)}
+    ).json()
+    assert reused["reused_from"]["id"] == first["id"]
+    copy = reproduce(world, first).json()
+    assert copy["reproduces"]["id"] == first["id"]
+    for run in (reused, copy):
+        assert run["can"]["reproduce"] and run["inherited_grant_restriction"] is None
+
+    oauth.revoke_consent(Consent.objects.get(client=client), by=world.users["editor"])
+    restriction = seen(world, first)["grant_restriction"]
+    assert restriction and not restriction["narrowed"]
+    for run in (reused, copy):
+        shown = seen(world, run)
+        assert not shown["can"]["reproduce"]
+        assert shown["grant_restriction"] is None
+        assert shown["inherited_grant_restriction"] == restriction
+    hidden = seen(world, reused, "outsider")
+    assert hidden["reused_from"] is None and hidden["inherited_grant_restriction"] is None
+
+
+def test_a_costly_reproduction_needs_its_own_approval(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.runs import approvals
+
+    first, _ = ran_import(world, stored(world))
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", {"backend"})
+    _, tokens = signed_in_token(world, scope="read write run")
+    made = bearer(
+        tokens["access_token"], "POST", f"/runs/{first['hrid']}/reproduce", {"reason": "Audit"}
+    )
+    assert made.status_code == 201, made.content
+    assert made.json()["status"] == "awaiting_approval"
+
+
 def test_a_reproduction_runs_it_again_exactly_and_writes_nothing(world: World) -> None:
     editor = api_as(world, "editor")
     abl = protein(editor, world.project)
@@ -336,6 +395,9 @@ def test_a_reproduction_says_where_its_results_differ(world: World) -> None:
     assert done(worker_, job, document)["run_status"] == "succeeded"
     reproduction = seen(world, again)["reproduction"]
     assert reproduction["matches"] is False
+    event = AuditEvent.objects.get(action="run.ended", target_id=again["id"])
+    assert event.data["reproduction_matches"] is False
+    assert "MGSNKSQ" not in str(event.data)
     assert reproduction["differences"] == [
         {"pointer": "#/creates/1/values/sequence", "original": "MGSNKSK", "reproduced": "MGSNKSQ"},
         {"pointer": "#/metrics/records", "original": 2, "reproduced": 3},

@@ -123,6 +123,13 @@ def start(user: User, container: Entity) -> Reconciliation:
             )
             for p in places
         )
+        log.record(
+            "storage.reconciliation_started",
+            actor=user,
+            target=container,
+            project=container.owner_project,
+            data={"reconciliation": str(reconciliation.pk)},
+        )
         return reconciliation
 
 

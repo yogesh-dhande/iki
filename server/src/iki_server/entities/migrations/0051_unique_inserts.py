@@ -62,4 +62,8 @@ DROP FUNCTION iki_unique_keep_inserted();
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0050_hrid_prefix")]
 
-    operations = [migrations.RunSQL(KEEP, PREVIOUS)]
+    operations = [
+        migrations.RunSQL(
+            KEEP, PREVIOUS, hints={"iki_migration_kind": "schema", "iki_core_schema_block": True}
+        )
+    ]

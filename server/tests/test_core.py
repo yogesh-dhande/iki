@@ -106,7 +106,7 @@ def test_rotate_encryption_re_encrypts_every_stored_secret(settings: object) -> 
     new_key = Fernet.generate_key().decode()
     settings.IKI_ENCRYPTION_KEYS = [new_key, *settings.IKI_ENCRYPTION_KEYS]  # type: ignore[attr-defined]
     out = StringIO()
-    call_command("rotate_encryption", stdout=out)
+    call_command("rotate_encryption", "--operator", "Ada", stdout=out)
     assert "Re-encrypted 4 secret(s)" in out.getvalue()
     # With the old key retired, every one still reads.
     settings.IKI_ENCRYPTION_KEYS = [new_key]  # type: ignore[attr-defined]

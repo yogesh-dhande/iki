@@ -4,6 +4,8 @@
 - Date: 2026-12-06
 - Refines: [0155](0155-workers-and-runs-reach-only-the-server-storage-and-the-proxy.md) and [0097](0097-reference-aws-infrastructure-in-opentofu.md)
 
+The network policy includes the recovery-owned standby endpoint when that database serves. See [ADR 0377](0377-recovery-administrators-own-the-database-standby.md).
+
 ## Context
 
 The chart's egress rules that reach public addresses name both families: `0.0.0.0/0`

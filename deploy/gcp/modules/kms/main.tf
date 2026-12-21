@@ -42,7 +42,6 @@ locals {
     "registry"           = { ring = "region", agent = "registry", what = "plugin and worker images" }
     "filestore"          = { ring = "region", agent = "filestore", what = "the shared file system" }
     "logs"               = { ring = "region", agent = "logging", what = "the deployment's logs" }
-    "database-dr"        = { ring = "dr", agent = "sql", what = "the database's replica in the DR region" }
     "secrets-dr"         = { ring = "dr", agent = "secrets", what = "Iki's secrets' replicas in the DR region" }
     "files"              = { ring = "files", agent = "storage", what = "files" }
   }

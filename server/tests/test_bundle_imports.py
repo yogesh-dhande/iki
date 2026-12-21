@@ -1281,6 +1281,8 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
     done = applied(api, made)
     assert done["state"] == "applied", done
     run = ActionRun.objects.get(pk=line["id"])
+    event = AuditEvent.objects.get(action="run.ended", target_id=line["id"])
+    assert (event.data["bundle_import"], event.data["attempt"]) == (made["id"], 1)
     assert (run.hrid, run.status, run.seed, run.reason) == (
         "RUN-009001",
         "succeeded",
@@ -1596,7 +1598,7 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
     role = "iki_test_bundle_app"
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {role} NOLOGIN")
-    call_command("grant_app_privileges", "--role", role, stdout=StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", role, stdout=StringIO())
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"SET LOCAL ROLE {role}")
         cursor.execute("SELECT iki_hrid_draw(%s)", [HRID_SEQUENCE])

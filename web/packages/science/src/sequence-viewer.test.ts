@@ -6,6 +6,7 @@ import * as translation from "./translation.js";
 afterEach(() => {
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it("reports the displayed feature and keyboard range independently of any host app", async () => {
@@ -262,4 +263,38 @@ it("reuses selected DNA properties and CDS translations across renders of a revi
   await selectBases();
   count(tm, "DNA melting temperature", 2);
   count(cds, "CDS translation", 2);
+});
+
+it("draws its rows once the page around them is laid out, and lays nothing out before", async () => {
+  const told: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly tell: () => void) {}
+      observe(target: Element) {
+        if (target === document.body) told.push(this.tell);
+      }
+      unobserve() {
+        return undefined;
+      }
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
+  const measured = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  const view = document.createElement("iki-sequence-viewer");
+  view.data = { title: "Example", alphabet: "dna", sequence: "ACGT".repeat(60) };
+  document.body.append(view);
+  await vi.waitFor(() => {
+    expect(told).toHaveLength(1);
+  });
+  expect(view.querySelector('[role="application"]')).not.toBeNull();
+  expect(view.querySelectorAll(".sequence-row")).toHaveLength(0);
+  expect(measured).not.toHaveBeenCalled();
+
+  told[0]?.();
+  await vi.waitFor(() => {
+    expect(view.querySelectorAll(".sequence-row").length).toBeGreaterThan(0);
+  });
 });

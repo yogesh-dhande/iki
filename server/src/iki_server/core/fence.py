@@ -4,27 +4,34 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from django.db import connection
+from psycopg import sql
 
 
 @contextmanager
-def background(lock: int, *also: int) -> Iterator[None]:
+def background(lock: int, *also: int, exclusive: bool = False) -> Iterator[None]:
     """Hold the session locks in the caller's order until the admitted operation ends."""
     locks = [lock, *also]
+    acquire = "pg_advisory_lock" if exclusive else "pg_advisory_lock_shared"
+    release = "pg_advisory_unlock" if exclusive else "pg_advisory_unlock_shared"
     with connection.cursor() as cursor:
         physical = connection.connection
         reusable = False
         try:
             cursor.execute(
-                "SELECT pg_advisory_lock_shared(key) FROM unnest(%s::bigint[])"
-                " WITH ORDINALITY AS locks(key, position) ORDER BY position",
+                sql.SQL(
+                    "SELECT {}(key) FROM unnest(%s::bigint[])"
+                    " WITH ORDINALITY AS locks(key, position) ORDER BY position"
+                ).format(sql.Identifier(acquire)),
                 [locks],
             )
             try:
                 yield
             finally:
                 cursor.execute(
-                    "SELECT pg_advisory_unlock_shared(key) FROM unnest(%s::bigint[])"
-                    " WITH ORDINALITY AS locks(key, position) ORDER BY position DESC",
+                    sql.SQL(
+                        "SELECT {}(key) FROM unnest(%s::bigint[])"
+                        " WITH ORDINALITY AS locks(key, position) ORDER BY position DESC"
+                    ).format(sql.Identifier(release)),
                     [locks],
                 )
                 reusable = True

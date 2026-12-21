@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import cast
 
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.backends.ddl_references import Statement
 from django.db.backends.postgresql.schema import DatabaseSchemaEditor
 from django.db.models import Index, Model, TextField
@@ -50,8 +50,9 @@ class _SchemaEditor(DatabaseSchemaEditor):
 
 
 @contextmanager
-def release_owns_word_indexes() -> Iterator[None]:
+def release_owns_word_indexes(*, using: str = DEFAULT_DB_ALIAS) -> Iterator[None]:
     # The deploy connection is thread-local. Restore its regular editor before sync.
+    connection = connections[using]
     editor = connection.SchemaEditorClass
     connection.SchemaEditorClass = _SchemaEditor
     try:
