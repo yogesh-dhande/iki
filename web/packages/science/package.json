@@ -194,7 +194,7 @@
     "vite": "^8.4.2"
   },
   "dependencies": {
-    "@tanstack/react-virtual": "^3.14.32",
+    "@tanstack/react-virtual": "^3.14.34",
     "@types/react": "^19.3.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
