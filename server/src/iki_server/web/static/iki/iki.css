@@ -4733,6 +4733,30 @@ input[type="file"]::file-selector-button {
   flex: 1 1 16rem;
 }
 
+/* A credential's monthly run budget (ADR 0050): this month's spending, then its form,
+   folded away until it's wanted. */
+.run-budget {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.run-budget-title,
+.run-budget-group {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.run-budget-group {
+  margin-top: 1.25rem;
+}
+
+.run-budget-form summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+}
+
 /* Apps (ADR 0090): panels on a twelve-column grid, each as wide as its spec says; on a
    narrow screen, each the whole width. */
 .app-grid {

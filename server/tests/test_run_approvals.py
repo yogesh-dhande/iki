@@ -11,6 +11,7 @@ from uuid import UUID
 
 import pytest
 from api_client import Api, problem
+from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.utils import timezone
 from org_world import World, build_world
@@ -72,6 +73,39 @@ def as_agent(world: World, principal: str = "editor", *, count: int = 1) -> list
 def request_of(api: Api, run: ActionRun) -> dict[str, Any]:
     body: dict[str, Any] = api.get(f"/runs/{run.hrid}").json()
     return body
+
+
+@pytest.mark.usefixtures("held_backend")
+def test_a_rest_launch_with_a_token_waits_for_the_person(world: World) -> None:
+    made = protein(api_as(world), world.project)
+    _, tokens = signed_in_token(world, scope="read write run")
+    answer = bearer(
+        tokens["access_token"],
+        "POST",
+        f"/actions/{COMPUTE}/runs",
+        {"project": str(world.project.pk), "inputs": {"protein": made["id"]}},
+    )
+    assert answer.status_code == 201, answer.content
+    run = ActionRun.objects.get(pk=answer.json()["id"])
+    assert run.via == Via.API and run.agent_id is not None
+    assert run.status == "awaiting_approval"
+    assert run.approval is not None and run.approval.agent_id == run.agent_id
+    assert Job.objects.get(run=run).state == JobState.AWAITING_APPROVAL
+
+
+@pytest.mark.usefixtures("held_backend")
+def test_an_agent_cannot_decide_even_in_a_web_context(world: World) -> None:
+    agent = audit.AgentInfo(client_id="notebook", client_name="Notebook")
+    user = world.users["editor"]
+    made = protein(api_as(world), world.project)
+    action = catalog.action(COMPUTE)
+    assert action is not None
+    with audit.using(audit.Context(via=Via.WEB, agent=agent)):
+        run = services.launch(user, action, world.project, {"protein": [UUID(made["id"])]}, {})
+        assert run.approval is not None
+        with pytest.raises(PermissionDenied):
+            approvals.approve(user, run.approval)
+    assert RunApproval.objects.get().state == ApprovalState.PENDING
 
 
 def test_an_agents_runs_on_costly_tiers_wait(

@@ -118,7 +118,7 @@
             "type": "boolean"
           },
           "priced": {
-            "description": "This deployment prices its calls, so runs are costly: budgets hold them, and an agent's wait for approval (ADR 0130).",
+            "description": "This deployment prices its calls, so runs are costly: budgets hold them, and automatic launches need a covering pre-authorisation (ADR 0130).",
             "title": "Priced",
             "type": "boolean"
           },
@@ -196,7 +196,7 @@
       "ActionOut": {
         "properties": {
           "apis": {
-            "description": "The outside APIs its runs send data to (ADR 0130), with what each sends. Launching needs each approved in the project by an Org Admin, and `consent` naming each.",
+            "description": "The outside APIs its runs send data to (ADR 0130), with what each sends. Each needs project approval and a person’s agreement in Iki.",
             "items": {
               "$ref": "#/components/schemas/ActionApiOut"
             },
@@ -33353,6 +33353,35 @@
         "title": "Page[RunAttemptOut]",
         "type": "object"
       },
+      "Page_RunCredentialOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunCredentialOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RunCredentialOut]",
+        "type": "object"
+      },
       "Page_RunOut_": {
         "properties": {
           "items": {
@@ -36502,6 +36531,134 @@
         "title": "PolicyOut",
         "type": "object"
       },
+      "PreauthorisationIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000000000000.0,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most the credential’s own lifetime.",
+            "title": "Expires At"
+          },
+          "kinds": {
+            "default": [
+              "container",
+              "vm",
+              "outside_api"
+            ],
+            "description": "All applicable kinds must be included. Outside APIs include agreement to send data to approved, priced APIs.",
+            "items": {
+              "enum": [
+                "container",
+                "vm",
+                "outside_api"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "PreauthorisationIn",
+        "type": "object"
+      },
+      "PreauthorisationOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "authorised_by": {
+            "$ref": "#/components/schemas/PersonRef"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "container",
+                "vm",
+                "outside_api"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "number"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "number"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "authorised_by",
+          "amount",
+          "currency",
+          "kinds",
+          "expires_at",
+          "month",
+          "spent",
+          "reserved",
+          "remaining"
+        ],
+        "title": "PreauthorisationOut",
+        "type": "object"
+      },
       "PreviewRowOut": {
         "properties": {
           "held": {
@@ -39133,7 +39290,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.",
+            "description": "Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.",
             "title": "Tier"
           },
           "timezone": {
@@ -43607,7 +43764,7 @@
       "ReproduceIn": {
         "properties": {
           "consent": {
-            "description": "For a run that sent data to outside APIs: each API, agreeing to send it again (ADR 0130).",
+            "description": "In the web app only. Each outside API, agreeing to send the data again (ADR 0130).",
             "items": {
               "type": "string"
             },
@@ -44161,7 +44318,7 @@
       "RerunIn": {
         "properties": {
           "consent": {
-            "description": "For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -46039,6 +46196,18 @@
             "title": "Note",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the pre-authorisation could not cover this launch.",
+            "title": "Reason"
+          },
           "requested_by": {
             "$ref": "#/components/schemas/PersonRef",
             "description": "Whom the app or trigger asked for."
@@ -46422,7 +46591,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).",
             "items": {
               "type": "string"
             },
@@ -46683,6 +46852,117 @@
         "title": "RunCostOut",
         "type": "object"
       },
+      "RunCredentialOut": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The public OAuth client ID for a token or grant.",
+            "title": "Client Id"
+          },
+          "credential": {
+            "description": "A server-issued reference. Use it in the budget URL.",
+            "title": "Credential",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant"
+          },
+          "issued_at": {
+            "description": "When the token, grant or trigger enablement began.",
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "token",
+              "grant",
+              "trigger"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "preauthorisation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreauthorisationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          }
+        },
+        "required": [
+          "credential",
+          "kind",
+          "label",
+          "client_id",
+          "issued_at",
+          "grant",
+          "project",
+          "expires_at",
+          "currency",
+          "preauthorisation"
+        ],
+        "title": "RunCredentialOut",
+        "type": "object"
+      },
       "RunFileOut": {
         "properties": {
           "media_type": {
@@ -46905,7 +47185,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -47412,6 +47692,19 @@
           "plugin_version": {
             "title": "Plugin Version",
             "type": "string"
+          },
+          "preauthorisation": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The monthly pre-authorisation that covered this run.",
+            "title": "Preauthorisation"
           },
           "project": {
             "format": "uuid",
@@ -57190,7 +57483,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.",
+            "description": "Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.",
             "title": "Tier"
           },
           "timezone": {
@@ -60933,7 +61226,7 @@
       "WorkflowOut": {
         "properties": {
           "apis": {
-            "description": "What its steps send to outside APIs, by step (ADR 0130). Starting it needs `consent` naming each API, for all of them.",
+            "description": "What its steps send to outside APIs, by step (ADR 0130). Each needs project approval and a person’s agreement in Iki.",
             "items": {
               "$ref": "#/components/schemas/ConsentStatementOut"
             },
@@ -61130,7 +61423,7 @@
             "type": "boolean"
           },
           "consent": {
-            "description": "For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
+            "description": "For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.",
             "items": {
               "type": "string"
             },
@@ -119096,6 +119389,387 @@
           }
         ],
         "summary": "Decline runs",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/run-preauthorisations": {
+      "get": {
+        "description": "In the web app, list live credentials and their monthly budgets, including reservations.",
+        "operationId": "iki_server_api_preauthorisations_list_run_preauthorisations",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunCredentialOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Run budgets for your tokens, grants and triggers",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/run-preauthorisations/{credential}": {
+      "delete": {
+        "operationId": "iki_server_api_preauthorisations_revoke_run_preauthorisation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential",
+            "required": true,
+            "schema": {
+              "title": "Credential",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Revoke a run pre-authorisation",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "description": "In person, authorise automatic launches within this amount each UTC calendar month.",
+        "operationId": "iki_server_api_preauthorisations_set_run_preauthorisation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential",
+            "required": true,
+            "schema": {
+              "title": "Credential",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreauthorisationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreauthorisationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set or change a monthly run budget",
         "tags": [
           "runs"
         ]

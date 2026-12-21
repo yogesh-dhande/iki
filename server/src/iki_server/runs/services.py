@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.audit.models import Via
 from iki_server.entities import access, hrids, registry, requests, states
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
@@ -50,6 +51,7 @@ from iki_server.runs import (
     launches,
     live,
     output_reviews,
+    preauthorisations,
     queue,
     quotas,
     reuse,
@@ -288,8 +290,8 @@ def launch(
         if made.original is not None:
             return _reuse(user, action, project, entities, values, reason, made, batch, step=step)
         budgets.check_launch(project, action)
-        agreed = _consent(user, action, project, consent, workflow)
-        approval = approvals.ask(user, action, project)
+        approval, coverage = approvals.ask(user, action, project)
+        agreed = _consent(user, action, project, consent, workflow, coverage)
         run = _queue(
             user,
             action,
@@ -298,6 +300,7 @@ def launch(
             values,
             reason,
             approval,
+            coverage,
             batch=batch,
             made=made,
             step=step,
@@ -396,10 +399,11 @@ def launch_each(
         agreed = None
         if to_run:
             budgets.check_launch(project, action, to_run)
-            agreed = _consent(user, action, project, consent, workflow)
         # One request, one approval: a batch is approved or declined together. Runs that
         # reuse results run nothing, so they need none.
-        approval = approvals.ask(user, action, project, runs=to_run) if to_run else None
+        approval, coverage = approvals.ask(user, action, project, runs=to_run)
+        if to_run:
+            agreed = _consent(user, action, project, consent, workflow, coverage)
         batch = start_batch(user, action, project, each, len(chosen), reason)
         step = (workflow, workflow_step) if workflow is not None else None
         runs = [
@@ -423,6 +427,7 @@ def launch_each(
                 values,
                 reason,
                 approval,
+                coverage,
                 batch=batch,
                 made=m,
                 step=step,
@@ -476,12 +481,19 @@ def _consent(
     project: Project,
     agreed: Sequence[str],
     workflow: WorkflowRun | None,
+    coverage: preauthorisations.Coverage,
 ) -> ApiConsent | None:
     """The consent a launch gives for what its action sends to outside APIs (ADR 0130), or
     raises :class:`outside.ConsentRequired`. A run that waits for its person's approval
     gets theirs when they approve it: an agent doesn't consent for them."""
     given = sends.statements(action)
-    if not given or approvals.needed(action):
+    if not given:
+        return None
+    if coverage.authority:
+        return sends.record_consent(
+            coverage.authority.authorised_by, project, action.qualified_name, given, via=Via.WEB
+        )
+    if not approvals.in_person(user):
         return None
     return sends.consent(
         user,
@@ -559,7 +571,8 @@ def _queue(
     entities: Mapping[str, Sequence[Entity]],
     values: dict[str, Any],
     reason: str,
-    approval: RunApproval | None = None,
+    approval: RunApproval | None,
+    coverage: preauthorisations.Coverage,
     *,
     batch: RunBatch | None = None,
     made: _Made,
@@ -578,6 +591,9 @@ def _queue(
     run = ActionRun.objects.create(
         status=RunStatus.AWAITING_APPROVAL if approval else RunStatus.QUEUED,
         approval=approval,
+        credential=audit.current_credential(),
+        preauthorisation=coverage.authority,
+        reserved_cost=coverage.estimate,
         consent=consent,
         client=audit.current_oauth_client(),
         agent=audit.current_agent(),
@@ -919,8 +935,8 @@ def reproduce(
                 "so it can't be reproduced exactly."
             )
         budgets.check_launch(original.project, action)
-        agreed = _consent(user, launched, original.project, consent, None)
-        approval = approvals.ask(user, action, original.project)
+        approval, coverage = approvals.ask(user, launched, original.project)
+        agreed = _consent(user, launched, original.project, consent, None, coverage)
         reproduction = _queue(
             user,
             action,
@@ -929,6 +945,7 @@ def reproduce(
             dict(original.params),
             reason,
             approval,
+            coverage,
             made=_Made(
                 original.plugin_sha,
                 dict(original.plugin_settings),

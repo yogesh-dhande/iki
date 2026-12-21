@@ -186,6 +186,36 @@ def test_a_notebook_editor_needs_the_sampling_role_to_draw_a_qa_sample(
     assert client.entities.draw(ref, (1, "uL"))["movement"]["purpose"] == "routine"
 
 
+def test_a_costly_sdk_run_waits_for_web_approval(
+    world: World, server: Server, sdk: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from preauthorisation_fixtures import budget, priced_vm
+    from test_api_entities import api_as
+    from test_runs import PREDICT
+
+    priced_vm(monkeypatch, tmp_path)
+    port = str(free_port())
+    env = {
+        **server.env,
+        "IKI_PORT": port,
+        "IKI_PUBLIC_URL": f"http://127.0.0.1:{port}",
+        "IKI_COMPUTE_FILE": str(tmp_path / "with-vm.json"),
+    }
+    with serve(env) as compute_server:
+        signed_in(world, compute_server, sdk, monkeypatch, "runner")
+        project = world.project.slug
+        abl = iki.entities.create(
+            "acme/protein.Protein", {"sequence": "MKVLEICLK"}, project=project
+        )
+        run = iki.run(PREDICT, project=project, inputs={"protein": abl["hrid"]})
+        assert run["status"] == "awaiting_approval"
+        assert run["approval"] and not run["approval"]["can"]["decide"]
+        budget(api_as(world, "runner"), "grant")
+        for expected in ("queued", "awaiting_approval"):
+            launched = iki.run(PREDICT, project=project, inputs={"protein": abl["hrid"]})
+            assert launched["status"] == expected
+
+
 def test_a_notebook_runs_an_action_and_waits_for_it(
     world: World, server: Any, sdk: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

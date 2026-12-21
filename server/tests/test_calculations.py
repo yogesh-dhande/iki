@@ -22,7 +22,7 @@ from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
-from iki_server.runs import calculations, catalog, triggers
+from iki_server.runs import approvals, calculations, catalog, triggers
 from iki_server.runs.models import ActionRun, Recalculation, RunBatch, TriggerFiring
 from iki_spec.model import Keeps
 
@@ -93,6 +93,16 @@ def sample(world: World, of: dict[str, Any], label: str = "S-1") -> dict[str, An
 
 
 # --- When they run -----------------------------------------------------------------------------
+
+
+def test_a_costly_calculation_waits_for_approval(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _weighing(monkeypatch)
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", {"backend"})
+    [run] = runs_of(protein(api_as(world), world.project))
+    assert run.status == "awaiting_approval"
+    assert run.approval is not None and run.approval.requested_by == world.users["editor"]
 
 
 def test_a_new_record_is_worked_out_as_whoever_made_it(
@@ -457,3 +467,25 @@ def test_turning_a_calculation_back_on_batches_the_records_that_waited(
         404,
         "not_found",
     )
+
+
+def test_calculation_spends_under_the_writers_grant(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from preauthorisation_fixtures import budget, on_container
+    from test_oauth import bearer, signed_in_token
+
+    _weighing(monkeypatch)
+    on_container(monkeypatch, COMPUTE)
+    _, tokens = signed_in_token(world, "runner", scope="read write run")
+    budget(api_as(world, "runner"), "grant", kinds=("container",))
+    for sequence, expected in (("MKVAAA", "queued"), ("MKVCCC", "awaiting_approval")):
+        made = bearer(
+            tokens["access_token"],
+            "POST",
+            "/entities",
+            {"type": PROTEIN, "project": str(world.project.pk), "values": {"sequence": sequence}},
+        )
+        assert made.status_code == 201, made.content
+        [run] = runs_of(made.json())
+        assert run.status == expected

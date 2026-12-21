@@ -1071,3 +1071,24 @@ def test_an_accepted_missed_schedule_cannot_generate_a_duplicate(world: World) -
     assert not TriggerFiring.objects.exists()
     following = due(world).next_run_at
     assert following is not None and following > timezone.now()
+
+
+def test_only_this_enablement_spends_its_budget(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from preauthorisation_fixtures import budget, on_container
+
+    on_container(monkeypatch, COMPUTE)
+    on(world)
+    admin = api_as(world, "admin")
+    budget(admin, "trigger", kinds=("container",))
+    for name, expected in (("kit", "queued"), ("met", "awaiting_approval")):
+        protein(admin, world.project, name)
+        run_tasks()
+        assert ActionRun.objects.latest("created_at").status == expected
+    assert admin.post(f"/projects/{world.project.pk}/triggers/{NEW}/disable", {}).status_code == 200
+    on(world)
+    protein(admin, world.project, "src")
+    run_tasks()
+    again = ActionRun.objects.latest("created_at")
+    assert again.status == "awaiting_approval" and again.approval and not again.approval.reason

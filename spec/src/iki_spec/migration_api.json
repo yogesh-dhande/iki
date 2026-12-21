@@ -19,7 +19,7 @@
         "iki_org": "0011_project_enabled_extension_notifications",
         "iki_plugins": "0010_append_only",
         "iki_reviews": "0004_review_imports",
-        "iki_runs": "0071_append_only",
+        "iki_runs": "0072_run_preauthorisation",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0011_project_calendar",
