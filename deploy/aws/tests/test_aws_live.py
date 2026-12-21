@@ -1250,6 +1250,8 @@ def stand_up(d: Deployment) -> None:
     # and copied in by External Secrets; they trust the test's CA and the public ones.
     token = aws.server(
         "create_registration_token",
+        "--operator",
+        "iki-live-test",
         "--tier",
         "backend",
         "--auto-approve",

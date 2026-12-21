@@ -267,6 +267,8 @@ def test_operators_make_registration_tokens_from_the_command_line(world: World) 
     out, err = io.StringIO(), io.StringIO()
     call_command(
         "create_registration_token",
+        "--operator",
+        "Ada",
         "--tier=backend",
         "--label=Backend pool",
         "--expires-in-days=30",
@@ -287,12 +289,15 @@ def test_operators_make_registration_tokens_from_the_command_line(world: World) 
     assert listed["workers"] == 1
     assert 29 <= (datetime.fromisoformat(listed["expires_at"]) - timezone.now()).days <= 30
     event = AuditEvent.objects.get(action="worker_registration.created")
+    assert event.actor_label == "Ada"
     assert event.actor is None
     assert event.via == "cli"
     # A self-hosted token is for some teams' machines: made in Compute → Workers.
     for bad in (["--tier=self_hosted", "--label=x"], ["--tier=vm", "--label= "]):
         with pytest.raises(CommandError):
-            call_command("create_registration_token", *bad, stdout=out, stderr=err)
+            call_command(
+                "create_registration_token", "--operator", "Ada", *bad, stdout=out, stderr=err
+            )
 
 
 # Committed for real, so the audit event is logged while the command runs, as in a pod.
@@ -307,7 +312,9 @@ def test_the_command_prints_only_the_token_even_where_logs_go_to_stdout(
     level = audit_logger.level
     audit_logger.setLevel(logging.INFO)
     try:
-        call_command("create_registration_token", "--tier=backend", "--label=Pods")
+        call_command(
+            "create_registration_token", "--operator", "Ada", "--tier=backend", "--label=Pods"
+        )
     finally:
         audit_logger.removeHandler(handler)
         audit_logger.setLevel(level)

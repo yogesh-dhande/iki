@@ -245,7 +245,7 @@ without changing the bucket.
 
 Point your DNS name at the ALB (`kubectl -n iki get ingress iki-web`), then
 open the one-time setup link
-`kubectl -n iki exec deploy/iki-web -- iki-server setup_link` prints.
+`kubectl -n iki exec deploy/iki-web -- iki-server setup_link --operator "$USER"` prints.
 
 ## 6. Metrics, dashboards and alerts
 

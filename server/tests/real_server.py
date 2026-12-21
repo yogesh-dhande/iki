@@ -51,7 +51,7 @@ def app_role() -> Iterator[tuple[str, str]]:
     name, password = f"iki_e2e_{secrets.token_hex(4)}", secrets.token_urlsafe(16)
     with connection.cursor() as cursor:
         cursor.execute(f"CREATE ROLE {name} LOGIN PASSWORD %s", [password])
-    call_command("grant_app_privileges", "--role", name, stdout=io.StringIO())
+    call_command("grant_app_privileges", "--operator", "Ada", "--role", name, stdout=io.StringIO())
     try:
         yield name, password
     finally:

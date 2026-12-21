@@ -112,13 +112,22 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
         with serve(env) as running:
             manage(
                 "operator_bootstrap",
+                "--operator",
+                "Ada",
                 "--config",
                 str(config),
                 "--invitation-out",
                 str(tmp_path / "a"),
                 env=env,
             )
-            manage("owner_link", "--invitation-out", str(tmp_path / "first"), env=env)
+            manage(
+                "owner_link",
+                "--operator",
+                "Ada",
+                "--invitation-out",
+                str(tmp_path / "first"),
+                env=env,
+            )
             origin = running.env["IKI_PUBLIC_URL"]
             laptop = browser.new_context(color_scheme=color_scheme, viewport=PHONE)
             # Where the owner opens the replacement link: a new browser, or the same one
@@ -149,7 +158,14 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
                 check_accessible(page)
                 shot(page, f"admin-sign-in-personal-{color_scheme}")
 
-                manage("owner_link", "--invitation-out", str(tmp_path / "again"), env=env)
+                manage(
+                    "owner_link",
+                    "--operator",
+                    "Ada",
+                    "--invitation-out",
+                    str(tmp_path / "again"),
+                    env=env,
+                )
                 fresh = opened(other, origin, errors)
                 follow(fresh, origin, link(origin, tmp_path / "again"), "Replace your passkey")
                 expect(

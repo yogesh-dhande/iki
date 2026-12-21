@@ -41,7 +41,7 @@ def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:
         raise ValueError("Supply a reason between 1 and 1000 characters.")
     if not operator or len(operator) > 254:
         raise ValueError("Supply the operator's name or deployment identity.")
-    with audit.cli(), transaction.atomic():
+    with audit.cli(operator=operator), transaction.atomic():
         previous = _exclusive()
         current = explanation if enabled else ""
         if previous == current:

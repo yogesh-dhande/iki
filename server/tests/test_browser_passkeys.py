@@ -116,6 +116,8 @@ def test_first_admin_enrolls_by_keyboard(
         with serve(env) as running:
             manage(
                 "operator_bootstrap",
+                "--operator",
+                "Ada",
                 "--config",
                 str(config),
                 "--invitation-out",
