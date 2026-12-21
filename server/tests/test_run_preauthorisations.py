@@ -10,11 +10,11 @@ import pytest
 from django.db import connections
 from django.utils import timezone
 from org_world import World, post
-from preauthorisation_fixtures import PATH, budget, priced_vm
+from preauthorisation_fixtures import PATH, budget, on_container, priced_vm
 from test_api_entities import api_as
 from test_oauth import bearer, poll, signed_in_token, start_device
 from test_run_approvals import world
-from test_runs import PREDICT, launch, protein
+from test_runs import COMPUTE, PREDICT, launch, protein
 
 from iki_server.audit.models import AuditEvent
 from iki_server.runs.models import ActionRun, RunPreauthorisation
@@ -23,11 +23,11 @@ pytestmark = pytest.mark.django_db
 __all__ = ["world"]
 
 
-def start(world: World, token: str, record: str) -> dict[str, Any]:
+def start(world: World, token: str, record: str, *, action: str = PREDICT) -> dict[str, Any]:
     made = bearer(
         token,
         "POST",
-        f"/actions/{PREDICT}/runs",
+        f"/actions/{action}/runs",
         {"project": str(world.project.pk), "inputs": {"protein": record}, "reuse": False},
     )
     assert made.status_code == 201, made.content
@@ -229,20 +229,20 @@ def test_service_account_asks_the_person_who_set_its_budget(
 
 
 def test_a_reproduction_needs_a_live_original_grant_and_its_own_budget(
-    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from iki_server.oauth import services as oauth
     from iki_server.oauth.models import Consent
     from iki_server.runs import services
     from iki_server.runs.models import Job, JobState, RunOutput, RunStatus
 
-    priced_vm(monkeypatch, tmp_path)
+    on_container(monkeypatch, COMPUTE)
     monkeypatch.setattr(services, "plugin_sha", lambda plugin: "a" * 40)
     runner = api_as(world, "runner")
     client, tokens = signed_in_token(world, "runner", scope="read write run")
     token = tokens["access_token"]
-    given = budget(runner, "token")
-    first = start(world, token, protein(runner, world.project)["id"])
+    given = budget(runner, "token", kinds=("container",))
+    first = start(world, token, protein(runner, world.project)["id"], action=COMPUTE)
     run = ActionRun.objects.get(pk=first["id"])
     consent = Consent.objects.get(client=client)
     assert run.agent and run.agent.grant == consent.grant
@@ -251,7 +251,7 @@ def test_a_reproduction_needs_a_live_original_grant_and_its_own_budget(
     assert event.data["preauthorisation"] == given["id"]
     assert event.data["authorised_by"] == str(world.users["runner"].pk)
 
-    # Complete the VM job without a charge. Its reservation is free for one reproduction.
+    # Complete the job without a charge. Its reservation is free for one reproduction.
     job = Job.objects.get(run=run)
     Job.objects.filter(pk=job.pk).update(state=JobState.SUCCEEDED)
     RunOutput.objects.create(
