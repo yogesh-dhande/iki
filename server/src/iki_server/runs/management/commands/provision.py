@@ -8,11 +8,9 @@ for it. It runs a round every few seconds, and as soon as a job is queued on its
 """
 
 import json
-import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import FrameType
 from typing import Any, ClassVar
 
 import environ
@@ -25,6 +23,7 @@ from django.db import close_old_connections
 from iki_server import health
 from iki_server.audit.commands import ServiceCommand
 from iki_server.core import recovery_mode
+from iki_server.core.shutdown import StopSignals, stop_signals
 from iki_server.observability.telemetry import configure_telemetry
 from iki_server.runs import provisioner, queue
 from iki_server.runs.ec2 import Boto3Ec2
@@ -106,7 +105,6 @@ class Loop:
     def __init__(self, machines: list[provisioner.Fleet]) -> None:
         self.machines = machines
         self.tiers = {fleet.tier for fleet in machines}
-        self.stopping = threading.Event()
         #: When a round last finished, or the provisioner last checked for the lock.
         self.last_alive = time.monotonic()
 
@@ -114,38 +112,39 @@ class Loop:
         return time.monotonic() - self.last_alive < 6 * EVERY
 
     def serve(self) -> None:
-        def on_signal(signum: int, frame: FrameType | None) -> None:
-            self.stopping.set()
+        with stop_signals() as stop:
+            while not stop.requested:
+                try:
+                    with listen_connection() as conn:
+                        self._lead(conn, stop)
+                except psycopg.Error as error:
+                    logger.warning("provisioner_connection_lost", error=str(error))
+                    stop.wait(5)
 
-        signal.signal(signal.SIGTERM, on_signal)
-        signal.signal(signal.SIGINT, on_signal)
-        while not self.stopping.is_set():
-            try:
-                with listen_connection() as conn:
-                    self._lead(conn)
-            except psycopg.Error as error:
-                logger.warning("provisioner_connection_lost", error=str(error))
-                self.stopping.wait(5)
-
-    def _lead(self, conn: psycopg.Connection[Any]) -> None:
+    def _lead(self, conn: psycopg.Connection[Any], stop: StopSignals) -> None:
         """Waits for the lock, then runs rounds while it holds it (as long as `conn`)."""
-        while not self.stopping.is_set():
+        while not stop.requested:
             row = conn.execute("SELECT pg_try_advisory_lock(%s)", [LOCK]).fetchone()
             self.last_alive = time.monotonic()
             if row and row[0]:
                 break
-            self.stopping.wait(EVERY)
+            stop.wait(EVERY)
         else:
             return
         logger.info("provisioner_leading")
         conn.execute(f"LISTEN {queue.CHANNEL}")
-        while not self.stopping.is_set():
+        while not stop.requested:
             self._round()
-            for notify in conn.notifies(timeout=EVERY):
-                if notify.payload in self.tiers:
+            deadline = time.monotonic() + EVERY
+            while not stop.requested:
+                # Check notifications already buffered by psycopg before
+                # waiting for either socket to become readable.
+                if any(note.payload in self.tiers for note in conn.notifies(timeout=0)):
                     break
-                if self.stopping.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     break
+                stop.wait(remaining, readable=conn.fileno())
 
     def _round(self) -> None:
         try:

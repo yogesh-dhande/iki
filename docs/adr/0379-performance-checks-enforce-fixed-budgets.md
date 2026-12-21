@@ -45,6 +45,9 @@ the statement count fixed across the two cohort sizes. The limits live in
 | MCP run list      |                40 |                100 ms |
 | MCP notebook list |                45 |                150 ms |
 
+Startup's objects are also kept out of the web process's garbage collections, which
+stop every request, and a test checks this by counting objects.
+
 A pull request also checks the exact computation count. A protein calculation
 runs once for the inputs of a saved revision. Record-page renders and pinned
 revision reads use its saved result. A new revision of a calculation's inputs

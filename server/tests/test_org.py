@@ -482,6 +482,7 @@ def test_renames_record_what_changed(world: World) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("release_migration_memory")
 def test_the_first_admin_from_before_org_roles_becomes_an_org_admin() -> None:
     """Installations set up before org roles had a superuser; the migration converts them."""
     from django.db import connection

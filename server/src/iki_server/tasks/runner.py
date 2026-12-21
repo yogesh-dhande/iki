@@ -14,7 +14,6 @@ can't overwrite the attempt that replaced it.
 import contextlib
 import json
 import random
-import signal
 import threading
 import time
 import traceback
@@ -23,7 +22,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import FrameType
 from typing import Any, ClassVar
 
 import psycopg
@@ -37,6 +35,7 @@ from opentelemetry import metrics, trace
 
 from iki_server import health
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
+from iki_server.core.shutdown import stop_signals
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
@@ -507,19 +506,13 @@ class Runner:
 
     def serve(self, *, grace: float, health_port: int | None) -> None:
         """Runs until SIGTERM or SIGINT."""
-        stop = threading.Event()
-
-        def on_signal(signum: int, frame: FrameType | None) -> None:
-            stop.set()
-
-        signal.signal(signal.SIGTERM, on_signal)
-        signal.signal(signal.SIGINT, on_signal)
-        server = HealthServer.start(self, health_port) if health_port else None
-        self.start()
-        stop.wait()
-        if server is not None:
-            server.shutdown()
-        self.stop(grace)
+        with stop_signals() as stop:
+            server = HealthServer.start(self, health_port) if health_port else None
+            self.start()
+            stop.wait()
+            if server is not None:
+                server.shutdown()
+            self.stop(grace)
 
 
 @contextlib.contextmanager
