@@ -10,6 +10,7 @@ from unittest import mock
 
 import pytest
 import requests
+from botocore.exceptions import EndpointConnectionError
 from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -396,11 +397,30 @@ def test_maintenance_reports_failure_after_other_projects_and_later_steps(world:
         "storage_cleanup_failed",
         kind="artifact",
         project=str(world.project.pk),
-        count=2,
+        count=1,
         error="OSError",
     )
-    assert storage.exists(first) and storage.exists(second)
+    assert storage.exists(first) and not storage.exists(second)
     assert all(not storage.exists(key) for key in other)
     call_command("maintain")
     assert not storage.exists(first) and not storage.exists(second)
     assert not RunArtifact.objects.filter(deleted_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_store_outage_stops_after_three_single_failures_and_counts_the_rest(world: World) -> None:
+    keys = expired_pair(world) + expired_pair(build_world("other-"), name="pod-2")
+    with (
+        mock.patch.object(
+            storage,
+            "delete_for_good",
+            side_effect=EndpointConnectionError(endpoint_url="https://store.example"),
+        ) as delete,
+        pytest.raises(CommandError, match=r"failed for 3 item.*and skipped 1") as error,
+    ):
+        call_command("maintain")
+    assert error.value.returncode == 1
+    # Two batches try once each. Only three of the four single retries run.
+    assert delete.call_count == 5
+    assert all(storage.exists(key) for key in keys)
+    assert artifacts.delete_expired() == 4

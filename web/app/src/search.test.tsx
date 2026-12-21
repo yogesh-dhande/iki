@@ -5,13 +5,12 @@
  */
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { queryClient } from "./api";
-import { createAppRouter } from "./router";
+import { renderApp } from "./entity-fixtures";
 import { swatchOf } from "./project-color";
 import {
   bindSearchShortcut,
@@ -724,7 +723,7 @@ describe("the shortcut", () => {
 
 describe("where results open", () => {
   /** The whole app on `path`, signed in, with a saved view the palette finds for "amp". */
-  async function renderApp(path: string, query: Record<string, unknown>) {
+  async function searchedFrom(path: string, query: Record<string, unknown>) {
     signedIn();
     const atlas = project();
     answer("GET /api/v1/projects", page([atlas]));
@@ -748,14 +747,7 @@ describe("where results open", () => {
       updated_at: "2026-11-15T09:00:00Z",
       can: { change: false, delete: false },
     });
-    const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    );
-    await screen.findByRole("heading", { level: 1 });
-    const user = userEvent.setup();
+    const { router, user } = await renderApp(path);
     act(openSearch);
     await user.type(await opened(), "amp");
     await screen.findByRole("option", { name: /Ampicillin plasmids/ });
@@ -763,7 +755,7 @@ describe("where results open", () => {
   }
 
   it("opens a saved view from its own address, as the sidebar's do", async () => {
-    const { router, user } = await renderApp("/projects/", { q: "ampicillin" });
+    const { router, user } = await searchedFrom("/projects/", { q: "ampicillin" });
     expect(screen.getByRole("option", { name: /Ampicillin plasmids/ })).toHaveAttribute(
       "href",
       SAVED.href,
@@ -779,7 +771,7 @@ describe("where results open", () => {
 
   it("opens an action's run form in the app, with the action chosen", async () => {
     answer("GET /api/v1/actions", page([ACTION]));
-    const { router, user } = await renderApp("/projects/", {});
+    const { router, user } = await searchedFrom("/projects/", {});
     const compute = result({
       kind: "action",
       id: ACTION.name,
@@ -809,7 +801,7 @@ describe("where results open", () => {
   });
 
   it("opens one the grid can't show on its own page, which says so, not on the bare grid", async () => {
-    const { router, user } = await renderApp("/projects/", {
+    const { router, user } = await searchedFrom("/projects/", {
       exact_type: true,
       type: "acme/protein.Protein",
     });

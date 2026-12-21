@@ -27,6 +27,7 @@ from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import boto3
+from botocore import exceptions as s3_errors
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
@@ -192,24 +193,52 @@ def uri(key: str) -> str:
     return f"{scheme()}://{bucket()}/{key}"
 
 
+CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
+
+
+def store_unavailable(error: Exception) -> bool:
+    """Only count connection failures, timeouts, throttling and server errors."""
+    if isinstance(error, ClientError):
+        if error.response.get("Error", {}).get("Code") == "RequestTimeout":
+            return True
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    elif isinstance(error, StorageError):
+        # GCS has no HTTP status when the connection itself failed.
+        if error.status == 0:
+            return error.code in {
+                "unreachable",
+                "ConnectionError",
+                "Timeout",
+                "ReadTimeout",
+                "ConnectTimeout",
+                "TransportError",
+            }
+        status = error.status
+    else:
+        return isinstance(
+            error,
+            (
+                ConnectionError,
+                TimeoutError,
+                s3_errors.ConnectionError,
+                s3_errors.ConnectionClosedError,
+                s3_errors.ReadTimeoutError,
+            ),
+        )
+    return status in (408, 429) or (status is not None and 500 <= status < 600)
+
+
 # A hold can be waiting for the current cleanup transaction. All its deletes
 # share one budget, including staging objects, versions and multipart aborts.
-CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
 _CLEANUP_SECONDS = 3.0
 _cleanup_deadline: ContextVar[float | None] = ContextVar("cleanup_deadline", default=None)
 
 
 @contextmanager
 def cleanup_window() -> Iterator[None]:
-    deadline = monotonic() + _CLEANUP_SECONDS
-    token = _cleanup_deadline.set(deadline)
+    token = _cleanup_deadline.set(monotonic() + _CLEANUP_SECONDS)
     try:
         yield
-    except CLEANUP_ERRORS as error:
-        # The last request can exhaust the remaining budget within the client.
-        if monotonic() >= deadline and not isinstance(error, TimeoutError):
-            raise TimeoutError("Storage cleanup took too long.") from error
-        raise
     finally:
         _cleanup_deadline.reset(token)
 

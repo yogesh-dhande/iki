@@ -57,8 +57,9 @@ when the work moves.
 
 **`bundle/v1` gains optional members.** Each is NDJSON, has a line schema in
 `$defs`, and is listed in the signed manifest with its SHA-256 and size. A
-bundle without a member has nothing of that kind, so bundles made before
-this ADR still read. The people and agents these members name join
+bundle without a member has nothing of that kind. A bundle that carries
+notebook content carries its numbered edits. One without them can be read
+and checked, but not imported. The people and agents these members name join
 `people.ndjson` and `agents.ndjson`, and are matched there as every
 author is.
 

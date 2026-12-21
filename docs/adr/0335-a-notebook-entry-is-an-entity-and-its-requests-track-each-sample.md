@@ -155,6 +155,11 @@ folders reference entries independently of entry content
 The `part_of` field still expresses the parent entry within the same project and
 continues to be part of the signed content.
 
+Every notebook entry with content starts with a numbered, searchable edit.
+The transaction that writes a body checks for its checkpoint and search
+document before committing, including when a run imports a file (ADR 0056).
+An entry created with only a title can still begin at edit zero.
+
 Autosaves append document snapshots and changed block IDs to the entry's edit history.
 They carry a separate version from the entity revision. The editor requests only blocks
 the server changed relative to the submitted document, such as blocks it gave IDs.

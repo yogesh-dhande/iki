@@ -46,6 +46,13 @@ confirmed-flush LSN and slot name in the recovery generation's evidence.
 Create a different slot for a new seed so an existing consumer cannot advance
 its position.
 
+Publisher setup waits up to five seconds for each PostgreSQL lock, or less
+if the session has a shorter limit. If setup reports a lock timeout, its
+publication and reader grants have rolled back. Let maintenance finish and
+rerun `configure_standby_publisher` with the same arguments. Leave vacuum
+that prevents transaction ID wraparound running. During a release, check
+the retained cutoff and migration state before resuming the release.
+
 ## Seed from a quiet window
 
 Use this sequence for first setup, lost slots and failed apply or verification.

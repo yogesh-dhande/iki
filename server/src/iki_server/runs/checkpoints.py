@@ -57,8 +57,8 @@ __all__ = [
 MEDIA_TYPE = "application/x-tar"
 #: Why an attempt may end that its worker says, which a retry may follow.
 _SAVED_ON = ("failed", "timed_out", "interrupted")
-#: Checkpoints one maintenance pass deletes.
-_BATCH = 500
+#: Checkpoints one maintenance transaction deletes.
+_BATCH = 20
 _ENDED = (
     RunStatus.SUCCEEDED,
     RunStatus.FAILED,
@@ -242,10 +242,9 @@ def delete_for(run_id: str) -> int:
     return len(doomed)
 
 
-def delete_stale(limit: int = 10 * _BATCH, *, cleanup: Cleanup | None = None) -> int:
+def delete_stale(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
     """For ``maintain``: deletes the bytes of checkpoints no attempt will resume from, those
     of ended runs and those a newer one replaced, in case a task didn't. Returns how many."""
-    deleted = 0
     newer = RunCheckpoint.objects.filter(
         run=OuterRef("run"),
         deleted_at__isnull=True,
@@ -256,19 +255,20 @@ def delete_stale(limit: int = 10 * _BATCH, *, cleanup: Cleanup | None = None) ->
     stale = RunCheckpoint.objects.filter(deleted_at__isnull=True).filter(
         Q(run__status__in=_ENDED) | (Q(upload__state=UploadState.READY) & Q(Exists(newer)))
     )
-    cleanup = cleanup or Cleanup()
     candidates = stale.order_by("created_at", "pk").values_list("run__project_id", "pk")[:limit]
-    for project, batch in project_batches(candidates, _BATCH):
-        with cleanup.batch("checkpoint", project, len(batch)), transaction.atomic():
-            doomed = list(
-                stale.select_for_update(skip_locked=True, of=("self",))
-                .select_related("upload")
-                .filter(pk__in=batch)
-                .order_by("created_at", "pk")
-            )
-            _delete(doomed)
-            deleted += len(doomed)
-    return deleted
+
+    @transaction.atomic
+    def delete(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
+        doomed = list(
+            stale.select_for_update(skip_locked=True, of=("self",))
+            .select_related("upload")
+            .filter(run__project_id=project, pk__in=batch)
+            .order_by("created_at", "pk")
+        )
+        _delete(doomed)
+        return len(doomed)
+
+    return (cleanup or Cleanup()).run("checkpoint", project_batches(candidates, _BATCH), delete)
 
 
 def _delete(checkpoints: list[RunCheckpoint]) -> None:

@@ -75,12 +75,17 @@ _BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
 VERSION = 4
 
 
-def index(edit: NotebookEdit) -> None:
-    """Replace the projection under the entry's write lock, in the checkpoint transaction."""
-    if edit.revision is None:
-        raise ValueError("Notebook search indexes numbered edits.")
-    document = _publish(edit.entity_id, edit.sequence, edit.revision, None, edit.body)
-    refresh_values(document, edit.body)
+def index(edits: Sequence[NotebookEdit]) -> None:
+    """Replace the projections under the entries' locks in the checkpoint transaction."""
+    documents = []
+    wanted = {}
+    for edit in edits:
+        if edit.revision is None:
+            raise ValueError("Notebook search indexes numbered edits.")
+        documents.append(_document(edit.entity_id, edit.sequence, edit.revision))
+        wanted[edit.entity_id] = (edit.sequence, edit.body)
+    _publish(documents, {edit.entity_id: edit.body for edit in edits})
+    _refresh_values(wanted)
 
 
 def notes_change(plan: Plan) -> bool:
@@ -105,15 +110,15 @@ def noted(entity_id: UUID) -> None:
         .values_list("body", flat=True)
         .first()
     )
-    _replace_notes(entity_id, body or [])
+    _replace_notes({entity_id: body or []})
 
 
-def _replace_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> None:
-    NotebookSearchNote.objects.filter(document_id=entity_id).delete()
-    NotebookSearchNote.objects.bulk_create(_read_notes(entity_id, body))
+def _replace_notes(bodies: Mapping[UUID, Sequence[Mapping[str, Any]]]) -> None:
+    NotebookSearchNote.objects.filter(document_id__in=list(bodies)).delete()
+    NotebookSearchNote.objects.bulk_create(_read_notes(bodies), batch_size=1000)
 
 
-def _read_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> list[NotebookSearchNote]:
+def _read_notes(bodies: Mapping[UUID, Sequence[Mapping[str, Any]]]) -> list[NotebookSearchNote]:
     """What the entry says about its work as it is now: each protocol step's deviation or
     skip, placed at the step's block in ``body``, its numbered document; why it amends a
     released entry; and each reason a review gave for returning it for correction."""
@@ -124,14 +129,16 @@ def _read_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> list[Note
     from iki_server.entities import protocols
 
     # A run's step blocks in the entry name the published steps they were copied from.
-    steps: dict[str, tuple[UUID, int]] = {}
-    for order, block in enumerate(body, start=1):
-        source = block.get(protocols.STEP_LINK)
-        if block.get("kind") == "step" and block.get("block_id") and source:
-            steps[str(source)] = (UUID(str(block["block_id"])), order)
+    steps: dict[tuple[UUID, str], tuple[UUID, int]] = {}
+    for entity_id, body in bodies.items():
+        for order, block in enumerate(body, start=1):
+            source = block.get(protocols.STEP_LINK)
+            if block.get("kind") == "step" and block.get("block_id") and source:
+                steps[entity_id, str(source)] = (UUID(str(block["block_id"])), order)
     notes: list[NotebookSearchNote] = []
 
     def note(
+        entity_id: UUID,
         kind: str,
         number: int,
         part: int,
@@ -157,86 +164,72 @@ def _read_notes(entity_id: UUID, body: Sequence[Mapping[str, Any]]) -> list[Note
                 )
             )
 
-    for position, source, status, performed, reason in (
-        NotebookEntry_protocol_steps.objects.filter(entity_id=entity_id)
+    for entity_id, position, source, status, performed, reason in (
+        NotebookEntry_protocol_steps.objects.filter(entity_id__in=list(bodies))
         .order_by("position")
-        .values_list("position", "block_id", "status", "performed", "reason")
+        .values_list("entity_id", "position", "block_id", "status", "performed", "reason")
     ):
-        at = steps.get(source, (None, 0))
+        at = steps.get((entity_id, source), (None, 0))
         if status == "done_with_deviation":
-            note("deviation", position, 0, performed, at=at)
-            note("deviation", position, 1, reason, at=at)
+            note(entity_id, "deviation", position, 0, performed, at=at)
+            note(entity_id, "deviation", position, 1, reason, at=at)
         elif status == "skipped":
-            note("skip", position, 1, reason, at=at)
-    for record_id, reason in NotebookEntry_amendment.objects.filter(
-        entity_id=entity_id
-    ).values_list("record_id_id", "reason")[:1]:
-        note("amendment", 0, 0, reason, source=record_id)
+            note(entity_id, "skip", position, 1, reason, at=at)
+    for entity_id, record_id, reason in NotebookEntry_amendment.objects.filter(
+        entity_id__in=list(bodies)
+    ).values_list("entity_id", "record_id_id", "reason"):
+        note(entity_id, "amendment", 0, 0, reason, source=record_id)
     with connection.cursor() as cursor:
         # A return for correction is a state change signed with that meaning (ADR 0126).
         cursor.execute(
             """
-            SELECT r.number, r.reason FROM iki_revision r
-            WHERE r.entity_id = %s AND r.kind = %s AND r.reason <> ''
+            SELECT r.entity_id, r.number, r.reason FROM iki_revision r
+            WHERE r.entity_id = ANY(%s) AND r.kind = %s AND r.reason <> ''
               AND EXISTS (
                   SELECT 1 FROM iki_signature s
                   WHERE s.id = ANY(r.signatures) AND s.meaning = 'correction_return'
               )
             ORDER BY r.number
             """,
-            [entity_id, RevisionKind.STATE_CHANGED],
+            [list(bodies), RevisionKind.STATE_CHANGED],
         )
-        for number, reason in cursor.fetchall():
-            note("return", number, 0, reason, revision=number)
+        for entity_id, number, reason in cursor.fetchall():
+            note(entity_id, "return", number, 0, reason, revision=number)
     return notes
 
 
-def _publish(
-    entity_id: UUID,
-    sequence: int,
-    revision: int,
-    values: Sequence[NotebookSearchValue] | None,
-    body: Sequence[Mapping[str, Any]],
-) -> NotebookSearchDocument:
-    """Point the entry's projection at a numbered edit: its passages, its notes, and
-    ``values`` in place of the captured values it had, or with those kept when None."""
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO iki_notebook_search_document (entity_id, sequence, revision, version)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (entity_id) DO UPDATE
-            SET sequence = excluded.sequence, revision = excluded.revision,
-                version = excluded.version
-            RETURNING xmax = 0
-            """,
-            [entity_id, sequence, revision, VERSION],
-        )
-        (made,) = cursor.fetchone() or (True,)
-    document = NotebookSearchDocument.from_db(
-        None,
-        ["entity_id", "sequence", "revision", "version"],
-        [entity_id, sequence, revision, VERSION],
+def _document(entity_id: UUID, sequence: int, revision: int) -> NotebookSearchDocument:
+    return NotebookSearchDocument(
+        entity_id=entity_id, sequence=sequence, revision=revision, version=VERSION
     )
-    if not made:
-        NotebookSearchPassage.objects.filter(document=document).delete()
-        if values is not None:
-            NotebookSearchValue.objects.filter(document=document).delete()
+
+
+def _publish(
+    documents: Sequence[NotebookSearchDocument],
+    bodies: Mapping[UUID, Sequence[Mapping[str, Any]]],
+) -> None:
+    """Point the projections at their numbered edits. Keep captured values at their pins."""
+    NotebookSearchDocument.objects.bulk_create(
+        documents,
+        update_conflicts=True,
+        unique_fields=["entity"],
+        update_fields=["sequence", "revision", "version"],
+    )
+    NotebookSearchPassage.objects.filter(document_id__in=list(bodies)).delete()
     with connection.cursor() as cursor:
         cursor.execute(
             """
             INSERT INTO iki_notebook_search_passage
                 (document_id, block_order, part, block_id, passage, file_id)
-            SELECT entity_id, p.block_order, p.part, p.block_id, p.passage, p.file_id
-            FROM iki_notebook_edit
-            CROSS JOIN LATERAL iki_notebook_search_passages(body) AS p
-            WHERE entity_id = %s AND sequence = %s
+            SELECT e.entity_id, p.block_order, p.part, p.block_id, p.passage, p.file_id
+            FROM iki_notebook_search_document d
+            JOIN iki_notebook_edit e USING (entity_id, sequence)
+            CROSS JOIN LATERAL iki_notebook_search_passages(e.body) AS p
+            WHERE d.entity_id = ANY(%s)
             """,
-            [entity_id, sequence],
+            [list(bodies)],
         )
-    NotebookSearchValue.objects.bulk_create(values or (), batch_size=1000)
-    _replace_notes(entity_id, body)
-    return document
+    _replace_notes(bodies)
 
 
 def captured(entry: Entity) -> None:
@@ -251,7 +244,7 @@ def captured(entry: Entity) -> None:
         .values_list("body", flat=True)
         .get()
     )
-    refresh_values(document, body)
+    _refresh_values({entry.pk: (document.sequence, body)})
 
 
 class Outcome(StrEnum):
@@ -344,7 +337,9 @@ def _publish_checked(
             return Outcome.SUPERSEDED
         if not force and _built({entity_id: snapshot}):
             return Outcome.CURRENT
-        _publish(entity_id, sequence, revision, values, body)
+        _publish([_document(entity_id, sequence, revision)], {entity_id: body})
+        NotebookSearchValue.objects.filter(document_id=entity_id).delete()
+        NotebookSearchValue.objects.bulk_create(values, batch_size=1000)
         # And any row captured into this snapshot since the read.
         read = {(value.capture_id, value.row_id) for value in values}
         NotebookSearchValue.objects.bulk_create(
@@ -418,7 +413,7 @@ def verify(entity_id: UUID) -> bool:
     kept_notes = sorted(
         map(_note_key, NotebookSearchNote.objects.filter(document=document)), key=str
     )
-    read_notes = sorted(map(_note_key, _read_notes(entity_id, body)), key=str)
+    read_notes = sorted(map(_note_key, _read_notes({entity_id: body})), key=str)
     return bool(same) and kept == read and kept_notes == read_notes
 
 
@@ -537,21 +532,25 @@ def _indexed_columns(table: Mapping[str, Any]) -> list[tuple[int, str]]:
     ]
 
 
-def refresh_values(document: NotebookSearchDocument, body: Sequence[Mapping[str, Any]]) -> None:
-    """Keep the captured values of ``document``'s numbered body, each read at its pin.
+def _refresh_values(
+    wanted: Mapping[UUID, tuple[int, Sequence[Mapping[str, Any]]]],
+) -> None:
+    """Keep the captured values of each numbered body, each read at its pin.
 
     A row is eligible once its capture committed and this document includes it from its
     source edit or later. Indexed values keep their pin. Only their order follows the
     document, and a row the document no longer has drops out."""
-    _, positions = _table_positions(body)
-    kept = NotebookSearchValue.objects.filter(document=document)
+    positions = {key: _table_positions(body)[1] for key, (_, body) in wanted.items()}
+    kept = NotebookSearchValue.objects.filter(document_id__in=list(wanted))
     indexed: set[tuple[UUID, UUID]] = set()
-    for capture, row_id, block_id, block_order, row_order in (
-        kept.values_list("capture_id", "row_id", "block_id", "block_order", "row_order")
+    for entity_id, capture, row_id, block_id, block_order, row_order in (
+        kept.values_list(
+            "document_id", "capture_id", "row_id", "block_id", "block_order", "row_order"
+        )
         .order_by()
         .distinct()
     ):
-        now = positions.get((block_id, row_id))
+        now = positions[entity_id].get((block_id, row_id))
         if now is None:
             kept.filter(capture_id=capture, row_id=row_id).delete()
             continue
@@ -560,8 +559,9 @@ def refresh_values(document: NotebookSearchDocument, body: Sequence[Mapping[str,
             kept.filter(capture_id=capture, row_id=row_id).update(
                 block_order=now[0], row_order=now[1]
             )
+    found = _read_values_many(wanted, skip=indexed)
     NotebookSearchValue.objects.bulk_create(
-        _read_values(document.entity_id, document.sequence, body, skip=indexed), batch_size=1000
+        [value for values in found.values() for value in values], batch_size=1000
     )
 
 

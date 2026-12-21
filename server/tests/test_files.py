@@ -322,7 +322,12 @@ def test_abandoned_uploads_expire(world: World, s3: Any) -> None:
     )
     with refused_cleanup(Upload):
         services.expire()
-    with mock.patch.object(storage, "abort_multipart", side_effect=OSError("Store offline")):
+
+    def offline(key: str, upload_id: str) -> None:
+        assert storage.cleanup_timeout() is None
+        raise ConnectionError("Store offline")
+
+    with mock.patch.object(storage, "abort_multipart", offline):
         assert services.expire() == 0
     assert services.expire() == 1
     upload = api.get(f"/uploads/{started['id']}").json()

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import structlog
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from iki_server.accounts.models import User
@@ -26,6 +27,7 @@ from iki_server.core import standby_drain
 from iki_server.entities import access, collections, registry
 from iki_server.entities.models import Entity
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup, expire_exports
 from iki_server.files.scan_state import statuses_for_blobs
 from iki_server.org import holds
 from iki_server.org.models import Project
@@ -271,17 +273,19 @@ def download_url(by: User, made: BundleExport) -> str:
     )
 
 
-def expire() -> int:
-    """Deletes the archives of exports kept their week, except in held projects."""
-    due = BundleExport.objects.filter(
-        state=ExportState.READY, expires_at__lte=timezone.now()
-    ).exclude(project__in=holds.held_projects())
-    count = 0
-    for made in due:
-        storage.delete_for_good(storage.bundle_key(made.pk))
-        made.state = ExportState.EXPIRED
-        made.save(update_fields=["state"])
-        count += 1
+def expire(*, cleanup: Cleanup | None = None) -> int:
+    """Delete expired exports outside legal holds."""
+    due = BundleExport.objects.filter(state=ExportState.READY, expires_at__lte=timezone.now()).only(
+        "project"
+    )
+    count = expire_exports(
+        cleanup or Cleanup(),
+        due,
+        Q(project__in=holds.held_projects()),
+        lambda made: [made.project_id],
+        storage.bundle_key,
+        ExportState.EXPIRED,
+    )
     _clean_inspections()
     return count
 

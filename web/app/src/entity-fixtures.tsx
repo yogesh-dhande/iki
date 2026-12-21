@@ -20,8 +20,17 @@ export function nth<T>(items: readonly T[], index: number): T {
   return found;
 }
 
+/**
+ * The app at an address, once its page is drawn.
+ *
+ * Pages' code is imported when they're first opened, which on a busy machine can take
+ * longer than findBy waits, in the first test of a file to open one. So the router loads
+ * the page first, its code and what its loaders read: that counts against the test's own
+ * timeout, and findBy waits only for the page to be drawn.
+ */
 export async function renderApp(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
