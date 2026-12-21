@@ -18,6 +18,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import timedelta
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -43,8 +44,8 @@ __all__ = ["MAX_ARTIFACTS", "delete_expired", "retention", "start"]
 
 #: Artifacts one attempt may keep.
 MAX_ARTIFACTS = 1_000
-#: Artifacts one maintenance pass deletes.
-_BATCH = 500
+#: Limit how long a placement waits behind one project's cleanup.
+_BATCH = 20
 
 
 def retention(run: ActionRun) -> timedelta:
@@ -110,50 +111,62 @@ def start(
     return upload
 
 
-def delete_expired(limit: int = 10 * _BATCH) -> int:
-    """Deletes the bytes of artifacts whose retention is over, and records it once per run.
-    Returns how many it deleted."""
+def delete_expired(limit: int = 5_000) -> int:
+    """Delete expired artifacts in short, independently committed batches per project."""
+    candidates = (
+        RunArtifact.objects.filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
+        .exclude(run__project__in=holds.held_projects())
+        .order_by("expires_at", "pk")
+        .values_list("run__project_id", "pk")[:limit]
+    )
+    projects: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for project_id, pk in candidates:
+        projects[project_id].append(pk)
+
     deleted = 0
-    while deleted < limit:
-        with transaction.atomic():
-            due = list(
-                RunArtifact.objects.select_for_update(skip_locked=True, of=("self", "run__project"))
-                .select_related("upload", "run__project")
-                .filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
-                # A hold keeps artifacts past retention (ADR 0092).
-                .exclude(run__project__in=holds.held_projects())
-                .order_by("expires_at")[: min(_BATCH, limit - deleted)]
-            )
-            if not due:
-                break
-            # As for file drafts, a new hold conflicts with the project lock.
-            # A hold could have committed after the candidate query took its snapshot.
-            held_projects = set(
-                holds.on()
-                .filter(project_id__in={a.run.project_id for a in due})
-                .values_list("project_id", flat=True)
-            )
-            due = [a for a in due if a.run.project_id not in held_projects]
-            now = timezone.now()
-            per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
-            for artifact in due:
-                artifact.deleted_at = now
-                per_run[artifact.run_id].append(artifact)
-            RunArtifact.objects.bulk_update(due, ["deleted_at"])
-            for artifact in due:
-                if artifact.upload.state in ("pending", "checking", "scanning"):
-                    files.cancel(artifact.upload)
-                storage.delete_for_good(storage.artifact_key(artifact.upload_id))
-            for artifacts in per_run.values():
-                run = artifacts[0].run
-                audit.record(
-                    "run.artifacts_deleted",
-                    target=run,
-                    project=run.project,
-                    data=_deleted(run, artifacts),
+    for project_id, ids in projects.items():
+        for batch in batched(ids, _BATCH):
+            with transaction.atomic():
+                holds.lock_projects([project_id], shared=True)
+                if holds.on().filter(project_id=project_id).exists():
+                    break
+                due = list(
+                    RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
+                    .select_related("upload", "run__project")
+                    .filter(
+                        pk__in=batch,
+                        run__project_id=project_id,
+                        deleted_at__isnull=True,
+                        expires_at__lte=timezone.now(),
+                    )
+                    .order_by("expires_at", "pk")
                 )
-            deleted += len(due)
+                if due:
+                    _delete(due)
+                    deleted += len(due)
     return deleted
+
+
+def _delete(due: list[RunArtifact]) -> None:
+    now = timezone.now()
+    per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
+    for artifact in due:
+        artifact.deleted_at = now
+        per_run[artifact.run_id].append(artifact)
+    RunArtifact.objects.bulk_update(due, ["deleted_at"])
+    with storage.cleanup_window():
+        for artifact in due:
+            if artifact.upload.state in ("pending", "checking", "scanning"):
+                files.cancel(artifact.upload)
+            storage.delete_for_good(storage.artifact_key(artifact.upload_id))
+    for artifacts in per_run.values():
+        run = artifacts[0].run
+        audit.record(
+            "run.artifacts_deleted",
+            target=run,
+            project=run.project,
+            data=_deleted(run, artifacts),
+        )
 
 
 def _deleted(run: ActionRun, artifacts: list[RunArtifact]) -> dict[str, Any]:

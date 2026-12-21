@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import requests
-from cleanup_fixtures import refused_cleanup
+from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
@@ -229,7 +229,8 @@ def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: 
     with CaptureQueriesContext(connection) as queries:
         assert artifacts.delete_expired() == 1
     locks = [q["sql"] for q in queries if "FOR UPDATE OF" in q["sql"]]
-    assert any('"iki_project"' in sql.split("FOR UPDATE OF")[1] for sql in locks)
+    assert locks
+    assert all('"iki_project"' not in sql.split("FOR UPDATE OF")[1] for sql in locks)
     assert artifacts.delete_expired() == 0
 
     assert (
@@ -289,3 +290,49 @@ def test_artifact_expiry_rechecks_holds_after_locking(
     assert artifacts.delete_expired() == 0
     assert storage.exists(key)
     assert not AuditEvent.objects.filter(action="run.artifacts_deleted").exists()
+
+
+def expired_pair(world: World) -> tuple[str, str]:
+    pod, _, job = aligning(world)
+    first = kept(pod, job, "alignment.txt")
+    second = kept(pod, job, "alignment.fasta")
+    done(pod, job, output(metrics={"score": 1.0}))
+    now = timezone.now()
+    RunArtifact.objects.filter(upload_id=first).update(expires_at=now - timedelta(days=2))
+    RunArtifact.objects.filter(upload_id=second).update(expires_at=now - timedelta(days=1))
+    return storage.artifact_key(first), storage.artifact_key(second)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_waiting_hold_stops_the_next_artifact_batch(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = expired_pair(world)
+    monkeypatch.setattr(artifacts, "_BATCH", 1)
+    place_during_cleanup(world, artifacts.delete_expired)
+    assert not storage.exists(first) and storage.exists(second)
+    assert artifacts.delete_expired() == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_storage_failure_preserves_committed_artifact_batches(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = expired_pair(world)
+    monkeypatch.setattr(artifacts, "_BATCH", 1)
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key == second:
+            raise OSError("Store offline")
+        return original(key)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "delete_for_good", delete)
+        with pytest.raises(OSError, match="Store offline"):
+            artifacts.delete_expired()
+    assert not storage.exists(first) and storage.exists(second)
+    assert RunArtifact.objects.get(path="alignment.txt").deleted_at is not None
+    assert RunArtifact.objects.get(path="alignment.fasta").deleted_at is None
+    assert AuditEvent.objects.get(action="run.artifacts_deleted").data["count"] == 1
+    assert artifacts.delete_expired() == 1

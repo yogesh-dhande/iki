@@ -15,7 +15,7 @@ from unittest import mock
 import pytest
 import requests
 from api_client import Api, problem
-from cleanup_fixtures import refused_cleanup
+from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.db import OperationalError, connection, transaction
 from django.db.utils import ProgrammingError
 from django.test import override_settings
@@ -350,6 +350,21 @@ def test_discard_keeps_the_archive_until_the_last_hold_ends(
     assert not storage.exists(key)
     assert imports.delete_discarded() == 0
     assert AuditEvent.objects.filter(action="bundle.import_discarded").count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_archive_removal_allows_edits_and_orders_hold_placement(
+    world: World, tmp_path: Path
+) -> None:
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    made = upload(Api(world.browser("admin")), world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    admin = world.users["admin"]
+    hold = holds.place(admin, world.project, "Case A")
+    imports.discard(admin, kept)
+    holds.release(admin, hold, reason="Closed")
+    place_during_cleanup(world, imports.delete_discarded)
+    assert not storage.exists(storage.imported_key(kept.upload_id))
 
 
 @pytest.mark.django_db(transaction=True)

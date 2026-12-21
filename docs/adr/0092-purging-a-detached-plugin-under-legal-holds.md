@@ -41,6 +41,12 @@ A hold also protects against deletion through plugin removal.
 No plugin can be purged while any of its data is owned by the project
 or shared into it.
 
+Artifact and discarded archive cleanup take a shared transaction lock for
+the project. Placing a hold takes it exclusively. Cleanup checks for holds
+again after taking the lock and records the change before deleting bytes.
+A waiting hold can take effect between batches. Storage requests share a
+short deadline. Ordinary edits and audit events proceed during deletion.
+
 People keep working in the project as usual. Archiving still works,
 since an archived project keeps everything.
 

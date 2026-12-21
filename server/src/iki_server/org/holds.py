@@ -5,7 +5,10 @@ Checkpoints, spreadsheet previews and unfinished transfer staging remain tempora
 People can still work and archive. Org Admins place and release holds. Auditors can read them.
 """
 
-from django.db import IntegrityError, transaction
+from collections.abc import Iterable
+from uuid import UUID
+
+from django.db import IntegrityError, connection, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -34,6 +37,18 @@ def is_held(project: Project) -> bool:
     return on().filter(project=project).exists()
 
 
+def lock_projects(project_ids: Iterable[UUID], *, shared: bool) -> None:
+    """Order cleanup against hold placement without blocking ordinary project writes.
+
+    Take these transaction locks before writing. Cleanup checks for holds in a
+    fresh statement afterwards, so it sees any placement it waited for.
+    """
+    function = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
+    with connection.cursor() as cursor:
+        for pk in sorted(set(project_ids)):
+            cursor.execute(f"SELECT {function}(hashtextextended(%s, 0))", [f"iki.legal_hold:{pk}"])
+
+
 def place(by: User, project: Project, matter: str, note: str = "") -> LegalHold:
     """Puts the project on hold for ``matter``. Raises :class:`Refused` if it already is."""
     permissions.require(by, Action.ORG_MANAGE)
@@ -44,6 +59,7 @@ def place(by: User, project: Project, matter: str, note: str = "") -> LegalHold:
         raise Refused(f"Keep it to {MAX_MATTER} characters.", field="matter")
     try:
         with transaction.atomic():
+            lock_projects([project.pk], shared=False)
             hold = LegalHold.objects.create(
                 project=project, matter=matter, note=note.strip(), placed_by=by
             )

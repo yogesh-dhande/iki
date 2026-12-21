@@ -189,24 +189,26 @@ def delete_discarded() -> int:
 
 @transaction.atomic
 def _delete_archive(pk: uuid.UUID) -> bool:
-    # Hold placement needs a foreign-key lock on the project. Recheck after locking,
-    # including for a discard that committed before the hold was placed.
     made = (
         BundleImport.objects.select_related("project", "upload")
-        .select_for_update(skip_locked=True)
+        .select_for_update(skip_locked=True, of=("self", "upload"))
         .filter(pk=pk, state=ImportState.DISCARDED, archive_pending_deletion=True)
         .first()
     )
-    if made is None or holds.is_held(made.project):
+    if made is None:
+        return False
+    holds.lock_projects([made.project_id], shared=True)
+    if holds.is_held(made.project):
         return False
     # The standby drain must admit the write before we touch storage. A failed
     # deletion rolls it back, and repeating a successful deletion is safe.
     made.archive_pending_deletion = False
     made.save(update_fields=["archive_pending_deletion"])
-    if made.upload.state in ("pending", "checking", "scanning"):
-        files.cancel(made.upload)
-    else:
-        storage.delete_for_good(storage.imported_key(made.upload_id))
+    with storage.cleanup_window():
+        if made.upload.state in ("pending", "checking", "scanning"):
+            files.cancel(made.upload)
+        else:
+            storage.delete_for_good(storage.imported_key(made.upload_id))
     return True
 
 
