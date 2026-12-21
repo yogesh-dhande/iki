@@ -1,5 +1,4 @@
 import pytest
-from conftest import SPAN_EXPORTER
 from django.test import AsyncClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -22,11 +21,14 @@ def module_span(session_span: None) -> None:
 
 
 @pytest.mark.parametrize("name", ["first request", "second request"])
-def test_each_test_sees_only_its_own_spans(module_span: None, name: str) -> None:
+def test_each_test_sees_only_its_own_spans(
+    module_span: None, session_span_exporter: InMemorySpanExporter, name: str
+) -> None:
     # Neither case requests the spans fixture. Each leaves a trace for the next to detect.
     trace.get_tracer(__name__).start_span(name).end()
     markers = {"session setup", "module setup", "first request", "second request"}
-    assert [s.name for s in SPAN_EXPORTER.get_finished_spans() if s.name in markers] == [name]
+    finished = session_span_exporter.get_finished_spans()
+    assert [s.name for s in finished if s.name in markers] == [name]
 
 
 async def test_requests_are_traced_with_service_resource(
