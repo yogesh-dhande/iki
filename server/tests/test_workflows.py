@@ -278,6 +278,8 @@ def test_a_workflow_moves_on_as_its_steps_succeed(world: World) -> None:
     run_tasks()
     done = get(world, body)
     assert done["status"] == "succeeded"
+    event = AuditEvent.objects.get(action="workflow.ended", target_id=done["id"])
+    assert event.data["outcome"] == "succeeded"
     assert done["finished_at"] is not None
     assert steps(done) == {"weigh": "succeeded", "align": "succeeded"}
     assert done["can"] == {"cancel": False, "rerun": False}

@@ -92,7 +92,7 @@ from iki_server.org.calendar import deployment_zone, project_date
 from iki_server.org.models import registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
-from iki_server.runs import makings
+from iki_server.runs import endings, makings
 from iki_server.runs import services as run_services
 from iki_server.runs.models import (
     ActionRun,
@@ -1497,6 +1497,7 @@ class _Writer:
                 "workers": {str(a["attempt"]): a["worker"] for a in line["attempts"]},
             },
         )
+        last = None
         for a in line["attempts"]:
             job = Job.objects.create(
                 id=a["id"],
@@ -1515,6 +1516,8 @@ class _Writer:
                 volumes=a["volumes"],
                 log_size=len(a["log"].encode()),
             )
+            if last is None or job.attempt > last.attempt:
+                last = job
             if a["log"]:
                 JobLog.objects.create(
                     job=job, offset=0, text=a["log"], created_at=a["finished_at"] or a["queued_at"]
@@ -1526,6 +1529,8 @@ class _Writer:
                     document=output["document"],
                     received_at=output["received_at"],
                 )
+        if run.finished:
+            endings.disposition(run, last)
         # The source's recorded call price travels as provenance with the call.
         # Only the source keeps its accounting ledger entry.
         ApiCall.objects.bulk_create(
