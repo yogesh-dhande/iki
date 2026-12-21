@@ -606,6 +606,7 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
     """Each project not applied is planned again, and an import is started again for one
     whose archive didn't arrive or was refused: the archives to send again."""
     uploading = []
+    attempts = []
     rows = move.projects.select_for_update(of=("self",)).select_related(
         "bundle_import__upload", "project"
     )
@@ -632,6 +633,17 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
             imports.plan_import.enqueue(str(made.pk))
         row.state = MoveProjectState.PENDING
         row.save(update_fields=["bundle_import", "state"])
+        attempts.append(
+            {
+                "project": str(row.project_id),
+                "previous": str(made.pk) if made else None,
+                "import": str(row.bundle_import_id),
+            }
+        )
+    if attempts:
+        audit.record(
+            "move.retried", actor=by, target=move, team=move.team, data={"projects": attempts}
+        )
     return uploading
 
 

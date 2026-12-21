@@ -442,7 +442,9 @@ def complete(request: HttpRequest) -> HttpResponse:
                 signing_assurance=policy.mode,
                 signing_contexts=list(policy.contexts),
             )
-            services.grant_org_role(user, OrgRole.ORG_ADMIN, by=None)
+            services.grant_org_role(
+                user, OrgRole.ORG_ADMIN, by=None, setup_grant=str(grant.token.pk)
+            )
             installation = Installation.get()
             if installation.setup_completed_at is None:
                 installation.setup_completed_at = now
@@ -464,7 +466,11 @@ def complete(request: HttpRequest) -> HttpResponse:
                 "setup.completed",
                 actor=user,
                 target=user,
-                data={"recovery": recovery, "time_zone": installation.time_zone},
+                data={
+                    "recovery": recovery,
+                    "time_zone": installation.time_zone,
+                    "setup_grant": str(grant.token.pk),
+                },
             )
         csp.clear_cache()
         return redirect("setup:done")

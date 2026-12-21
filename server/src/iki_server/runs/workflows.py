@@ -39,7 +39,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import lab_roles, permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, included, live, output_reviews, services
+from iki_server.runs import approvals, catalog, endings, included, live, output_reviews, services
 from iki_server.runs import outside as sends
 from iki_server.runs.models import (
     APPROVAL_EXPIRES_AFTER,
@@ -688,6 +688,7 @@ def _end(run: WorkflowRun, steps: Mapping[str, WorkflowStep], now: Any) -> None:
         run.status = WorkflowStatus.SUCCEEDED
     run.finished_at = now
     run.save(update_fields=["status", "finished_at", "error"])
+    endings.disposition(run)
 
 
 def _launch(

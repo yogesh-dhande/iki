@@ -2516,6 +2516,10 @@ def test_a_purged_plugin_is_dropped_once_its_purge_is_due(migrated: Path, databa
     ]
     events = query(database, "SELECT data FROM iki_audit_event WHERE action = 'plugin.purged'")
     assert [e[0]["plugin"] for e in events] == ["acme/dna"]
+    assert events[0][0]["reason"] == "Retention over"
+    assert events[0][0]["requested_by"] == str(
+        query(database, "SELECT requested_by_id FROM iki_plugin_purge")[0][0]
+    )
     assert "dna" not in sync(purged, database)  # its views went; the rest are made again
     assert "Purged" not in deployed(purged, database)  # once
 
