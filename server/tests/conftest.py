@@ -357,6 +357,19 @@ def django_db_modify_db_settings(_postgres_url: str, request: pytest.FixtureRequ
     request.getfixturevalue("django_db_modify_db_settings_parallel_suffix")
 
 
+@pytest.fixture(scope="module")
+def release_migration_memory() -> Iterator[None]:
+    """Return freed migration states to the OS after a module that reverses the graph."""
+    yield
+    import ctypes
+
+    # Django builds all the historical states before it starts reversing.
+    # Some allocators keep that space in the worker for the rest of the suite.
+    trim = getattr(ctypes.CDLL(None), "malloc_trim", None)
+    if trim is not None:
+        trim(ctypes.c_size_t(0))
+
+
 def allow_test_flush() -> None:
     """Lets pytest-django empty the audit table between transactional tests.
 

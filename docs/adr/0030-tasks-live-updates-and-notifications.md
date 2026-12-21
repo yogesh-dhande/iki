@@ -47,9 +47,10 @@ is already backed up, monitored and qualified.
   server, say).
 - **Only declared tasks run.** The runner imports a task by its path, and
   refuses anything at that path that isn't a declared task.
-- **Runners stop gracefully.** On SIGTERM a runner takes no new tasks and
-  gives running ones a grace period. It has its own liveness and readiness
-  probes, and runs as its own Deployment under its own service account.
+- **Runners stop gracefully.** SIGTERM or SIGINT wakes even an idle runner.
+  It takes no new tasks and gives running ones their grace period. It has its
+  own liveness and readiness probes, and runs as its own Deployment under
+  its own service account.
 
 **Live updates are Server-Sent Events on `/api/v1/events`.** One async
 view, served by the same uvicorn processes as the rest of Iki.
