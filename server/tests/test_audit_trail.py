@@ -4,6 +4,7 @@ revisions does, and writes no cell a spreadsheet would run."""
 
 import csv
 import io
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -299,7 +300,7 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     from test_scim import Scim, okta_user
 
     from iki_server.audit import log
-    from iki_server.entities.models import Entity
+    from iki_server.entities.models import Entity, Revision
     from iki_server.scim import tokens
 
     ref = edited(world)
@@ -346,7 +347,11 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     result = exported_csv(world.browser("auditor"), {"target": ref, "actor": editor.email})
     exported = list(csv.DictReader(io.StringIO(result.decode())))
     assert {r["Action"] for r in exported} == {"entity.linked", "revision.created"}
-    assert str(event.pk) in {r["Event ID"] for r in exported}
+    creation = Revision.objects.get(entity_id=ref, number=1)
+    assert {r["Event ID"]: datetime.fromisoformat(r["Time (UTC)"]) for r in exported} == {
+        str(event.pk): event.occurred_at,
+        str(creation.pk): creation.created_at,
+    }
     for row in exported:
         assert (row["Actor ID"], row["Actor"], row["Actor name"]) == (
             str(editor.pk),
@@ -354,4 +359,5 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
             editor.name,
         )
         assert row["Project"] == world.project.name and row["Current project"] == "New project"
+        assert row["Current actor name"] == "Ada Lovelace"
         assert row["Current actor email"] == "ada@example.com"
