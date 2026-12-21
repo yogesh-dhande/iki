@@ -341,8 +341,8 @@ class ImportedEvent(models.Model):
     data = models.JSONField(default=dict, blank=True)
     request_id = models.CharField(max_length=128, blank=True)
     #: The deployment that recorded it, when that isn't the import's source: an event the
-    #: source had itself imported from a third, before it moved again.
-    origin = models.CharField(max_length=100, blank=True)
+    #: source had itself imported from a third, before it moved again. Its label (ADR 0380).
+    origin = models.TextField(blank=True)
     #: That deployment's ID (ADR 0380), when the line gave it.
     origin_id = models.CharField(max_length=36, blank=True, default="")
     actor_name = models.CharField(max_length=200, blank=True, default="", db_default="")

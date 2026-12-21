@@ -21,6 +21,10 @@ from iki_server.org.models import (
 from iki_server.setup.models import Installation
 
 #: Everyone in the world, by the role they play. ``anonymous`` is not signed in.
+#: The longest host name DNS has (253 characters), with a port: the longest a deployment's
+#: label names (ADR 0380).
+LONGEST_HOST = ".".join(["iki", "a" * 63, "b" * 63, "c" * 63, "d" * 49, "example"]) + ":65535"
+
 PRINCIPALS = (
     "anonymous",
     "inactive",

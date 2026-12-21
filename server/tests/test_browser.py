@@ -25,7 +25,7 @@ from conftest import S3_ACCESS_KEY, S3_SECRET_KEY
 from django.conf import settings
 from django.test import Client
 from iki_test_plugins import ensure_built
-from org_world import World, build_world
+from org_world import LONGEST_HOST, World, build_world
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -2606,8 +2606,8 @@ def test_importing_a_bundle_and_reading_its_plan(
     admin = world.users["admin"]
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
     out = tmp_path / "staging.iki-bundle.tar.gz"
-    # Where it's from has a long name, and a host with nowhere to break.
-    there_url = "https://iki.structuralbiologycore.molecularmedicineinstitute.example.org"
+    # Where it's from has the longest host there can be, with nowhere to break.
+    there_url = f"https://{LONGEST_HOST}"
     # Who worked on it there: one has the address of an account here, and the others don't.
     vera, priya, jonas, mira = (
         (world.users["viewer"].email, "Vera Lindqvist"),
@@ -2669,14 +2669,16 @@ def test_importing_a_bundle_and_reading_its_plan(
         Entity.objects.filter(pk__in=[made.pk, made.entry_id]).update(hrid="PRT-000900")
         made.refresh_from_db()
         # Asked about there, so its history there goes with it (ADR 0378).
-        comments.open_thread(
+        thread = comments.open_thread(
             Revision.objects.get(entity=made, number=1),
             admin,
             anchor=CommentAnchor.RECORD,
             block_id=None,
             row_id=None,
-            body="Which expression lot is this ABL1 prep from? The lot number is missing.",
+            body="Which expression lot is this ABL1 prep from?",
         )
+        asked = "Which expression lot is this ABL1 prep from? The lot number is missing."
+        comments.change_message(thread.messages.get(), admin, asked)
         export.write(
             world.project, [made], out, by=admin, reason="For production", selection="ABL1"
         )
@@ -2770,15 +2772,26 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1440, "height": 900})
 
+    # So does each version of a comment written there.
+    page.get_by_role("button", name="Show the discussion").click()
+    comment = page.get_by_role("article").filter(has_text=asked)
+    comment.get_by_role("button", name="edited: show its history").click()
+    versions = page.get_by_role("dialog", name=f"History of {admin.name}’s comment")
+    expect(versions.get_by_text(f"At {source}, before a bundle import")).to_have_count(2)
+    on_each_screen(page, "comment-history")
+    page.keyboard.press("Escape")
+
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
     before = page.get_by_role("region", name=f"Before it came here At {source}", exact=True)
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
-    expect(there).to_have_count(1)
-    expect(there).to_contain_text("Opened a comment thread")
-    expect(there).to_contain_text(f"By {admin.name}")
-    expect(there.get_by_role("link", name="Open the import")).to_have_attribute("href", import_page)
+    expect(there).to_have_count(2)
+    opened = there.filter(has_text="Opened a comment thread")
+    expect(opened).to_contain_text(f"By {admin.name}")
+    expect(opened.get_by_role("link", name="Open the import")).to_have_attribute(
+        "href", import_page
+    )
     # Each revision says which deployment it's from, linked to the import.
     newest = page.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
     expect(newest).to_contain_text(f", imported from {source}")

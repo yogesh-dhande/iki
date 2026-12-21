@@ -1761,10 +1761,15 @@ def _placeholder(person: ImportPerson, source: str, deployment: str) -> User:
     service = person.kind == "service"
     name = person.name
     if service:
-        # Service accounts' names are unique: say where this one is from.
-        name = f"{person.name} ({source})"[:200]
+        # Service accounts' names are unique: say where this one is from, if there's room for
+        # all of it. ``imported_from`` says so in any case.
+        longest = User._meta.get_field("name").max_length or 0
+        full = f"{person.name} ({source})"
+        full = full if len(full) <= longest else person.name
+        name, number = full, 1
         while User.objects.filter(kind=Kind.SERVICE, name__iexact=name).exists():
-            name = f"{name}*"[:200]
+            number += 1
+            name = f"{full[: longest - len(str(number)) - 1]} {number}"
         email = (
             person.email
             if person.email.endswith(SERVICE_ACCOUNT_DOMAIN)

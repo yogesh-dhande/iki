@@ -49,9 +49,7 @@
         },
         "label": {
           "description": "The deployment as people know it: the organization's or a personal install's owner's name, with its host.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
+          "$ref": "#/$defs/deploymentLabel"
         },
         "url": {
           "description": "Its address, or empty if it has none configured.",
@@ -285,6 +283,12 @@
     "uuid": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "deploymentLabel": {
+      "description": "A deployment as people know it (ADR 0380): its organization's or owner's name, with its whole host, such as `Raman Lab (iki.raman.example.org)`. Long enough for the longest name and host Iki accepts, so a longer one is refused, never cut.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
     },
     "time": {
       "description": "An ISO 8601 date and time, with its offset.",
@@ -615,9 +619,7 @@
         "request_id": { "type": "string", "maxLength": 128 },
         "deployment": {
           "description": "The deployment that recorded it, when that isn't the bundle's source: an event the source imported before.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
+          "$ref": "#/$defs/deploymentLabel"
         },
         "deployment_id": {
           "description": "That deployment's ID (ADR 0380), when it's known.",

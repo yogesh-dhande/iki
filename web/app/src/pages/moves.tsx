@@ -132,7 +132,7 @@ export function MovePage() {
         <h2 className="section-title" id="move-about">
           Where it's from
         </h2>
-        <dl className="facts">
+        <dl className="summary">
           <dt>Deployment</dt>
           <dd>
             {move.source.label} <span className="muted">({move.source.deployment_id})</span>
