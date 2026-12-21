@@ -22,6 +22,7 @@ from test_runs import world
 from test_workers import WorkerClient, keep_connection, queued, worker
 
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import Upload, UploadState
 from iki_server.runs import checkpoints
 from iki_server.runs.models import ActionRun, Job, JobState, RunCheckpoint
@@ -263,3 +264,26 @@ def test_ready_checkpoints_stay_while_the_run_may_resume(world: World) -> None:
     assert checkpoints.delete_stale() == 0
     assert RunCheckpoint.objects.get(pk=saved).deleted_at is None
     assert timezone.now() - RunCheckpoint.objects.get(pk=saved).created_at < timedelta(minutes=1)
+
+
+def test_a_blocked_checkpoint_does_not_keep_its_neighbour(world: World) -> None:
+    pod, run, job = leased(world)
+    with mock.patch.object(checkpoints, "supersede"):
+        first = save(pod, job)
+        second = save(pod, job, b"step 42\n")
+    ActionRun.objects.filter(pk=run["id"]).update(status="failed", finished_at=timezone.now())
+    blocked = storage.checkpoint_key(RunCheckpoint.objects.get(pk=first).upload_id)
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key == blocked:
+            raise OSError("Retention lock")
+        return original(key)
+
+    result = Cleanup()
+    with mock.patch.object(storage, "delete_for_good", delete):
+        assert checkpoints.delete_stale(cleanup=result) == 1
+    assert result.failures == 1
+    assert RunCheckpoint.objects.get(pk=first).deleted_at is None
+    assert RunCheckpoint.objects.get(pk=second).deleted_at is not None
+    assert checkpoints.delete_stale() == 1

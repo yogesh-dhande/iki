@@ -49,7 +49,8 @@ from iki_server.entities import access, exports, plugin_writers, registry, searc
 from iki_server.entities.models import Entity, ProjectLink, RecordExport, RecordExportState
 from iki_server.entities.sequence_files import Written
 from iki_server.files import storage
-from iki_server.org import holds, permissions
+from iki_server.files.cleanup import Cleanup, expire_exports
+from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.tasks import task
@@ -731,16 +732,15 @@ def interrupted() -> int:
     return count
 
 
-def expire() -> int:
-    """Deletes the files of exports kept their week, except those of held projects."""
-    held = [p.pk for p in holds.held_projects()]
-    due = RecordExport.objects.filter(state=RecordExportState.READY, expires_at__lte=timezone.now())
-    if held:
-        due = due.exclude(projects__overlap=held)
-    count = 0
-    for made in due:
-        storage.delete_for_good(storage.record_export_key(made.pk))
-        made.state = RecordExportState.EXPIRED
-        made.save(update_fields=["state"])
-        count += 1
-    return count
+def expire(*, cleanup: Cleanup | None = None) -> int:
+    """Delete expired exports outside legal holds."""
+    due = RecordExport.objects.filter(
+        state=RecordExportState.READY, expires_at__lte=timezone.now()
+    ).only("projects")
+    return expire_exports(
+        cleanup or Cleanup(),
+        due,
+        lambda made: made.projects,
+        storage.record_export_key,
+        RecordExportState.EXPIRED,
+    )

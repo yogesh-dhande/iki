@@ -185,12 +185,8 @@ def delete_discarded(*, cleanup: Cleanup | None = None) -> int:
     due = BundleImport.objects.filter(archive_pending_deletion=True).exclude(
         project__in=holds.held_projects()
     )
-    cleanup = cleanup or Cleanup()
-    deleted = 0
-    for pk, project in due.order_by("pk").values_list("pk", "project_id")[:100]:
-        with cleanup.batch("discarded_archive", project):
-            deleted += _delete_archive(pk)
-    return deleted
+    candidates = due.order_by("pk").values_list("project_id", "pk")[:100]
+    return (cleanup or Cleanup()).singles("discarded_archive", candidates, _delete_archive)
 
 
 @transaction.atomic

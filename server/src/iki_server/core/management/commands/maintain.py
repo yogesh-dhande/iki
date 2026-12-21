@@ -79,9 +79,9 @@ class Command(ServiceCommand):
         artifacts_deleted = artifacts.delete_expired(cleanup=cleanup)
         checkpoints_deleted = checkpoints.delete_stale(cleanup=cleanup)
         draft_files = drafts.prune()
-        bundles = bundle_exports.expire()
+        bundles = bundle_exports.expire(cleanup=cleanup)
         discarded_archives = bundle_imports.delete_discarded(cleanup=cleanup)
-        record_files = record_exports.expire()
+        record_files = record_exports.expire(cleanup=cleanup)
         interrupted_exports = record_exports.interrupted()
         with read_only.background_window() as why:
             if why:
@@ -101,7 +101,8 @@ class Command(ServiceCommand):
                 alerts = stock_alerts.send_alerts()
         logger.info(
             "maintenance_done",
-            failed_cleanup_batches=cleanup.failures,
+            failed_cleanup_items=cleanup.failures,
+            skipped_cleanup_items=cleanup.skipped,
             expired_sessions=sessions,
             rate_limit_windows=counters,
             abandoned_oauth_apps=apps,
@@ -144,6 +145,7 @@ class Command(ServiceCommand):
         )
         if cleanup.failures:
             raise CommandError(
-                f"Storage cleanup failed for {cleanup.failures} batch(es). "
+                f"Storage cleanup failed for {cleanup.failures} item(s) "
+                f"and skipped {cleanup.skipped}. "
                 "The next maintenance pass will retry them."
             )
