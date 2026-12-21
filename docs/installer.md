@@ -841,7 +841,8 @@ The command:
 Backups, restore tests and upgrades use the new settings from then on.
 
 New pods start before the old ones stop, so Iki stays available when both
-settings work during the switch. The last lines say what changed, and for how
+settings work during the switch. If the old ones have already stopped
+working, Iki is usually back within a minute. The last lines say what changed, and for how
 long Iki didn't answer. Exit status 0 means that Iki uses the new settings, 1
 that it has its old ones, and 3 that something is left to finish: run the
 command again.
@@ -860,7 +861,8 @@ until they close. To keep the gap short:
 2. Have the database's administrator set the passwords.
 3. Run `change-settings` with the three files right away.
 
-The command works when the old passwords are already dead. It recognizes the
+If a pooler signs in to PostgreSQL with these passwords, give it the new ones
+before step 3. The command works when the old passwords are already dead. It recognizes the
 database by Iki's latest recovery point then, so keep hourly backups on.
 Without a recovery point, it accepts new passwords at the same address only.
 

@@ -46,8 +46,15 @@ the network policies together. The bundled store's Ingress is the
 installer's own, so the installer gives it a new HTTPS certificate just
 before.
 
-New pods start before the old ones stop, as in the chart. The last section
-gives what that needs on the smallest supported server.
+New pods start before the old ones stop, as in the chart, so both run for a
+moment. That fits the smallest server the installer accepts: with 4
+processors and 9 GiB of memory, the installer's drill had at least 4.3 GiB
+left during every change. The command needs no other rollout there.
+
+Whether Iki stops depends on the old settings. When both work, as with a new
+address, CA or certificate, it kept answering in the drill. When a password
+is already dead, Iki answered 10 to 13 seconds after the switch began, about
+half a minute after the command was started.
 
 ### The checks
 
