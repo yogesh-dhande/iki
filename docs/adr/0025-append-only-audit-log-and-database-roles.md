@@ -35,6 +35,12 @@ just its revision.
   send one, and an unauthenticated caller must not be able to grow the
   audit log.
 
+**PostgreSQL supplies event and signature times.** New audit events and
+ordinary revisions use statement time. Signing reads database wall time once
+for the document and its signature row. Revision numbers establish sequence.
+Readiness warns about clock skew without interrupting service. Operators
+[synchronize and monitor the clocks](../installer.md#check-the-machine-and-see-the-plan).
+
 **A run has one final outcome in the audit log.** The same transaction
 records the outcome and ends the run. An action run names its launcher,
 final attempt and worker where present, error code and reproduction verdict.
@@ -85,6 +91,11 @@ Admins included, can't see it unless they also hold the Auditor role.
 - **An event's details read as a change:** a table of what changed, before
   and after, under the labels people set them with, then its other facts.
   The data exactly as recorded is a click away.
+
+The activity CSV and its export event give the same PostgreSQL cutoff in
+UTC. Both queries include changes recorded through that time. Each reads
+committed rows when its query runs. A transaction that commits later can
+carry an earlier timestamp.
 
 **Current values are checked against the latest committed revision.**
 The record verification view, signature verification and the

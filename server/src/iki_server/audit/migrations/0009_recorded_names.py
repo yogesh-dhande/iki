@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_audit", "0007_deferred_attribution"),
+        ("iki_audit", "0008_event_time"),
     ]
 
     operations = [

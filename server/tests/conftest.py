@@ -587,8 +587,15 @@ def redeclare(monkeypatch: pytest.MonkeyPatch) -> "Callable[[str, EntityType], N
     return redeclare
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
+def session_span_exporter() -> InMemorySpanExporter:
+    """Expose the exporter configured by pytest without clearing its contents."""
+    return SPAN_EXPORTER
+
+
+@pytest.fixture(autouse=True)
 def spans() -> Iterator[InMemorySpanExporter]:
+    """Each test owns its traces, including tests that never read them."""
     SPAN_EXPORTER.clear()
     yield SPAN_EXPORTER
     SPAN_EXPORTER.clear()

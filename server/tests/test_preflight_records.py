@@ -112,18 +112,30 @@ def nodes(plan: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from nodes(child)
 
 
-def test_first_page_of_large_type_uses_the_type_and_hrid_index() -> None:
+def test_first_page_reads_only_a_page_when_the_type_sorts_last() -> None:
     world = build_world()
-    # Only the base columns are needed for a new required field. Existing values of
-    # unrelated fields can include large files' metadata, sequences and lists of rows.
+    # Preflight needs only the base columns for a new required field. In HRID
+    # order every other type comes before Sample. Walking past them to find
+    # the first sample would be expensive even if the page returns few rows.
+    types = [
+        ("acme/protein.AssayRequest", "ARQ", 1200),
+        ("acme/protein.Freezer", "FRZ", 1200),
+        ("acme/protein.PurityCheck", "PUC", 1200),
+        (SAMPLE, "SMP", 400),
+    ]
     Entity.objects.bulk_create(
-        [Entity(type=SAMPLE, hrid=f"SMX-{i:06d}", owner_project=world.project) for i in range(4096)]
+        [
+            Entity(type=name, hrid=f"{prefix}-{i:06d}", owner_project=world.project)
+            for name, prefix, count in types
+            for i in range(count)
+        ]
     )
+    limit = 10
     with connection.cursor() as cursor:
         cursor.execute("ANALYZE iki_entity")
     with CaptureQueriesContext(connection) as queries:
-        rows, more = preflight_records.records(SAMPLE, registry.plugins(), 10, fields=set())
-    assert len(rows) == 10 and more and all(r.values == {} for r in rows)
+        rows, more = preflight_records.records(SAMPLE, registry.plugins(), limit, fields=set())
+    assert len(rows) == limit and more and all(r.values == {} for r in rows)
     assert len(queries) == 1
     with connection.cursor() as cursor:
         cursor.execute("EXPLAIN (ANALYZE, FORMAT JSON) " + queries[0]["sql"])
@@ -131,6 +143,9 @@ def test_first_page_of_large_type_uses_the_type_and_hrid_index() -> None:
     if isinstance(plan, str):
         plan = json.loads(plan)
     reads = [n for n in nodes(plan[0]["Plan"]) if n.get("Relation Name") == "iki_entity"]
-    assert len(reads) == 1
-    assert reads[0]["Index Name"] == "iki_entity_hrid_sorted", reads
-    assert reads[0]["Actual Rows"] <= 11, reads
+    visited = sum(
+        (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"]
+        for node in reads
+    )
+    # The extra row tells preflight that the sample is incomplete.
+    assert visited == limit + 1, reads

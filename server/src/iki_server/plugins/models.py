@@ -94,6 +94,7 @@ class PluginState(models.Model):
     version = models.CharField(max_length=100)
     #: The commit installed, or ``local`` for a plugin from a directory (development).
     sha = models.CharField(max_length=64)
+    #: For a detached plugin, the start of its continuous detachment (ADR 0092).
     changed_at = models.DateTimeField(db_default=Now())
 
     class Meta:

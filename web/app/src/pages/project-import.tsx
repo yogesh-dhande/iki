@@ -929,7 +929,10 @@ function Discard({ made, project }: { made: Import; project: Project }) {
   return (
     <section className="card">
       <h3 className="section-title">Discard</h3>
-      <p>Deletes the uploaded bundle and its plan, and imports nothing. The record of it stays.</p>
+      <p>
+        Discards the plan and imports nothing. The uploaded bundle is removed under this project’s
+        retention rules. The record of this import stays.
+      </p>
       <Button
         variant="danger"
         onClick={() => {

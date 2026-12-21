@@ -56,7 +56,7 @@ from google.auth.transport.requests import AuthorizedSession
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from iki_server.files.storage import StorageError
+from iki_server.files.storage import StorageError, cleanup_timeout
 from iki_server.google_http import credential_request, restrict_google_session
 
 if TYPE_CHECKING:
@@ -209,13 +209,17 @@ def _object_url(key: str) -> str:
 
 def _xml(method: str, key: str, params: dict[str, str], body: bytes = b"") -> requests.Response:
     try:
-        response = clients().session.request(
+        timeout = cleanup_timeout()
+        # The XML session retries uploads. A cleanup abort uses the ordinary
+        # authorized transport directly so it cannot retry past the hold deadline.
+        session = clients().session if timeout is None else clients().client._http
+        response = session.request(
             method,
             _object_url(key),
             params=params,
             data=body,
             headers={"Content-Type": "application/xml"} if body else {},
-            timeout=60,
+            timeout=timeout if timeout is not None else 60,
         )
     except requests.RequestException as error:
         raise StorageError(0, "unreachable", str(error)[:500]) from error
@@ -517,21 +521,28 @@ def upload_file(path: Any, key: str, media_type: str) -> None:  # noqa: ANN401 -
     _ours().blob(key).upload_from_filename(str(path), content_type=media_type)
 
 
+def _delete_options() -> dict[str, Any]:
+    timeout = cleanup_timeout()
+    return {} if timeout is None else {"timeout": timeout, "retry": None}
+
+
 def delete(key: str) -> None:
     with contextlib.suppress(google_errors.NotFound):
-        _ours().blob(key).delete()
+        _ours().blob(key).delete(**_delete_options())
 
 
 def delete_for_good(key: str) -> int:
     bucket = _ours()
     doomed = [
         found
-        for found in clients().client.list_blobs(bucket, prefix=key, versions=True)
+        for found in clients().client.list_blobs(
+            bucket, prefix=key, versions=True, **_delete_options()
+        )
         if found.name == key
     ]
     for found in doomed:
         with contextlib.suppress(google_errors.NotFound):
-            bucket.blob(key, generation=found.generation).delete()
+            bucket.blob(key, generation=found.generation).delete(**_delete_options())
     return len(doomed)
 
 

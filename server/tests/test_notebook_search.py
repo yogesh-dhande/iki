@@ -671,7 +671,7 @@ def test_purged_results_take_their_captured_values_with_them(
 
     from iki_server.entities import registry
     from iki_server.entities.models import NotebookSearchValue
-    from iki_server.plugins import purge
+    from iki_server.plugins import purge, sync
     from iki_server.plugins.models import PluginPurge
 
     _, _, result = shared_capture(world)
@@ -690,7 +690,18 @@ def test_purged_results_take_their_captured_values_with_them(
         ]
     }
     monkeypatch.setattr(registry, "installed", lambda: lockfile)
-    scheduled = purge.request(world.users["org_admin"], "acme/protein", "Retired", "acme/protein")
+    sync._states()
+    # The search index goes with the records: it isn't among what refers to them, so
+    # rebuilding it doesn't change the report someone confirms.
+    assert NotebookSearchValue.objects.filter(record__type__startswith="acme/protein.").exists()
+    assert not [r for r in purge.report("acme/protein")["references"] if "search" in r["what"]]
+    scheduled = purge.request(
+        world.users["org_admin"],
+        "acme/protein",
+        "Retired",
+        "acme/protein",
+        shown=purge.digest(purge.report("acme/protein")),
+    )
     PluginPurge.objects.filter(pk=scheduled.pk).update(run_after=timezone.now())
     while purge.tombstone_due():
         pass

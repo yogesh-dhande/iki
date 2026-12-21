@@ -28,6 +28,21 @@ plugin baseline returns `incomplete`. After an interrupted rollout, confirm
 which build actually serves traffic and resolve the interrupted deployment
 before scheduling another upgrade.
 
+## Check a plugin's pending purge before changing its state
+
+Check **Admin → Plugins** before changing a detached plugin to `active`
+in `plugins.lock.yaml`. Reattaching a plugin cancels its scheduled purge.
+The deploy records both changes in the audit log. To purge it later,
+deploy it as `detached` again and have an Org Admin review a fresh report
+and confirm a new request. The full wait starts again.
+
+Once maintenance writes the first tombstone, Iki refuses both cancellation
+and a deploy that would reattach the plugin. Keep it detached while
+maintenance finishes. A legal hold pauses the remaining batches. When
+the Plugins page shows the records have been purged, deploy with
+`state: purged` to drop the tables. See
+[ADR 0092](adr/0092-purging-a-detached-plugin-under-legal-holds.md).
+
 ## Deploy with only the built-in plugins
 
 Use the published image by its verified digest. The immutable stock lock
@@ -208,6 +223,8 @@ size again and requires the supplied headroom to cover the new requirement.
 Prepare a fresh, verified recovery point using the
 [disaster recovery procedure](disaster-recovery.md). Turn on
 [read-only mode](read-only-mode.md) as part of your scheduled change.
+If you deploy directly with Helm and have millions of records, always do
+this first: an upgrade can hold up saving while PostgreSQL builds an index.
 
 Create an immutable Secret for the approved JSON and a separate Secret for
 the verified recovery evidence. Supply the candidate image digest through

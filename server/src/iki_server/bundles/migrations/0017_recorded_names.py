@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_bundles", "0015_deferred_attribution_02_data"),
+        ("iki_bundles", "0016_archive_cleanup"),
     ]
 
     operations = [

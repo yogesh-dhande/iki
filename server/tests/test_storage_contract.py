@@ -142,6 +142,28 @@ def test_deleting_for_good_deletes_every_version(store: str, tmp_path: Path) -> 
     assert storage.delete_for_good(where) == 0
 
 
+def test_deletes_share_one_deadline_while_a_hold_can_be_waiting(
+    store: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = stored(tmp_path, "first", b"one")
+    second = stored(tmp_path, "second", b"two")
+    now = 0.0
+    monkeypatch.setattr(storage, "monotonic", lambda: now)
+
+    with storage.cleanup_window():
+        if store == "s3":
+            config = vars(storage.client().meta.config)
+            assert config["connect_timeout"] == config["read_timeout"] == 1
+            assert config["retries"]["total_max_attempts"] == 1
+        assert storage.delete_for_good(first) == 1
+        now += 4.0
+        with pytest.raises(TimeoutError, match="cleanup took too long"):
+            storage.delete_for_good(second)
+    assert storage.exists(second)
+    with storage.cleanup_window():
+        assert storage.delete_for_good(second) == 1
+
+
 def test_copies_and_deletes_and_local_files(store: str, tmp_path: Path) -> None:
     where = stored(tmp_path, "source", b"some bytes")
     target = key("target")
