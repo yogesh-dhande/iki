@@ -3,9 +3,11 @@ repository made here, and against this one's record and its server's cloud modul
 
 import dataclasses
 import json
+import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import iki_live
@@ -274,6 +276,51 @@ def stage_entries(sha: str) -> list[live_runs.StageEntry]:
     ]
 
 
+# The SQL fixtures used by A and D exercise these server modules. Check in a
+# fresh interpreter because the rest of the suite loads the full web app.
+FIXTURE_MODULES = (
+    "backup_health",
+    "management.commands.standby_subscription",
+    "recovery_authority",
+    "recovery_standby",
+    "standby_credentials",
+    "standby_metrics",
+    "standby_publisher",
+    "standby_seed",
+    "standby_subscription",
+    "standby_transport",
+    "standby_verify",
+)
+
+
+def test_standby_sql_fixtures_do_not_load_app_grants() -> None:
+    subprocess.run(  # noqa: S603 - this interpreter, the fixture's imports
+        [
+            sys.executable,
+            "-c",
+            """
+import importlib
+import sys
+
+import django
+
+django.setup()
+for module in sys.argv[1:]:
+    importlib.import_module("iki_server.core." + module)
+assert "iki_server.core.db_roles" not in sys.modules
+""",
+            *FIXTURE_MODULES,
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO / "server/tests"),
+            "DJANGO_SETTINGS_MODULE": "iki_test_settings",
+            "IKI_TEST_PLUGINS": "0",
+        },
+        check=True,
+    )
+
+
 @pytest.mark.parametrize(
     ("change", "omit", "late"),
     [
@@ -312,6 +359,16 @@ def stage_entries(sha: str) -> list[live_runs.StageEntry]:
         ("sdk/python/src/iki/schema.py", None, []),
         ("server/tests/standby_exercise.py", None, ["gcp C", "aws C"]),
         ("server/tests/org_world.py", None, ["gcp B", "gcp C", "aws B", "aws C"]),
+        ("server/src/iki_server/health.py", None, ["gcp B", "aws B"]),
+        ("server/src/iki_server/core/db_roles.py", None, ["gcp B", "gcp C", "aws B", "aws C"]),
+        *[
+            (
+                f"server/src/{app}/migrations/0001_initial.py",
+                None,
+                ["gcp B", "gcp C", "aws B", "aws C"],
+            )
+            for app in ("iki_server/runs", "iki_server/new_app", "iki_plugin_iki__core")
+        ],
         (
             "server/src/iki_server/core/migrations/0013_example.py",
             None,

@@ -276,7 +276,6 @@ _STANDBY_COMMON = (
     "deploy/sql/",
     "server/src/iki_server/settings.py",
     "server/src/iki_server/core/postgresql/",
-    "server/src/iki_server/core/db_roles.py",
     "server/src/iki_server/core/fence.py",
     "server/src/iki_server/core/read_only.py",
     "server/src/iki_server/core/recovery_mode.py",
@@ -297,8 +296,11 @@ _STANDBY_COMMON = (
 # exercises the same migration graph and runs the shared proof helper.
 _STANDBY_MIGRATIONS = (
     "server/tests/org_world.py",
-    "server/src/iki_server/core/migrations/",
-    "server/src/iki_server/entities/migrations/",
+    # Both stages run the complete Django graph, including the built-in plugin.
+    ":(glob)server/src/**/migrations/**",
+    # A and D use the small SQL fixture and never grant an application login.
+    "server/src/iki_server/core/db_roles.py",
+    "server/src/iki_server/core/management/commands/grant_app_privileges.py",
     "server/src/iki_server/plugins/",
     "spec/src/iki_spec/migration_api.json",
     "spec/src/iki_spec/migration_api.py",
@@ -315,6 +317,9 @@ _STANDBY_STAGE_PATHS = {
     "B": (
         *_STANDBY_MIGRATIONS,
         "deploy/live/standby_promotion_evidence.py",
+        "server/src/iki_server/health.py",
+        "spec/tests/plugins/",
+        "examples/plugins/liquid_handling/migrations/",
         "server/src/iki_server/api/worker.py",
         "deploy/helm/",
         ":(exclude,glob)deploy/helm/iki/tests/**",
