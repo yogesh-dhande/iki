@@ -15,8 +15,8 @@ slots bound to the lab roles its project chose for them.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Iterable, Mapping, Set
+from dataclasses import dataclass, field, replace
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +46,7 @@ __all__ = [
     "ProcedureUnfit",
     "at_send",
     "binding",
+    "bound",
     "check_creation_choice",
     "chosen",
     "field_of",
@@ -79,6 +80,8 @@ class ProcedureUnfit(Refused):
 
 @dataclass(frozen=True)
 class Pin:
+    #: Who plays the procedure's slots on the record, once :func:`bound` has read it.
+    binding: Mapping[str, str] | None = field(default=None, kw_only=True, compare=False)
     procedure: str
     flow: str
 
@@ -433,40 +436,82 @@ def pins_of(entities: Iterable[Entity]) -> dict[Any, Pin | None]:
     return out
 
 
+def bound(entities: Iterable[Entity], pinned: Mapping[Any, Pin | None]) -> dict[Any, Pin | None]:
+    """``pinned``, what :func:`pins_of` read for ``entities``, each pin with its
+    :func:`binding`: one read for all of them."""
+    keys = {
+        entity.pk: (entity.owner_project_id, entity.type, pin.procedure)
+        for entity in entities
+        if (pin := pinned.get(entity.pk)) is not None
+        # A record that opens a review has no field of its own for its slots to play.
+        and (found := review_of(entity.type)) is not None
+        and not found[1].opens
+    }
+    bindings = _bindings(set(keys.values()))
+    return {
+        pk: replace(pin, binding=bindings[keys[pk]]) if pin is not None and pk in keys else pin
+        for pk, pin in pinned.items()
+    }
+
+
 def binding(project_id: Any, type_name: str, qualified: str) -> dict[str, str]:  # noqa: ANN401 - a UUID
     """Who plays each of ``qualified``'s slots on ``type_name``'s records in the project:
     the binding its latest choice of that procedure made (the project's, else the
     deployment's), else each slot's ``iki/lab_roles`` role (ADR 0304)."""
-    found = chosen_binding(project_id, type_name, qualified)
-    if found is not None:
-        return found
+    key = (project_id, type_name, qualified)
+    return _bindings({key})[key]
+
+
+def _bindings(keys: Set[tuple[Any, str, str]]) -> dict[tuple[Any, str, str], dict[str, str]]:
+    """:func:`binding` for each project, type and procedure."""
     from iki_server.org import lab_roles
 
-    return procedures.default_binding(installed(qualified), lab_roles.declared())
+    out = _chosen_bindings(keys)
+    for key in keys - out.keys():
+        out[key] = procedures.default_binding(installed(key[2]), lab_roles.declared())
+    return out
 
 
 def chosen_binding(project_id: Any, type_name: str, qualified: str) -> dict[str, str] | None:  # noqa: ANN401 - a UUID
     """The binding the latest choice of ``qualified`` for ``type_name`` made, in the
     project or else the deployment, or None if it was never chosen there."""
+    key = (project_id, type_name, qualified)
+    return _chosen_bindings({key}).get(key)
+
+
+def _chosen_bindings(
+    keys: Set[tuple[Any, str, str]],
+) -> dict[tuple[Any, str, str], dict[str, str]]:
+    """:func:`chosen_binding` for each project, type and procedure that has one: one read."""
+    if not keys:
+        return {}
     # A follower is played as the record it follows is, however far it follows (ADR 0305).
-    lineage = governing(type_name)
-    rows = list(
-        Choice.objects.filter(
-            Q(project_id=project_id) | Q(project__isnull=True),
-            entity_type__in=lineage,
-            procedure_id=qualified,
-        ).values("project_id", "entity_type", "binding", "chosen_at")
-    )
-    if rows:
-        rows.sort(
-            key=lambda c: (
-                c["project_id"] is None,
-                lineage.index(c["entity_type"]),
-                -c["chosen_at"].timestamp(),
-            )
-        )
-        return dict(rows[0]["binding"])
-    return None
+    lineages = {type_name: governing(type_name) for _, type_name, _ in keys}
+    made: dict[tuple[Any, str], list[Mapping[str, Any]]] = {}
+    for row in Choice.objects.filter(
+        Q(project_id__in={project_id for project_id, _, _ in keys if project_id is not None})
+        | Q(project__isnull=True),
+        entity_type__in={t for lineage in lineages.values() for t in lineage},
+        procedure_id__in={qualified for _, _, qualified in keys},
+    ).values("project_id", "procedure_id", "entity_type", "binding", "chosen_at"):
+        made.setdefault((row["project_id"], row["procedure_id"]), []).append(row)
+    out: dict[tuple[Any, str, str], dict[str, str]] = {}
+    for project_id, type_name, qualified in keys:
+        lineage = lineages[type_name]
+        # The project's, else the deployment's.
+        for owner in (project_id, None):
+            rows = [r for r in made.get((owner, qualified), ()) if r["entity_type"] in lineage]
+            if rows:
+                latest = min(
+                    rows,
+                    key=lambda c: (
+                        lineage.index(c["entity_type"]),
+                        -c["chosen_at"].timestamp(),
+                    ),
+                )
+                out[project_id, type_name, qualified] = dict(latest["binding"])
+                break
+    return out
 
 
 def people_kind(type_name: str) -> procedures.PeopleKind:
@@ -523,6 +568,7 @@ def field_of(entity: Entity, pin: Pin | None = None) -> Field | None:
     pin = pin if pin is not None else pin_of(entity)
     if pin is None:
         return None
-    return flow_field(
-        entity.type, pin, binding(entity.owner_project_id, entity.type, pin.procedure)
-    )
+    held = pin.binding
+    if held is None:
+        held = binding(entity.owner_project_id, entity.type, pin.procedure)
+    return flow_field(entity.type, pin, held)
