@@ -20,6 +20,7 @@ from workbook_files import xlsx
 
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
+from iki_server.bundles import export, reading
 from iki_server.entities.models import Revision
 from iki_server.files.models import File, Upload
 from iki_server.org.models import OrgRole, OrgRoleAssignment
@@ -220,3 +221,14 @@ def test_apply_uses_the_confirming_grant_and_keeps_source_authors(
         assert event.oauth_client == event.agent.label()
     assert Revision.objects.exists()
     assert not Revision.objects.filter(agent__isnull=False).exists()
+
+    # A project takes its own evidence with it. A move's confirmation covers
+    # the whole manifest, so a single project carries only its own outcome.
+    project = events.filter(action="bundle.imported").earliest("occurred_at").project
+    assert project is not None
+    out = tmp_path / "onward.tar.gz"
+    export.write(project, None, out, by=admin, reason="Move onward", selection="Whole project")
+    carried = {e["action"] for e in reading.read(out, {}, limit=1024**3).lines("audit.ndjson")}
+    assert "bundle.imported" in carried
+    assert "move.confirmed" not in carried
+    assert ("move.project_applied" if move else "bundle.import_confirmed") in carried

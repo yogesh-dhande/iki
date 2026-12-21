@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0058_record_lock_transition")]
+    dependencies = [("iki_entities", "0059_append_only")]
     operations = [
         migrations.AddIndex(
             model_name="revision",

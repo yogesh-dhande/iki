@@ -43,6 +43,10 @@ just its revision.
   recorded like any other change.
 - **Retention:** events are kept for as long as the installation exists.
 
+Every table declared `APPEND_ONLY` has both row and truncate triggers.
+Amount movements allow one specific update under ADR 0378. An import can
+fill an empty link once when its target arrives. All other values stay fixed.
+
 **Events and revisions reach the `iki.audit` log stream on commit.**
 This includes plugin data migrations. A set-based SQL insert emits one
 summary with the count and SHA-256 of the inserted revision IDs in UUID
