@@ -14,6 +14,7 @@ from test_registries import PROTEIN, SEQUENCE, registrar
 from test_signatures import lab, lot, signed, world
 
 from iki_server.audit.models import AuditEvent
+from iki_server.entities.models import ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
 pytestmark = pytest.mark.django_db
@@ -166,9 +167,42 @@ def test_a_records_trail_has_its_entrys_revisions_as_its_reader_is_told_them(
     entry_id = theirs["entry"]["id"]
     narrowed = outsider.get(f"/entries/{entry_id}/revisions", person=editor_id).json()
     assert narrowed["items"] == []
-    assert editor.get(f"/entries/{entry_id}/revisions", person=editor_id).json()["items"]
+    path = f"/entries/{entry_id}/revisions"
+    [original] = editor.get(path, person=editor_id).json()["items"]
+    assert original["project_id"] == str(world.project.pk)
+    assert editor.get(f"{path}/1").json()["project_id"] == original["project_id"]
+    for hidden in [outsider.every(path)[0], outsider.get(f"{path}/1").json()]:
+        assert "project_id" not in hidden and hidden.get("recorded_project_name") is None
+    # A registrar may know who made a change without access to that person's project.
+    curator = registrar(world)
+    for change in [curator.every(path)[0], curator.get(f"{path}/1").json()]:
+        assert change["user"]["id"] == editor_id
+        assert "project_id" not in change and change.get("recorded_project_name") is None
     people = outsider.every(f"/entities/{theirs['id']}/contributors")
     assert [p["email"] for p in people] == ["outsider@example.com"]
+
+
+def test_linked_record_revisions_keep_the_owner_project_private(world: World) -> None:
+    ref = edited(world)
+    other = Project.objects.create(team=world.team, name="Other lab")
+    ProjectMembership.objects.create(
+        project=other, user=world.users["outsider"], role=ProjectRole.ADMIN
+    )
+    ProjectLink.objects.create(entity_id=ref, project=other)
+    reader = api_as(world, "outsider")
+    path = f"/entities/{ref}"
+    revisions = reader.every(f"{path}/revisions")
+    assert len(revisions) == 2
+    changes = reader.every(f"/projects/{other.pk}/changes")
+    assert any(r["entity"]["id"] == ref for r in changes)
+    provenance = reader.get(f"{path}/provenance").json()
+    assert provenance["name"]["number"] == 2
+    detail = reader.get(f"{path}/revisions/1").json()
+    assert detail["number"] == 1
+    for row in [*revisions, *changes, *provenance.values(), detail]:
+        assert "project_id" not in row and row.get("recorded_project_name") is None
+    rows = trail(reader, ref)
+    assert rows and all(not r["Project"] and not r["Current project"] for r in rows)
 
 
 def test_the_trail_holds_the_revisions_its_export_event_records(world: World) -> None:
@@ -288,6 +322,12 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     assert first["recorded_user_email"] == editor.email
     assert first["recorded_user_name"] == editor.name
     assert first["recorded_project_name"] == world.project.name
+    assert first["project_id"] == str(world.project.pk)
+    detail = viewer.get(f"/entities/{ref}/revisions/1").json()
+    assert detail["project_id"] == first["project_id"]
+    assert detail["recorded_project_name"] == first["recorded_project_name"]
+    changes = viewer.every(f"/projects/{world.project.pk}/changes")
+    assert any(r["entity"]["id"] == ref and r["project_id"] == first["project_id"] for r in changes)
     rows = [r for r in trail(viewer, ref) if r["Person ID"] == str(editor.pk)]
     assert {r["Of"] for r in rows} == {"Record", "Registry entry", "Audit"}
     for row in rows:

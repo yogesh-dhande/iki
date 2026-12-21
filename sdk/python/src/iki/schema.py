@@ -8008,6 +8008,8 @@ class ProjectChangeOut(TypedDict):
     holds: NotRequired[list[HeldOut]]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
     #: The project name at the change, if recorded.
     recorded_project_name: NotRequired[str | None]
@@ -9491,6 +9493,8 @@ class RevisionDetailOut(TypedDict):
     people: NotRequired[dict[str, PersonOut]]
     #: The records its lists of rows pinned at a revision (ADR 0189) that you can read, each as it was at that revision, as a record's own read has them.
     pinned: NotRequired[list[PinnedOut]]
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
     #: The project name at the change, if recorded.
     recorded_project_name: NotRequired[str | None]
@@ -9532,6 +9536,8 @@ class RevisionOut(TypedDict):
     holds: NotRequired[list[HeldOut]]
     kind: Literal['created', 'edited', 'migrated', 'archived', 'restored', 'curated', 'superseded', 'moved', 'state_changed', 'held', 'hold_lifted', 'sent']
     number: int
+    #: The record’s project or the project that made the entry change. Only present when you can read that project.
+    project_id: NotRequired[str | None]
     reason: str
     #: The project name at the change, if recorded.
     recorded_project_name: NotRequired[str | None]

@@ -2897,7 +2897,7 @@ export interface paths {
         };
         /**
          * A registry entry's revisions
-         * @description Newest first. Its registrars see each in full, without the project it came through.
+         * @description Newest first. Its registrars see who made each change. Only a project's readers see it named.
          *     A holder sees who and when for its own projects' and registrars' changes; for others,
          *     only what was set. ``person`` finds only those you're told they made.
          */
@@ -25093,6 +25093,11 @@ export interface components {
             kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
             /**
@@ -28215,6 +28220,11 @@ export interface components {
              * @description The records its lists of rows pinned at a revision (ADR 0189) that you can read, each as it was at that revision, as a record's own read has them.
              */
             pinned?: components["schemas"]["PinnedOut"][];
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
             /**
@@ -28309,6 +28319,11 @@ export interface components {
             kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
             /**

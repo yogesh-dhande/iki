@@ -26,7 +26,15 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import csvs
 from iki_server.api.common import caller
-from iki_server.api.entities import _holds_opened, _people_out, _runs_of, _type_out, refs_in
+from iki_server.api.entities import (
+    _holds_opened,
+    _people_out,
+    _runs_of,
+    _type_out,
+    readable_owners,
+    refs_in,
+    revision_project_id,
+)
 from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
@@ -122,7 +130,7 @@ def _entry_revisions(user: User, record: Entity) -> tuple[Any, set[Any], bool]:
     """The record's entry's revisions, the projects the reader reads, and whether they
     curate the entry. None of the first, for a record of no entry."""
     if record.entry_id is None:
-        return None, set(), False
+        return None, readable_owners(user, [record]), False
     readable = set(access.readable_projects(user).values_list("pk", flat=True))
     return Revision.objects.filter(entity_id=record.entry_id), readable, _curates(user, record)
 
@@ -351,7 +359,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     record = resolve.find(me, ref, project)
     entry, readable, curates = _entry_revisions(me, record)
     place = record.owner_project
-    name = _file_name(record)
+    name = _file_name(record, readable)
     with transaction.atomic():
         # The file holds the trail as of this event (ADR 0207): the record's and its
         # entry's revisions, read together in one statement, bound what's streamed below,
@@ -368,7 +376,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             project=place,
             data={"format": "csv", "file": name, "revision": upto, "entry_revision": entry_upto},
         )
-    rows = _Trail(me, record, place.name if place is not None else "")
+    rows = _Trail(me, record, readable)
 
     def table() -> Iterator[list[Any]]:
         yield COLUMNS
@@ -497,10 +505,10 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
         ]
 
 
-def _file_name(record: Entity) -> str:
+def _file_name(record: Entity, readable: set[Any]) -> str:
     """``PRT-000001 Kinase Atlas audit trail.csv``: a record of an entry is named for its
     project too, as other projects' records have its ID."""
-    place = record.owner_project
+    place = record.owner_project if record.owner_project_id in readable else None
     words = f"{record.hrid} {place.name}" if record.entry_id and place else record.hrid
     return " ".join(_NOT_IN_A_NAME.sub("_", f"{words} audit trail").split())[:150] + ".csv"
 
@@ -511,10 +519,10 @@ class _Trail:
     #: Revisions read at once: their runs, holds and signatures are found together.
     BATCH = 200
 
-    def __init__(self, user: User, record: Entity, project: str) -> None:
+    def __init__(self, user: User, record: Entity, readable: set[Any]) -> None:
         self.user = user
         self.record = record
-        self.project = project
+        self.readable = readable
         entity_type = registry.types().get(record.type)
         self.labels: dict[str, Mapping[str, Any]] = (
             {f["name"]: f for f in _type_out(entity_type)["fields"]}
@@ -567,9 +575,14 @@ class _Trail:
         signed = _signatures(revisions)
         for revision in revisions:
             disclosed = told is None or services.discloses(revision, told)
+            project = None
+            if disclosed and revision_project_id(revision, self.record, self.readable):
+                project = (
+                    self.record.owner_project if entity.pk == self.record.pk else revision.project
+                )
             head = [
                 self.record.hrid,
-                revision.project_name if disclosed else "",
+                revision.project_name if project else "",
                 of,
                 revision.number,
             ]
@@ -596,14 +609,7 @@ class _Trail:
                 "",
                 "",
                 *(
-                    _identity(
-                        revision.user,
-                        revision.project.name
-                        if revision.project
-                        else self.project
-                        if of == "Record"
-                        else "",
-                    )
+                    _identity(revision.user, project.name if project else "")
                     if disclosed
                     else [""] * 4
                 ),

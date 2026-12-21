@@ -377,8 +377,11 @@ No page loads fonts or scripts from outside the deployment.
   formulas, whatever the tab is filtered to, and each download is in the
   audit log with the record's and its entry's revisions, read together: the
   file holds those and the ones before, never one made while it streams
-  (ADR 0207). An entry's revision made through a project the reader can't
-  read says what changed, never who or when, as on the tab.
+  (ADR 0207). The revision API gives the project's ID only to its readers.
+  The same rule covers the recorded project name and the project's names in
+  the CSV. A record link alone gives no access to its owner's project.
+  For an entry changed through a project they can't read, holders see what
+  changed. Registrars can also see who made the change and when (ADR 0115).
 - **Filtering by person reveals no one.** `GET /entities/{ref}/contributors`
   lists only the people whose revisions the reader is told about. On an
   entry's revisions, a person filter matches only those revisions, except

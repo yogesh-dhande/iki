@@ -37958,6 +37958,19 @@
             "title": "Number",
             "type": "integer"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -45392,6 +45405,19 @@
             "title": "Pinned",
             "type": "array"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -45608,6 +45634,19 @@
           "number": {
             "title": "Number",
             "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
           },
           "reason": {
             "title": "Reason",
@@ -83882,7 +83921,7 @@
     },
     "/api/v1/entries/{ref}/revisions": {
       "get": {
-        "description": "Newest first. Its registrars see each in full, without the project it came through.\nA holder sees who and when for its own projects' and registrars' changes; for others,\nonly what was set. ``person`` finds only those you're told they made.",
+        "description": "Newest first. Its registrars see who made each change. Only a project's readers see it named.\nA holder sees who and when for its own projects' and registrars' changes; for others,\nonly what was set. ``person`` finds only those you're told they made.",
         "operationId": "iki_server_api_registries_list_entry_revisions",
         "parameters": [
           {
