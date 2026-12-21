@@ -405,7 +405,8 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             comments.audit_events(me, [record.pk]).filter(occurred_at__lte=exported.occurred_at)
         )
         other = (
-            records.events(me, record, exported.occurred_at)
+            records.events(me, record)
+            .filter(occurred_at__lte=exported.occurred_at)
             .exclude(action__in=folders.ORGANIZATION_ACTIONS)
             .exclude(pk=exported.pk)
         )

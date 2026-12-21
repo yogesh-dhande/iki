@@ -1,6 +1,5 @@
 """Record evidence shared by the inspection pack and trail CSV (ADRs 0176, 0343)."""
 
-from datetime import datetime
 from typing import Any
 
 from django.db.models import Q, QuerySet
@@ -12,22 +11,18 @@ from iki_server.entities.models import Entity
 from iki_server.entities.values import shape
 
 
-def visible(user: User, at: datetime) -> QuerySet[AuditEvent]:
+def visible(user: User) -> QuerySet[AuditEvent]:
     """Projects permitted at read time. Discussion has separate visibility rules."""
-    return (
-        AuditEvent.objects.filter(occurred_at__lte=at)
-        .exclude(action__startswith="comment.")
-        .filter(
-            Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
-        )
+    return AuditEvent.objects.exclude(action__startswith="comment.").filter(
+        Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
     )
 
 
-def events(user: User, record: Entity, at: datetime) -> QuerySet[AuditEvent]:
+def events(user: User, record: Entity) -> QuerySet[AuditEvent]:
     """For an already readable record."""
     types = {Entity._meta.model_name, shape(record.type).model._meta.model_name}
     return (
-        visible(user, at)
+        visible(user)
         .filter(target_type__in=types, target_id=str(record.pk))
         .order_by("occurred_at", "pk")
     )

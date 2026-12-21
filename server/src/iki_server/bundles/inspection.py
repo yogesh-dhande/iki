@@ -107,7 +107,7 @@ def start(
         revisions: dict[str, set[int]] = {}
         for pin in pins:
             revisions.setdefault(pin.record, set()).add(pin.revision)
-        discussion = comments.frozen_event_ids(user, revisions, frozen_at, MAX_COMMENT_EVENTS + 1)
+        discussion = comments.frozen_event_ids(user, revisions, MAX_COMMENT_EVENTS + 1)
         limits = permissions.token_limits(user)
         made = BundleExport.objects.create(
             project=project,
@@ -131,7 +131,7 @@ def start(
                 "limits": limits.stored() if limits is not None else None,
             },
         )
-        count = inspection_batches.freeze(user, made, revisions, frozen_at)
+        count = inspection_batches.freeze(user, made, revisions)
         plan = made.inspection_plan()
         plan["evidence_count"] = count
         plan["task"] = str(write.enqueue(str(made.pk)).id)

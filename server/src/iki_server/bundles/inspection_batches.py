@@ -1,6 +1,5 @@
 """Pin the evidence in the revision snapshot without moving IDs through the requester."""
 
-from datetime import datetime
 from uuid import UUID
 
 from django.db import connection
@@ -13,12 +12,14 @@ from iki_server.entities.models import Entity
 from iki_server.entities.values import shape
 
 
-def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]], at: datetime) -> int:
+def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]]) -> int:
     """One set per record, through its last selected revision, shared by all its copies."""
+    # The snapshot defines what existed here. An imported signature or withdrawal
+    # keeps its source clock, which can be ahead of the clock on this deployment.
     targets = Entity.objects.filter(pk__in=revisions).values_list("pk", "type")
     kinds = {str(pk): shape(type_).model._meta.model_name for pk, type_ in targets}
     events, params = (
-        records.visible(user, at)
+        records.visible(user)
         .order_by()
         .values("id", "target_type", "target_id", "data")
         .query.sql_with_params()
@@ -32,7 +33,7 @@ def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]], at: d
             ), signed AS (
                 SELECT p.record_id, s.id
                 FROM selected p JOIN iki_signature s ON s.entity_id = p.record_id
-                WHERE s.revision <= p.revision AND s.signed_at <= %s
+                WHERE s.revision <= p.revision
             ), evidence AS (
                 SELECT p.record_id, 'event' AS kind, e.id
                 FROM selected p JOIN ({events}) e ON e.target_id = p.record_id::text
@@ -44,7 +45,6 @@ def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]], at: d
                 UNION ALL
                 SELECT s.record_id, 'withdrawal', s.id
                 FROM signed s JOIN iki_signature_withdrawal w ON w.signature_id = s.id
-                WHERE w.withdrawn_at <= %s
             ), numbered AS (
                 SELECT *, (row_number() OVER (PARTITION BY record_id, kind) - 1) / %s AS batch
                 FROM evidence
@@ -60,9 +60,7 @@ def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]], at: d
                 list(revisions),
                 [max(numbers) for numbers in revisions.values()],
                 [kinds[record] for record in revisions],
-                at,
                 *params,
-                at,
                 EVIDENCE_BATCH,
                 made.pk,
             ],

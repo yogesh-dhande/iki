@@ -235,9 +235,7 @@ def collect(
     for pk, revisions in by_record.items():
         entity = readable.get(pk)
         record = (
-            _record(made, user, entity, revisions, at, discussion.get(str(pk), []))
-            if entity
-            else None
+            _record(made, user, entity, revisions, discussion.get(str(pk), [])) if entity else None
         )
         if record is None:
             omitted.add(pk)
@@ -359,7 +357,6 @@ def _record(
     user: User,
     entity: Entity,
     pins: list[Pin],
-    at: datetime,
     discussion: list[dict[str, Any]],
 ) -> Record | None:
     """Withhold the whole record if any exact source would disclose an unreadable ID.
@@ -415,7 +412,7 @@ def _record(
         return None
     copies: list[dict[str, Any]] = []
     mentions: set[UUID] = set()
-    events = _audit_events(made, user, entity, at)
+    events = _audit_events(made, user, entity)
     for pin in pins:
         content = signatures.content_of(entity, pin.revision, pin.entry_revision)
         if notebook_references.is_document(body := content["values"].get("body")):
@@ -522,9 +519,7 @@ def _identity(event: AuditEvent | ImportedEvent) -> dict[str, Any]:
     }
 
 
-def _audit_events(
-    made: BundleExport, user: User, entity: Entity, at: datetime
-) -> list[dict[str, Any]]:
+def _audit_events(made: BundleExport, user: User, entity: Entity) -> list[dict[str, Any]]:
     return [
         {
             "id": str(row.pk),
@@ -539,7 +534,7 @@ def _audit_events(
             if isinstance(row.data.get("revision"), int)
             else None,
         }
-        for row in record_audit.events(user, entity, at).filter(
+        for row in record_audit.events(user, entity).filter(
             pk__in=inspection_batches.ids(made, entity, "event")
         )
     ]

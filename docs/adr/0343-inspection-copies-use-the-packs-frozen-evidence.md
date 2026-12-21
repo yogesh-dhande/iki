@@ -22,8 +22,9 @@ A request pins the selected revisions, registry entry revisions and the
 connected selection in one repeatable-read snapshot. Signed evidence pins
 keep the revision their signer reviewed. PostgreSQL supplies the time shown
 on the copy, in the pack and in both export events. The database saves the
-visible audit events, signatures and withdrawals for those records through
-that time by ID, in batches of up to 1,024. A transaction still open at the
+visible audit events, signatures and withdrawals for those records by ID,
+in batches of up to 1,024. Imported evidence retains its source times,
+including times ahead of this deployment's clock. A transaction still open at the
 snapshot contributes nothing, even if it commits before the worker runs.
 
 The batches belong to the request. They travel with the queue in database
