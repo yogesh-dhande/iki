@@ -2554,21 +2554,53 @@ def test_a_whole_table_is_written_in_the_background_and_downloaded_when_ready(
         assert len(list(SeqIO.parse(text, "fasta"))) == 101  # type: ignore[no-untyped-call]
 
 
+#: Where an import's screenshots go, when a run asks for them.
+IMPORT_SHOTS = os.environ.get("IKI_IMPORT_SCREENSHOTS")
+
+
 def test_importing_a_bundle_and_reading_its_plan(
-    open_as: Any, world: World, tasks: Server, tmp_path: Path
+    open_as: Any, world: World, tasks: Server, tmp_path: Path, browser_name: str
 ) -> None:
     from django.db import transaction
+    from django.test import override_settings
 
+    from iki_server.accounts import linking
+    from iki_server.accounts.models import User, claim_placeholder
     from iki_server.bundles import export
     from iki_server.core import identity
     from iki_server.entities import comments
     from iki_server.entities import services as entities
     from iki_server.entities.models import CommentAnchor, Entity, Revision
-    from iki_server.org.models import OrgRole, OrgRoleAssignment
+    from iki_server.org.models import OrgRole, OrgRoleAssignment, ProjectMembership, ProjectRole
+    from iki_server.setup.models import Installation
 
     admin = world.users["admin"]
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
     out = tmp_path / "staging.iki-bundle.tar.gz"
+    # Where it's from has a long name, and a host with nowhere to break.
+    there_url = "https://iki.structuralbiologycore.molecularmedicineinstitute.example.org"
+    # Who worked on it there: one has the address of an account here, and the others don't.
+    vera, priya, jonas, mira = (
+        (world.users["viewer"].email, "Vera Lindqvist"),
+        ("priya.sharma@gmail.example.com", "Priya Sharma"),
+        ("jonas@home.example.net", "Jonas Berg"),
+        ("mira@home.example.net", "Mira Okafor"),
+    )
+    claims, occupied = "p.sharma@institute.example.org", world.users["editor"].email
+
+    def shoot(shown: Page, name: str) -> None:
+        if IMPORT_SHOTS and browser_name != "webkit":
+            Path(IMPORT_SHOTS).mkdir(parents=True, exist_ok=True)
+            path = Path(IMPORT_SHOTS) / f"{name}-{browser_name}.png"
+            shown.screenshot(path=str(path), full_page=True)
+
+    def on_each_screen(shown: Page, name: str) -> None:
+        """Clean, and no wider than the screen, on a phone and then on a desktop."""
+        for width, height in ((390, 844), (1440, 900)):
+            shown.set_viewport_size({"width": width, "height": height})
+            assert shown.evaluate(NO_SIDEWAYS_SCROLL), (name, width)
+            assert_clean(shown)
+            shoot(shown, f"{name}-{width}")
 
     class UndoError(Exception):
         pass
@@ -2576,10 +2608,34 @@ def test_importing_a_bundle_and_reading_its_plan(
     # A bundle of a protein this deployment doesn't have: made, exported, then undone. Its
     # HRID is ahead of this deployment's, so keeping it moves the sequence on, which the
     # app's role can only do through iki_hrid_advance.
-    with contextlib.suppress(UndoError), transaction.atomic():
+    with (
+        contextlib.suppress(UndoError),
+        override_settings(IKI_PUBLIC_URL=there_url),
+        transaction.atomic(),
+    ):
+        Installation.objects.update(organization_name="Boston Biofoundry")
+        source = identity.label()
+        User.objects.filter(pk=world.users["viewer"].pk).update(email="moved@example.com")
+        authors = []
+        for email, name in (priya, vera, jonas, mira):
+            author = User.objects.create_user(email, name)
+            ProjectMembership.objects.create(
+                project=world.project, user=author, role=ProjectRole.EDITOR
+            )
+            authors.append(author)
         made: Any = entities.create(
-            admin, "acme/protein.Protein", world.project, {"sequence": "MKWWYYHH", "name": "ABL1"}
+            authors[0],
+            "acme/protein.Protein",
+            world.project,
+            {"sequence": "MKWWYYHH", "name": "ABL1"},
         ).entity
+        for author, optimum in zip(authors[1:], (30.0, 32.0, 37.0), strict=True):
+            made = entities.update(
+                author,
+                Entity.objects.get(pk=made.pk),
+                {"temperature_optimum": optimum},
+                expected_revision=Entity.objects.get(pk=made.pk).revision,
+            ).entity
         # Its registry entry's HRID, which its record has too (ADR 0115).
         Entity.objects.filter(pk__in=[made.pk, made.entry_id]).update(hrid="PRT-000900")
         made.refresh_from_db()
@@ -2608,12 +2664,34 @@ def test_importing_a_bundle_and_reading_its_plan(
     # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
     # plans it again.
     mapping = tmp_path / "people.csv"
-    mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")
+    mapping.write_text(
+        f"source,target\n{admin.email},{admin.email}\n{vera[0]},{vera[0]}\n"
+        f"{priya[0]},{claims}\n{jonas[0]},{occupied}\n"
+    )
     page.get_by_label("Upload a mapping").set_input_files(str(mapping))
-    page.get_by_text("people.csv: 1 line, given").wait_for(timeout=60_000)
+    page.get_by_text("people.csv: 4 lines, given").wait_for(timeout=60_000)
     page.get_by_text("Nothing in it conflicts with what’s here").wait_for(timeout=60_000)
     page.get_by_role("button", name="Remove the mapping").wait_for()
-    assert_clean(page)
+
+    # It confirms the account whose address matches. Everyone else is a placeholder: one an
+    # address can claim, one whose address someone here has, and one the mapping doesn't name.
+    def here(name: str) -> Locator:
+        row: Locator = page.get_by_role("row", name=re.compile(f"^{name}"))
+        return row.get_by_role("cell").last
+
+    expect(here(vera[1])).to_contain_text("Confirmed by the mapping")
+    expect(here(vera[1])).to_contain_text(f"confirms their address here, {vera[0]}.")
+    expect(here(vera[1])).not_to_contain_text("placeholder")
+    expect(here(priya[1])).to_contain_text("A placeholder")
+    expect(here(priya[1])).to_contain_text("Named in the mapping")
+    expect(here(priya[1])).to_contain_text(f"Reserved for {claims}")
+    expect(here(jonas[1])).to_contain_text("Named in the mapping")
+    expect(here(jonas[1])).to_contain_text(f"{occupied} already has an account here")
+    expect(here(mira[1])).to_contain_text(
+        "Name them in the mapping to say which address can claim it."
+    )
+    expect(here(mira[1])).not_to_contain_text("Reserved for")
+    on_each_screen(page, "import-plan")
 
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
@@ -2625,28 +2703,71 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("heading", name="Imported", exact=True).wait_for(timeout=60_000)
     page.get_by_text("Moving the kinase work").wait_for()
     assert_clean(page)
+    # Once someone with the address the mapping named claims the placeholder, it says so, and
+    # that the reason is what the plan said then.
+    claim = linking.placeholder_for(None, [], claims, True)
+    assert claim is not None
+    claim_placeholder(claim.account, claim.matched_by)
+    page.reload()
+    expect(here(priya[1])).to_contain_text("Named in the mapping, claimed since")
+    expect(here(priya[1])).to_contain_text(f"When planned: The mapping says they're {claims}")
+    expect(here(priya[1])).not_to_contain_text("Reserved for")
+    expect(here(jonas[1])).to_contain_text(f"Reserved for {occupied}")
+    expect(here(jonas[1])).not_to_contain_text("When planned")
+    on_each_screen(page, "import-claimed")
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
     # Named by the label the bundle carries: the organization, or "Iki <environment>", and
     # the host (ADR 0380).
-    source = re.escape(identity.label())
-    page.get_by_text(re.compile(f"^{source}’s Kinase Atlas, where it’s PRT-")).wait_for()
+    named = re.compile(f"^{re.escape(source)}’s Kinase Atlas, where it’s PRT-")
+    page.get_by_text(named).wait_for()
     assert_clean(page)
+    # A field's history says where its last change is from, too.
+    import_page = re.compile(r"^/projects/kinase-atlas/imports/[0-9a-f-]+/$")
+    page.get_by_role("button", name="History of Temperature optimum").click()
+    history = page.get_by_role("dialog", name="History of Temperature optimum")
+    expect(history).to_contain_text(f"{mira[1]}")
+    expect(history).to_contain_text(f", imported from {source}")
+    expect(history.get_by_role("link", name=source)).to_have_attribute("href", import_page)
+    assert_clean(page)
+    shoot(page, "field-history-1440")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="History of Temperature optimum").click()
+    expect(history.get_by_role("link", name=source)).to_be_visible()
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    shoot(page, "field-history-390")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 1440, "height": 900})
 
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
-    before = page.get_by_role(
-        "region", name=f"Before it came here At {identity.label()}", exact=True
-    )
+    before = page.get_by_role("region", name=f"Before it came here At {source}", exact=True)
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
     expect(there).to_contain_text("Opened a comment thread")
     expect(there).to_contain_text(f"By {admin.email}")
-    expect(there.get_by_role("link", name="Open the import")).to_have_attribute(
-        "href", re.compile(r"^/projects/kinase-atlas/imports/[0-9a-f-]+/$")
-    )
-    assert_clean(page)
+    expect(there.get_by_role("link", name="Open the import")).to_have_attribute("href", import_page)
+    # Each revision says which deployment it's from, linked to the import.
+    newest = page.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
+    expect(newest).to_contain_text(f", imported from {source}")
+    expect(newest.get_by_role("link", name=source)).to_have_attribute("href", import_page)
+    on_each_screen(page, "audit-trail")
+    trail = page.url
+    page.get_by_role("button", name="By field").click()
+    fields = page.get_by_role("table", name="Each field’s last change")
+    expect(fields.get_by_role("link", name=source).first).to_have_attribute("href", import_page)
+    on_each_screen(page, "by-field")
+
+    # Someone who can't open the import reads where it's from, with no link to it.
+    reader: Page = open_as("viewer", trail)
+    newest = reader.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
+    expect(newest).to_contain_text(f", imported from {source}")
+    expect(reader.get_by_role("link", name=source)).to_have_count(0)
+    on_each_screen(reader, "audit-trail-viewer")
+    reader.context.close()
     after: Any = entities.create(
         admin, "acme/protein.Protein", world.project, {"sequence": "MKAFTER"}
     ).entity

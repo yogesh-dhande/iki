@@ -639,6 +639,12 @@ def test_applying_renumbers_taken_hrids_and_adds_later_revisions(
     assert done["state"] == "applied", done
     here.refresh_from_db()
     assert here.revision == 2
+    imported, original = api.every(f"/entities/{here.hrid}/revisions")
+    assert imported["bundle_import"] == done["id"]
+    assert imported["import_project_slug"] == world.project.slug
+    assert original["bundle_import"] is None and original["source_deployment"] is None
+    provenance = api.get(f"/entities/{here.hrid}/provenance").json()
+    assert provenance["name"]["bundle_import"] == done["id"]
     assert api.get(f"/entities/{here.hrid}").json()["values"]["name"] == "changed there"
     moved = Entity.objects.get(pk=renumbered["id"])
     assert moved.hrid != renumbered["hrid"]
