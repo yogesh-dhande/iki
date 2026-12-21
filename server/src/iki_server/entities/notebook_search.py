@@ -671,7 +671,7 @@ def _entries(user: User, project: UUID | None, ids: set[UUID] | None) -> QuerySe
 
 _FALLBACK = """
             UNION ALL
-            SELECT e.entity_id, n.revision, p.block_id, p.block_order, p.part, 0, 0,
+            SELECT e.entity_id, e.hrid, n.revision, p.block_id, p.block_order, p.part, 0, 0,
                    COALESCE(f.name, p.passage), false, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM scope e
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.entity_id
@@ -755,9 +755,9 @@ def _scoped(
     ctes: list[tuple[str, str, tuple[Any, ...]]] = []
     if scoped or rollout:
         scope_sql, scope_params = (
-            _entries(user, project, ids).order_by().values("pk").query.sql_with_params()
+            _entries(user, project, ids).order_by().values("pk", "hrid").query.sql_with_params()
         )
-        ctes.append(("scope(entity_id) AS MATERIALIZED", scope_sql, scope_params))
+        ctes.append(("scope(entity_id, hrid) AS MATERIALIZED", scope_sql, scope_params))
     within = "JOIN scope s ON s.entity_id = d.entity_id" if scoped else ""
     files_sql, file_params = _sql(
         access.readable_files(user).filter(name__containing=phrase).values("pk", "name"),
@@ -846,7 +846,7 @@ def _scoped(
     # entries the hits name. Results and registry entries are checked for the hits alone,
     # with the same read policy as opening them.
     if scoped:
-        entries_sql, entry_params = "SELECT entity_id FROM scope", ()
+        entries_sql, entry_params = "SELECT entity_id, hrid FROM scope", ()
     else:
         entries_sql, entry_params = (
             _entries(user, project, ids)
@@ -859,10 +859,10 @@ def _scoped(
                 )
             )
             .order_by()
-            .values("pk")
+            .values("pk", "hrid")
             .query.sql_with_params()
         )
-    ctes.append(("readable_entries(entity_id) AS MATERIALIZED", entries_sql, entry_params))
+    ctes.append(("readable_entries(entity_id, hrid) AS MATERIALIZED", entries_sql, entry_params))
     results_sql, result_params = _sql(
         access.visible(user)
         .filter(
@@ -904,7 +904,7 @@ def _scoped(
     sql = f"""
         WITH {head},
              matches AS (
-            SELECT h.entity_id, h.revision, h.block_id, h.block_order, h.part,
+            SELECT h.entity_id, e.hrid, h.revision, h.block_id, h.block_order, h.part,
                    0 AS row_order, 0 AS field_order, h.passage AS text, false AS scalar,
                    NULL::uuid AS row_id, NULL::text AS field, NULL::text AS unit,
                    NULL::uuid AS record_id, NULL::integer AS record_revision,
@@ -912,12 +912,12 @@ def _scoped(
             FROM passage_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             UNION ALL
-            SELECT h.entity_id, h.revision, h.block_id, h.block_order, h.part, 0, 0, h.name,
+            SELECT h.entity_id, e.hrid, h.revision, h.block_id, h.block_order, h.part, 0, 0, h.name,
                    false, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM file_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             UNION ALL
-            SELECT h.entity_id, h.revision, h.block_id, h.block_order, {VALUE_PART},
+            SELECT h.entity_id, e.hrid, h.revision, h.block_id, h.block_order, {VALUE_PART},
                    h.row_order, h.field_order, h.value, h.scalar, h.row_id, h.field, h.unit,
                    h.record_id, h.record_revision, h.entry_revision, NULL
             FROM value_hits h
@@ -926,7 +926,7 @@ def _scoped(
             WHERE h.entry_id IS NULL
                OR EXISTS (SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id)
             UNION ALL
-            SELECT h.entity_id, COALESCE(h.revision, x.revision), h.block_id, h.block_order,
+            SELECT h.entity_id, e.hrid, COALESCE(h.revision, x.revision), h.block_id, h.block_order,
                    {NOTE_PART} + h.part, h.number, 0, h.text, false, NULL, NULL, NULL, NULL,
                    NULL, NULL, h.kind
             FROM note_hits h
@@ -940,16 +940,26 @@ def _scoped(
     return sql, (*params, *fallback_params)
 
 
+def document_hits(
+    user: User, query: str, *, project: UUID | None = None
+) -> tuple[str, tuple[Any, ...]] | None:
+    """Authorized notebook hits with both ordering keys, without rejoining Entity."""
+    phrase = " ".join(query.split())
+    if not phrase:
+        return None
+    try:
+        return _matches(user, phrase, project, texts=False)
+    except EmptyResultSet:
+        return None
+
+
 def matching(user: User, query: str, *, project: UUID | None = None) -> QuerySet[Entity]:
     """Entry IDs with an authorized passage or captured value in their numbered document."""
-    phrase = " ".join(query.split())
     entries = Entity.objects.all()
-    if not phrase:
+    hits = document_hits(user, query, project=project)
+    if hits is None:
         return entries.none()
-    try:
-        sql, params = _matches(user, phrase, project, texts=False)
-    except EmptyResultSet:
-        return entries.none()
+    sql, params = hits
     ids = RawSQL(sql + "SELECT entity_id FROM matches", params, output_field=UUIDField())  # noqa: S608, S611
     return entries.filter(pk__in=ids)
 

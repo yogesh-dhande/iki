@@ -78,9 +78,11 @@ from django.core import signing
 from django.core.exceptions import EmptyResultSet
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
+    BooleanField,
     Case,
     Exists,
     F,
+    Func,
     IntegerField,
     Model,
     OuterRef,
@@ -1261,10 +1263,17 @@ def _titles(
 ) -> tuple[Q, list[QuerySet[Any]]]:
     from iki_server.entities import notebook_search, notebooks
 
+    direct, parts = _title_queries(q, type_names, scoped_type=scoped_type)
+    if any(notebooks.is_entry(name) for name in type_names):
+        parts.insert(0, notebook_search.matching(user, q, project=project).values("pk"))
+    return direct, parts
+
+
+def _title_queries(
+    q: str, type_names: set[str], *, scoped_type: bool
+) -> tuple[Q, list[QuerySet[Any]]]:
     direct = Q()
     parts: list[QuerySet[Any]] = []
-    if any(notebooks.is_entry(name) for name in type_names):
-        parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
         entity_type = registry.types()[name]
         if name == "iki/core.Entity" or entity_type.abstract:
@@ -1302,6 +1311,85 @@ class _Matches:
     titles: QuerySet[Any] | None
 
 
+@dataclass(frozen=True)
+class _TextHits:
+    projects: tuple[uuid.UUID, ...]
+    parts: list[QuerySet[Any]]
+    documents: tuple[str, tuple[Any, ...]] | None
+
+
+# 128 fits a 100-row page and its look-ahead, with a quarter of the keys per lookup of 512.
+_HIT_BATCH = 128
+
+
+def _text_page(
+    ordered: QuerySet[Entity],
+    hits: _TextHits,
+    count: int,
+    by_hrid: bool,
+    descending: bool,
+    after: Q | None,
+    position: tuple[Any, uuid.UUID] | None,
+) -> QuerySet[Entity]:
+    """Page distinct text hits in order, checking each batch before taking a page."""
+    parts = hits.parts
+    if by_hrid:
+        parts = [part.annotate(sort_value=F("hrid")) for part in parts]
+    if after is not None:
+        parts = [part.filter(after) for part in parts]
+    fields = ("sort_value", "pk") if by_hrid else ("pk",)
+    # Both orders use the record's primary key to break ties. Each arm
+    # seeks past the same cursor before it contributes to the union.
+    sql, args = _union([part.values(*fields) for part in parts]).query.sql_with_params()
+    if hits.documents is not None:
+        documents, params = hits.documents
+        columns = "hrid, entity_id" if by_hrid else "entity_id"
+        predicate = ""
+        if position is not None:
+            op = "<" if descending else ">"
+            predicate = (
+                f" WHERE ({columns}) {op} (%s, %s)" if by_hrid else f" WHERE entity_id {op} %s"
+            )
+            params = (*params, *position) if by_hrid else (*params, position[1])
+        sql = f"({sql}) UNION ({documents} SELECT {columns} FROM matches{predicate})"  # noqa: S608
+        args = (*args, *params)
+
+    # The link check only skips keys with no readable project, counting shares too.
+    # The normal access and filter query decides every result before the page cut.
+    # Each OFFSET 0 keeps its lookup inside the batch. In particular, read
+    # links by entity before checking the list of readable projects.
+    batch = Func(F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField())
+    visible = ordered.filter(batch).order_by().values(*fields)
+    try:
+        lookup, params = visible.query.sql_with_params()
+    except EmptyResultSet:
+        return ordered.none()
+    names = "hrid, id" if by_hrid else "id"
+    direction = "DESC" if descending else "ASC"
+    sort = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    # Grouping consecutive hits preserves their global order. The last
+    # batch may supply only part of the page, so order its visible rows too.
+    keys = RawSQL(  # noqa: S611 - compiled queries, fixed columns and directions
+        f"""SELECT checked.id FROM (
+            SELECT number, array_agg(id) AS ids FROM (
+                SELECT (row_number() OVER (ORDER BY {sort}) - 1) / %s AS number, id
+                FROM ({sql}) hit({names})
+            ) ranked GROUP BY number ORDER BY number
+        ) hits
+        CROSS JOIN LATERAL (
+            SELECT array_agg(DISTINCT entity_id) AS ids FROM (
+                SELECT entity_id, project_id FROM iki_entity_project
+                WHERE entity_id = ANY(hits.ids) OFFSET 0
+            ) links WHERE project_id = ANY(%s::uuid[])
+        ) batch
+        CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({names})
+        ORDER BY hits.number, {sort} LIMIT %s""",  # noqa: S608
+        (_HIT_BATCH, *args, list(hits.projects), *params, count),
+        output_field=UUIDField(),
+    )
+    return ordered.filter(pk__in=keys)[:count]
+
+
 _SALT = "iki.entities.search"
 
 
@@ -1313,6 +1401,20 @@ def result_page(
     candidates = queryset(user, search, with_text=False)
     text = (search.q or "").strip()
     if not looks_like_hrid(text):
+        if text and not search.then and search.sort in (None, "created_at", "hrid"):
+            from iki_server.entities import notebook_search, notebooks
+
+            names = _text_types(search)
+            _, parts = _title_queries(text, names, scoped_type=False)
+            parts.insert(0, Entity.objects.filter(hrid__containing=text))
+            documents = None
+            if any(notebooks.is_entry(name) for name in names):
+                documents = notebook_search.document_hits(user, text, project=search.project)
+            projects = access.resolved_projects(user)
+            if projects is None:
+                projects = tuple(access.readable_projects(user).values_list("pk", flat=True))
+            hits = _TextHits(projects, parts, documents)
+            return page(candidates, search, cursor, limit, matches=hits)
         found = candidates.filter(_text_predicate(user, search))
         return page(found, search, cursor, limit)
 
@@ -1337,7 +1439,7 @@ def page(
     cursor: str | None,
     limit: int,
     *,
-    matches: _Matches | None = None,
+    matches: _Matches | _TextHits | None = None,
 ) -> tuple[list[Entity], str | None]:
     """One page of the search's results, and the cursor for the next (or None).
 
@@ -1360,9 +1462,10 @@ def page(
 def _take(
     ordered: QuerySet[Entity],
     count: int,
-    matches: _Matches | None,
+    matches: _Matches | _TextHits | None,
     order: tuple[tuple[str, bool], ...] = (("pk", False),),
     after: Q | None = None,
+    position: tuple[Any, uuid.UUID] | None = None,
 ) -> QuerySet[Entity]:
     """Take the same ordered, visible page from each branch, including the look-ahead.
 
@@ -1372,6 +1475,8 @@ def _take(
     one distinct key. Check access, filters and cursor before ordering and
     cutting the page. IN removes overlap between branches.
     """
+    if isinstance(matches, _TextHits):
+        return _text_page(ordered, matches, count, len(order) == 2, order[-1][1], after, position)
     remaining = ordered.filter(after) if after is not None else ordered
     if matches is None:
         return remaining[:count]
@@ -1417,7 +1522,7 @@ def _page(
     search: Search,
     cursor: str | None,
     limit: int,
-    matches: _Matches | None,
+    matches: _Matches | _TextHits | None,
 ) -> tuple[list[Entity], str | None]:
     form = form_of(search.type)
     if search.sort and search.then:
@@ -1433,7 +1538,7 @@ def _page(
         position = None
         if after is not None:
             position = Q(pk__lt=after[1]) if descending else Q(pk__gt=after[1])
-        got = list(_take(ordered, limit + 1, matches, (("pk", descending),), position))
+        got = list(_take(ordered, limit + 1, matches, (("pk", descending),), position, after))
         more = len(got) > limit
         got = got[:limit]
         last = got[-1] if got and more else None
@@ -1469,7 +1574,7 @@ def _page(
         )
         valued = valued.order_by(by, "-pk" if search.descending else "pk")
         order = (("sort_value", search.descending), ("pk", search.descending))
-        selected = _take(valued, limit + 1, matches, order, position)
+        selected = _take(valued, limit + 1, matches, order, position, after)
         if not _indexed(col):
             _refuse_a_long_sort(selected, col, form)
         rows = list(selected)
@@ -1492,7 +1597,7 @@ def _page_by_sorts(
     form: Shape | None,
     cursor: str | None,
     limit: int,
-    matches: _Matches | None,
+    matches: _Matches | _TextHits | None,
 ) -> tuple[list[Entity], str | None]:
     """A page sorted by several fields: each in its direction, blanks last in each, then
     by ID. Keyset pages, as one sort's, past the row each ends with."""

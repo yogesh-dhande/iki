@@ -179,6 +179,67 @@ def test_an_id_search_can_continue_after_the_cursor_record_disappears(
     assert {row["type"]: row["count"] for row in counts["types"]}[kind] == 5
 
 
+@pytest.mark.parametrize("descending", [False, True])
+def test_text_hits_page_through_tied_hrids_and_changes_in_access(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The page straddles two batches and ends halfway through a tied pair.
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    editor, reader = api_as(world), api_as(world, "viewer")
+    other = Project.objects.create(team=world.team, name="Other screens")
+    ProjectMembership.objects.create(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    grant = ProjectMembership.objects.create(
+        project=other, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    kind = "acme/protein.Protein"
+    for residue in "ACDE":
+        values = {"sequence": f"MKVL{residue}", "name": f"PRT screen {residue}"}
+        # The same registry entry has a record in each project. Each record
+        # matches both its HRID and its title.
+        first = made(editor, world.project, values, kind)
+        second = made(editor, other, values, kind)
+        assert first["hrid"] == second["hrid"] and first["id"] != second["id"]
+
+    query: dict[str, Any] = {
+        "type": kind,
+        "q": "PRT",
+        "sort": {"field": "hrid", "descending": descending},
+    }
+    user = world.users["viewer"]
+
+    def reference() -> list[str]:
+        sign = "-" if descending else ""
+        found = search.queryset(user, search.Search(type=kind, q="PRT"))
+        return [
+            str(k) for k in found.order_by(sign + "hrid", sign + "pk").values_list("pk", flat=True)
+        ]
+
+    def walk(cursor: str | None = None) -> list[str]:
+        seen: list[str] = []
+        while True:
+            result = reader.post("/entities/search", query | {"cursor": cursor, "limit": 3})
+            assert result.status_code == 200, result.content
+            data = result.json()
+            seen.extend(row["id"] for row in data["items"])
+            assert len(set(seen)) == len(seen)
+            cursor = data["next_cursor"]
+            if cursor is None:
+                return seen
+
+    expected = reference()
+    assert len(expected) == 8
+    assert walk() == expected
+    page = reader.post("/entities/search", query | {"limit": 3}).json()
+    assert [row["id"] for row in page["items"]] == expected[:3]
+    grant.delete()
+    current = reference()
+    assert len(current) == 4
+    assert walk(page["next_cursor"]) == [key for key in expected[3:] if key in current]
+    assert walk() == current
+
+
 def test_an_id_search_rejects_a_cursor_with_a_null_record_id(world: World) -> None:
     cursor = signing.Signer(salt=search._SALT).sign_object(["hrid", False, "PRT-1", None])
     body = {"q": "PRT-", "sort": {"field": "hrid"}, "cursor": cursor}

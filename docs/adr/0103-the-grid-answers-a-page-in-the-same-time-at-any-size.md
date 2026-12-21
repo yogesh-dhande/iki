@@ -78,6 +78,20 @@ answer before taking the page avoids a range scan per matching key.
 Allow hash joins inside the search for notebook hits even in one project.
 Otherwise joining two lists of hits can compare every pair.
 
+For other text ordered by ID or HRID, apply the cursor inside each of
+the ID, title and notebook queries. Carry the HRID from the entry read
+when checking notebook access. A deep page used to compare 90,051 hits
+with 10,001 visible keys past the cursor and reject 900 million pairs.
+
+Order the distinct hits and number them in batches of 128. First read
+each batch's project links, including shares, to discard keys without
+a readable project. Check the remaining keys against the same visibility
+and conditions as the unpaged query. Each lookup gets at most a batch
+of keys. A page can cross any number of batches. Keep their order and
+the requested order within each, then take the page and one extra row.
+This bounds the work of joining hits to visible records even if the
+planner misjudges how many hits there are.
+
 Use the readable project IDs already resolved for the request in the
 visibility predicate. Looking them up again through the projects table
 hid the link counts from the planner. In a project with ten million

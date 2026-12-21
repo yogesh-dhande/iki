@@ -13,6 +13,7 @@ from django.http import StreamingHttpResponse
 from org_world import World
 from test_notebook_entries import (
     checkpoint,
+    choose,
     draft_path,
     make,
     prose,
@@ -697,3 +698,85 @@ def test_purged_results_take_their_captured_values_with_them(
     assert not NotebookSearchValue.objects.filter(record_id=result["id"]).exists()
     assert value_matches(reader, world, "Calibrant K9") == [[], [], [], []]
     assert only_match(reader, world, "Plate reader run")
+
+
+def test_a_hidden_notebook_hit_never_fills_a_page_or_counts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    private = Project.objects.create(team=world.team, name="Private notes")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectMembership.objects.create(
+        project=private, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    choose(world, "author_signed", private)
+    viewer = Api(world.browser("viewer"))
+    for index in range(3):
+        make(world, project=private, title=f"Dilution {index}", body=[prose("Dilution")])
+    visible = [
+        make(world, title=f"Dilution visible {index}", body=[prose("Dilution")])["id"]
+        for index in range(3)
+    ]
+    make(world, project=private, title="Dilution after", body=[prose("Dilution")])
+    query = {"q": "Dilution", "type": notebooks.ENTRY, "limit": 2}
+    first = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in first["items"]] == visible[:2]
+    assert first["next_cursor"]
+    last = response(viewer.post("/entities/search", query | {"cursor": first["next_cursor"]}))
+    assert [row["id"] for row in last["items"]] == visible[2:]
+    assert last["next_cursor"] is None
+    (group,) = response(viewer.get("/search", q="Dilution", kind="entities"))["groups"]
+    assert group["total"] == 3
+
+
+def test_text_pages_recheck_shares_and_still_apply_the_filter(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private = Project.objects.create(team=world.team, name="Private notes")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectMembership.objects.create(
+        project=private, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    choose(world, "author_signed", private)
+    notes = [
+        make(world, project=private, title=f"Inositol {index}", body=[prose("Inositol")])
+        for index in range(4)
+    ]
+    viewer = Api(world.browser("viewer"))
+    for i in (0, 1, 3):
+        ProjectLink.objects.create(entity_id=notes[i]["id"], project=world.project)
+    # All four match the text. A link can keep a key in consideration, but
+    # the normal access and filter query must still exclude the fourth note.
+    query = {
+        "q": "Inositol",
+        "type": notebooks.ENTRY,
+        "where": {"field": "hrid", "op": "in", "value": [n["hrid"] for n in notes[:3]]},
+        "limit": 1,
+    }
+    first = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in first["items"]] == [notes[0]["id"]]
+    assert first["next_cursor"]
+    next_page = query | {"cursor": first["next_cursor"]}
+    before = response(viewer.post("/entities/search", next_page))
+    assert [row["id"] for row in before["items"]] == [notes[1]["id"]]
+    assert before["next_cursor"] is None
+
+    ProjectLink.objects.filter(entity_id=notes[1]["id"], project=world.project).delete()
+    ProjectLink.objects.create(entity_id=notes[2]["id"], project=world.project)
+    after = response(viewer.post("/entities/search", next_page))
+    assert [row["id"] for row in after["items"]] == [notes[2]["id"]]
+    assert after["next_cursor"] is None
+
+    # Even a shared title hit passing the filter still needs the normal
+    # visibility check. Withhold it there, leaving the project link intact.
+    visible = access.visible_of
+    monkeypatch.setattr(
+        access, "visible_of", lambda user, model: visible(user, model).exclude(pk=notes[0]["id"])
+    )
+    denied = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in denied["items"]] == [notes[2]["id"]]
+    assert denied["next_cursor"] is None
