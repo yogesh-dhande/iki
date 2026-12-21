@@ -1413,6 +1413,28 @@ def test_a_deleted_signature_is_missed(lab: World) -> None:
     ]
 
 
+def test_missing_signatures_are_listed_in_revision_order(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = lot(lab)["id"]
+    first = signed(lab, "editor", ref, "in_review")
+    second = signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    with past_the_triggers() as cursor:
+        cursor.execute("DELETE FROM iki_signing")
+        cursor.execute(
+            "DELETE FROM iki_signature WHERE id IN (%s, %s)",
+            [first.signature_id, second.signature_id],
+        )
+    # Force an unordered query to return the later change first, regardless of the plan.
+    monkeypatch.setattr(Revision._meta, "ordering", ["-number"])
+    body = api_as(lab, "viewer").get(f"/entities/{ref}/signatures").json()
+    assert body["missing"] == [
+        f"Revision 2 was made with signature {first.signature_id}, which is gone.",
+        f"Revision 3 was made with signature {second.signature_id}, which is gone.",
+    ]
+
+
 def test_a_key_this_deployment_doesnt_trust_fails(lab: World) -> None:
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
