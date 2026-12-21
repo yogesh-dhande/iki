@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tarfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -25,6 +26,7 @@ from test_notebook_protocols import approve, publish, run_url, start_with, step
 from test_notebook_protocols import protocol as new_protocol
 from test_notebook_protocols import world as protocol_world
 from test_oauth import bearer, signed_in_token
+from test_plugin_purge import deployed, due
 from test_problems import answers_as_documented
 from test_signatures import signed
 
@@ -40,7 +42,7 @@ from iki_server.reviews import pins
 from iki_server.signatures import offline, proof
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("s3")]
-__all__ = ["protocol_world", "world"]
+__all__ = ["deployed", "protocol_world", "world"]
 
 
 def start(
@@ -706,3 +708,306 @@ def test_a_copy_names_who_acted_as_they_were_named_then(world: World) -> None:
     )
     assert f"{audit.ACTIONS['entity.linked']} System · Project {project_then}" in text
     assert "Kinase Atlas Renamed" not in text
+
+
+@pytest.mark.django_db(transaction=True)
+def test_only_evidence_committed_in_the_request_snapshot_is_in_the_pack(
+    world: World, tmp_path: Path
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime
+
+    from django.db import connection, transaction
+
+    from iki_server.bundles.models import InspectionBatch
+    from iki_server.signatures.models import Withdrawal
+
+    entry = make(world, title="Frozen before commit")
+    record = Entity.objects.get(pk=entry["id"])
+    editor = world.users["editor"]
+    signature = signed(world, "editor", entry["id"], "signed", field="review").signature
+    assert signature is not None
+    before = audit.record("entity.linked", target=record, project=world.project, actor=editor)
+
+    def request_pack() -> tuple[Api, str]:
+        try:
+            return start(world, [{"record": entry["id"]}])
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+        late = audit.record("entity.linked", target=record, project=world.project, actor=editor)
+        withdrawal = Withdrawal.objects.create(signature=signature, by=editor, reason="Review")
+        api, url = pool.submit(request_pack).result(timeout=30)
+        requested = AuditEvent.objects.get(action="inspection.export_requested")
+        cutoff = datetime.fromisoformat(requested.data["frozen_at"])
+        assert late.occurred_at <= cutoff and withdrawal.withdrawn_at <= cutoff
+        assert InspectionBatch.objects.filter(kind="signature").exists()
+        assert not InspectionBatch.objects.filter(kind="withdrawal").exists()
+
+    for index in range(2):
+        client, path = (api, url) if index == 0 else start(world, [{"record": entry["id"]}])
+        data, _ = download(client, path)
+        archive = tmp_path / f"frozen-{index}.tar.gz"
+        archive.write_bytes(data)
+        bundle = reading.read(archive, TRUSTED, limit=1024**3)
+        (copy,) = bundle.lines("inspection.ndjson")
+        (proof_line,) = bundle.lines("signatures.ndjson")
+        events = {row["id"] for row in copy["audit"]}
+        assert str(before.pk) in events
+        assert (str(late.pk) in events) == bool(index)
+        assert (proof_line["withdrawn"] is not None) == bool(index)
+    assert not InspectionBatch.objects.exists()
+
+
+def test_inspection_uses_the_database_clock(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from datetime import datetime, timedelta
+
+    from django.utils import timezone
+
+    from iki_server.core.postgresql import clock
+
+    record = Entity.objects.get(pk=make(world, title="Database time")["id"])
+    event = audit.record(
+        "entity.linked", target=record, project=world.project, actor=world.users["admin"]
+    )
+    before = clock.now()
+    with monkeypatch.context() as patch:
+        patch.setattr(timezone, "now", lambda: before - timedelta(minutes=5))
+        api, url = start(world, [{"record": str(record.pk)}])
+    requested = AuditEvent.objects.get(action="inspection.export_requested")
+    at = requested.data["frozen_at"]
+    assert before <= datetime.fromisoformat(at) <= clock.now()
+    data, _ = download(api, url)
+    assert AuditEvent.objects.get(action="inspection.exported").data["frozen_at"] == at
+    path = tmp_path / "clock.tar.gz"
+    path.write_bytes(data)
+    bundle = reading.read(path, TRUSTED, limit=1024**3)
+    assert bundle.manifest["created_at"] == at
+    (copy,) = bundle.lines("inspection.ndjson")
+    assert str(event.pk) in {item["id"] for item in copy["audit"]}
+
+
+def test_losing_access_to_pinned_evidence_is_disclosed_without_identifying_it(world: World) -> None:
+    admin = world.users["admin"]
+    other = Project.objects.create(team=world.team, name="Private event source")
+    role = other.memberships.create(user=admin, role=ProjectRole.ADMIN)
+    record = Entity.objects.get(pk=make(world, title="Still readable")["id"])
+    audit.record("entity.linked", actor=admin, project=other, target=record)
+    api, url = start(world, [{"record": str(record.pk)}], kind="copy")
+    role.delete()
+    data, ready = download(api, url)
+    assert ready["result"]["omissions"]["evidence_unavailable"] == 1
+    text = _text(data)
+    assert "Some history or signatures that existed when this copy was requested" in text
+    assert other.name not in text and str(other.pk) not in text
+
+
+def test_the_copy_reports_a_record_purged_after_selection(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    from iki_server.plugins import purge
+
+    records, _ = due(world, deployed)
+    record = records[0]
+    api, url = start(world, [{"record": str(record.pk)}], kind="copy")
+    assert purge.tombstone_due() > 0
+    data, ready = download(api, url)
+    assert ready["result"]["withheld"] == 1
+    assert ready["result"]["omissions"]["evidence_unavailable"] == 1
+    text = _text(data)
+    assert "Some history or signatures that existed when this copy was requested" in text
+    assert record.hrid not in text and str(record.pk) not in text
+
+
+def test_maintenance_keeps_retryable_inspections_and_releases_ended_ones(world: World) -> None:
+    from django.tasks import TaskResultStatus
+    from django.utils import timezone
+
+    from iki_server.bundles import exports
+    from iki_server.bundles.models import BundleExport, ExportState, InspectionBatch
+    from iki_server.tasks.models import TaskRecord
+
+    record = Entity.objects.get(pk=make(world, title="Cleanup")["id"])
+    audit.record("entity.linked", actor=world.users["admin"], project=world.project, target=record)
+    _, url = start(world, [{"record": str(record.pk)}])
+    made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
+    task = TaskRecord.objects.get(pk=made.inspection_plan()["task"])
+    batches = InspectionBatch.objects.filter(export=made)
+    made.state = ExportState.WRITING
+    made.save(update_fields=["state"])
+    task.attempts = 1
+    task.errors = [{"exception_class_path": "builtins.OSError", "traceback": "retry"}]
+    task.save(update_fields=["attempts", "errors"])
+    exports.expire()
+    assert batches.exists()
+    task.status = TaskResultStatus.FAILED
+    task.attempts = task.max_attempts
+    task.finished_at = timezone.now()
+    task.save(update_fields=["attempts", "status", "finished_at"])
+    exports.expire()
+    made.refresh_from_db()
+    assert made.state == ExportState.FAILED
+    assert not batches.exists()
+
+
+def test_the_request_holds_only_its_selected_records_in_bounded_batches(world: World) -> None:
+    from django.db import connection
+
+    from iki_server.bundles import exports
+    from iki_server.bundles.models import EVIDENCE_BATCH, BundleExport, InspectionBatch
+    from iki_server.core import standby_publisher
+
+    record = Entity.objects.get(pk=make(world, title="Pinned")["id"])
+    other = Entity.objects.get(pk=make(world, title="Outside")["id"])
+    audit.record("entity.linked", actor=world.users["admin"], project=world.project, target=other)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO iki_audit_event (id, action, actor_label, via, target_type, target_id, "
+            "target_label, data, request_id) SELECT public.iki_uuidv7(), 'entity.linked', '', "
+            "'system', 'entity', %s, '', '{}', '' FROM generate_series(1, %s)",
+            [str(record.pk), EVIDENCE_BATCH + 1],
+        )
+    _, url = start(world, [{"record": str(record.pk)}])
+    made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
+    batches = InspectionBatch.objects.filter(export=made)
+    assert batches.count() == 2
+    assert not batches.exclude(record_id=record.pk).exists()
+    assert batches.filter(ids__len=EVIDENCE_BATCH).exists()
+    assert InspectionBatch._meta.db_table not in standby_publisher.LOCAL_TABLES
+    exports._failed(made, "Request ended.")
+    assert not batches.exists()
+
+
+def test_freezing_more_records_of_the_same_type_takes_no_more_queries(world: World) -> None:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from iki_server.bundles import inspection
+
+    admin = world.users["admin"]
+    records = [
+        inspection.Pick(
+            str(
+                services.create(
+                    admin, "acme/protein.Protein", world.project, {"sequence": "MA" + code}
+                ).entity.pk
+            )
+        )
+        for code in "ACDEFGHIKLMN"
+    ]
+
+    def count(selected: list[inspection.Pick]) -> int:
+        with CaptureQueriesContext(connection) as queries:
+            made = inspection.start(
+                admin,
+                world.project,
+                kind="pack",
+                records=selected,
+                linked=False,
+                reason="Query count",
+            )
+        assert len(made.picked) == len(selected)
+        return len(queries)
+
+    one = count(records[:1])
+    assert count(records) <= one
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_edit_and_legal_hold_can_commit_during_the_freeze(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connection, transaction
+
+    from iki_server.bundles import inspection_batches
+    from iki_server.bundles.models import BundleExport
+    from iki_server.org import holds
+
+    admin = world.users["admin"]
+    saved = services.create(admin, "acme/protein.Lot", world.project, {"label": "Original"})
+    record = Entity.objects.get(pk=saved.entity.pk)
+
+    def edit_and_hold() -> None:
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '2s'")
+                services.update(admin, record, {"label": "Edited"}, expected_revision=1)
+                holds.place(world.users["org_admin"], world.project, "Internal review")
+        finally:
+            connection.close()
+
+    freeze = inspection_batches.freeze
+
+    def while_open(*args: Any, **kwargs: Any) -> int:
+        count = freeze(*args, **kwargs)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(edit_and_hold).result(timeout=30)
+        assert not holds.is_held(world.project)
+        assert Entity.objects.get(pk=record.pk).revision == 1
+        return count
+
+    monkeypatch.setattr(inspection_batches, "freeze", while_open)
+    _, url = start(world, [{"record": str(record.pk)}])
+    assert holds.is_held(world.project)
+    assert Entity.objects.get(pk=record.pk).revision == 2
+    made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
+    assert made.inspection_plan()["pins"][0]["revision"] == 1
+
+
+@pytest.mark.scale
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("per_record", [10, 1000])
+def test_a_maximum_inspection_request(world: World, per_record: int) -> None:
+    from time import perf_counter
+
+    from django.db import connection, transaction
+
+    from iki_server.bundles.inspection import MAX_RECORDS
+    from iki_server.bundles.models import BundleExport
+
+    with transaction.atomic():
+        records = [
+            services.create(
+                world.users["admin"], "acme/protein.Lot", world.project, {"label": f"Lot {i}"}
+            ).entity.pk
+            for i in range(MAX_RECORDS)
+        ]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO iki_audit_event (id, action, actor_label, via, target_type, target_id,"
+            " target_label, project_id, data, request_id) SELECT public.iki_uuidv7(),"
+            " 'entity.linked', '', 'system', 'entity', record::text, '', %s, '{}', ''"
+            " FROM unnest(%s::uuid[]) AS record CROSS JOIN generate_series(1, %s)",
+            [world.project.pk, records, per_record],
+        )
+        assert cursor.rowcount == MAX_RECORDS * per_record
+        cursor.execute("ANALYZE iki_audit_event")
+        cursor.execute("SELECT pg_total_relation_size('iki_inspection_batch')")
+        empty_size = cursor.fetchone()[0]
+    selection = [{"record": str(pk)} for pk in records]
+    before = perf_counter()
+    _, url = start(world, selection)
+    elapsed = perf_counter() - before
+    made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
+    assert len(made.picked) == MAX_RECORDS
+    assert made.inspection_plan()["evidence_count"] == MAX_RECORDS * per_record
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*), sum(cardinality(ids)), sum(pg_column_size(ids))"
+            " FROM iki_inspection_batch WHERE export_id = %s",
+            [made.pk],
+        )
+        batches, items, size = cursor.fetchone()
+        cursor.execute("SELECT pg_total_relation_size('iki_inspection_batch')")
+        total = cursor.fetchone()[0]
+    assert items == made.inspection_plan()["evidence_count"]
+    print(  # noqa: T201 - scale measurement
+        f"Inspection request: {elapsed:.3f}s for {len(records)} records, {items} IDs, "
+        f"{batches} batches, {size} array bytes, {total} bytes on disk ({empty_size} empty)"
+    )

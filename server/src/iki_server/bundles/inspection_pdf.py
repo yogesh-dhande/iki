@@ -39,6 +39,8 @@ NOTES = {
     "amendments_withheld": "Amendment links were withheld because access changed.",
     "comment_threads_unavailable": "This request did not freeze comment evidence.",
     "comment_events_limit": "Some comment events exceeded the inspection export limit.",
+    "evidence_unavailable": "Some history or signatures that existed when this copy was "
+    "requested are missing. They were deleted, or access to them changed, before it was written.",
     "files_held": "Some original files were held by the deployment's scan policy.",
     "external_files": "Registered external originals are identified by checksum and location.",
     "image_previews_omitted": "Some images could not be shown inline. See the file list.",

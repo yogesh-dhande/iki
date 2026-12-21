@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import uuid
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -13,19 +14,20 @@ from typing import Any, Literal
 
 import structlog
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.tasks import TaskContext
 from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
-from iki_server.bundles import export, exports
+from iki_server.bundles import export, exports, inspection_batches
 from iki_server.bundles.models import BundleExport, ExportState
-from iki_server.core import standby_drain
+from iki_server.core import fence, standby_drain
+from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, comments, notebook_references, services
-from iki_server.entities.models import Entity, NotebookCaptureRow, NotebookEdit, Revision
+from iki_server.entities.models import Entity, NotebookCaptureRow, NotebookEdit
 from iki_server.entities.values import shape
 from iki_server.files import storage
 from iki_server.graph.models import Edge, EdgeKind
@@ -81,8 +83,14 @@ def start(
     reason = reason.strip()
     if not reason:
         raise Refused("Say why you're exporting this evidence.", field="reason")
-    with snapshot():
-        frozen_at = timezone.now()
+    # Wait for the previous request to commit *before* taking the snapshot used
+    # to count pending exports, so concurrent requests cannot both take the last slot.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT hashtextextended(%s, 0)", [f"iki-inspection:{user.pk}"])
+        lock = cursor.fetchone()[0]
+    with fence.background(lock, exclusive=True), snapshot(writable=True):
+        frozen_at = clock.now()
+        _limit_pending(user)
         selected, pins, withheld, amendments = _freeze(
             user, project, records, linked=linked, pack=kind == "pack"
         )
@@ -100,9 +108,7 @@ def start(
         for pin in pins:
             revisions.setdefault(pin.record, set()).add(pin.revision)
         discussion = comments.frozen_event_ids(user, revisions, frozen_at, MAX_COMMENT_EVENTS + 1)
-    limits = permissions.token_limits(user)
-    with transaction.atomic():
-        _limit_pending(user)
+        limits = permissions.token_limits(user)
         made = BundleExport.objects.create(
             project=project,
             requested_by=user,
@@ -125,6 +131,11 @@ def start(
                 "limits": limits.stored() if limits is not None else None,
             },
         )
+        count = inspection_batches.freeze(user, made, revisions, frozen_at)
+        plan = made.inspection_plan()
+        plan["evidence_count"] = count
+        plan["task"] = str(write.enqueue(str(made.pk)).id)
+        made.save(update_fields=["inspection"])
         audit.record(
             "inspection.export_requested",
             actor=user,
@@ -134,20 +145,15 @@ def start(
                 "kind": kind,
                 "linked": linked,
                 "copies": len(pins),
+                "frozen_at": plan["frozen_at"],
                 "withheld": withheld,
                 "reason": reason,
             },
         )
-        write.enqueue(str(made.pk))
     return made
 
 
 def _limit_pending(user: User) -> None:
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            [f"iki-inspection:{user.pk}"],
-        )
     if (
         BundleExport.objects.filter(
             requested_by=user,
@@ -164,14 +170,26 @@ def _limit_pending(user: User) -> None:
         )
 
 
-def _picked(user: User, project: Project, ref: str) -> Entity | None:
-    # Resolve HRIDs in the chosen project. UUIDs also have to belong to it.
-    records = access.visible(user).filter(links__project=project)
-    try:
-        return records.filter(pk=uuid.UUID(ref)).first()
-    except ValueError:
-        matches = list(records.filter(hrid=ref.strip().upper()).order_by("pk")[:2])
-        return matches[0] if len(matches) == 1 else None
+def _picked(
+    user: User, project: Project, picks: Sequence[Pick]
+) -> Iterable[tuple[Pick, Entity | None]]:
+    """Resolve UUIDs and unambiguous HRIDs in the chosen project, in request order."""
+    keys: dict[Pick, uuid.UUID | str] = {}
+    for pick in picks:
+        try:
+            keys[pick] = uuid.UUID(pick.record)
+        except ValueError:
+            keys[pick] = pick.record.strip().upper()
+    ids = {key for key in keys.values() if isinstance(key, uuid.UUID)}
+    names = set(keys.values()) - ids
+    found: dict[uuid.UUID | str, Entity | None] = {}
+    for entity in access.visible(user).filter(
+        Q(pk__in=ids) | Q(hrid__in=names), links__project=project
+    ):
+        found[entity.pk] = entity
+        found[entity.hrid] = entity if entity.hrid not in found else None
+    for pick, key in keys.items():
+        yield pick, found.get(key)
 
 
 def _freeze(
@@ -184,8 +202,7 @@ def _freeze(
     amendments: dict[str, dict[str, Any]] = {}
     pending: list[Pin] = []
     withheld = 0
-    for pick in dict.fromkeys(records):
-        entity = _picked(user, project, pick.record)
+    for pick, entity in _picked(user, project, records):
         if entity is None:
             withheld += 1
             continue
@@ -214,34 +231,28 @@ def _freeze(
         chains = notebook_amendments.chains(user, readable.values())
         for pk, links in chains.items():
             amendments[str(pk)] = export._json(asdict(links))
+        wanted = []
         for pin in batch:
             entity = readable.get(pin.record)
             if entity is None or not 0 < pin.revision <= entity.revision:
                 missing.add(pin.record)
                 continue
-            entry = services.entry_at(entity, pin.revision, pin.entry_revision)
-            if pin.entry_revision is None and entry is not None:
-                signed_entry_revision = (
-                    Signature.objects.filter(
-                        Q(revision=pin.revision) | Q(pk__in=_carried_ids(entity, pin.revision)),
-                        entity=entity,
-                        withdrawal__isnull=True,
-                        entry_revision__isnull=False,
-                    )
-                    .order_by("-revision", "-signed_at", "-pk")
-                    .values_list("entry_revision", flat=True)
-                    .first()
-                )
-                if signed_entry_revision is not None:
-                    entry = entry[0], signed_entry_revision
-            pinned = Pin(pin.record, pin.revision, entry[1] if entry else None)
-            pins[pinned] = None
-            if not pack:
-                continue
-            values = services.values_at(entity, pinned.revision, pinned.entry_revision)
+            wanted.append((entity, pin.revision, pin.entry_revision))
+        resolved = _resolve_entries(wanted)
+        pins.update(dict.fromkeys(resolved))
+        if not pack:
+            continue
+        # Each record's last selected revision covers all its earlier signed and
+        # captured links. Document fields still belong to the individual revision.
+        pending.extend(_evidence_links(resolved))
+        values_at = services.values_and_entries_at(
+            [(readable[p.record], p.revision, p.entry_revision) for p in resolved]
+        )
+        for pinned, (values, _) in zip(resolved, values_at, strict=True):
+            entity = readable[pinned.record]
             if linked:
-                named.setdefault(pin.record, set()).update(_mentioned(values))
-            pending.extend(_pinned_links(entity, pinned, values))
+                named.setdefault(pinned.record, set()).update(_mentioned(values))
+            pending.extend(_pinned_links(entity, values))
             if chain := chains.get(entity.pk):
                 pending.extend(
                     Pin(str(version.id), version.revision)
@@ -261,13 +272,37 @@ def _freeze(
     return selected, list(pins), withheld + len(missing), amendments
 
 
-def _carried_ids(entity: Entity, number: int) -> list[uuid.UUID]:
-    return (
-        Revision.objects.filter(entity=entity, number=number)
-        .values_list("signatures", flat=True)
-        .first()
-        or []
-    )
+def _resolve_entries(wanted: list[tuple[Entity, int, int | None]]) -> list[Pin]:
+    """A signature on this revision or carried from an earlier one pins its entry."""
+    candidates = [
+        (e.pk, number) for e, number, entry in wanted if entry is None and shape(e.type).has_entries
+    ]
+    signed: dict[tuple[uuid.UUID, int], int] = {}
+    if candidates:
+        ids, numbers = zip(*candidates, strict=True)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT p.id, p.revision, latest.entry_revision
+                FROM unnest(%s::uuid[], %s::integer[]) AS p(id, revision)
+                JOIN iki_revision r ON r.entity_id = p.id AND r.number = p.revision
+                CROSS JOIN LATERAL (
+                    SELECT s.entry_revision FROM iki_signature s
+                    LEFT JOIN iki_signature_withdrawal w ON w.signature_id = s.id
+                    WHERE s.entity_id = p.id AND s.entry_revision IS NOT NULL
+                        AND (s.revision = p.revision OR s.id = ANY(r.signatures))
+                        AND w.signature_id IS NULL
+                    ORDER BY s.revision DESC, s.signed_at DESC, s.id DESC LIMIT 1
+                ) latest
+                """,
+                [list(ids), list(numbers)],
+            )
+            signed = {(pk, number): entry for pk, number, entry in cursor.fetchall()}
+    entries = services.entries_at([(e, n, signed.get((e.pk, n), entry)) for e, n, entry in wanted])
+    return [
+        Pin(str(e.pk), n, entry[1] if entry else None)
+        for (e, n, _), entry in zip(wanted, entries, strict=True)
+    ]
 
 
 def signed_pins(document: str) -> Iterable[Pin]:
@@ -385,13 +420,7 @@ def _mentioned(values: dict[str, Any]) -> set[str]:
     return {str(reference["record_id"]) for reference in notebook_references.references(body)}
 
 
-def _pinned_links(entity: Entity, pin: Pin, values: dict[str, Any]) -> Iterable[Pin]:
-    for document in (
-        Signature.objects.filter(entity=entity, revision__lte=pin.revision)
-        .order_by("revision", "signed_at", "pk")
-        .values_list("document", flat=True)
-    ):
-        yield from signed_pins(document)
+def _pinned_links(entity: Entity, values: dict[str, Any]) -> Iterable[Pin]:
     # What its signing checkpoint pinned in a notebook's record blocks, working tables
     # and imported files (ADR 0335).
     body = values.get("body")
@@ -408,16 +437,43 @@ def _pinned_links(entity: Entity, pin: Pin, values: dict[str, Any]) -> Iterable[
         for row in values.get(name) or ():
             if row.get("record_id") and row.get("record_revision"):
                 yield Pin(str(row["record_id"]), row["record_revision"], row.get("entry_revision"))
+
+
+def _through(field: Literal["revision", "edit"], limits: dict[uuid.UUID, int]) -> Q:
+    groups: dict[int, list[uuid.UUID]] = defaultdict(list)
+    for pk, number in limits.items():
+        groups[number].append(pk)
+    selection = Q(pk__in=[])
+    for number, ids in groups.items():
+        if field == "revision":
+            selection |= Q(entity_id__in=ids, revision__lte=number)
+        else:
+            selection |= Q(capture__entity_id__in=ids, edit__lte=number)
+    return selection
+
+
+def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:
+    limits: dict[uuid.UUID, int] = {}
+    for pin in pins:
+        pk = uuid.UUID(pin.record)
+        limits[pk] = max(limits.get(pk, 0), pin.revision)
+    through = _through("revision", limits)
+    for document in (
+        Signature.objects.filter(through)
+        .order_by("entity_id", "revision", "signed_at", "pk")
+        .values_list("document", flat=True)
+    ):
+        yield from signed_pins(document)
     # Capture rows belong to the checkpoint that first included the submission.
-    checkpoint = (
-        NotebookEdit.objects.filter(entity=entity, revision__lte=pin.revision)
-        .order_by("-sequence")
-        .values_list("sequence", flat=True)
-        .first()
+    checkpoints = dict(
+        NotebookEdit.objects.filter(through)
+        .values("entity_id")
+        .annotate(last=Max("sequence"))
+        .values_list("entity_id", "last")
     )
-    if checkpoint:
+    if checkpoints:
         for record, revision, entry_revision in (
-            NotebookCaptureRow.objects.filter(capture__entity=entity, edit__lte=checkpoint)
+            NotebookCaptureRow.objects.filter(_through("edit", checkpoints))
             .order_by("record_id")
             .values_list("record_id", "revision", "entry_revision")
         ):
@@ -439,6 +495,8 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
         return made.state
     user = made.requested_by
     plan = made.inspection_plan()
+    if "evidence_count" not in plan:
+        return exports._failed(made, "Request another export to freeze the evidence together.")
     if plan["limits"] is not None:
         limits = permissions.TokenLimits.restored(plan["limits"])
         if limits is None:
@@ -460,6 +518,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                     [Pin(**pin) for pin in plan["pins"]],
                     datetime.fromisoformat(plan["frozen_at"]),
                     plan["withheld"],
+                    made=made,
                     locked_records=set(plan.get("locked_records", [])),
                     comment_ids=plan.get("comment_events"),
                     comments_limited=plan.get("comment_events_limited", False),
@@ -522,13 +581,19 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                 "inspection_result",
             ]
         )
+        inspection_batches.release(made)
         audit.record(
             "inspection.exported",
             actor=user,
             agent=made.agent,
             target=made,
             project=made.project,
-            data={"sha256": sha256, "size": size, **made.inspection_result},
+            data={
+                "sha256": sha256,
+                "size": size,
+                "frozen_at": plan["frozen_at"],
+                **made.inspection_result,
+            },
         )
     return made.state
 

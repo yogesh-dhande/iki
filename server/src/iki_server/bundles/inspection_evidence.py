@@ -12,11 +12,12 @@ from typing import Any
 from uuid import UUID
 
 from django.conf import settings
+from django.db.models import Prefetch
 
 from iki_server.accounts.models import User
 from iki_server.audit import records as record_audit
 from iki_server.audit.models import Agent, AuditEvent
-from iki_server.bundles import export, keys
+from iki_server.bundles import export, inspection_batches, keys
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport, ImportedEvent
 from iki_server.entities import access, comments, notebook_references
@@ -27,7 +28,7 @@ from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import statuses_for_blobs
 from iki_server.signatures import proof
 from iki_server.signatures import services as signatures
-from iki_server.signatures.models import Signature
+from iki_server.signatures.models import Signature, Withdrawal
 from iki_spec import releases
 
 MAX_EVIDENCE_BYTES = 512 * 1024**2
@@ -44,6 +45,7 @@ class Record:
     references: set[UUID]
     files: set[UUID]
     people: set[UUID]
+    evidence_count: int
     #: What its notebook copies mention, show as record blocks or name in working tables.
     mentions: set[UUID] = field(default_factory=set)
 
@@ -191,6 +193,7 @@ def collect(
     at: datetime,
     withheld: int,
     *,
+    made: BundleExport,
     locked_records: set[str],
     comment_ids: Sequence[str] | None,
     comments_limited: bool,
@@ -219,6 +222,8 @@ def collect(
             )
             for event in comments.imported_details(brought)
         ]
+        if len(found) != len(comment_ids):
+            evidence.notes["evidence_unavailable"] = 1
         for _, target, out in sorted(found, key=lambda event: (event[0], event[2]["id"])):
             discussion.setdefault(target, []).append(out)
     by_record: dict[UUID, list[Pin]] = {}
@@ -230,7 +235,9 @@ def collect(
     for pk, revisions in by_record.items():
         entity = readable.get(pk)
         record = (
-            _record(user, entity, revisions, at, discussion.get(str(pk), [])) if entity else None
+            _record(made, user, entity, revisions, at, discussion.get(str(pk), []))
+            if entity
+            else None
         )
         if record is None:
             omitted.add(pk)
@@ -239,6 +246,10 @@ def collect(
         evidence.records.append(record)
         evidence.references.update(record.references)
         people.update(record.people)
+    if len(readable) != len(by_record) or (
+        sum(r.evidence_count for r in evidence.records) != made.inspection_plan()["evidence_count"]
+    ):
+        evidence.notes["evidence_unavailable"] = 1
     evidence.withheld += len(omitted)
     _include_amendments(user, evidence, amendments or {})
     _name_mentions(user, evidence)
@@ -344,6 +355,7 @@ def _include_amendments(user: User, evidence: Evidence, frozen: dict[str, dict[s
 
 
 def _record(
+    made: BundleExport,
     user: User,
     entity: Entity,
     pins: list[Pin],
@@ -362,8 +374,20 @@ def _record(
     if {pin.revision for pin in pins} - {r.number for r in revisions}:
         return None
     signed = list(
-        Signature.objects.filter(entity=entity, revision__lte=through, signed_at__lte=at)
-        .select_related("entity", "withdrawal")
+        Signature.objects.filter(
+            entity=entity,
+            revision__lte=through,
+            pk__in=inspection_batches.ids(made, entity, "signature"),
+        )
+        .select_related("entity")
+        .prefetch_related(
+            Prefetch(
+                "withdrawal",
+                queryset=Withdrawal.objects.filter(
+                    pk__in=inspection_batches.ids(made, entity, "withdrawal")
+                ),
+            )
+        )
         .order_by("revision", "signed_at", "pk")
     )
     dependencies: dict[str, set[Any]] = {"ref": {entity.pk}, "file": set(), "person": set()}
@@ -385,13 +409,13 @@ def _record(
             _dependencies(dependencies, ids_in(fields, signed_content["values"]))
             dependencies["file"].update(signed_content["files"])
             dependencies["person"].add(signature.signer_id)
-            if (withdrawal := export._withdrawal_of(signature)) and withdrawal.withdrawn_at <= at:
+            if withdrawal := export._withdrawal_of(signature):
                 dependencies["person"].add(withdrawal.by_id)
     except proof.Unexplained:
         return None
     copies: list[dict[str, Any]] = []
     mentions: set[UUID] = set()
-    events = _audit_events(user, entity, at)
+    events = _audit_events(made, user, entity, at)
     for pin in pins:
         content = signatures.content_of(entity, pin.revision, pin.entry_revision)
         if notebook_references.is_document(body := content["values"].get("body")):
@@ -460,12 +484,7 @@ def _record(
         return None
     if files and access.readable_files(user).filter(pk__in=files).count() != len(files):
         return None
-    lines = []
-    for signature in signed:
-        line = export._signature(signature)
-        if (withdrawn := line["withdrawn"]) and datetime.fromisoformat(withdrawn["at"]) > at:
-            line["withdrawn"] = None
-        lines.append(line)
+    lines = [export._signature(signature) for signature in signed]
     return Record(
         entity,
         history,
@@ -474,6 +493,7 @@ def _record(
         references,
         files,
         {UUID(str(pk)) for pk in dependencies["person"]},
+        len(events) + len(lines) + sum(line["withdrawn"] is not None for line in lines),
         mentions,
     )
 
@@ -502,7 +522,9 @@ def _identity(event: AuditEvent | ImportedEvent) -> dict[str, Any]:
     }
 
 
-def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, Any]]:
+def _audit_events(
+    made: BundleExport, user: User, entity: Entity, at: datetime
+) -> list[dict[str, Any]]:
     return [
         {
             "id": str(row.pk),
@@ -517,7 +539,9 @@ def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, An
             if isinstance(row.data.get("revision"), int)
             else None,
         }
-        for row in record_audit.events(user, entity, at)
+        for row in record_audit.events(user, entity, at).filter(
+            pk__in=inspection_batches.ids(made, entity, "event")
+        )
     ]
 
 

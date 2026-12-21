@@ -19,10 +19,19 @@ produce the same copy without a browser, session, or system fonts.
 ## Decision
 
 A request pins the selected revisions, registry entry revisions and the
-connected selection in one database snapshot. Signed evidence pins keep the
-revision their signer reviewed. The task reads through those pins and uses
-the request time as the cutoff for audit events and signatures. It writes
-under the request's token limits and rechecks current access. Issuing each
+connected selection in one repeatable-read snapshot. Signed evidence pins
+keep the revision their signer reviewed. PostgreSQL supplies the time shown
+on the copy, in the pack and in both export events. The database saves the
+visible audit events, signatures and withdrawals for those records through
+that time by ID, in batches of up to 1,024. A transaction still open at the
+snapshot contributes nothing, even if it commits before the worker runs.
+
+The batches belong to the request. They travel with the queue in database
+backups and standby replication. Retries use the same batches. Success,
+terminal failure or deletion releases them, and maintenance clears any
+remaining batches for ended requests. The worker checks current access
+under the request's token limits. If evidence has been purged or access
+has changed, the copy and pack report the omission without naming it. Issuing each
 download link also checks the records, files, and scan status of the retained
 artifact. Links and exports follow the usual bundle retention and audit rules.
 
