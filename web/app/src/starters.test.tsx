@@ -6,15 +6,12 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { queryClient } from "./api";
+import { renderApp } from "./entity-fixtures";
 import fixtures from "./flow-fixtures.json";
-import { createAppRouter } from "./router";
 import { canStaff, eligible, type Member } from "./starters";
 import { answer, calls, ME, page, problem, project, sent, signedIn, TEAM } from "./test-server";
 
@@ -198,17 +195,6 @@ function onStarters(
   );
   // Its flows as the server compiles them for the type in this project (ADR 0306).
   answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, withDefault(SEARCH_RESULT, "research"));
-}
-
-async function renderApp(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  await screen.findByRole("heading", { level: 1 });
-  return { router, user: userEvent.setup() };
 }
 
 async function starterCard(): Promise<HTMLElement> {
