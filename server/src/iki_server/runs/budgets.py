@@ -17,6 +17,7 @@ Months are calendar months in UTC.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -33,10 +34,21 @@ from iki_server.runs import catalog, costs
 from iki_server.runs.models import Budget, BudgetAlert, CostRecord, Job, LaunchState
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from iki_server.runs.quotas import Blocked
     from iki_spec.model import Action
 
-__all__ = ["check_launch", "currency", "hold", "month_of", "send_alerts", "spent", "status"]
+__all__ = [
+    "check_launch",
+    "currency",
+    "hold",
+    "month_of",
+    "ongoing",
+    "send_alerts",
+    "spent",
+    "status",
+]
 
 
 def month_of(now: datetime) -> tuple[date, datetime, datetime]:
@@ -53,6 +65,7 @@ def month_of(now: datetime) -> tuple[date, datetime, datetime]:
 def currency() -> str | None:
     """The currency the deployment's prices are in; None while nothing has a price."""
     found = {t.currency for t in catalog.compute().templates.values() if t.currency}
+    found.update(price.currency for price in catalog.compute().prices.values())
     return min(found) if found else None
 
 
@@ -65,29 +78,27 @@ def _in_scope(budget: Budget, *, team: str) -> Q:
     return Q()
 
 
-def _ongoing(budget: Budget, now: datetime) -> Decimal:
-    """What machines still working for the scope's runs have cost so far."""
+def ongoing(scoped: QuerySet[Job], code: str, now: datetime) -> dict[UUID, Decimal]:
+    """Unrecorded spending by run, for the jobs in a budget or pre-authorisation."""
     jobs = (
-        Job.objects.filter(packed_into__isnull=True, started_at__isnull=False)
+        scoped.filter(packed_into__isnull=True, started_at__isnull=False)
         .exclude(worker__launch=None)
         .exclude(worker__launch__state=LaunchState.ENDED)
-        .filter(_in_scope(budget, team="project__team_id"))
         .select_related("worker__launch")
     )
-    total = Decimal(0)
+    total: dict[UUID, Decimal] = defaultdict(Decimal)
     for job in jobs:
         going = costs._going(job, now)
         if going is None:
             continue
         launch, since = going
         price = costs.price(launch.template)
-        if price is not None and price.currency == budget.currency:
-            total += price.of(costs._seconds(since, now))
+        if price is not None and price.currency == code:
+            total[job.run_id] += price.of(costs._seconds(since, now))
     # And Slurm jobs running on their clusters' nodes (ADR 0133).
-    scoped = Job.objects.filter(_in_scope(budget, team="project__team_id"))
-    for _, seconds, price in costs.slurm_so_far(scoped, now):
-        if price is not None and price.currency == budget.currency:
-            total += price.of(seconds)
+    for job, seconds, price in costs.slurm_so_far(scoped, now):
+        if price is not None and price.currency == code:
+            total[job.run_id] += price.of(seconds)
     return total
 
 
@@ -101,7 +112,8 @@ def spent(budget: Budget, now: datetime | None = None) -> Decimal:
         .filter(_in_scope(budget, team="team_id"))
         .aggregate(total=Sum("amount"))["total"]
     )
-    return (recorded or Decimal(0)) + _ongoing(budget, now)
+    jobs = Job.objects.filter(_in_scope(budget, team="project__team_id"))
+    return (recorded or Decimal(0)) + sum(ongoing(jobs, budget.currency, now).values())
 
 
 @dataclass(frozen=True)

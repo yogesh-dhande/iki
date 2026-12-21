@@ -1,19 +1,8 @@
-"""Runs agents ask for that wait for a person's approval (ADR 0013).
+"""Costly launches outside the web app need authority from a person (ADR 0050).
 
-An agent acting for someone through MCP may start runs on the self-hosted and
-backend tiers itself. On the container and VM tiers, which cost real money, its runs wait,
-with their jobs held where no worker leases them, until that person approves them in
-the web app. So do a trigger's runs on those tiers, for the Admin who turned it on
-(ADR 0080). Approving is refused to any OAuth token, so an agent can't approve its
-own request. One request is one decision: a batch is approved or declined together,
-and a request nobody decides within a week expires.
-
-So do an agent's, or a trigger's, runs of actions that send data to outside APIs, on any
-tier (ADR 0130): an agent doesn't agree to that for its person. Approving is their consent,
-kept as theirs with the agent beside it.
-
-Approving checks again that the person may run the tier in the project, and the
-quotas on waiting runs; the jobs then join the queue as if just launched.
+One decision covers the non-reused runs of a batch. A launch without a covering
+pre-authorisation waits for a person for up to a week. Approval rechecks the
+project, permissions, spending limits, and quotas before releasing the jobs.
 """
 
 import contextlib
@@ -44,6 +33,7 @@ from iki_server.runs import (
     live,
     output_reviews,
     outside,
+    preauthorisations,
     queue,
     quotas,
 )
@@ -62,8 +52,6 @@ from iki_spec.model import Action, action_from_dict
 APPROVAL_TIERS = frozenset({"container", "vm"})
 #: How long a request waits for a decision.
 EXPIRES_AFTER = timedelta(days=7)
-#: Who asks for a run without a person deciding to start it there and then.
-UNATTENDED = frozenset({Via.MCP, Via.TRIGGER, Via.CALCULATION})
 
 #: The project's trigger launching runs, while it is.
 _trigger: ContextVar[ProjectTrigger | None] = ContextVar("iki_approval_trigger", default=None)
@@ -86,20 +74,42 @@ def launch_evidence() -> dict[str, str]:
     return {"trigger": trigger.trigger, "enablement": str(trigger.enablement_id)}
 
 
-def needed(action: Action) -> bool:
-    """Whether a run of `action`, launched now, waits for approval."""
-    return audit.current_via() in UNATTENDED and (
+def in_person(user: User) -> bool:
+    """Only a signed-in person deciding in the web app can authorize a launch.
+
+    Later workflow steps restore the original launch context. An OAuth grant,
+    including the SDK's, authorizes requests, not an individual spend or transfer.
+    """
+    return (
+        audit.current_via() == Via.WEB
+        and audit.current_agent_info() is None
+        and permissions.token_limits(user) is None
+        and user.is_active
+        and not user.is_service_account
+    )
+
+
+def needed(user: User, action: Action) -> bool:
+    """Whether a launch needs a pre-authorisation or a decision from a person."""
+    return not in_person(user) and (
         action.tier in APPROVAL_TIERS or bool(action.apis) or outside.priced(action)
     )
 
 
-def ask(user: User, action: Action, project: Project, *, runs: int = 1) -> RunApproval | None:
+def ask(
+    user: User, action: Action, project: Project, *, runs: int = 1
+) -> tuple[RunApproval | None, preauthorisations.Coverage]:
     """The approval a launch's runs wait for, if they need one. Call inside the launch's
     transaction, then :func:`announce` once its runs exist."""
-    if not needed(action):
-        return None
+    if not runs or not needed(user, action):
+        return None, preauthorisations.Coverage()
+    coverage = preauthorisations.cover(user, project, action, runs)
+    if coverage.authority:
+        return None, coverage
     trigger = _trigger.get()
     approval = RunApproval.objects.create(
+        reason=coverage.reason,
+        refer_to=coverage.refer_to,
         project=project,
         requested_by=user,
         client=audit.current_oauth_client(),
@@ -115,7 +125,7 @@ def ask(user: User, action: Action, project: Project, *, runs: int = 1) -> RunAp
         project=project,
         data={"action": action.qualified_name, "tier": action.tier, "runs": runs},
     )
-    return approval
+    return approval, coverage
 
 
 def announce(approval: RunApproval, runs: int, label: str, *, path: str) -> None:
@@ -123,7 +133,7 @@ def announce(approval: RunApproval, runs: int, label: str, *, path: str) -> None
     what = f"{runs} runs of {label}" if runs > 1 else f"a run of {label}"
     first = ActionRun.objects.filter(approval=approval).order_by("id").first()
     sending = first is not None and bool(first.spec.get("apis"))
-    why = (
+    why = approval.reason or (
         "It sends data to outside APIs, which needs your agreement."
         if sending
         else "It runs on a tier that needs your approval."
@@ -149,15 +159,16 @@ def asker(approval: RunApproval) -> str:
 
 def _may_decide(user: User, approval: RunApproval) -> None:
     # Tokens can't, whatever their scopes: else an agent could approve its own request.
-    if permissions.token_limits(user) is not None:
+    if not in_person(user):
         raise PermissionDenied
     if decider(approval).pk != user.pk:
         raise PermissionDenied
 
 
 def decider(approval: RunApproval) -> User:
-    """Who decides: whom the runs are for, or, for a service account a scheduled trigger runs
-    as, the Admin who turned the trigger on (ADR 0080)."""
+    """The person behind the launch, its service account budget or its trigger."""
+    if approval.refer_to is not None:
+        return approval.refer_to
     if approval.enablement is not None and approval.enablement.actor is not None:
         return approval.enablement.actor
     return approval.requested_by

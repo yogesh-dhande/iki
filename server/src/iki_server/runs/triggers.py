@@ -52,7 +52,7 @@ from iki_server.notifications.services import notify
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs import approvals, catalog, output_reviews, services
+from iki_server.runs import approvals, catalog, output_reviews, preauthorisations, services
 from iki_server.runs.models import (
     FINISHED,
     ActionRun,
@@ -325,7 +325,9 @@ def _fire(firing: TriggerFiring) -> None:
                     return
                 inputs.update(found)
         with (
-            audit.using(audit.Context(via=Via.TRIGGER)),
+            audit.using(
+                audit.Context(via=Via.TRIGGER, credential=preauthorisations.trigger_key(row))
+            ),
             approvals.for_trigger(row),
             transaction.atomic(),
         ):

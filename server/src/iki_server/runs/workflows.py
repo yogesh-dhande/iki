@@ -240,15 +240,15 @@ def _consent(
     agreed: Sequence[str],
 ) -> ApiConsent | None:
     """The consent a workflow's launch gives for what its steps send to outside APIs, each
-    step's statement kept. An agent's, or a trigger's, steps wait for their person's
-    approval instead, which is their consent."""
+    step's statement kept. Automatic launches check for a person's authority
+    separately as each step starts."""
     given = [
         {**statement, "step": step_id}
         for step_id, action in steps.items()
         if action is not None
         for statement in sends.statements(action)
     ]
-    if not given or audit.current_via() in approvals.UNATTENDED:
+    if not given or not approvals.in_person(user):
         return None
     return sends.consent(user, project, of.qualified_name, given, agreed)
 
@@ -397,6 +397,7 @@ def _create(
         project=project,
         requested_by=user,
         via=audit.current_via(),
+        credential=audit.current_credential(),
         client=audit.current_oauth_client(),
         agent=audit.current_agent(),
         reason=reason,
@@ -874,7 +875,7 @@ def why_not_decide(
     approval = (spec or spec_of(run)).steps[step.step].approval
     if approval is None or step.state != StepState.AWAITING_APPROVAL:
         return "It isn't waiting for approval."
-    if permissions.token_limits(user) is not None:
+    if not approvals.in_person(user):
         return "Steps are approved in the web app, not with a token."
     if user.pk == run.requested_by_id:
         return "Someone else approves it: whoever started a workflow can't approve its steps."
@@ -1156,7 +1157,7 @@ def _context(run: WorkflowRun) -> audit.Context:
     """The audit context its steps are launched in: as the workflow was started."""
     agent = run.agent
     if agent is None:
-        return audit.Context(via=run.via, oauth_client=run.client)
+        return audit.Context(via=run.via, credential=run.credential, oauth_client=run.client)
     info = audit.AgentInfo(
         client_id=agent.client_id,
         client_name=agent.client_name,
@@ -1166,7 +1167,11 @@ def _context(run: WorkflowRun) -> audit.Context:
         model=agent.model,
     )
     return audit.Context(
-        via=run.via, oauth_client=run.client, agent=info, stored={agent.key: agent}
+        via=run.via,
+        credential=run.credential,
+        oauth_client=run.client,
+        agent=info,
+        stored={agent.key: agent},
     )
 
 

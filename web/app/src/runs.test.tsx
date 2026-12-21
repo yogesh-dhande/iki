@@ -1969,6 +1969,79 @@ describe("a run's page", () => {
       ).toHaveTextContent(/when its entity was created \(revision 1\)/);
     });
 
+    it("says why its run budget didn't cover it, and that approving leaves the budget", async () => {
+      const reason =
+        "This launch would exceed the pre-authorised monthly budget. After spending and " +
+        "reservations, $0.40 remains this month. The estimated cost is $1.00.";
+      onRun(() => run({ ...waiting, approval: approval({ reason }) }), unstarted);
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const request = screen.getByRole("region", { name: "Waiting for your approval" });
+      expect(request).toHaveTextContent(`Claude asked to start this run for Rosalind Franklin`);
+      expect(request).toHaveTextContent(`${reason} It waits for you.`);
+      expect(request).not.toHaveTextContent("can’t start by itself");
+      expect(request).toHaveTextContent(
+        "Approving covers this launch only. The monthly run budget stays as it is.",
+      );
+      expect(within(request).getByRole("button", { name: "Approve" })).toBeVisible();
+    });
+
+    it("says approving a batch past its budget covers that batch only", async () => {
+      const runs = [
+        { id: RUN_ID, hrid: "RUN-000001" },
+        { id: "00000000-0000-7000-8000-000000000002", hrid: "RUN-000002" },
+      ];
+      onRun(
+        () =>
+          run({
+            ...waiting,
+            requested_by: { id: "someone", name: "Ada Lovelace" },
+            approval: approval({
+              runs,
+              reason: "This kind of run needs a person's approval.",
+              decider: { id: "someone", name: "Ada Lovelace" },
+              can: { decide: false },
+            }),
+          }),
+        unstarted,
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const request = screen.getByRole("region", { name: "Waiting for approval" });
+      expect(request).toHaveTextContent(
+        "This kind of run needs a person's approval. They wait for Ada Lovelace to approve them in Iki.",
+      );
+      expect(request).toHaveTextContent(
+        "Approving covers this batch only. The monthly run budget stays as it is.",
+      );
+    });
+
+    it("says nothing of a run budget when none was involved", async () => {
+      onRun(() => run({ ...waiting, approval: approval() }), unstarted);
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      expect(
+        screen.getByRole("region", { name: "Waiting for your approval" }),
+      ).not.toHaveTextContent("run budget");
+    });
+
+    it("says when a run budget covered it", async () => {
+      onRun(
+        () =>
+          run({
+            ...waiting,
+            status: "queued",
+            preauthorisation: "00000000-0000-7000-8000-0000000000d1",
+          }),
+        unstarted,
+      );
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      expect(screen.getByText("Approval").nextElementSibling).toHaveTextContent(
+        "Within a monthly run budget a person set in advance, so it started without asking",
+      );
+    });
+
     it("says when nobody approved it in time", async () => {
       onRun(
         () => run({ ...waiting, status: "declined", approval: approval({ state: "expired" }) }),

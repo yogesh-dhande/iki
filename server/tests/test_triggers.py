@@ -1107,3 +1107,110 @@ def test_each_scheduled_run_keeps_the_admin_who_authorised_its_launch(
         assert event.actor == account
         assert event.data["trigger"] == NIGHTLY
         assert AuditEvent.objects.get(pk=event.data["enablement"]).actor == world.users[who]
+
+
+def test_only_this_enablement_spends_its_budget(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from preauthorisation_fixtures import budget, on_container
+
+    on_container(monkeypatch, COMPUTE)
+    on(world)
+    admin = api_as(world, "admin")
+    budget(admin, "trigger", kinds=("container",))
+    for name, expected in (("kit", "queued"), ("met", "awaiting_approval")):
+        protein(admin, world.project, name)
+        run_tasks()
+        assert ActionRun.objects.latest("created_at").status == expected
+    assert admin.post(f"/projects/{world.project.pk}/triggers/{NEW}/disable", {}).status_code == 200
+    on(world)
+    protein(admin, world.project, "src")
+    run_tasks()
+    again = ActionRun.objects.latest("created_at")
+    assert again.status == "awaiting_approval" and again.approval and not again.approval.reason
+
+
+def test_a_scheduled_run_records_both_authorities(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from preauthorisation_fixtures import budget, on_container
+
+    on_container(monkeypatch, "acme/protein.fetch_proteins")
+    account = robot(world, ProjectRole.RUNNER)
+    scheduled_on(world, account)
+    trigger = due(world)
+    granted = budget(api_as(world, "admin"), "trigger", kinds=("container",))
+    assert trigger.next_run_at is not None
+    triggers.tick(trigger.next_run_at)
+    run_tasks()
+    firing = TriggerFiring.objects.get()
+    run = firing.run
+    assert run is not None and run.status == "queued", firing.error
+    assert run.requested_by == account and run.approval_id is None
+    assert str(run.preauthorisation_id) == granted["id"]
+    assert firing.enablement_id == trigger.enablement_id
+    event = AuditEvent.objects.get(action="run.launched", target_id=str(run.pk))
+    assert event.actor == account
+    assert event.data["enablement"] == str(trigger.enablement_id)
+    assert event.data["preauthorisation"] == granted["id"]
+    assert event.data["authorised_by"] == str(world.users["admin"].pk)
+
+    triggers.disable(world.users["admin"], world.project, NIGHTLY, reason="New schedule")
+    scheduled_on(world, account)
+    following = due(world)
+    assert following.next_run_at is not None
+    assert trigger.enablement_id != following.enablement_id
+    shown = api_as(world, "viewer").get(f"/runs/{run.hrid}").json()
+    assert shown["preauthorisation"] == granted["id"]
+    assert shown["trigger"]["enabled_by"]["name"] == world.users["admin"].name
+
+
+@pytest.mark.django_db(transaction=True)
+def test_launch_authority_upgrade_preserves_runs_from_0071(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Restore the 0071 schema around an existing firing and its pending approval."""
+    from django.db import connection, transaction
+    from django.db.migrations.executor import MigrationExecutor
+
+    from iki_server.plugins import sync
+
+    monkeypatch.setattr(approvals, "APPROVAL_TIERS", approvals.APPROVAL_TIERS | {"backend"})
+    account = robot(world)
+    scheduled_on(world, account)
+    original = due(world)
+    assert original.next_run_at is not None
+    triggers.tick(original.next_run_at)
+    run_tasks()
+    run = ActionRun.objects.get()
+    assert run.approval_id is not None
+    triggers.disable(world.users["admin"], world.project, NIGHTLY, reason="Handover")
+    second = world.users["editor"]
+    ProjectMembership.objects.filter(user=second, project=world.project).update(
+        role=ProjectRole.ADMIN
+    )
+    triggers.enable(second, world.project, NIGHTLY, run_as=account)
+    current = due(world)
+    assert current.enablement_id != original.enablement_id
+    # PostgreSQL rolls the schema and the views back together for the next test.
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            sync.drop_views(cursor)
+        executor = MigrationExecutor(connection)
+        old = [("iki_runs", "0071_append_only")]
+        executor.migrate(old)
+        legacy = executor.loader.project_state(old).apps.get_model("iki_runs", "ActionRun")
+        assert legacy.objects.get(pk=run.pk).approval_id == run.approval_id
+        executor = MigrationExecutor(connection)
+        executor.migrate([("iki_runs", "0073_launch_authority")])
+        assert TriggerFiring.objects.get(run=run).enablement_id is None
+        executor = MigrationExecutor(connection)
+        executor.migrate([("iki_runs", "0074_backfill_launch_authority")])
+        run.refresh_from_db()
+        assert run.requested_by_id == account.pk and run.preauthorisation_id is None
+        assert ProjectTrigger.objects.get(pk=original.pk).enablement_id == current.enablement_id
+        assert TriggerFiring.objects.get(run=run).enablement_id == original.enablement_id
+        approval = RunApproval.objects.get(pk=run.approval_id)
+        assert approval.enablement_id == original.enablement_id
+        assert approvals.decider(approval) == world.users["admin"]
+        transaction.set_rollback(True)
