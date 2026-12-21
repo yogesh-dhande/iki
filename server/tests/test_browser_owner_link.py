@@ -107,11 +107,10 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
     static_root = tmp_path / "static"
     with app_role() as role:
         env = server_env(role, static_root, IKI_ALLOWED_HOSTS="localhost,127.0.0.1")
-        origin = f"http://localhost:{env['IKI_PORT']}"
-        env["IKI_PUBLIC_URL"] = origin
-        for command in (
-            ("collectstatic", "--noinput"),
-            (
+        env["IKI_PUBLIC_URL"] = f"http://localhost:{env['IKI_PORT']}"
+        manage("collectstatic", "--noinput", env=env)
+        with serve(env) as running:
+            manage(
                 "operator_bootstrap",
                 "--operator",
                 "Ada",
@@ -119,12 +118,17 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
                 str(config),
                 "--invitation-out",
                 str(tmp_path / "a"),
-            ),
-            ("owner_link", "--operator", "Ada", "--invitation-out", str(tmp_path / "first")),
-        ):
-            done = manage(*command, env=env)
-            assert done.returncode == 0, done.stdout + done.stderr
-        with serve(env):
+                env=env,
+            )
+            manage(
+                "owner_link",
+                "--operator",
+                "Ada",
+                "--invitation-out",
+                str(tmp_path / "first"),
+                env=env,
+            )
+            origin = running.env["IKI_PUBLIC_URL"]
             laptop = browser.new_context(color_scheme=color_scheme, viewport=PHONE)
             # Where the owner opens the replacement link: a new browser, or the same one
             # with the passkey gone.
@@ -154,7 +158,7 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
                 check_accessible(page)
                 shot(page, f"admin-sign-in-personal-{color_scheme}")
 
-                done = manage(
+                manage(
                     "owner_link",
                     "--operator",
                     "Ada",
@@ -162,7 +166,6 @@ def test_the_owner_follows_links_to_set_up_and_replace_a_passkey(
                     str(tmp_path / "again"),
                     env=env,
                 )
-                assert done.returncode == 0, done.stdout + done.stderr
                 fresh = opened(other, origin, errors)
                 follow(fresh, origin, link(origin, tmp_path / "again"), "Replace your passkey")
                 expect(
