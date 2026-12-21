@@ -24082,7 +24082,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required after an entry's lock is lifted.",
+            "description": "Send a reason on each edit after an unlock or with a pending signature. For regulated edits, a 422 notebook_reason_required means the document changes protected content. Supply the reason and retry with the same edit number.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -24525,7 +24525,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required after an entry's lock is lifted.",
+            "description": "Required after an unlock or to lapse a pending signature. A regulated checkpoint keeps the reasons on its autosaves when this is empty.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -25721,6 +25721,89 @@
           "selection"
         ],
         "title": "NotebookProtocolSelection",
+        "type": "object"
+      },
+      "NotebookReasonCause": {
+        "properties": {
+          "block_ids": {
+            "description": "Affected saved blocks, including removed ones. New blocks have no ID until saved.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cause": {
+            "description": "Draft age applies at 24 hours since the value last changed.",
+            "enum": [
+              "recorded_content",
+              "other_author",
+              "draft_age",
+              "pending_signature",
+              "reopened"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "block_ids"
+        ],
+        "type": "object"
+      },
+      "NotebookReasonRequiredProblem": {
+        "description": "`notebook_reason_required` (422): Give a reason and retry the same edit. Each cause names the blocks it affects.",
+        "properties": {
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookReasonCause"
+            },
+            "type": "array"
+          },
+          "code": {
+            "enum": [
+              "notebook_reason_required"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              422
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "causes"
+        ],
         "type": "object"
       },
       "NotebookRecordPin": {
@@ -36754,6 +36837,7 @@
             "not_found": "#/components/schemas/Plain404Problem",
             "not_on_hold": "#/components/schemas/Plain409Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
+            "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
             "output_review_unready": "#/components/schemas/OutputReviewUnreadyProblem",
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "precondition_required": "#/components/schemas/Plain428Problem",
@@ -36845,6 +36929,9 @@
           },
           {
             "$ref": "#/components/schemas/StaleProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NotebookReasonRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/StaleNotebookDraftProblem"
@@ -37184,6 +37271,7 @@
             "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
+            "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
             "search_too_slow": "#/components/schemas/Plain422Problem",
             "sheet_problems": "#/components/schemas/SheetProblemsProblem",
             "too_many": "#/components/schemas/Plain422Problem",
@@ -37196,6 +37284,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/ValidationFailedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NotebookReasonRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/Plain422Problem"

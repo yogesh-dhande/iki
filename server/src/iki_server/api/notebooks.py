@@ -50,6 +50,7 @@ from iki_server.entities import (
     folders,
     notebook_amendments,
     notebook_capture,
+    notebook_corrections,
     notebook_files,
     notebook_references,
     notebook_search,
@@ -499,7 +500,11 @@ class NotebookAutosaveIn(_Closed):
         description="The entire document, in order. Preserve the block IDs you received.",
     )
     reason: str = Field(
-        "", max_length=2000, description="Required after an entry's lock is lifted."
+        "",
+        max_length=2000,
+        description="Send a reason on each edit after an unlock or with a pending signature. "
+        "For regulated edits, a 422 notebook_reason_required means the document "
+        "changes protected content. Supply the reason and retry with the same edit number.",
     )
 
 
@@ -511,7 +516,10 @@ class NotebookCheckpointIn(_Closed):
         "and starting the corresponding signature.",
     )
     reason: str = Field(
-        "", max_length=2000, description="Required after an entry's lock is lifted."
+        "",
+        max_length=2000,
+        description="Required after an unlock or to lapse a pending signature. A regulated "
+        "checkpoint keeps the reasons on its autosaves when this is empty.",
     )
 
 
@@ -838,14 +846,15 @@ def _change(
         apply(entity, revision)
     except services.Stale as error:
         raise preconditions.stale_revision(error.current) from None
+    except notebook_corrections.ReasonRequired as error:
+        raise Problem(
+            422,
+            "Give a reason for this notebook change.",
+            code="notebook_reason_required",
+            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
+            extensions={"causes": error.causes},
+        ) from None
     except Invalid as error:
-        if "reason" in error.errors:
-            # Its lock was lifted (ADR 0120): the request's own reason, not a value's.
-            raise Problem(
-                422,
-                "Correcting this entry needs a reason.",
-                errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
-            ) from None
         raise _invalid(error) from None
     return _draft(request, entity, response)
 

@@ -17,7 +17,7 @@ from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.audit import log
-from iki_server.entities import access, registry
+from iki_server.entities import access, corrections, notebook_corrections, registry
 from iki_server.entities.models import Entity, NotebookEdit, Revision, RevisionKind
 from iki_server.entities.values import (
     Invalid,
@@ -257,8 +257,6 @@ def autosave(
     )
 
     locked = _locked(user, entity, revision)
-    if locked.has_been_locked and not reason.strip():
-        raise Invalid({"reason": ["Give a reason for editing this entry after lifting its lock."]})
     previous = latest(locked)
     _match(previous, edit)
     before = (
@@ -304,13 +302,17 @@ def autosave(
         access.project_files(project).filter(pk__in=new_files).values_list("pk", flat=True)
     ):
         raise Invalid({BODY: ["Choose a file in this entry's project."]})
-    if not same_document(before, after):
-        if not reason.strip():
-            from iki_server.entities import corrections
-
-            rule = corrections.rules([locked])[locked.pk]
-            if why := rule.missing([before, values.get(BODY)]):
-                raise Invalid({"reason": [why]})
+    changed = not same_document(before, after)
+    if not reason.strip() and (changed or locked.has_been_locked):
+        notebook_corrections.check(
+            locked,
+            corrections.rules([locked])[locked.pk],
+            to_json(field, values.get(BODY) or []),
+            before,
+            after,
+            author=user.pk,
+        )
+    if changed:
         try:
             with drafts.editing_notebook(user, new_files, previous_files - file_ids - replaced):
                 saved = _record(
@@ -348,6 +350,16 @@ def checkpoint(
     if pending or (
         kind in notebook_references.SIGNING_CHECKPOINTS and notebook_references.has_blocks(body)
     ):
+        if not reason.strip():
+            rule = corrections.rules([locked])[locked.pk]
+            given = (
+                notebook_corrections.checkpoint_reason(locked) if pending and rule.regulated else ""
+            )
+            recorded = _current(locked) if pending else body
+            notebook_corrections.check(
+                locked, rule, recorded, recorded, body, explained=bool(given)
+            )
+            reason = given
         services.update(
             user,
             locked,

@@ -386,7 +386,17 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
     was = {} if plan.new or not plan.values else {n: plan.stored.get(n) for n in plan.values}
     if plan.values or plan.kind != RevisionKind.EDITED or plan.notebook_checkpoint:
         if not plan.new and not plan.reason.strip():
-            previous = {} if plan.notebook_pin_only else was
+            previous = was
+            if notebooks.BODY in was and notebooks.is_entry(plan.type_name):
+                from iki_server.entities import notebook_corrections
+                from iki_server.entities.values import to_json
+
+                field = notebooks.body_field()
+                if plan.notebook_pin_only or not notebook_corrections.replaced(
+                    to_json(field, was[notebooks.BODY] or []),
+                    to_json(field, plan.values[notebooks.BODY]),
+                ):
+                    previous = {k: v for k, v in was.items() if k != notebooks.BODY}
             corrections.check([entity], plan.kind, {entity.pk: previous})
         notebooks.validate_plan(plan)
         notebook_templates.validate_plan(plan)

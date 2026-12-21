@@ -425,12 +425,9 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
 
     body = [prose("Plate 3 read 1.92 at 450 nm."), prose("Lane 3: positive control 1.88.")]
     refused = save(author, url, returned, body, reason="  ")
-    assert problem(refused, 422, "validation_failed")["errors"] == [
-        {
-            "pointer": "#/reason",
-            "detail": "Give a reason for editing this entry after lifting its lock.",
-        }
-    ]
+    failure = problem(refused, 422, "notebook_reason_required")
+    assert failure["errors"][0]["pointer"] == "#/reason"
+    assert {c["cause"] for c in failure["causes"]} == {"reopened", "recorded_content"}
     why = "Added the positive control review asked for"
     again = response(save(author, url, returned, body, reason=why))
     # The author's editor reads the reason back, for their next save in this round.
@@ -441,10 +438,10 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
         {"edit": again["edit"], "kind": "submit", "reason": ""},
         headers=seen(again["revision"]),
     )
-    assert problem(blank, 422, "validation_failed")["errors"] == [
+    assert problem(blank, 422, "notebook_reason_required")["errors"] == [
         {
             "pointer": "#/reason",
-            "detail": "Give a reason for editing this record after its lock was lifted.",
+            "detail": "Give a reason for editing this entry after lifting its lock.",
         }
     ]
     stored = response(
@@ -959,24 +956,29 @@ def test_notebook_saves_ask_before_a_correction_or_signature_lapse(
     assert bool(can.get("edit_reason_required")) != regulated
     body = [prose("Updated observation")]
     refused = save(author, url, draft, body, reason=" ")
-    assert problem(refused, 422, "validation_failed")["errors"][0]["pointer"] == "#/reason"
+    failure = problem(refused, 422, "notebook_reason_required")
+    assert failure["errors"][0]["pointer"] == "#/reason"
+    assert failure["causes"] == [
+        {
+            "cause": "recorded_content" if regulated else "pending_signature",
+            "block_ids": [draft["body"][0]["block_id"]],
+        }
+    ]
     assert response(author.get(url + "/draft"))["edit"] == draft["edit"]
     why = "Corrected the sample number"
     saved = response(save(author, url, draft, body, reason=why))
     assert saved["can"] == can
-    for reason, status in (("", 422), (why, 200)):
-        answer = author.post(
+    if not regulated:
+        blank = author.post(
+            url + "/checkpoints", {"edit": saved["edit"]}, headers=seen(saved["revision"])
+        )
+        assert problem(blank, 422, "notebook_reason_required")["errors"][0]["pointer"] == "#/reason"
+    stored = response(
+        author.post(
             url + "/checkpoints",
-            {"edit": saved["edit"], "reason": reason},
+            {"edit": saved["edit"], "reason": "" if regulated else why},
             headers=seen(saved["revision"]),
         )
-        if status == 422:
-            assert (
-                problem(answer, status, "validation_failed")["errors"][0]["pointer"] == "#/reason"
-            )
-        else:
-            stored = response(answer)
-            assert (
-                Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
-            )
-            assert not stored["can"].get("edit_reason_required")
+    )
+    assert Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
+    assert not stored["can"].get("edit_reason_required")
