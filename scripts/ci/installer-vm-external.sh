@@ -112,7 +112,7 @@ JSON
   uri iki_check "$check_password" > /root/drill/db-check.uri
 )
 install_iki() {
-  python3 -IB install.py install --hostname iki.example.org --address "$address" \
+  timeout "${install_timeout:-0}" python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --data-dir /var/lib/iki-drill/iki --access personal --database external \
   --database-app-uri-file /root/drill/db-app.uri \
   --database-migrator-uri-file /root/drill/db-owner.uri \
@@ -125,6 +125,7 @@ install_iki() {
   --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt
 }
 if [[ -n ${published_image:-} ]]; then
+  install_timeout=20m
   if install_iki 2>&1 | tee ../install.log; then exit 1; fi
   grep -F "the connection was refused" ../install.log
   grep -F "Nothing was installed in the database." ../install.log
@@ -203,12 +204,30 @@ test "$status" = 1
 grep -F "other than Iki's iki_lab" ../upgrade-refused-2.log
 test "$(web_image)" = "$previous_image"
 
+step "The candidate connection check leaves the running web service and its policies alone"
+live_policies() {
+  kubectl -n iki get networkpolicy -l app.kubernetes.io/instance=iki \
+    -o 'custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion' | sort
+}
+before=$(live_policies)
+grep -F 'iki-egress' <<< "$before"
+(
+  kubectl -n iki wait --for=create pod/iki-db-check --timeout=300s
+  test "$(live_policies)" = "$before"
+  curl -fsS --max-time 10 --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null
+  test -n "$(kubectl -n iki get networkpolicy -l app.kubernetes.io/instance=iki-db-check -o name)"
+) &
+traffic=$!
+
 step "An upgrade that fails after its migration restores its point into the rollback database"
 cp "$drill_dir/drill_faults.py" "$next/"
 status=0
 IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade --rollback-database iki_rollback \
   --database-free-gib 20 > ../upgrade-failed.log 2>&1 || status=$?
 cat ../upgrade-failed.log
+wait "$traffic"
+grep -F "Checking that Iki can reach the database from inside the cluster" ../upgrade-failed.log
+test -z "$(kubectl -n iki get pod,networkpolicy -l app.kubernetes.io/instance=iki-db-check -o name)"
 rm "$next/drill_faults.py"
 test "$status" = 1
 grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log

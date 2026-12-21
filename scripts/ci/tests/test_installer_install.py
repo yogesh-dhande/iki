@@ -1548,6 +1548,7 @@ def test_check_connection_before_installing_the_chart(
         return subprocess.CompletedProcess(args, 0, out.encode(), b"")
 
     subject = external_installer(tmp_path, run)
+    monkeypatch.setattr(subject, "dns_listener", lambda: "10.42.0.2")
     subject._state = install.State("id", "now", "f", {}, {})
     if resumed:
         subject.state.event("resumed")
@@ -1561,3 +1562,85 @@ def test_check_connection_before_installing_the_chart(
     assert str(caught.value).endswith("Fix this and run the install again.")
     assert all("install" not in command for command in calls)
     assert "pod" in calls[-2] and "networkpolicy" in calls[-1]
+
+
+@pytest.mark.parametrize("wrong", ["password", "ca", "network", "other", "after_helm"])
+@pytest.mark.usefixtures("ubuntu")
+def test_external_database_retry_before_the_first_helm_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wrong: str
+) -> None:
+    secrets: dict[str, dict[str, Any]] = {}
+
+    def run(*args: str, stdin: bytes | None = None, **kw: Any) -> Any:
+        if "apply" in args:
+            obj = json.loads(stdin or b"")
+            secrets[obj["metadata"]["name"]] = obj
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        if "get" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps(secrets[args[-3]]).encode(), b"")
+        if "install" in args:
+            raise install.InstallError("Helm attempt failed")
+        pytest.fail(f"unexpected command {args}")
+
+    monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
+    monkeypatch.setattr(
+        install.Installer,
+        "steps",
+        lambda self: [
+            install.Step("database", "Database", self.external_database),
+            install.Step("iki", "Iki", self.install_iki),
+        ],
+    )
+    monkeypatch.setattr(install, "sha256_file", lambda _: RELEASE["chart_sha256"])
+    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
+    monkeypatch.setattr(install.Installer, "release_status", lambda _: None)
+    monkeypatch.setattr(install.Installer, "key_versions", lambda _: {})
+    monkeypatch.setattr(install.Installer, "trusted_ca", lambda _: None)
+    secrets["lock"] = {}
+    attempts = []
+
+    def probe(
+        subject: install.Installer, chart: Path, path: Path, app: install.DatabaseURI, **kw: Any
+    ) -> None:
+        network = json.loads(path.read_text())["networkPolicy"]["egress"]["database"]["to"]
+        attempts.append((app.uri, secrets["iki-db-ca"]["data"]["ca.crt"], network))
+        if wrong != "after_helm":
+            raise install.InstallError("probe ran")
+
+    monkeypatch.setattr(install.Installer, "check_database", probe)
+    first = external_installer(
+        tmp_path,
+        run,
+        app=EXTERNAL_URIS["app"].replace("s3cret", "wrong")
+        if wrong in {"password", "after_helm"}
+        else EXTERNAL_URIS["app"],
+    )
+    if wrong == "network":
+        object.__setattr__(first.settings, "database_networks", ("192.0.2.1/32",))
+    if wrong == "ca":
+        first.args.database_ca_file.write_text("wrong CA")
+    with pytest.raises(
+        install.InstallError, match="Helm attempt failed" if wrong == "after_helm" else "probe ran"
+    ):
+        first.install()
+    second = external_installer(tmp_path, run)
+    if wrong == "other":
+        object.__setattr__(second.settings, "hostname", "other.example.org")
+    if wrong in {"after_helm", "other"}:
+        with pytest.raises(install.InstallError, match="other settings"):
+            second.install()
+        assert len(attempts) == 1
+        return
+    with pytest.raises(install.InstallError, match="probe ran"):
+        second.install()
+    assert len(attempts) == 2 and attempts[0] != attempts[1]
+    assert attempts[1] == (
+        EXTERNAL_URIS["app"],
+        base64.b64encode(second.args.database_ca_file.read_bytes()).decode(),
+        [{"ipBlock": {"cidr": "10.20.0.5/32"}}],
+    )
+    state = install.State.load(second.paths.state)
+    assert state is not None
+    [event] = [e for e in state.events if e["event"] == "database_settings_replaced"]
+    assert set(event) == {"at", "event"}
+    assert "s3cret" not in second.paths.state.read_text()

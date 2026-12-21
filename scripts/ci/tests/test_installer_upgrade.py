@@ -508,6 +508,7 @@ def external_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine
     state.settings["database"] = "external"
     state.save(machine.paths.state)
     machine.points.external = True
+    monkeypatch.setattr(upgrade.Upgrade, "dns_listener", lambda _: "10.42.0.2")
     host = machine.host
     host.on("get", "secret", install.PREFLIGHT_SECRET)(
         json.dumps({"data": {"uri": b64(PREFLIGHT_URI)}})
@@ -1103,13 +1104,13 @@ def test_the_installers_own_steps_run_on_the_installation_as_recorded(
             "refused",
             "pg.kinase-lab.example.org:5432 from inside the cluster: the connection was refused",
         ),
-        ("timeout", "there was no answer"),
+        ("timeout", "the address Iki was installed with"),
         ("dns", "can't find pg.kinase-lab.example.org"),
-        ("chain", "isn't signed by the CA"),
+        ("chain", "the CA Iki was installed with"),
         ("dates", "has expired"),
         ("name", "doesn't include pg.kinase-lab.example.org"),
         ("no_tls", "doesn't accept TLS"),
-        ("auth", "refused the role iki_runtime"),
+        ("auth", "haven't changed since Iki was installed"),
         ("unexpected 3D000", "PostgreSQL error 3D000"),
         ("unexpected s3cret", "doesn't recognize."),
     ],

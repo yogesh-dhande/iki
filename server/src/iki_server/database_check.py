@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import socket
 import ssl
+import sys
+import time
 from urllib.parse import urlsplit
 
 import psycopg
@@ -65,7 +67,28 @@ def failure(error: psycopg.Error, uri: str, ca: str) -> str:
     return "unexpected"
 
 
-def check() -> str:
+def wait_for_policy(resolver: str) -> None:
+    """Pod readiness can precede the k3s rules. Require DNS over TCP to work
+    and the same resolver's metrics listener to be blocked. The host checks
+    that the listener is live on either side of this test.
+    """
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            socket.create_connection((resolver, 53), timeout=1).close()
+        except OSError:
+            pass
+        else:
+            try:
+                socket.create_connection((resolver, 9153), timeout=1).close()
+            except (ConnectionRefusedError, TimeoutError):
+                return
+        time.sleep(0.25)
+    raise TimeoutError
+
+
+def check(resolver: str) -> str:
+    wait_for_policy(resolver)
     uri = os.environ["IKI_DATABASE_URL"]
     ca = os.environ["IKI_DB_SSLROOTCERT"]
     try:
@@ -79,6 +102,6 @@ def check() -> str:
 
 if __name__ == "__main__":
     try:
-        print(check())  # noqa: T201 - the installer reads this single token
+        print(check(sys.argv[1]))  # noqa: T201 - the installer reads this single token
     except Exception:
         raise SystemExit(1) from None

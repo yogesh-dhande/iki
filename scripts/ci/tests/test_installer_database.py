@@ -32,11 +32,12 @@ URI = "postgresql://runtime:secret@pg.test/lab?sslmode=disable"
 def test_only_the_failure_category_leaves_the_pod(
     monkeypatch: pytest.MonkeyPatch, error: str, expected: str
 ) -> None:
+    monkeypatch.setattr(database_check, "wait_for_policy", lambda _: None)
     monkeypatch.setenv("IKI_DATABASE_URL", URI)
     monkeypatch.setenv("IKI_DB_SSLROOTCERT", "/ca")
     connect = MagicMock(side_effect=psycopg.OperationalError(f"{error}: {URI}"))
     monkeypatch.setattr(psycopg, "connect", connect)
-    assert database_check.check() == expected
+    assert database_check.check("10.42.0.2") == expected
     connect.assert_called_once_with(
         URI, sslmode="verify-full", sslrootcert="/ca", connect_timeout=5, gssencmode="disable"
     )
@@ -62,3 +63,22 @@ def test_certificate_failures_use_openssls_verification_result(
     failure = psycopg.OperationalError("SSL error: certificate verify failed")
     assert database_check.failure(failure, URI, "/ca") == expected
     sock.sendall.assert_called_once_with(bytes.fromhex("0000000804d2162f"))
+
+
+def test_probe_waits_until_only_dns_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = MagicMock(
+        side_effect=[MagicMock(), MagicMock(), MagicMock(), ConnectionRefusedError()]
+    )
+    monkeypatch.setattr(socket, "create_connection", attempts)
+    database_check.wait_for_policy("10.42.0.2")
+    assert [call.args[0][1] for call in attempts.call_args_list] == [53, 9153, 53, 9153]
+
+
+def test_probe_never_connects_if_egress_remains_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(socket, "create_connection", MagicMock())
+    monkeypatch.setattr("time.monotonic", MagicMock(side_effect=[0, 1, 61]))
+    connect = MagicMock()
+    monkeypatch.setattr(psycopg, "connect", connect)
+    with pytest.raises(TimeoutError):
+        database_check.check("10.42.0.2")
+    connect.assert_not_called()
