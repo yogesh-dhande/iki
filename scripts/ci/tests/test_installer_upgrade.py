@@ -88,11 +88,13 @@ def installation(tmp_path: Path, *extra: str, backups: bool = True) -> install.P
     """A completed installation of 0.4.2, with backups to the lab's NAS share."""
     (tmp_path / "invite").mkdir(exist_ok=True, mode=0o700)
     bootstrap = private(tmp_path / "bootstrap.json", json.dumps({"profile": "personal"}))
+    objects = ["--object-store", "bundled", "--object-hostname", "files.kinase-lab.example.org"]
+    if "--object-store" in extra:
+        objects = []
     args = install.parse_args(
         ["install", "--hostname", "iki.kinase-lab.example.org", "--address", "192.0.2.10",
          "--data-dir", "/var/lib/iki", "--access", "personal", "--database", "bundled",
-         "--object-store", "bundled", "--object-hostname", "files.kinase-lab.example.org",
-         "--tls", "acme", "--bootstrap-config", str(bootstrap),
+         *objects, "--tls", "acme", "--bootstrap-config", str(bootstrap),
          "--invitation-out", str(tmp_path / "invite" / "code"), *extra]
     )  # fmt: skip
     settings = install.Settings.from_args(args)
