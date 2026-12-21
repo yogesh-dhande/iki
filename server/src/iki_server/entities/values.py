@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import json
 import math
 import uuid
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -125,7 +127,14 @@ class Shape:
     parts: tuple[Part, ...]
     vendor_barcode: str | None = None
 
-    def field_value(self, field: Field, value: Any, refs: Refs) -> Any:  # noqa: ANN401 - JSON
+    def field_value(
+        self,
+        field: Field,
+        value: Any,  # noqa: ANN401 - JSON
+        refs: Refs,
+        *,
+        current_rows: Sequence[Mapping[str, Any]] = (),
+    ) -> Any:  # noqa: ANN401 - JSON
         """Convert an entity field under its concrete type's storage declaration."""
         if self.is_reserved_vendor_code(field.name, value):
             raise ValueError(RESERVED_VENDOR_MESSAGE)
@@ -133,6 +142,7 @@ class Shape:
             field,
             value,
             refs,
+            current_rows=current_rows,
             feature_list=field.type == "json"
             and field.name in sequence_features.sources(self.entity_type.qualified_name),
         )
@@ -574,12 +584,13 @@ def to_db(
     refs: Refs,
     *,
     feature_list: bool = False,
+    current_rows: Sequence[Mapping[str, Any]] = (),
 ) -> Any:  # noqa: ANN401 - a model value
     """``value`` from JSON as the database stores it. Raises ``ValueError`` with what's wrong."""
     if value is None:
         return None
     if f.is_rows:
-        return _rows(f, value, refs)
+        return _rows(f, value, refs, current_rows)
     if f.type == "list":
         assert f.items is not None  # noqa: S101 - lists always have items
         problems = value_problems(f, value) if isinstance(value, list) else ["must be a list."]
@@ -642,7 +653,12 @@ def to_db(
     return value
 
 
-def _rows(f: Field, value: Any, refs: Refs) -> list[dict[str, Any]]:  # noqa: ANN401 - JSON
+def _rows(
+    f: Field,
+    value: Any,  # noqa: ANN401 - JSON
+    refs: Refs,
+    current: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
     """A list of rows (ADR 0137), each an object of its fields' values, as stored: each
     field checked as a type's is, then each role's count and what its rows refer to.
     Raises :class:`RowProblems` with each problem where it is."""
@@ -665,19 +681,28 @@ def _rows(f: Field, value: Any, refs: Refs) -> list[dict[str, Any]]:  # noqa: AN
             if cell.type == "person":
                 found = [item.get(n) for item in given]
                 refs.namer.look_up(cell.role, [v for v in found if isinstance(v, str)])
+
+    # A reader sees the canonical number and the unit it was entered in. Accept
+    # those together only on a whole saved row, once per copy, after converting
+    # the other cells. New quantities carry their unit in the quantity itself.
+    def row_key(cells: Mapping[str, Any]) -> str:
+        return json.dumps(cells, default=str, sort_keys=True)
+
+    echoes: Counter[str] | None = None
     out: list[dict[str, Any]] = []
     for index, item in enumerate(value):
         if not isinstance(item, dict):
             errors[str(index)] = ["must be an object of the row's fields."]
             continue
         stored: dict[str, Any] = {}
+        supplied_units: dict[str, Any] = {}
         for name in item:
             if name not in row.fields:
                 errors[f"{index}/{name}"] = [
                     f"isn't one of the row's fields: {', '.join(row.fields)}."
                 ]
             elif row.fields[name].made_by == ENTERED_UNIT and item[name] is not None:
-                errors[f"{index}/{name}"] = [set_with(row.fields[name])]
+                supplied_units[name] = item[name]
         for name, cell in row.fields.items():
             if cell.made_by == ENTERED_UNIT:
                 continue  # Set with its quantity, below.
@@ -700,6 +725,19 @@ def _rows(f: Field, value: Any, refs: Refs) -> list[dict[str, Any]]:  # noqa: AN
         for name, cell in row.fields.items():
             if cell.made_by == ENTERED_UNIT:
                 stored.setdefault(name, None)
+        if supplied_units:
+            if echoes is None:
+                echoes = Counter(map(row_key, current))
+            key = row_key(stored | supplied_units)
+            if echoes[key] and all(
+                isinstance(item.get(name.removesuffix("_unit")), int | float)
+                for name in supplied_units
+            ):
+                echoes[key] -= 1
+                stored.update(supplied_units)
+            else:
+                for name in supplied_units:
+                    errors[f"{index}/{name}"] = [set_with(row.fields[name])]
         out.append(stored)
     if row.by is not None and not errors:
         _roles(row, value, out, refs, own, errors)

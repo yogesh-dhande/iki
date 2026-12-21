@@ -2135,6 +2135,10 @@ its quantity, never on its own, and a type can't declare one of its name. A
 list's items, a computed quantity and one with `display_unit` have no
 `units`.
 
+When extending a list of rows, you can return each saved row as read,
+including its canonical numbers and entered-unit cells. For a new or
+changed row, give the unit with its quantity and omit the generated cell.
+
 Where a number's units are of different kinds, such as a planned amount in
 uL or mg, the number is a `float` and its unit an enum with
 `format: ucum`, whose values are UCUM codes (`uL`, `ug/mL`, `{vial}`)

@@ -46,14 +46,19 @@ A token or service account cannot make either decision. Signed transitions
 continue through the signing ceremony. Research keeps its state and hold
 permissions.
 
-### Notebook templates
+### Definitions approved as editions
 
-A template draft is a document in preparation. Its author may revise or
-clear its contents without a correction reason. Independent approval
-controls each regulated edition, and published editions are immutable.
-Returning a submitted edition reopens its draft, so editing it requires
-a reason. The rules for pending signatures, archiving and restoring still
-apply.
+A notebook template or protocol version is a document in preparation.
+Its author may revise or clear draft contents without a correction reason.
+Independent approval controls each regulated edition, and published
+editions are immutable. Returning a submitted edition reopens its draft,
+so editing it requires a reason. The rules for pending signatures,
+archiving and restoring still apply. Once a notebook entry runs a method,
+the entry records what happened and follows the notebook rules below.
+
+A specification version has its own approval state and carries no
+regulated review pin. Adding a pin would require deciding how this rule
+applies to its drafts.
 
 ### Notebook entries
 

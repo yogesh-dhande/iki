@@ -1352,7 +1352,9 @@ def update(
                     using.namer.keeping(_named_in(f, current)),
                     using.keeping(_referred_in(f, current)),
                 ):
-                    converted = form.field_value(f, value, using)
+                    converted = form.field_value(
+                        f, value, using, current_rows=(current or ()) if f.is_rows else ()
+                    )
                     existing = current
                     if is_body:
                         converted = converted or []

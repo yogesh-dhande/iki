@@ -43,17 +43,18 @@ class Reasons:
 
 def rules(records: Sequence[Entity]) -> dict[UUID, Reasons]:
     """Read the records' own pins and signatures, including on shared facts, in batches."""
-    from iki_server.entities import notebook_library
+    from iki_server.entities import notebook_library, protocols
     from iki_server.reviews import pins
     from iki_server.signatures import services as signatures
 
+    # These definitions are written as drafts and approved as immutable editions.
+    editions = {notebook_library.TEMPLATE, protocols.VERSION}
     pinned = pins.pins_of(records)
     pending = signatures.pending_targets(records)
     return {
         r.pk: Reasons(
             regulated=(pin := pinned[r.pk]) is not None and pin.regulated,
-            # A template is authored as a draft and approved as an immutable edition.
-            records_data=r.type != notebook_library.TEMPLATE,
+            records_data=r.type not in editions,
             pending=r.pk in pending,
             shared=r.entry_id in pending,
             reopened=r.has_been_locked and not r.locked_by,
@@ -91,7 +92,8 @@ def check(
         replaced = (
             old
             for name, old in previous[record.pk].items()
-            if shape(record.type).current_fields[name].type != "list"
+            if (field := shape(record.type).current_fields.get(name)) is None
+            or field.type != "list"
             or not preserves_items(old, values.get(name))
         )
         if why := rule.missing(replaced, archive=kind != RevisionKind.EDITED):
