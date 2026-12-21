@@ -929,3 +929,26 @@ def test_regulated_qc_accepts_the_native_method_and_completed_steps(world: World
     values = json.loads(signed_entry.content)["values"]
     assert values["protocol_version"][0]["record_id"] == version
     assert values["protocol_steps"][0]["status"] == "done"
+
+
+def test_an_editor_checkpoint_cannot_commit_without_its_search_document(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import notebook_search
+    from iki_server.entities.models import NotebookSearchDocument
+
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Experiment", body=[section()])
+    url = draft_path(entry)
+    draft = response(editor.get(url + "/draft"))
+    pending = response(save(editor, url, draft, [*draft["body"], prose("Observations")]))
+    entity = Entity.objects.get(pk=entry["id"])
+    monkeypatch.setattr(notebook_search, "index", lambda edit: None)
+    with pytest.raises(RuntimeError, match="revision 2 has no search document"):
+        notebooks.checkpoint(
+            world.users["editor"], entity, "checkpoint", revision=1, edit=pending["edit"], reason=""
+        )
+    entity.refresh_from_db()
+    assert entity.revision == 1
+    assert response(editor.get(url + "/draft")) == pending
+    assert NotebookSearchDocument.objects.get(entity=entity).revision == 1

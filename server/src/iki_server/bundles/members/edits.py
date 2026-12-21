@@ -153,8 +153,9 @@ def _plan(context: members.Planning) -> dict[str, Any]:
             }
     for entity in sorted(missing):
         context.problems.append(
-            f"{names.of(entity)} has notebook content in the bundle but no edits, so its history "
-            "is incomplete and nothing was imported. Export it again from Iki."
+            f"{names.of(entity)}'s notebook content in the bundle is missing some or all of its "
+            "edits, so its history is incomplete and nothing was imported. "
+            "Export it again from Iki."
         )
     return section
 

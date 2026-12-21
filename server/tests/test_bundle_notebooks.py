@@ -418,7 +418,7 @@ def test_a_snapshot_must_be_what_its_hash_says(world: World, tmp_path: Path) -> 
 
 
 @pytest.mark.usefixtures("lab")
-@pytest.mark.parametrize("member", ["absent", "other entry", "blank"])
+@pytest.mark.parametrize("member", ["absent", "other entry", "partial", "blank"])
 def test_a_notebook_with_content_needs_its_numbered_edits(
     world: World, tmp_path: Path, member: str
 ) -> None:
@@ -440,6 +440,13 @@ def test_a_notebook_with_content_needs_its_numbered_edits(
             ]
         record = entry(world, [prose("Observation")])
         missing.update(id=str(record.pk), label=record.hrid)
+        if member == "partial":
+            services.update(
+                world.users["editor"],
+                record,
+                {"body": [prose("Second observation")]},
+                expected_revision=1,
+            )
         assert signed(world, "editor", str(record.pk), "signed", field="review").signature
         record.refresh_from_db()
         return [record, entry(world, [prose("Second")])] if member == "other entry" else [record]
@@ -447,12 +454,15 @@ def test_a_notebook_with_content_needs_its_numbered_edits(
     registered = members.registered()
     edits = next(m for m in registered if m.name == "edits")
     carrying = [m for m in registered if m is not edits]
-    if member == "other entry":
+    if member in ("other entry", "partial"):
         carrying.append(
             replace(
                 edits,
                 export=lambda c: (
-                    line for line in edits.export(c) if line["entity"] != missing["id"]
+                    line
+                    for line in edits.export(c)
+                    if line["entity"] != missing["id"]
+                    or (member == "partial" and line["sequence"] == 1)
                 ),
             )
         )
@@ -460,7 +470,7 @@ def test_a_notebook_with_content_needs_its_numbered_edits(
         patched.setattr(members, "registered", lambda: carrying)
         path = bundle_of(world, tmp_path, made_there, source=SOURCE)
     bundle = reading.read(path, {SOURCE: (PUBLIC,)}, limit=1024**3)
-    assert len(list(bundle.lines("edits.ndjson"))) == int(member == "other entry")
+    assert len(list(bundle.lines("edits.ndjson"))) == int(member in ("other entry", "partial"))
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
     if member == "blank":
@@ -470,8 +480,8 @@ def test_a_notebook_with_content_needs_its_numbered_edits(
     checks = offline.verify(bundle)
     assert checks and all(check.valid for check in checks)
     expected = (
-        f"{missing['label']} has notebook content in the bundle but no edits, so its history "
-        "is incomplete and nothing was imported. Export it again from Iki."
+        f"{missing['label']}'s notebook content in the bundle is missing some or all of its "
+        "edits, so its history is incomplete and nothing was imported. Export it again from Iki."
     )
     assert expected in made["plan"]["problems"]
     assert not made["plan"]["applicable"]
