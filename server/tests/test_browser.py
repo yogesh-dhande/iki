@@ -1078,6 +1078,35 @@ def test_plugin_preflight_shows_and_downloads_the_checked_revision(
     )
 
 
+@pytest.mark.parametrize("path", ["/projects/", "/admin/compute/workers/", "/admin/sign-in/"])
+def test_the_menu_opens_again_while_its_drawer_slides_away(open_as: Any, path: str) -> None:
+    page = open_as("org_admin", path, "light")
+    page.set_viewport_size({"width": 390, "height": 844})
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    menu.click()
+    drawer = page.get_by_role("dialog", name="Menu")
+    page.wait_for_function("() => document.activeElement?.closest('[role=dialog]') !== null")
+    # Fully open, then so slow to close that it still covers the button when that's pressed.
+    drawer.evaluate("e => Promise.all(e.getAnimations().map(a => a.finished))")
+    page.evaluate(
+        """() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(`.admin-side, .sidebar { transition-duration: 60s, 0s !important;
+            transition-delay: 0s, 60s !important }`);
+          document.adoptedStyleSheets.push(sheet);
+        }"""
+    )
+    box = menu.bounding_box()
+    assert box
+    panel = page.locator(".admin-side, .sidebar")
+    page.keyboard.press("Escape")
+    drawer.wait_for(state="hidden")
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    covering = panel.bounding_box()
+    assert covering and covering["x"] + covering["width"] > box["x"] + box["width"]
+    expect(drawer).to_be_visible()
+
+
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_the_admin_area_has_a_frame_of_its_own(
     open_as: Any, world: World, color_scheme: str, browser_name: str
