@@ -40,7 +40,7 @@ SEAWEEDFS_IMAGE = (
     "@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
 )
 S3_ACCESS_KEY = "ikitestaccesskey0001"
-#: Each parallel worker's bucket of its own: servers under test set its CORS rule.
+#: Each worker's unversioned bucket. Servers under test set its CORS rule.
 S3_BUCKET = f"iki-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}"
 S3_SECRET_KEY = "ikitest-only-secret-key-not-used-anywhere"
 
@@ -734,6 +734,19 @@ def s3(
     storage.reset()
     yield storage.client()
     storage.reset()
+
+
+@pytest.fixture
+def versioned_s3(s3: Any, settings: Any) -> Any:
+    """A fresh bucket for tests that need versions or change bucket settings.
+    Suspending versioning can't return a bucket to its original unversioned state."""
+    import uuid
+
+    name = f"iki-versioned-{uuid.uuid4().hex}"
+    s3.create_bucket(Bucket=name)
+    s3.put_bucket_versioning(Bucket=name, VersioningConfiguration={"Status": "Enabled"})
+    settings.IKI_FILES_BUCKET = name
+    return s3
 
 
 @pytest.fixture(scope="session")
