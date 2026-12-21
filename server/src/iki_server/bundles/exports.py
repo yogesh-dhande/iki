@@ -16,6 +16,7 @@ from pathlib import Path
 
 import structlog
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from iki_server.accounts.models import User
@@ -28,6 +29,7 @@ from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, expire_exports
 from iki_server.files.scan_state import statuses_for_blobs
+from iki_server.org import holds
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -276,6 +278,7 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
     return expire_exports(
         cleanup or Cleanup(),
         due,
+        Q(project__in=holds.held_projects()),
         lambda made: [made.project_id],
         storage.bundle_key,
         ExportState.EXPIRED,

@@ -34,9 +34,9 @@ any is on, Iki preserves the following material:
   Maintenance revisits discarded archives after the last hold is released.
 
 Checkpoints, spreadsheet previews and unfinished transfer staging are temporary.
-The uploaded workbook stays. A hold on any project whose records a record
-export contains keeps the export. A bundle follows the hold on the project
-for which it was made.
+The uploaded workbook stays. For an export of records from several
+projects, a hold on any of them keeps the whole file. A bundle follows
+the hold on the project for which it was made.
 
 A hold also protects against deletion through plugin removal.
 No plugin can be purged while any of its data is owned by the project
@@ -44,8 +44,9 @@ or shared into it.
 
 Cleanup of artifacts, discarded archives, drafts and exports takes a shared
 transaction lock for each project, in project ID order. Each export expires
-in its own transaction. Placing a hold takes the lock exclusively. Cleanup checks for holds
-again after taking the lock and records the change before deleting bytes.
+in its own transaction. Placing a hold takes the lock exclusively. Cleanup
+checks for holds again after taking the lock and records the change before
+deleting bytes.
 A waiting hold can take effect between batches. Storage requests share a
 short deadline. Ordinary edits and audit events proceed during deletion.
 

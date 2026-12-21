@@ -212,3 +212,28 @@ def test_a_store_outage_limits_each_kind_of_export_independently(world: World) -
         assert delete.call_count == 3
         assert expire(kind) == 5
     assert (result.failures, result.skipped) == (6, 4)
+
+
+def test_held_exports_need_no_per_export_locks(world: World, kind: str) -> None:
+    _, first = ready(world, kind)
+    _, second = ready(world, kind)
+    holds.place(world.users["org_admin"], world.project, "Inspection")
+    with mock.patch.object(holds, "lock_projects") as lock:
+        assert expire(kind) == 0
+    lock.assert_not_called()
+    assert storage.exists(first) and storage.exists(second)
+
+
+def test_a_success_breaks_the_run_of_failures(world: World) -> None:
+    keys = [ready(world, "records")[1] for _ in range(6)]
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        if key not in keys[2::3]:
+            raise OSError("Retention lock")
+        return original(key)
+
+    result = Cleanup()
+    with mock.patch.object(storage, "delete_for_good", delete):
+        assert record_exports.expire(cleanup=result) == 2
+    assert (result.failures, result.skipped) == (4, 0)

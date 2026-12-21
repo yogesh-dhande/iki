@@ -37,7 +37,7 @@ from typing import IO, Any, cast
 
 import structlog
 from django.db import connection, transaction
-from django.db.models import F, Func, IntegerField, QuerySet
+from django.db.models import F, Func, IntegerField, Q, QuerySet
 from django.tasks import TaskContext
 from django.utils import timezone
 
@@ -50,7 +50,7 @@ from iki_server.entities.models import Entity, ProjectLink, RecordExport, Record
 from iki_server.entities.sequence_files import Written
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, expire_exports
-from iki_server.org import permissions
+from iki_server.org import holds, permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.tasks import task
@@ -740,6 +740,7 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
     return expire_exports(
         cleanup or Cleanup(),
         due,
+        Q(projects__overlap=holds.on().values("project_id")),
         lambda made: made.projects,
         storage.record_export_key,
         RecordExportState.EXPIRED,

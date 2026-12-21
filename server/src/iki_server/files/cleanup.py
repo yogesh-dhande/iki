@@ -8,7 +8,7 @@ from uuid import UUID
 
 import structlog
 from django.db import transaction
-from django.db.models import Model, QuerySet
+from django.db.models import Model, Q, QuerySet
 
 from iki_server.files import storage
 from iki_server.org import holds
@@ -92,6 +92,7 @@ def project_batches(
 def expire_exports[T: Model](
     cleanup: Cleanup,
     due: QuerySet[T],
+    held: Q,
     projects: Callable[[T], list[UUID]],
     key: Callable[[UUID], str],
     expired: str,
@@ -113,5 +114,7 @@ def expire_exports[T: Model](
             storage.delete_for_good(key(pk))
         return True
 
-    candidates = ((projects(made), made.pk) for made in due.order_by("pk").iterator())
+    # A long-standing hold can cover many exports. Skip them in one query.
+    selected = due.exclude(held).order_by("pk").iterator()
+    candidates = ((projects(made), made.pk) for made in selected)
     return cleanup.singles(due.model._meta.label_lower, candidates, expire)
