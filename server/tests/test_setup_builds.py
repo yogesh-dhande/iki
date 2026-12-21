@@ -1154,6 +1154,34 @@ def test_a_worker_can_only_lease_and_pack_runs_on_its_reference_build(
     assert ActionRun.objects.get(pk=older["id"]).status == RunStatus.QUEUED
 
 
+def test_a_reproduction_spends_from_its_own_launch(world: World, tmp_path: Path) -> None:
+    from preauthorisation_fixtures import budget
+    from test_oauth import bearer, signed_in_token
+
+    cluster = FakeCluster()
+    first = run_setup(world, cluster)
+    original = queue_run(world)
+    finish_prediction(cluster, original["hrid"], first)
+    file = tmp_path / "with-volumes.json"
+    compute = json.loads(file.read_text())
+    action = catalog.action(PREDICT)
+    assert action is not None
+    compute["templates"]["gpu-a100"].update(currency="USD", price_per_hour=3600 / action.timeout)
+    file.write_text(json.dumps(compute))
+    catalog.compute.cache_clear()
+    _, tokens = signed_in_token(world, "runner", scope="read write run")
+    budget(api_as(world, "runner"), "token", kinds=("container",))
+    for expected in ("queued", "awaiting_approval"):
+        answer = bearer(
+            tokens["access_token"],
+            "POST",
+            f"/runs/{original['hrid']}/reproduce",
+            {"reason": "Check"},
+        )
+        assert answer.status_code == 201, answer.content
+        assert answer.json()["status"] == expected
+
+
 def test_exact_reproduction_mounts_the_original_build_until_retired(world: World) -> None:
     cluster = FakeCluster()
     first = run_setup(world, cluster)

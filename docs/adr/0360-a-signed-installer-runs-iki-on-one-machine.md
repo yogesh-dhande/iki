@@ -319,8 +319,8 @@ Retention forgets points with restic's hourly, daily, weekly and monthly
 policy, then the database copies, file archives and evidence that no kept
 point names, and prunes once a day. A run that fails before its point is
 complete leaves an archive no point names, so the next run archives those
-versions again. A retention step blocked by a long restore test waits for
-the next point. Every run is reported through `iki-server record_backup`,
+versions again. If restic itself stays locked, the next backup retries
+retention. Every run is reported through `iki-server record_backup`,
 including failures with their stage. If Iki itself is down, the point
 becomes late in Backup health.
 
@@ -341,6 +341,18 @@ records a pass as a verified drill with its timings, or a failure with its
 stage, which Backup health raises as an alert until a later test passes. The
 namespace, volumes and directories are removed afterwards, also after an
 interrupted test.
+
+The lock order on this machine is installer, job (backup before restore
+test when taking both), retention, then the restore point. The test picks
+the latest snapshot and writes its ID under a process-held file lock before
+releasing the retention lock. It holds the point through cleanup, evidence
+and reporting, even if paused. Exiting releases it, including after a crash.
+Retention holds the same short lock from planning through forgetting points
+and their unused dumps, files and evidence. It checks the point lock without
+waiting and keeps a locked snapshot alongside the upgrade points. The next
+backup after release applies normal retention. Neither taking a backup nor
+pruning needs the retention lock. These locks cannot protect a reader on
+another machine.
 
 systemd timers run backups (hourly by default, catching up after downtime)
 and the restore test (weekly by default) from a verified copy of the
@@ -485,6 +497,23 @@ psql variables. The preflight URI goes in `iki-db-preflight`, the Secret
 the bundled read-only role's connection uses. The preflight pod uses the
 same path for both databases. External installations also get the
 CloudNativePG operator, for their restore tests only.
+
+Before the first migration or an upgrade, connect as the app role with
+full TLS verification from a short-lived pod. Helm's install hook runs
+before the release's policies exist. Render the candidate chart's policies
+and web template under a separate release name so the check has the web
+pod's network access without changing a running release. Use the runtime
+Secret and CA references. Wait for the policy to permit DNS while
+blocking a known live metrics port on the same CoreDNS pod. Pod readiness
+alone does not guarantee that k3s has applied its rules. If the distinction
+cannot be verified within a minute, stop without connecting. Delete the pod
+before the policies on every exit and remove marked leftovers on retry.
+A failed check or cleanup stops the operation before it changes the database.
+
+Before the first Helm attempt a retry can replace the three database URIs,
+CA and networks together. Keep all other settings and the release fixed.
+Record the replacement without the inputs, then persist the end of this
+window before Helm can start a migration.
 
 The installer reaches the external database from a client pod for each
 operation. The pod uses the pinned PostgreSQL image of the server's major.

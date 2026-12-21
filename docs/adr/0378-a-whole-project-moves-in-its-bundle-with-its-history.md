@@ -294,7 +294,11 @@ project's, not a record's, so records picked from it go without them.
 - **`mappings.ndjson`** and **`spreadsheets.ndjson`**: its saved
   spreadsheet mappings, and each committed import whose run goes (ADR
   0178): which workbook and sheet, its columns, the mapping it applied,
-  who imported it and why. The workbook and the rows the run wrote go
+  who imported it and why. The sheet names the agent that started it.
+  Its run supplies the channel and client of the commit and identifies
+  the confirming agent. The source's project confirmations travel as
+  history in `audit.ndjson`. Each deployment requires its own confirmation
+  to apply a plan. The workbook and the rows the run wrote go
   with it. A draft, or an import that failed or was discarded,
   wrote nothing and stays. Its preview's rows don't go: the run's creates
   file is what was written.
@@ -673,8 +677,9 @@ Alternatives considered:
   manifest and the read-only source are later slices of 62am. _Amended by
   [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):
   the people these members name are matched by what their identity provider
-  vouched for, or by a reviewed email mapping; what the members recorded
-  about them is never rewritten._ ADR 0380 moves a deployment's projects
+  vouched for; a reviewed email mapping can confirm a matching address, or
+  say which address can claim a placeholder; what the members recorded about
+  them is never rewritten._ ADR 0380 moves a deployment's projects
   under one signed move, and gives each deployment an ID: a bundle's
   source, imported events and signing keys are matched by it, not by the
   environment's name.

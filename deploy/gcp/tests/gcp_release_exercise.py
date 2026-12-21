@@ -288,13 +288,6 @@ def restored_variables(
     }
 
 
-def without_replica(variables: Mapping[str, Any]) -> dict[str, Any]:
-    """The variables with no DR replica. The run measures the replica's lag (G1+) before
-    the rollback, on the failed instance's replica, which is kept; the clone needs none for
-    the rest of the run, and making one would take half an hour."""
-    return {**variables, "database_replica": False}
-
-
 def audit_lines(texts: Iterable[str]) -> list[str]:
     """The audit events among logs, one JSON object per line, as a log archive ships them:
     other loggers' lines and a command's own output are left out."""
@@ -903,7 +896,7 @@ class _Exercise:
         )
         command = self.gcp.output("restore_database").strip()
         assert command.startswith("deploy/gcp/scripts/restore-database.sh "), command
-        assert f" --source-instance {self.instance}" in command, command
+        assert command.split()[-2:] == [self.instance, rfc3339_z(point)], command
         kept_outside_state(self.outside, clone)
         for attempt in (1, 2, 3):
             self.gcp.mint()
@@ -916,19 +909,16 @@ class _Exercise:
                 self.runnable(clone)
 
     def adopt(self, clone: str) -> list[str]:
-        """The deployment serves the clone: the failed instance and its replica out of the
-        state and kept, the clone imported, the database secrets pointed at it, the CA
-        Secret refreshed, and External Secrets made to copy the new versions in."""
-        listed = self.gcp.run("tofu", "-chdir=deploy/gcp/production", "state", "list").stdout
-        failed = ["module.database.google_sql_database_instance.this"]
-        replica = "module.database.google_sql_database_instance.dr[0]"
-        kept = [self.instance, *(self.describe(self.instance).get("replicaNames") or [])]
-        if replica in listed.split():
-            failed.append(replica)
+        """Keep the failed instance and adopt the verified clone as the local database."""
+        kept = [self.instance]
         kept_outside_state(self.outside, *kept)
-        self.gcp.run("tofu", "-chdir=deploy/gcp/production", "state", "rm", *failed)
-        tfvars = self.tfvars()
-        tfvars.write_text(json.dumps(without_replica(json.loads(tfvars.read_text())), indent=1))
+        self.gcp.run(
+            "tofu",
+            "-chdir=deploy/gcp/production",
+            "state",
+            "rm",
+            "module.database[0].google_sql_database_instance.this",
+        )
         self.tofu("apply", "-input=false", "-auto-approve")
         assert self.gcp.output("database_instance").strip() == clone
         kept_outside_state(self.outside, adopted=[clone])

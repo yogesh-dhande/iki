@@ -62,6 +62,15 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
             assert step["if"] == "matrix.arch == 'amd64'"
 
 
+def test_native_drill_prepares_only_the_hosted_loopback_listener() -> None:
+    script = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
+    native = script.split("\nif (( native )); then\n", 1)[1].split("\nfi\n", 1)[0]
+    log = native.index("sudo ss -Hltpn 'sport = :443'")
+    release = native.index("sudo ss -K -4tn state listening 'src 127.0.0.2 and sport = :443'")
+    assert log < release < native.index('bash "$work/guest.sh"')
+    assert script.count("sudo ss -K") == 1
+
+
 @pytest.mark.parametrize(
     ("job_name", "platform"),
     [("server-image", "linux/amd64"), ("server-image-arm64", "linux/arm64")],

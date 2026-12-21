@@ -62,6 +62,7 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan, Settled
+from iki_server.core import standby_drain
 from iki_server.entities import (
     breaches,
     computing,
@@ -92,7 +93,7 @@ from iki_server.org.calendar import deployment_zone, project_date
 from iki_server.org.models import registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
-from iki_server.runs import makings
+from iki_server.runs import endings, makings
 from iki_server.runs import services as run_services
 from iki_server.runs.models import (
     ActionRun,
@@ -155,10 +156,17 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
             raise Refused("Resolve what keeps it from being applied first, then import it again.")
         require_usable(locked.upload)
         locked.state = ImportState.APPLYING
+        locked.confirmation = audit.record(
+            "bundle.import_confirmed",
+            actor=by,
+            target=locked,
+            project=locked.project,
+            data={"planned_at": planned_at.isoformat(), "reason": reason},
+        )
         locked.applied_by = by
         locked.reason = reason
         locked.error = ""
-        locked.save(update_fields=["state", "applied_by", "reason", "error"])
+        locked.save(update_fields=["state", "confirmation", "applied_by", "reason", "error"])
         apply_import.enqueue(str(locked.pk), planned_at.isoformat())
     return locked
 
@@ -172,9 +180,10 @@ def apply_import(import_id: str, planned_at: str | None = None) -> str:
         planned_at is not None and dt.datetime.fromisoformat(planned_at) != made.planned_at
     ):
         return made.state
-    if hold := archive_hold(made):
-        return hold
-    apply_together([made])
+    with audit.confirmed(made.confirmation, made.applied_by_id):
+        if hold := archive_hold(made):
+            return hold
+        apply_together([made])
     return BundleImport.objects.values_list("state", flat=True).get(pk=made.pk)
 
 
@@ -232,8 +241,12 @@ def apply_together(group: list[BundleImport], *, settling: Settling | None = Non
                 group, None, "A file is awaiting its scan. Try applying the import again."
             )
         except _Failed as failure:
+            if standby_drain.refusal(failure):
+                raise
             return _failed_all(group, failure.made, failure.message)
-        except Exception:
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
             # Not one it can explain: nothing changed, and it says so, rather than seem to
             # go on applying. The task's record and the logs keep what went wrong.
             logger.exception("bundle_import_crashed", imports=[str(m.pk) for m in group])
@@ -301,7 +314,10 @@ def _replan(group: list[BundleImport], changed: _Changed) -> str:
         for made in group:
             mine = made.pk == changed.made.pk
             updated = BundleImport.objects.filter(
-                pk=made.pk, state=ImportState.APPLYING, planned_at=made.planned_at
+                pk=made.pk,
+                state=ImportState.APPLYING,
+                planned_at=made.planned_at,
+                confirmation_id=made.confirmation_id,
             ).update(
                 state=ImportState.PLANNING,
                 error=why
@@ -406,7 +422,10 @@ def _said(error: Exception) -> str:
 def _failed(made: BundleImport, message: str) -> str:
     with transaction.atomic():
         changed = BundleImport.objects.filter(
-            pk=made.pk, state=ImportState.APPLYING, planned_at=made.planned_at
+            pk=made.pk,
+            state=ImportState.APPLYING,
+            planned_at=made.planned_at,
+            confirmation_id=made.confirmation_id,
         ).update(state=ImportState.FAILED, error=message)
         if not changed:
             return BundleImport.objects.get(pk=made.pk).state
@@ -490,7 +509,11 @@ def _lock(made: BundleImport, bundle: reading.Bundle) -> BundleImport | None:
         .select_for_update(of=("self", "project"))
         .get(pk=made.pk)
     )
-    if found.state != ImportState.APPLYING or found.planned_at != made.planned_at:
+    if (
+        found.state != ImportState.APPLYING
+        or found.planned_at != made.planned_at
+        or found.confirmation_id != made.confirmation_id
+    ):
         return None
     for type_name in sorted({t for p in bundle.manifest["plugins"] for t in p["types"]}):
         entity_type = registry.types().get(type_name)
@@ -558,6 +581,7 @@ def _written(locked: BundleImport, written: dict[str, Any]) -> None:
             **data,
             "project": events.project_data(locked.project),
             "actor": events.actor_data(locked.applied_by),
+            "agent": audit.agent_data(audit.current_agent()),
         },
         project=locked.project,
     )
@@ -1132,6 +1156,7 @@ class _Writer:
             Revision(
                 id=uuid.uuid5(self.made.pk, f"revision:{r['id']}") if renamed else r["id"],
                 entity_id=entity_id,
+                bundle_import=self.made,
                 number=r["number"],
                 kind=r["kind"],
                 changed_fields=r["changed_fields"],
@@ -1497,6 +1522,7 @@ class _Writer:
                 "workers": {str(a["attempt"]): a["worker"] for a in line["attempts"]},
             },
         )
+        last = None
         for a in line["attempts"]:
             job = Job.objects.create(
                 id=a["id"],
@@ -1515,6 +1541,8 @@ class _Writer:
                 volumes=a["volumes"],
                 log_size=len(a["log"].encode()),
             )
+            if last is None or job.attempt > last.attempt:
+                last = job
             if a["log"]:
                 JobLog.objects.create(
                     job=job, offset=0, text=a["log"], created_at=a["finished_at"] or a["queued_at"]
@@ -1526,6 +1554,8 @@ class _Writer:
                     document=output["document"],
                     received_at=output["received_at"],
                 )
+        if run.finished:
+            endings.disposition(run, last)
         # The source's recorded call price travels as provenance with the call.
         # Only the source keeps its accounting ledger entry.
         ApiCall.objects.bulk_create(

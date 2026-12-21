@@ -111,17 +111,23 @@ def _current(cursor: Any) -> dict[str, tuple[str, ...]]:  # noqa: ANN401 - Djang
     return {t: found.get(t, ()) if n == complete else ("-",) for t, n in names.items()}
 
 
-def install(cursor: Any, wanted: list[Table]) -> list[str]:  # noqa: ANN401 - Django's cursor
+def install(
+    cursor: Any,  # noqa: ANN401
+    wanted: list[Table],
+    *,
+    fill: bool = True,
+) -> list[str]:
     """The triggers each of ``wanted`` needs, filled in where they're new; drops the rest,
     with their edges. Returns the tables."""
     current = _current(cursor)
     needed = {t.name: t for t in wanted}
     for table in sorted(set(current) - set(needed)):
         _drop(cursor, table)
-    cursor.execute(
-        "DELETE FROM iki_graph_edge WHERE kind = 'reference' AND NOT (source = ANY(%s))",
-        [[s for t in wanted for s in t.sources]],
-    )
+    if fill:
+        cursor.execute(
+            "DELETE FROM iki_graph_edge WHERE kind = 'reference' AND NOT (source = ANY(%s))",
+            [[s for t in wanted for s in t.sources]],
+        )
     for t in wanted:
         if current.get(t.name) == t.args:
             continue
@@ -147,7 +153,8 @@ def install(cursor: Any, wanted: list[Table]) -> list[str]:  # noqa: ANN401 - Dj
                     args=sql.SQL(", ").join(sql.Literal(a) for a in t.args),
                 )
             )
-        _fill(cursor, t)
+        if fill:
+            _fill(cursor, t)
     return sorted(needed)
 
 

@@ -1,8 +1,9 @@
-"""A missing test service must name the image and the alternative external URL."""
+"""The test services and their external alternatives."""
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from conftest import POSTGRES_IMAGE, SEAWEEDFS_IMAGE, _postgres_server, _seaweedfs_server
@@ -18,7 +19,7 @@ from conftest import POSTGRES_IMAGE, SEAWEEDFS_IMAGE, _postgres_server, _seaweed
             "IKI_TEST_DATABASE_URL",
         ),
         (
-            _seaweedfs_server,
+            lambda _: _seaweedfs_server(),
             "testcontainers.core.container.DockerContainer",
             SEAWEEDFS_IMAGE,
             "IKI_TEST_S3_URL",
@@ -26,7 +27,8 @@ from conftest import POSTGRES_IMAGE, SEAWEEDFS_IMAGE, _postgres_server, _seaweed
     ],
 )
 def test_container_start_failure(
-    server: Callable[[], AbstractContextManager[str]],
+    server: Callable[[pytest.Config], AbstractContextManager[str]],
+    pytestconfig: pytest.Config,
     constructor: str,
     image: str,
     external: str,
@@ -37,10 +39,30 @@ def test_container_start_failure(
 
     monkeypatch.setattr(constructor, unavailable)
     monkeypatch.setenv(external, "http://provided.example")
-    with server() as url:
+    with server(pytestconfig) as url:
         assert url == "http://provided.example"
     monkeypatch.delenv(external)
-    with pytest.raises(RuntimeError, match="daemon unavailable") as failed, server():
+    with pytest.raises(RuntimeError, match="daemon unavailable") as failed, server(pytestconfig):
         pytest.fail("an unavailable test container was reported as ready")
     notes = " ".join(getattr(failed.value, "__notes__", []))
     assert f"docker pull {image}" in notes and external in notes
+
+
+@pytest.mark.parametrize("run", ["ordinary", "--scale", "--performance", "recovery"])
+def test_only_ordinary_tests_skip_syncing_their_throwaway_database(
+    run: str, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("IKI_TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("IKI_TEST_RECOVERY_DATABASE_URL", raising=False)
+    if run == "recovery":
+        monkeypatch.setenv("IKI_TEST_RECOVERY_DATABASE_URL", "postgres://standby")
+    for option in ("scale", "performance"):
+        monkeypatch.setattr(pytestconfig.option, option, run == f"--{option}")
+    with (
+        patch("testcontainers.community.postgres.PostgresContainer") as postgres,
+        _postgres_server(pytestconfig),
+    ):
+        command = postgres.return_value.with_command.call_args.args[0]
+    assert ("fsync=off" in command) == (run == "ordinary")
+    assert ("full_page_writes=off" in command) == (run == "ordinary")
+    assert "synchronous_commit" not in command

@@ -14,11 +14,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.db import transaction
 from django.urls import reverse
 
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.setup.models import (
     LINK_LIFETIME,
     BootstrapInvitation,
@@ -38,7 +39,7 @@ def _base_url(explicit: str | None) -> str:
     return url
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Print a one-time link to the setup wizard."
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -67,7 +68,11 @@ class Command(BaseCommand):
             record, token = SetupToken.issue(recovery=recover and installation.is_set_up)
             audit.record(
                 "setup.link_created",
-                data={"recovery": record.recovery, "expires_at": record.expires_at.isoformat()},
+                data={
+                    "setup_operation": str(record.pk),
+                    "recovery": record.recovery,
+                    "expires_at": record.expires_at.isoformat(),
+                },
             )
         minutes = int(LINK_LIFETIME.total_seconds() // 60)
         # The token is in the fragment, so it never reaches server logs or Referer headers.

@@ -254,6 +254,10 @@ Iki's migrations give the app role what it needs. The installer creates no
 roles or databases on your server. Role and database names use lowercase
 letters, digits and underscores.
 
+Before it changes the database, the installer connects to it as the app role
+from inside the cluster, with the network rules and certificate checks Iki
+itself will use. If that fails, the install stops and says what to fix.
+
 For an external S3 bucket, versioning must already be on. Provide its
 endpoint, region and an access key scoped to the bucket in a private JSON
 file with `access_key_id` and `secret_access_key`. Add `--object-ca-file`
@@ -271,6 +275,15 @@ want its notices. Where machines pull images through your institution's
 registry mirror, add `--registry-mirror ghcr.io=https://mirror.lab.example.org`
 for each registry and `--registry-ca` for the mirror's CA. Every image is
 pinned by digest, so a mirror cannot substitute other content.
+
+#### PostgreSQL in Docker on the same machine
+
+Iki can't use a PostgreSQL container on its own machine through a port that
+Docker publishes (`-p 5432:5432`). Docker redirects the connection to the
+container's own address, which Iki's network rules don't allow. Use the
+bundled PostgreSQL, or run yours on another machine. PostgreSQL that listens
+on the machine directly also works, whether installed as a package or in a
+container started with `--network host`.
 
 ### What the install sets up
 
@@ -763,6 +776,12 @@ export RESTIC_REPOSITORY=s3:https://s3.eu-central-1.example.org/lab-backups/iki
 restic snapshots --tag iki-part=point
 restic dump <point snapshot> /run/iki-backup/point/point.json
 ```
+
+Retention can remove a point between two restic commands. Before a long
+restore, use `restic copy` to copy the point and the snapshots it names to a
+repository of your own. The copies get new snapshot IDs, but the point still
+names the old ones. To match them, run `restic snapshots --json` on your
+repository: `original` is the old ID and `id` is the new one.
 
 Each point names its database dump (a PostgreSQL custom-format dump, which
 `pg_restore` reads) and the file archives that hold its files' versions.

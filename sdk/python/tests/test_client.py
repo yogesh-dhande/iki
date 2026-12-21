@@ -727,7 +727,6 @@ def test_runs_take_inputs_by_hrid_id_or_entity(fake: FakeIki, client: Client) ->
         "reuse": True,
         "add_to_project": False,
         "labels": [],
-        "consent": [],
     }
 
 
@@ -747,10 +746,10 @@ def test_runs_that_send_data_outside_need_consent(fake: FakeIki, client: Client)
     assert refused.value.apis == ["acme/hosted_models.foldcloud"]
     assert isinstance(refused.value, iki.Conflict)
     fake.on("POST", path, run())
-    client.runs.start(
-        "acme/hosted_models.predict_structure", project=PROJECT, consent=refused.value.apis
-    )
-    assert fake.body("POST", path)["consent"] == ["acme/hosted_models.foldcloud"]
+    client.runs.start("acme/hosted_models.predict_structure", project=PROJECT)
+    assert "consent" not in fake.body("POST", path)
+    with pytest.raises(TypeError, match="consent"):
+        client.runs.start("acme/hosted_models.predict_structure", project=PROJECT, consent=[])  # type: ignore[call-arg]
 
     fake.on(
         "POST",
@@ -780,7 +779,6 @@ def test_runs_can_run_again_rather_than_reuse_and_be_reproduced(
     assert again["hrid"] == "RUN-000002"
     assert fake.body("POST", "/api/v1/runs/RUN-000001/reproduce") == {
         "reason": "Audit",
-        "consent": [],
     }
 
 

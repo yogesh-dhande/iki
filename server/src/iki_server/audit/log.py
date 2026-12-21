@@ -48,6 +48,9 @@ ACTIONS: dict[str, str] = {
     "setup.sso_switched": "Switched from personal passkey sign-in to SSO",
     "setup.owner_reset_invited": "Invited the owner to replace their passkey",
     "setup.owner_passkey_replaced": "Replaced the owner’s passkey",
+    "deployment.privileges_granted": "Granted the application database privileges",
+    "deployment.plugins_synced": "Synchronized plugin guards and views",
+    "identity_provider.changed": "Saved identity provider settings",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",
     "user.signed_in": "Signed in",
@@ -117,6 +120,7 @@ ACTIONS: dict[str, str] = {
     "backup_health.cleared": "Told Org Admins that backup health conditions ended",
     "deployment.migration_started": "Began deployment migrations from a verified recovery point",
     "deployment.recovery_overridden": "Overrode the recovery point requirement for a deployment",
+    "deployment.schema_migrated": "Migrated the database schema without a deployment image",
     "deployment.migration_finished": "Finished deployment migrations",
     "deployment.unchanged": "Redeployed the deployed build, with nothing to migrate or recover",
     "deployment.rollback_verified": "Verified a database restored to an upgrade's recovery point",
@@ -146,9 +150,11 @@ ACTIONS: dict[str, str] = {
     "bundle.import_refused": "Refused a bundle from another deployment",
     "bundle.import_people_mapped": "Said who a bundle's people are here, in an email mapping",
     "bundle.import_discarded": "Discarded a bundle from another deployment, unimported",
+    "bundle.import_confirmed": "Confirmed a bundle import",
     "bundle.imported": "Imported a bundle's entities, with their history, from another deployment",
     "bundle.import_failed": "Tried to import a bundle from another deployment, and nothing changed",
     "bundle.signing_key_trusted": "Trusted another deployment's signing key that a bundle brought",
+    "move.retried": "Retried importing a move",
     "move.started": "Started moving this deployment's work to another, read-only until it ends",
     "move.ready": "Wrote every bundle of a move and signed its manifest",
     "move.failed": "Couldn't write a bundle of a move",
@@ -158,6 +164,7 @@ ACTIONS: dict[str, str] = {
     "move.people_mapped": "Said who a move's people are here, in one email mapping",
     "move.project_applied": "Applied a project of a move from another deployment",
     "move.project_failed": "Tried to apply a project of a move, and nothing of it changed",
+    "move.confirmed": "Confirmed a move",
     "move.completed": "Applied every project of a move from another deployment",
     "move.import_abandoned": "Stopped importing a move, discarding what wasn't applied",
     "collection.rule_configured": "Configured an instrument collection rule",
@@ -174,6 +181,7 @@ ACTIONS: dict[str, str] = {
     "file.not_scanned": "Recorded an incomplete malware inspection and its policy decision",
     "file.scan_rechecked": "Recorded a clean scan after rechecking a file's size decision",
     "file.quarantine_released": "Released a quarantined malware finding",
+    "spreadsheet.confirmed": "Confirmed a spreadsheet import",
     "spreadsheet.imported": "Imported a spreadsheet's rows as records",
     "records.sheet_saved": "Changed and added records in a sheet, all at once, with a reason",
     "spreadsheet_mapping.saved": "Saved a mapping of a spreadsheet's columns",
@@ -197,19 +205,25 @@ ACTIONS: dict[str, str] = {
     "audit.exported": "Downloaded the organization audit log as CSV",
     "lineage.exported": "Downloaded record lineage as CSV",
     "search.exported": "Downloaded a search's results as CSV",
+    "run.ended": "Recorded the final outcome of a run",
     "run.launched": "Launched an action",
     "run.cancelled": "Cancelled a run",
     "run.cancel_requested": "Asked a running action to stop",
     "run.artifacts_deleted": "Deleted a run's artifacts, their retention over",
     "run.batch_launched": "Launched an action on several entities",
     "run.batch_cancelled": "Cancelled a batch of runs",
+    "workflow.ended": "Recorded the final outcome of a workflow",
     "workflow.started": "Started a workflow",
     "workflow.cancelled": "Cancelled a workflow",
     "workflow.approval_requested": "A workflow step asked for approval",
     "workflow.step_approved": "Approved a workflow step",
     "workflow.step_declined": "Declined a workflow step",
     "workflow.approval_expired": "A workflow step's approval expired",
+    "run.preauthorisation_set": "Set a monthly budget for automatic runs",
+    "run.preauthorisation_changed": "Changed a monthly budget for automatic runs",
+    "run.preauthorisation_revoked": "Revoked a monthly budget for automatic runs",
     "run.approval_requested": "Asked, through an app or a trigger, for runs that need approval",
+    "trigger.authority_imported": "Imported a trigger’s authorisation",
     "trigger.enabled": "Turned on a trigger",
     "trigger.disabled": "Turned off a trigger",
     "calculation.disabled": "Turned off a calculation",
@@ -277,6 +291,7 @@ ACTIONS: dict[str, str] = {
     "request.receipt_completed": "Received a request's material against what it expected",
     "request.lines_changed": "Set where a request's samples are",
     "storage.observation_recorded": "Recorded a receiving or reconciliation observation",
+    "storage.reconciliation_started": "Started reconciling a container",
     "storage.reconciled": "Reconciled a container's contents with what's recorded in it",
     "signature.requested": "Started signing a record, and was sent to sign in again",
     "signature.signed": "Signed a record electronically",
@@ -400,6 +415,8 @@ class Context:
     oauth_client: str = ""
     #: The agent acting for the request's person, if one is.
     agent: AgentInfo | None = None
+    #: Server-side reference to the credential for later workflow steps and calculations.
+    credential: str = ""
     #: The stored agent, once a change needed it: a batch's thousand runs look it up once.
     stored: dict[str, Agent] = dataclasses.field(default_factory=dict, compare=False)
 
@@ -426,6 +443,38 @@ def via(how: str) -> Iterator[None]:
         yield
 
 
+def resume(
+    *, via: str, client: str, agent: Agent | None, credential: str
+) -> contextlib.AbstractContextManager[None]:
+    """Restore the stored identity of deferred work, independent of its executor (ADR 0072).
+    Reuse the original agent even when its stored display fields were truncated."""
+    context = Context(via=via, oauth_client=client, credential=credential)
+    if agent is not None:
+        info = AgentInfo(
+            client_id=agent.client_id,
+            client_name=agent.client_name,
+            grant=agent.grant,
+            session=agent.session,
+            software=agent.software,
+            model=agent.model,
+        )
+        context = dataclasses.replace(context, agent=info, stored={info.key(): agent})
+    return using(context)
+
+
+def confirmed(
+    event: AuditEvent | None, person_id: UUID | None
+) -> contextlib.AbstractContextManager[None]:
+    """A retry or a scan can enqueue the work again. The confirmation stays with the plan."""
+    if event is None or person_id is None or event.actor_id != person_id:
+        raise ValueError("The plan needs its confirmation before it can be applied.")
+    return resume(via=event.via, client=event.oauth_client, agent=event.agent, credential="")
+
+
+def current_actor_label() -> str:
+    return _context.get(_SYSTEM).actor_label
+
+
 def current_via() -> str:
     """How the current change is being made: web, api, mcp, cli or system."""
     return _context.get(_SYSTEM).via
@@ -436,12 +485,20 @@ def current_oauth_client() -> str:
     return _context.get(_SYSTEM).oauth_client
 
 
-def note_agent(agent: AgentInfo) -> None:
+def current_credential() -> str:
+    return _context.get(_SYSTEM).credential
+
+
+def note_agent(agent: AgentInfo, *, credential: str) -> None:
     """Marks the rest of this request as made by an agent: through an OAuth client, for
     the token's person."""
     _context.set(
         dataclasses.replace(
-            _context.get(_SYSTEM), oauth_client=agent.label(), agent=agent, stored={}
+            _context.get(_SYSTEM),
+            oauth_client=agent.label(),
+            agent=agent,
+            credential=credential,
+            stored={},
         )
     )
 
@@ -475,9 +532,12 @@ def current_agent() -> Agent | None:
     return found
 
 
-def cli() -> contextlib.AbstractContextManager[None]:
+def cli(*, operator: str = "") -> contextlib.AbstractContextManager[None]:
     """Marks changes made by a management command."""
-    return using(Context(via=Via.CLI))
+    context = _context.get(_SYSTEM)
+    if not operator and context.actor_label:
+        return using(context)
+    return using(Context(via=Via.CLI, actor_label=operator))
 
 
 class _Unset:
@@ -517,7 +577,9 @@ def record(
         via=context.via,
         target_type=(target._meta.model_name or "") if target is not None else "",
         target_id=str(target.pk) if target is not None else "",
-        target_label=_label(target) if target is not None else "",
+        target_label=_label(target)
+        if target is not None and action != "identity_provider.changed"
+        else "",
         project=project,
         team=team,
         data=data or {},

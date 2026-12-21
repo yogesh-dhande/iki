@@ -23,7 +23,7 @@ variables {
 
 run "each_purpose_has_its_own_rotated_key" {
   assert {
-    condition     = length(google_kms_crypto_key.this) == 11 && alltrue([for k in google_kms_crypto_key.this : k.rotation_period == "7776000s"])
+    condition     = length(google_kms_crypto_key.this) == 10 && alltrue([for k in google_kms_crypto_key.this : k.rotation_period == "7776000s"])
     error_message = "Every key should rotate every 90 days (CIS Google Cloud 1.10)."
   }
   assert {
@@ -38,8 +38,8 @@ run "keys_live_where_what_they_encrypt_does" {
     error_message = "Key rings should be in the region, the DR region and the files bucket's location."
   }
   assert {
-    condition     = google_kms_crypto_key.this["database-dr"].key_ring == google_kms_key_ring.this["dr"].id && google_kms_crypto_key.this["files"].key_ring == google_kms_key_ring.this["files"].id
-    error_message = "The replica's key should be in the DR region, and the files key with the bucket."
+    condition     = google_kms_crypto_key.this["secrets-dr"].key_ring == google_kms_key_ring.this["dr"].id && google_kms_crypto_key.this["files"].key_ring == google_kms_key_ring.this["files"].id
+    error_message = "The copied secrets' key should be in the DR region, and the files key with the bucket."
   }
 }
 

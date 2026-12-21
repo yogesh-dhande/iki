@@ -27,6 +27,7 @@ class Via(models.TextChoices):
     TRIGGER = "trigger", "Trigger"
     #: A run a calculation started, as a change to what it reads followed (ADR 0310).
     CALCULATION = "calculation", "Calculation"
+    RUN = "run", "Run"
     SYSTEM = "system", "System"
 
 

@@ -606,6 +606,7 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
     """Each project not applied is planned again, and an import is started again for one
     whose archive didn't arrive or was refused: the archives to send again."""
     uploading = []
+    attempts = []
     rows = move.projects.select_for_update(of=("self",)).select_related(
         "bundle_import__upload", "project"
     )
@@ -632,6 +633,17 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
             imports.plan_import.enqueue(str(made.pk))
         row.state = MoveProjectState.PENDING
         row.save(update_fields=["bundle_import", "state"])
+        attempts.append(
+            {
+                "project": str(row.project_id),
+                "previous": str(made.pk) if made else None,
+                "import": str(row.bundle_import_id),
+            }
+        )
+    if attempts:
+        audit.record(
+            "move.retried", actor=by, target=move, team=move.team, data={"projects": attempts}
+        )
     return uploading
 
 
@@ -812,6 +824,13 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
                 "A plan changed since you reviewed them. Review the move's plans again, then "
                 "apply them with the new plans' token."
             )
+        locked.confirmation = audit.record(
+            "move.confirmed",
+            actor=by,
+            target=locked,
+            team=locked.team,
+            data={"plan": reviewed, "reason": reason},
+        )
         for row in rows:
             made = row.bundle_import
             if row.state == MoveProjectState.APPLIED or made is None:
@@ -822,13 +841,14 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
                 row.save(update_fields=["state", "why"])
                 continue
             made.state = ImportState.APPLYING
+            made.confirmation = locked.confirmation
             made.applied_by = by
             made.reason = reason
             made.error = ""
-            made.save(update_fields=["state", "applied_by", "reason", "error"])
+            made.save(update_fields=["state", "confirmation", "applied_by", "reason", "error"])
         locked.applied_by = by
         locked.reason = reason
-        locked.save(update_fields=["applied_by", "reason"])
+        locked.save(update_fields=["confirmation", "applied_by", "reason"])
         apply_move.enqueue(str(locked.pk))
     return locked
 
@@ -837,6 +857,13 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
 def apply_move(move_id: str) -> str:
     """Applies the move's confirmed imports, a group at a time, in the manifest's order."""
     move = Move.objects.get(pk=move_id)
+    if move.confirmation_id is None:  # a task for a plan returned to review on upgrade
+        return state_of(move)
+    with audit.confirmed(move.confirmation, move.applied_by_id):
+        return _apply_confirmed(move)
+
+
+def _apply_confirmed(move: Move) -> str:
     rows = list(move.projects.select_related("bundle_import__upload", "project"))
     by_source = {str(r.source_project): r for r in rows}
     groups: dict[int, list[MoveProject]] = {}
@@ -867,6 +894,8 @@ def apply_move(move_id: str) -> str:
             _hold(confirmed, group, why)
             continue
         made = [r.bundle_import for r in confirmed if r.bundle_import is not None]
+        if any(m.confirmation_id != move.confirmation_id for m in made):
+            return state_of(move)
         from iki_server.bundles.applying import apply_together
 
         apply_together(made, settling=settling)
@@ -893,6 +922,8 @@ def _settle_group(move: Move, rows: list[MoveProject]) -> None:
             made = BundleImport.objects.select_related("project", "applied_by").get(
                 pk=row.bundle_import_id or uuid.UUID(int=0)
             )
+            if made.confirmation_id != move.confirmation_id:
+                continue
             if made.state == ImportState.APPLIED and made.applied_by is not None:
                 row.state = MoveProjectState.APPLIED
                 row.applied_at = made.applied_at
@@ -935,6 +966,8 @@ def _complete(move: Move) -> str:
     with transaction.atomic():
         locked = Move.objects.select_for_update().get(pk=move.pk)
         rows = list(locked.projects.all())
+        if locked.confirmation_id != move.confirmation_id:
+            return state_of(locked)
         if locked.completed_at is None and all(r.state == MoveProjectState.APPLIED for r in rows):
             locked.completed_at = timezone.now()
             locked.save(update_fields=["completed_at"])

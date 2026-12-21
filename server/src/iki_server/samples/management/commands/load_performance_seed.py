@@ -3,13 +3,15 @@
 import json
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 
 from iki_server.accounts.models import Kind, User
+from iki_server.audit.commands import ServiceCommand
 from iki_server.samples import performance
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-load-performance-seed"
     help = "Load the shared large performance dataset and grant an existing person access."
 
     def add_arguments(self, parser: CommandParser) -> None:

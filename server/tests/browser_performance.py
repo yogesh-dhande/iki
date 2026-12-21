@@ -252,7 +252,15 @@ def app_role(database: str, installed: Path) -> Iterator[tuple[str, str]]:
         )
     try:
         granted = django(
-            installed, database, "-m", "django", "grant_app_privileges", "--role", name
+            installed,
+            database,
+            "-m",
+            "django",
+            "grant_app_privileges",
+            "--operator",
+            "Ada",
+            "--role",
+            name,
         )
         assert granted.returncode == 0, granted.stdout + granted.stderr
         yield name, password
@@ -309,10 +317,9 @@ def seeded(postgres_url: str, workdir: Path, s3_endpoint: str, s3_bucket: str) -
             )
             env["IKI_DATABASE_URL"] = urlunsplit(parts._replace(netloc=netloc))
             env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
-            for command in (["collectstatic", "--noinput"], ["setup_storage"]):
-                done = manage(*command, env=env)
-                assert done.returncode == 0, done.stdout + done.stderr
+            manage("collectstatic", "--noinput", env=env)
             with serve(env) as server:
+                manage("setup_storage", env=env)
                 yield Seeded(server, said["session"], said["pages"])
 
 

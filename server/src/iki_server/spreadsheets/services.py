@@ -49,6 +49,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
+from iki_server.core import standby_drain
 from iki_server.entities import access, lists, registry, unique
 from iki_server.entities import services as entities
 from iki_server.entities.identity import hash_of
@@ -744,6 +745,8 @@ def step(import_id: str, round_: int) -> str:
     try:
         done = _advance(uuid.UUID(import_id), round_)
     except Exception as error:
+        if standby_drain.refusal(error):
+            raise
         if _stumbled(uuid.UUID(import_id), round_, error):
             return "gave up"
         raise Retry(f"The preview failed for now: {error}") from error
@@ -1629,8 +1632,13 @@ def commit(
         imported.applied_mapping = _applied_mapping(imported)
         imported.skip_problems = skip_problems and bool(problems)
         imported.reason = reason.strip()[:2000]
-        imported.via = audit.current_via()
-        imported.client = audit.current_oauth_client()
+        imported.confirmation = audit.record(
+            "spreadsheet.confirmed",
+            actor=user,
+            target=imported,
+            project=imported.project,
+            data={"reason": imported.reason, "file": str(imported.file_id)},
+        )
         imported.progress, imported.progress_message = 0.0, "Starting the import."
         imported.updated_at = timezone.now()
         imported.save()
@@ -1663,6 +1671,11 @@ def committing(import_id: str) -> str:
     )
     if found is None or found.state != ImportState.COMMITTING:
         return "done"
+    with audit.confirmed(found.confirmation, found.requested_by_id):
+        return _commit_confirmed(found)
+
+
+def _commit_confirmed(found: SpreadsheetImport) -> str:
     try:
         scan_state.require_usable(found.file.blob)
     except Problem as error:
@@ -1714,41 +1727,36 @@ def committing(import_id: str) -> str:
             ],
             "skip_problems": locked.skip_problems,
         }
-        with audit.using(audit.Context(via=locked.via or "api", oauth_client=locked.client)):
-            run = imports.launch(
-                user,
-                project,
-                action_for(locked.type),
-                params,
-                locked.creates,
-                reason=locked.reason,
-                via=locked.via or "api",
-                client=locked.client,
-                agent=locked.agent,
-            )
-            locked.run = run
-            locked.state = ImportState.COMMITTED
-            locked.committed_at = timezone.now()
-            locked.updated_at = timezone.now()
-            locked.save()
-            audit.record(
-                "spreadsheet.imported",
-                actor=user,
-                agent=locked.agent,
-                target=run,
-                project=project,
-                data={
-                    "file": str(locked.file_id),
-                    "sheet": locked.sheet,
-                    "type": locked.type,
-                    "locale": Locale.of(locked.locale).as_json(),
-                    "rows": int(locked.counts.get("rows", 0)),
-                    "left_out": int(locked.counts.get(RowOutcome.PROBLEM, 0))
-                    if locked.skip_problems
-                    else 0,
-                    "run": run.hrid,
-                },
-            )
+        run = imports.launch(
+            user,
+            project,
+            action_for(locked.type),
+            params,
+            locked.creates,
+            reason=locked.reason,
+        )
+        locked.run = run
+        locked.state = ImportState.COMMITTED
+        locked.committed_at = timezone.now()
+        locked.updated_at = timezone.now()
+        locked.save()
+        audit.record(
+            "spreadsheet.imported",
+            actor=user,
+            target=run,
+            project=project,
+            data={
+                "file": str(locked.file_id),
+                "sheet": locked.sheet,
+                "type": locked.type,
+                "locale": Locale.of(locked.locale).as_json(),
+                "rows": int(locked.counts.get("rows", 0)),
+                "left_out": int(locked.counts.get(RowOutcome.PROBLEM, 0))
+                if locked.skip_problems
+                else 0,
+                "run": run.hrid,
+            },
+        )
     return "started"
 
 
@@ -1796,7 +1804,7 @@ def _creates_file(imported: SpreadsheetImport) -> File:
             media_type="application/x-ndjson",
             project=imported.project,
             user=imported.requested_by,
-            agent=imported.agent,
+            agent=audit.current_agent(),
             sha256=digest.hexdigest(),
         )
 

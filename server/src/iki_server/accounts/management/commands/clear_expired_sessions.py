@@ -7,15 +7,16 @@ chart runs it daily as a CronJob.
 from typing import Any
 
 import structlog
-from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from iki_server.accounts.models import UserSession
+from iki_server.audit.commands import ServiceCommand
 
 logger = structlog.get_logger("iki.accounts")
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-clear-expired-sessions"
     help = "Delete expired sessions."
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature

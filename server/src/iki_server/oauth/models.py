@@ -186,3 +186,23 @@ class Consent(models.Model):
         from django.utils import timezone
 
         return self.expires_at is not None and self.expires_at <= timezone.now()
+
+
+class GrantRestriction(models.Model):
+    """The first restriction after a launch ends that launch's authority permanently.
+
+    Index the event by grant, even when one credential change ends many delegations.
+    Use the same database clock as run creation.
+    """
+
+    APPEND_ONLY = True
+    grant = models.UUIDField()
+    event = models.ForeignKey("iki_audit.AuditEvent", on_delete=models.PROTECT, related_name="+")
+    narrowed = models.BooleanField()
+    at = models.DateTimeField(db_default=models.functions.Now())
+
+    class Meta:
+        db_table = "iki_grant_restriction"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["grant", "at"], name="iki_grant_restriction_time")
+        ]

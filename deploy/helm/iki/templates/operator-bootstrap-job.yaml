@@ -34,7 +34,7 @@ spec:
         - name: operator-bootstrap
           image: {{ include "iki.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["operator_bootstrap", "--config", "/etc/iki-bootstrap/bootstrap.json"]
+          args: ["operator_bootstrap", "--operator", "iki-operator-bootstrap", "--config", "/etc/iki-bootstrap/bootstrap.json"]
           env:
             {{- include "iki.env" . | nindent 12 }}
             - name: IKI_DB_POOL

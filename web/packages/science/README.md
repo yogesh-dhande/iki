@@ -97,6 +97,14 @@ navigation events. The separate `@ikisci/science/alignment-compare` entry compar
 aligned rows as plain data. [Data and events](stories/alignment-viewer.md) ·
 [Alignment story](stories/alignment-viewer.html)
 
+## A viewer's styles
+
+The sequence and alignment viewers load their own styles, and are drawn once those have
+loaded.
+
+In tests, jsdom never reports a stylesheet as loaded. Dispatch `load` on each stylesheet
+and preload link as it's added, or the viewer isn't drawn.
+
 ## Virtual gel
 
 Import `@ikisci/science/virtual-gel` to register `<iki-virtual-gel>`. Supply labeled

@@ -44,7 +44,7 @@ It builds the worker image the same way: Iki's worker image, then the same
 plugins with their environments built in (`iki deploy build --workers`,
 [`deploy/worker.Dockerfile`](../worker.Dockerfile)). Once the web pod is up,
 [`worker-registration.sh`](worker-registration.sh) makes the workers'
-registration token with `iki-server create_registration_token --auto-approve`
+registration token with `iki-server create_registration_token --operator "$USER" --auto-approve`
 and stores it in the `iki-worker-registration` Secret. Delete that Secret
 and rerun the script to replace an older token without auto-approval. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
 worker pod, so their backend actions run there.
@@ -178,7 +178,7 @@ A fresh cluster isn't set up yet. Either run `make dev-sso`, which goes
 through the real setup wizard and Keycloak's login page for you, or do it by
 hand:
 
-1. `kubectl --context kind-iki -n iki exec deploy/iki-web -c web -- iki-server setup_link`
+1. `kubectl --context kind-iki -n iki exec deploy/iki-web -c web -- iki-server setup_link --operator "$USER"`
 2. Open the printed link and follow the wizard. The issuer is
    `http://keycloak.iki.localhost:8080/realms/iki`, the client ID `iki-web`,
    and the client secret is in `make dev-creds`.

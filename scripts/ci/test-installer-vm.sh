@@ -36,14 +36,14 @@
 # QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
-#                                  external-18 and move (the default: all five; move isn't
+#                                  external-18, external-published and move (move isn't
 #                                  native, since it needs two machines)
 #   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 native=0
-scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 move}
+scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 external-published move}
 if [[ ${1:-} == --native && $# == 1 ]]; then
   if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
         ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
@@ -139,9 +139,19 @@ start_database() {
     bind=$host
   else
     host=10.0.2.2
+    # QEMU's default guest address. The negative fixture runs inside the guest.
+    if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
     bind=127.0.0.1
   fi
-  db_port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  db_port=$(python3 -IB - "$bind" <<'PYTHON'
+import socket
+import sys
+
+with socket.socket() as sock:
+    sock.bind((sys.argv[1], 0))
+    print(sock.getsockname()[1])
+PYTHON
+  )
   rm -rf -- "$work/db" && mkdir -m 755 "$work/db"
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill database CA' \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
@@ -164,22 +174,29 @@ ALTER ROLE iki_check SET default_transaction_read_only = on;
 CREATE DATABASE iki_lab OWNER iki_owner;
 CREATE DATABASE iki_rollback OWNER iki_owner;
 SQL
+  printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
+    "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
+  if [[ ${2:-} == published ]]; then
+    echo "published_image=${postgres_images[$major]}" >> "$work/db.env"
+    return
+  fi
   database=iki-installer-drill-postgres-$major-$$
-  docker run --detach --name "$database" --publish "$bind:$db_port:5432" \
+  # Bind PostgreSQL itself to the advertised endpoint. Docker port publishing
+  # translates the destination before k3s checks the pod's egress policy.
+  docker run --detach --name "$database" --network host \
     --env POSTGRES_PASSWORD="$admin" --volume "$work/db:/drill:ro" \
     "${postgres_images[$major]}" bash -c 'install -d -o postgres /etc/drill-tls &&
       install -o postgres -m 600 /drill/server.key /drill/server.crt /etc/drill-tls/ &&
       cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
-      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
-        -c ssl_key_file=/etc/drill-tls/server.key' >/dev/null
+      exec docker-entrypoint.sh postgres -c listen_addresses="$1" -p "$2" \
+        -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
+        -c ssl_key_file=/etc/drill-tls/server.key' postgres "$bind" "$db_port" >/dev/null
   for _ in {1..60}; do
-    docker exec "$database" pg_isready -q -h 127.0.0.1 -d iki_lab 2>/dev/null && break
+    docker exec "$database" pg_isready -q -h "$bind" -p "$db_port" -d iki_lab 2>/dev/null && break
     sleep 1
   done
-  docker exec "$database" psql -qtAX -U postgres -c 'SHOW server_version' |
+  docker exec "$database" psql -qtAX -p "$db_port" -U postgres -c 'SHOW server_version' |
     grep -E "^$major\." >/dev/null
-  printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
-    "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
   echo "PostgreSQL $major for the drill answers at $host:$db_port"
 }
 
@@ -225,6 +242,9 @@ elif scenario.startswith("external-"):
         "db-ca.crt": Path("db-ca.crt"),
         "db.env": Path("db.env"),
     }
+    if scenario == "external-published":
+        for fixture in ("server.crt", "server.key", "roles.sql"):
+            files[f"db/{fixture}"] = Path("db") / fixture
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}', {next_name}]"
 elif scenario == "server":
     files |= {
@@ -265,6 +285,11 @@ PY
 }
 
 if (( native )); then
+  # On some disposable ARM runners a loopback listener already owns 443.
+  # Record the owner, and close only that socket. Preflight still checks
+  # every listener, including any that reappears or binds another address.
+  sudo ss -Hltpn 'sport = :443'
+  sudo ss -K -4tn state listening 'src 127.0.0.2 and sport = :443'
   if [[ "$scenarios" == external-* ]]; then start_database "${scenarios#external-}"; fi
   user_data "$scenarios"
   # The runner account owns the fixtures; ubuntu runs the read-only preflight.
@@ -415,6 +440,7 @@ for scenario in $scenarios; do
   fi
   case "$scenario" in
     server | personal) ;;
+    external-published) start_database 18 published ;;
     external-17 | external-18) start_database "${scenario#external-}" ;;
     *) echo "Unknown drill scenario: $scenario" >&2; exit 2 ;;
   esac

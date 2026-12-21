@@ -169,10 +169,9 @@ def serving(
         )
         env.update(overrides)
         env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
-        for command in (["collectstatic", "--noinput"], ["setup_storage"]):
-            done = manage(*command, env=env)
-            assert done.returncode == 0, done.stdout + done.stderr
+        manage("collectstatic", "--noinput", env=env)
         with serve(env) as running:
+            manage("setup_storage", env=env)
             yield running
 
 
@@ -244,11 +243,8 @@ IN_FLIGHT: dict[Page, dict[Any, tuple[float, str]]] = {}
 #: Where each page has been: each address it loaded or the app moved it to.
 VISITED: dict[Page, list[str]] = {}
 
-#: What WebKit says of a fetch or a live-update stream's connection it refuses. It refuses one
-#: that fails a CORS check, and any a document starts once it's being left: that one it never
-#: sends, so no request is made or fails. It reports either as an uncaught error, which
-#: Playwright splits at the first colon, the scheme's, leaving "/127.0.0.1:…/api/v1/… due to
-#: access control checks." as its message.
+#: WebKit reports a failed access check as a console error, with the whole URL.
+#: A load stopped before it starts during navigation can be silent.
 _REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to access control checks\.")
 
 # Firefox reports NS_BINDING_ABORTED (0x804B0002) as a console error for a font load.
@@ -257,17 +253,6 @@ _FIREFOX_FONT_ABORT = re.compile(
     r'\(font-family: "(?P<family>[^"\n]+)" [^\n]*\): '
     r'status=2152398850 source: (?P<url>\S+)"\]'
 )
-
-
-def _said(error: Any) -> str:
-    """A WebKit page error's first line, as WebKit said it."""
-    return (error.stack or "").split("\n", 1)[0] or f"{error.name}:/{error.message}"
-
-
-def refused(error: Any) -> str | None:
-    """The address of the load a WebKit page error says it refused, if that's what it says."""
-    found = _REFUSED.fullmatch(_said(error))
-    return found[1] if found else None
 
 
 def watch(page: Page) -> Page:
@@ -312,13 +297,6 @@ def watch(page: Page) -> Page:
         # what it read arrives and react-aria places it again, above its button.
         if str(error) == "ResizeObserver loop completed with undelivered notifications.":
             return
-        # Still an error when the page was leaving: its reads stop as a navigation away
-        # begins (page-reads.ts), so one started then is one that should have waited.
-        url = refused(error)
-        if url:
-            when = " as the page was being left" if leaving else ""
-            errors.append(f"WebKit refused a load of {url}{when}: {error.stack or _said(error)}")
-            return
         errors.append(str(error))
 
     page.on("pageerror", thrown)
@@ -331,6 +309,12 @@ def watch(page: Page) -> Page:
             and (abort := _FIREFOX_FONT_ABORT.fullmatch(message.text))
             and abort["url"] in fonts_at_navigation
         ):
+            return
+        # A reported refusal is an error even during navigation. Keep the original
+        # diagnostic and say whether the page was leaving when it arrived.
+        if refusal := _REFUSED.fullmatch(message.text):
+            when = " as the page was being left" if leaving else ""
+            errors.append(f"WebKit refused a load of {refusal[1]}{when}: {message.text}")
             return
         errors.append(message.text)
 
@@ -2570,21 +2554,53 @@ def test_a_whole_table_is_written_in_the_background_and_downloaded_when_ready(
         assert len(list(SeqIO.parse(text, "fasta"))) == 101  # type: ignore[no-untyped-call]
 
 
+#: Where an import's screenshots go, when a run asks for them.
+IMPORT_SHOTS = os.environ.get("IKI_IMPORT_SCREENSHOTS")
+
+
 def test_importing_a_bundle_and_reading_its_plan(
-    open_as: Any, world: World, tasks: Server, tmp_path: Path
+    open_as: Any, world: World, tasks: Server, tmp_path: Path, browser_name: str
 ) -> None:
     from django.db import transaction
+    from django.test import override_settings
 
+    from iki_server.accounts import linking
+    from iki_server.accounts.models import User, claim_placeholder
     from iki_server.bundles import export
     from iki_server.core import identity
     from iki_server.entities import comments
     from iki_server.entities import services as entities
     from iki_server.entities.models import CommentAnchor, Entity, Revision
-    from iki_server.org.models import OrgRole, OrgRoleAssignment
+    from iki_server.org.models import OrgRole, OrgRoleAssignment, ProjectMembership, ProjectRole
+    from iki_server.setup.models import Installation
 
     admin = world.users["admin"]
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
     out = tmp_path / "staging.iki-bundle.tar.gz"
+    # Where it's from has a long name, and a host with nowhere to break.
+    there_url = "https://iki.structuralbiologycore.molecularmedicineinstitute.example.org"
+    # Who worked on it there: one has the address of an account here, and the others don't.
+    vera, priya, jonas, mira = (
+        (world.users["viewer"].email, "Vera Lindqvist"),
+        ("priya.sharma@gmail.example.com", "Priya Sharma"),
+        ("jonas@home.example.net", "Jonas Berg"),
+        ("mira@home.example.net", "Mira Okafor"),
+    )
+    claims, occupied = "p.sharma@institute.example.org", world.users["editor"].email
+
+    def shoot(shown: Page, name: str) -> None:
+        if IMPORT_SHOTS and browser_name != "webkit":
+            Path(IMPORT_SHOTS).mkdir(parents=True, exist_ok=True)
+            path = Path(IMPORT_SHOTS) / f"{name}-{browser_name}.png"
+            shown.screenshot(path=str(path), full_page=True)
+
+    def on_each_screen(shown: Page, name: str) -> None:
+        """Clean, and no wider than the screen, on a phone and then on a desktop."""
+        for width, height in ((390, 844), (1440, 900)):
+            shown.set_viewport_size({"width": width, "height": height})
+            assert shown.evaluate(NO_SIDEWAYS_SCROLL), (name, width)
+            assert_clean(shown)
+            shoot(shown, f"{name}-{width}")
 
     class UndoError(Exception):
         pass
@@ -2592,10 +2608,34 @@ def test_importing_a_bundle_and_reading_its_plan(
     # A bundle of a protein this deployment doesn't have: made, exported, then undone. Its
     # HRID is ahead of this deployment's, so keeping it moves the sequence on, which the
     # app's role can only do through iki_hrid_advance.
-    with contextlib.suppress(UndoError), transaction.atomic():
+    with (
+        contextlib.suppress(UndoError),
+        override_settings(IKI_PUBLIC_URL=there_url),
+        transaction.atomic(),
+    ):
+        Installation.objects.update(organization_name="Boston Biofoundry")
+        source = identity.label()
+        User.objects.filter(pk=world.users["viewer"].pk).update(email="moved@example.com")
+        authors = []
+        for email, name in (priya, vera, jonas, mira):
+            author = User.objects.create_user(email, name)
+            ProjectMembership.objects.create(
+                project=world.project, user=author, role=ProjectRole.EDITOR
+            )
+            authors.append(author)
         made: Any = entities.create(
-            admin, "acme/protein.Protein", world.project, {"sequence": "MKWWYYHH", "name": "ABL1"}
+            authors[0],
+            "acme/protein.Protein",
+            world.project,
+            {"sequence": "MKWWYYHH", "name": "ABL1"},
         ).entity
+        for author, optimum in zip(authors[1:], (30.0, 32.0, 37.0), strict=True):
+            made = entities.update(
+                author,
+                Entity.objects.get(pk=made.pk),
+                {"temperature_optimum": optimum},
+                expected_revision=Entity.objects.get(pk=made.pk).revision,
+            ).entity
         # Its registry entry's HRID, which its record has too (ADR 0115).
         Entity.objects.filter(pk__in=[made.pk, made.entry_id]).update(hrid="PRT-000900")
         made.refresh_from_db()
@@ -2624,12 +2664,34 @@ def test_importing_a_bundle_and_reading_its_plan(
     # Who its people are here can be said in a reviewed email mapping (ADR 0382), which
     # plans it again.
     mapping = tmp_path / "people.csv"
-    mapping.write_text(f"source,target\n{admin.email},{admin.email}\n")
+    mapping.write_text(
+        f"source,target\n{admin.email},{admin.email}\n{vera[0]},{vera[0]}\n"
+        f"{priya[0]},{claims}\n{jonas[0]},{occupied}\n"
+    )
     page.get_by_label("Upload a mapping").set_input_files(str(mapping))
-    page.get_by_text("people.csv: 1 line, given").wait_for(timeout=60_000)
+    page.get_by_text("people.csv: 4 lines, given").wait_for(timeout=60_000)
     page.get_by_text("Nothing in it conflicts with what’s here").wait_for(timeout=60_000)
     page.get_by_role("button", name="Remove the mapping").wait_for()
-    assert_clean(page)
+
+    # It confirms the account whose address matches. Everyone else is a placeholder: one an
+    # address can claim, one whose address someone here has, and one the mapping doesn't name.
+    def here(name: str) -> Locator:
+        row: Locator = page.get_by_role("row", name=re.compile(f"^{name}"))
+        return row.get_by_role("cell").last
+
+    expect(here(vera[1])).to_contain_text("Confirmed by the mapping")
+    expect(here(vera[1])).to_contain_text(f"confirms their address here, {vera[0]}.")
+    expect(here(vera[1])).not_to_contain_text("placeholder")
+    expect(here(priya[1])).to_contain_text("A placeholder")
+    expect(here(priya[1])).to_contain_text("Named in the mapping")
+    expect(here(priya[1])).to_contain_text(f"Reserved for {claims}")
+    expect(here(jonas[1])).to_contain_text("Named in the mapping")
+    expect(here(jonas[1])).to_contain_text(f"{occupied} already has an account here")
+    expect(here(mira[1])).to_contain_text(
+        "Name them in the mapping to say which address can claim it."
+    )
+    expect(here(mira[1])).not_to_contain_text("Reserved for")
+    on_each_screen(page, "import-plan")
 
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
@@ -2641,28 +2703,71 @@ def test_importing_a_bundle_and_reading_its_plan(
     page.get_by_role("heading", name="Imported", exact=True).wait_for(timeout=60_000)
     page.get_by_text("Moving the kinase work").wait_for()
     assert_clean(page)
+    # Once someone with the address the mapping named claims the placeholder, it says so, and
+    # that the reason is what the plan said then.
+    claim = linking.placeholder_for(None, [], claims, True)
+    assert claim is not None
+    claim_placeholder(claim.account, claim.matched_by)
+    page.reload()
+    expect(here(priya[1])).to_contain_text("Named in the mapping, claimed since")
+    expect(here(priya[1])).to_contain_text(f"When planned: The mapping says they're {claims}")
+    expect(here(priya[1])).not_to_contain_text("Reserved for")
+    expect(here(jonas[1])).to_contain_text(f"Reserved for {occupied}")
+    expect(here(jonas[1])).not_to_contain_text("When planned")
+    on_each_screen(page, "import-claimed")
     page.get_by_role("link", name=re.compile(r"^PRT-\d+$")).click()
     page.get_by_role("link", name="the import").wait_for()
     # Named by the label the bundle carries: the organization, or "Iki <environment>", and
     # the host (ADR 0380).
-    source = re.escape(identity.label())
-    page.get_by_text(re.compile(f"^{source}’s Kinase Atlas, where it’s PRT-")).wait_for()
+    named = re.compile(f"^{re.escape(source)}’s Kinase Atlas, where it’s PRT-")
+    page.get_by_text(named).wait_for()
     assert_clean(page)
+    # A field's history says where its last change is from, too.
+    import_page = re.compile(r"^/projects/kinase-atlas/imports/[0-9a-f-]+/$")
+    page.get_by_role("button", name="History of Temperature optimum").click()
+    history = page.get_by_role("dialog", name="History of Temperature optimum")
+    expect(history).to_contain_text(f"{mira[1]}")
+    expect(history).to_contain_text(f", imported from {source}")
+    expect(history.get_by_role("link", name=source)).to_have_attribute("href", import_page)
+    assert_clean(page)
+    shoot(page, "field-history-1440")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="History of Temperature optimum").click()
+    expect(history.get_by_role("link", name=source)).to_be_visible()
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    shoot(page, "field-history-390")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 1440, "height": 900})
 
     # Its audit trail has what happened there apart, labelled with where it happened.
     page.get_by_role("link", name=re.compile("^Audit trail")).click()
-    before = page.get_by_role(
-        "region", name=f"Before it came here At {identity.label()}", exact=True
-    )
+    before = page.get_by_role("region", name=f"Before it came here At {source}", exact=True)
     expect(before).to_contain_text("before a bundle import brought this record here")
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
     expect(there).to_contain_text("Opened a comment thread")
     expect(there).to_contain_text(f"By {admin.email}")
-    expect(there.get_by_role("link", name="Open the import")).to_have_attribute(
-        "href", re.compile(r"^/projects/kinase-atlas/imports/[0-9a-f-]+/$")
-    )
-    assert_clean(page)
+    expect(there.get_by_role("link", name="Open the import")).to_have_attribute("href", import_page)
+    # Each revision says which deployment it's from, linked to the import.
+    newest = page.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
+    expect(newest).to_contain_text(f", imported from {source}")
+    expect(newest.get_by_role("link", name=source)).to_have_attribute("href", import_page)
+    on_each_screen(page, "audit-trail")
+    trail = page.url
+    page.get_by_role("button", name="By field").click()
+    fields = page.get_by_role("table", name="Each field’s last change")
+    expect(fields.get_by_role("link", name=source).first).to_have_attribute("href", import_page)
+    on_each_screen(page, "by-field")
+
+    # Someone who can't open the import reads where it's from, with no link to it.
+    reader: Page = open_as("viewer", trail)
+    newest = reader.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
+    expect(newest).to_contain_text(f", imported from {source}")
+    expect(reader.get_by_role("link", name=source)).to_have_count(0)
+    on_each_screen(reader, "audit-trail-viewer")
+    reader.context.close()
     after: Any = entities.create(
         admin, "acme/protein.Protein", world.project, {"sequence": "MKAFTER"}
     ).entity
@@ -3200,6 +3305,99 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth <= 1")
     assert_clean(page)
     page.unroute_all(behavior="wait")
+
+
+def test_a_sequences_viewer_shows_once_its_styles_are_in(
+    open_as: Any, world: World, tmp_path: Path
+) -> None:
+    accession = "OL989372.1"
+    hrid, _ = _record(
+        world, tmp_path, accession, Path(__file__).parent / "data" / "plasmids" / f"{accession}.gb"
+    )
+    page = open_as("admin", "/projects/kinase-atlas/")
+    styles: list[Route] = []
+    page.route(re.compile(r"/sequence-viewer[^/]*\.css"), lambda route: styles.append(route))
+    page.goto(f"/entities/{hrid}/")
+    page.get_by_role("heading", level=1, name=accession).wait_for()
+    page.get_by_role("link", name="Sequence", exact=True).click()
+    for _ in range(100):
+        if styles:
+            break
+        page.wait_for_timeout(100)
+    assert styles
+    # Long enough for a viewer that doesn't wait to be drawn.
+    page.wait_for_timeout(500)
+    assert page.locator(".sequence-row").count() == 0
+    for route in styles:
+        route.continue_()
+    row = page.locator(".sequence-row").first
+    row.wait_for()
+    assert row.evaluate("(row) => getComputedStyle(row).position") == "absolute"
+
+
+def test_a_shown_feature_stays_in_view_as_the_page_changes_till_the_person_scrolls(
+    open_as: Any, world: World, tmp_path: Path
+) -> None:
+    """What's shown ends up in view though every row changes height after the viewer scrolled
+    to it, and stays there till the person scrolls: then what changes height above the rows
+    leaves them where they are."""
+    accession = "OL989372.1"
+    hrid, _ = _record(
+        world, tmp_path, accession, Path(__file__).parent / "data" / "plasmids" / f"{accession}.gb"
+    )
+    page = open_as("admin", "/projects/kinase-atlas/")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas")
+    promoter = page.get_by_role("row").filter(has_text="4984..5002")
+    promoter.get_by_role("button", name=re.compile("^Show ")).press("Enter")
+    promoter.get_by_role("button", name=re.compile("^Hide ")).wait_for()
+    page.evaluate(
+        """() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync("iki-sequence-viewer .sequence-row { padding-top: 40px }");
+          document.adoptedStyleSheets.push(sheet);
+        }"""
+    )
+    expect(page.locator(".sequence-row").first).to_have_css("padding-top", "40px")
+    shown = page.locator('.feature-shown[title*="4984..5002"]')
+
+    def settled() -> float:
+        """Where the page is scrolled to, once it holds still."""
+        at: float = page.evaluate(
+            """async () => {
+              for (let was = NaN, still = 0; still < 10; was = scrollY) {
+                await new Promise(requestAnimationFrame);
+                still = scrollY === was ? still + 1 : 0;
+              }
+              return scrollY;
+            }"""
+        )
+        return at
+
+    settled()
+    expect(shown).to_be_in_viewport()
+
+    def taller(by: int) -> None:
+        """As a message would, above the rows."""
+        page.evaluate(
+            """(by) => {
+              const above = document.createElement("div");
+              above.style.height = `${by}px`;
+              document.querySelector(".sequence-tools").before(above);
+            }""",
+            by,
+        )
+
+    taller(900)
+    settled()
+    expect(shown).to_be_in_viewport()
+    # Scrolled without a wheel or a key, as by dragging the scrollbar.
+    page.evaluate("scrollBy(0, -1500)")
+    settled()
+    expect(shown).not_to_be_in_viewport()
+    taller(700)
+    settled()
+    expect(shown).not_to_be_in_viewport()
 
 
 def _place(page: Page, row: int, after: int) -> tuple[float, float]:
@@ -3951,6 +4149,8 @@ def test_an_alignment_in_its_viewer(
     assert reference.get_by_role("link").inner_text() == hrid2
     assert grid.get_by_role("link", name=hrid1).get_attribute("href") == f"/entities/{hrid1}/"
     grid.get_by_text("read_7", exact=True).wait_for()
+    # The app's own text boxes fill their line. The viewer's stays 7rem wide.
+    expect(page.locator(".alignment-go input")).to_have_css("width", "91px")
     assert_clean(page)
 
     # The keys move the cursor, which the page reads out.
@@ -5770,29 +5970,25 @@ def test_a_member_reads_a_project_s_starters(open_as: Any, world: World) -> None
     page.context.close()
 
 
-def test_a_fetch_webkit_refuses_a_leaving_page_is_an_error_that_says_so(
-    open_as: Any, server: Server, browser_name: str
-) -> None:
-    """A page's reads stop as a navigation away begins (page-reads.ts). One started after that
-    is a page error in WebKit, which refuses it unsent, so no request fails to tell of it:
-    the error says what was refused, and that the page was leaving."""
+def test_a_fetch_started_at_pagehide(open_as: Any, server: Server, browser_name: str) -> None:
+    """Exercise a raw fetch outside page-reads.ts. WebKit can stop it before sending
+    a request or reporting an error. Check the handler actually started the fetch."""
     page: Page = open_as("admin", "/account/apps/")
+    url = f"{server.url}/api/v1/me?pagehide"
+    sent: list[str] = []
+    page.on("request", lambda request: sent.append(request.url))
     page.evaluate(
-        """() => addEventListener("pagehide", () => {
-          fetch("/api/v1/me").catch(() => undefined);
-        })"""
+        """url => addEventListener("pagehide", () => {
+          fetch(url).catch(() => undefined);
+          sessionStorage.setItem("pagehide-fetch", url);
+        }, { once: true })""",
+        url,
     )
     page.goto("/projects/")
     shown(page)
+    assert page.evaluate("sessionStorage.getItem('pagehide-fetch')") == url
     if browser_name == "webkit":
-        url = f"{server.url}/api/v1/me"
-        said = (
-            f"WebKit refused a load of {url} as the page was being left: Fetch API cannot load"
-            f" {url} due to access control checks.\n"
-        )
-        errors = PAGE_ERRORS[page]
-        assert len(errors) == 1 and errors[0].startswith(said), what_happened(page)
-        errors.clear()
+        assert url not in sent, what_happened(page)
     assert_clean(page)
 
 
@@ -5800,10 +5996,9 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
     open_as: Any,
 ) -> None:
     """A page's live-update stream closes once a navigation away begins, as its reads stop,
-    not only at pagehide. WebKit refuses a load the departing document starts in between and
-    logged one as "EventSource cannot load …/api/v1/events due to access control checks.":
-    the browser's own reconnection of a stream that had ended (issue #456). Here the stream
-    ends every tenth of a second and the next page is held, so the old one stays."""
+    before pagehide. The browser can silently stop a reconnection (issue #456).
+    Here the stream ends every tenth of a second and the next page is held, so the
+    old one stays. Check the app closes the stream itself."""
     page: Page = open_as("admin", "/projects/")
     events = re.compile(r"/api/v1/events$")
     elsewhere = re.compile(r"/account/apps/$")
@@ -5837,6 +6032,19 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
         page.wait_for_timeout(100)
     assert len(asked) >= 3, (asked, what_happened(page))
 
+    # Check the app called close by the end of beforeunload, even if the browser
+    # would itself have stopped the next connection before we could observe it.
+    page.evaluate(
+        """() => {
+          const close = EventSource.prototype.close;
+          let closed;
+          EventSource.prototype.close = function() {
+            if (new URL(this.url).pathname === "/api/v1/events") closed = this.url;
+            return close.call(this);
+          };
+          addEventListener("beforeunload", () => sessionStorage.setItem("closed-stream", closed));
+        }"""
+    )
     held: list[Route] = []
     page.route(elsewhere, lambda route: held.append(route))
     with page.expect_request(elsewhere):
@@ -5849,35 +6057,56 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
     page.wait_for_url(elsewhere)
     shown(page)
     assert while_leaving == [], what_happened(page)
-    # In flight as the page began to leave, a load is cancelled, which isn't an error; one
-    # the page started then, WebKit refuses, which is (watch).
+    assert page.evaluate("sessionStorage.getItem('closed-stream')") == asked[-1]
     assert_clean(page)
     page.context.close()
 
 
-def test_webkits_refusals_are_read_from_how_playwright_splits_them() -> None:
-    """Playwright splits WebKit's uncaught error at its first colon, the scheme's: a refusal
-    with a stack is read from that, one without (a failed CORS check, a live-update stream's
-    connection) from the split."""
+@pytest.mark.parametrize("browser", ["webkit"], indirect=True)
+@pytest.mark.parametrize("api", ["Fetch API", "EventSource"])
+def test_webkit_reports_a_real_access_control_failure(
+    browser: Browser, server: Server, api: str
+) -> None:
+    """A live page reads a real endpoint on another port without CORS permission.
+    Even if the caller handles the failure, the browser's diagnostic must fail the test."""
+    with browser.new_context() as context:
+        context.add_init_script(WATCH_CSP)
+        page = watch(context.new_page())
+        # Serve only the document here. The cross-origin request goes to Iki.
+        origin = "http://127.0.0.1/"
+        page.route(
+            origin,
+            lambda route: route.fulfill(content_type="text/html", body="<title>Test</title>"),
+        )
+        page.goto(origin)
+        url = f"{server.url}/healthz/live"
+        with page.expect_event("requestfailed", predicate=lambda request: request.url == url):
+            if api == "Fetch API":
+                assert (
+                    page.evaluate("url => fetch(url).then(() => null, e => e.name)", url)
+                    == "TypeError"
+                )
+            else:
+                page.evaluate(
+                    """url => new Promise(resolve => {
+                      const stream = new EventSource(url);
+                      stream.onerror = () => { stream.close(); resolve(); };
+                    })""",
+                    url,
+                )
+        said = f"{api} cannot load {url} due to access control checks."
+        assert f"WebKit refused a load of {url}: {said}" in PAGE_ERRORS[page], what_happened(page)
+        assert page.evaluate("window.__cspViolations") == []
+        with pytest.raises(AssertionError):
+            assert_no_page_errors(page)
 
-    class Split:
-        def __init__(self, text: str, stack: str) -> None:
-            self.name, _, rest = text.partition(":")
-            self.message, self.stack = rest[1:], stack
-
-    other = "http://localhost:9/api/v1/me"
-    cors = Split(f"Fetch API cannot load {other} due to access control checks.", "")
-    assert cors.message == "/localhost:9/api/v1/me due to access control checks."
-    assert refused(cors) == other
-    left = "Fetch API cannot load http://127.0.0.1:8/a?b=1 due to access control checks."
-    assert refused(Split(left, left + "\n    at unknown (http://127.0.0.1:8/x:1:2)")) == (
-        "http://127.0.0.1:8/a?b=1"
-    )
-    stream = (
-        "EventSource cannot load http://127.0.0.1:8/api/v1/events due to access control checks."
-    )
-    assert refused(Split(stream, "")) == "http://127.0.0.1:8/api/v1/events"
-    assert refused(Split("TypeError: Load failed", "")) is None
+        # Replay the same diagnostic during navigation. WebKit need not emit one
+        # at pagehide, but one it does report must keep the timing and the URL.
+        page.evaluate("text => addEventListener('pagehide', () => console.error(text))", said)
+        page.reload()
+        assert PAGE_ERRORS[page][-1] == (
+            f"WebKit refused a load of {url} as the page was being left: {said}"
+        )
 
 
 def test_firefox_font_abort_is_ignored_only_for_a_font_the_page_was_loading() -> None:
@@ -5954,9 +6183,8 @@ def test_a_name_axe_and_a_locator_both_work_out_leaves_the_page_running(open_as:
 
 
 def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> None:
-    """A page's reads stop once a navigation away begins, not only at pagehide: WebKit
-    refuses a fetch the departing document starts in between, and raised an access-control
-    error for it. Here the starters arrive just after the Admin heads elsewhere, and the
+    """A page's reads stop once a navigation away begins, before pagehide.
+    Here the starters arrive just after the Admin heads elsewhere, and the
     card they draw would ask for the selected result type’s flow."""
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/starters/")
     result_flow = re.compile(r"/api/v1/entity-types/.*PurityCheck/flow(\?|$)")
@@ -5978,6 +6206,18 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     assert not card.is_visible()
     asked: list[str] = []
     page.on("request", lambda r: asked.append(r.url) if result_flow.search(r.url) else None)
+    page.evaluate(
+        """pattern => {
+          const flow = new RegExp(pattern);
+          const send = window.fetch;
+          window.fetch = (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (flow.test(url)) sessionStorage.setItem("started-flow", url);
+            return send(input, init);
+          };
+        }""",
+        result_flow.pattern,
+    )
 
     # The next page waits too, so the old one stays while the starters come.
     page.route(elsewhere, hold("elsewhere"))
@@ -5986,7 +6226,7 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     # Chromium keeps the old page's loads until the next page arrives, so it draws the card
     # from the starters and its effects start the card's reads. Firefox and WebKit cut the
     # old page's loads off as the navigation begins, and a query would try one again after a
-    # second's wait: WebKit reports each read begun meanwhile.
+    # second's wait. Observe fetch itself too, as WebKit can stop it silently.
     with contextlib.suppress(Exception):
         held["starters"].fallback()
     page.wait_for_timeout(2500)
@@ -5994,6 +6234,7 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     page.wait_for_url(elsewhere)
     shown(page)
     assert asked == []
+    assert page.evaluate("sessionStorage.getItem('started-flow')") is None
     assert_clean(page)
     page.context.close()
 

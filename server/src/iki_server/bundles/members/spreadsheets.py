@@ -58,8 +58,6 @@ _KEPT = (
     "applied_mapping",
     "skip_problems",
     "reason",
-    "via",
-    "client",
 )
 
 
@@ -87,12 +85,18 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
         project=context.project, state=ImportState.COMMITTED, run_id__in=list(context.runs)
     ).order_by("pk")
     for row in committed:
+        # The starter's agent belongs to the sheet. Its run keeps the confirmation's
+        # channel and client, including when this deployment imported the sheet.
+        assert row.run_id is not None  # noqa: S101 - selected from context.runs
+        run = context.runs[row.run_id]
         context.people.add(row.requested_by_id)
         if row.agent_id is not None:
             context.agents.add(row.agent_id)
         yield {
             "id": str(row.pk),
             **{f: getattr(row, f) for f in _KEPT},
+            "via": run.via,
+            "client": run.client,
             "file": str(row.file_id),
             "creates": _setup.ident(row.creates_id),
             "run": str(row.run_id),

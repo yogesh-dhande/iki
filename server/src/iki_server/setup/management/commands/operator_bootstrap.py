@@ -8,7 +8,7 @@ from typing import Any
 
 from django import forms
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.db import transaction
 from requests import RequestException
 
@@ -17,6 +17,7 @@ from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, IdentityProvider,
 from iki_server.accounts.oidc import DiscoveryError, check_url, discover
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.setup import bootstrap, personal
 from iki_server.setup.forms import IdentityProviderForm, SamlProviderForm, SetupOrganizationForm
 from iki_server.setup.models import Installation
@@ -152,7 +153,7 @@ def _personal(config: dict[str, str], output: str | None) -> str:
     return invitation.expires_at.isoformat()
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Stage initial sign-in and invite the first Org Admin. Run with deployment access."
 
     def add_arguments(self, parser: CommandParser) -> None:

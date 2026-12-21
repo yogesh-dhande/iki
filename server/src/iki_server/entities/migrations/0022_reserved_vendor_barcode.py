@@ -50,4 +50,4 @@ $$;
 
 class Migration(migrations.Migration):
     dependencies = [("iki_entities", "0021_released_review_revision")]
-    operations = [migrations.RunSQL(KEEP, PREVIOUS)]
+    operations = [migrations.RunSQL(KEEP, PREVIOUS, hints={"iki_migration_kind": "schema"})]

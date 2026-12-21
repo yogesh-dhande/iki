@@ -3,11 +3,12 @@
 from itertools import batched
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 from django.db import transaction
 
 from iki_server.accounts.models import User
 from iki_server.audit import log
+from iki_server.audit.commands import ServiceCommand
 from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.notifications import kinds
@@ -15,7 +16,8 @@ from iki_server.notifications.services import notify
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-verify-records"
     help = "Compare current records with their latest revisions and alert Auditors."
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django

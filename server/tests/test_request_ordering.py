@@ -416,3 +416,21 @@ def test_a_saved_search_keeps_its_further_sorts(lab: Lab) -> None:
         {"field": "turnaround", "descending": True},
         {"field": "needed_by", "descending": False},
     ]
+
+
+def test_arrivals_keep_their_own_authorising_admin(lab: Lab) -> None:
+    takes(lab)
+    client_rank(lab, lab.world.project, 1)
+    account = ranker(lab)
+    _member(lab.core, lab.users["admin"], ProjectRole.ADMIN)
+    url = f"/projects/{lab.core.pk}/triggers/{ON_ARRIVAL}/enable"
+    for who in ("core_admin", "admin"):
+        response = lab.api(who).post(url, {"run_as": str(account.pk)})
+        assert response.status_code == 200, response.content
+        sent_ranked(lab)
+        run_tasks()
+    first, second = TriggerFiring.objects.order_by("id")
+    for firing, who in ((first, "core_admin"), (second, "admin")):
+        assert firing.run and firing.run.requested_by == account
+        shown = lab.api("core_viewer").get(f"/runs/{firing.run.hrid}").json()
+        assert shown["trigger"]["enabled_by"]["name"] == lab.users[who].name

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -37,6 +38,7 @@ DRILL_FAILED = "recovery.drill_failed"
 STARTED = "deployment.migration_started"
 BYPASSED = "deployment.recovery_overridden"
 FINISHED = "deployment.migration_finished"
+SCHEMA_MIGRATED = "deployment.schema_migrated"
 UNCHANGED = "deployment.unchanged"
 
 
@@ -381,6 +383,15 @@ def record_drill(
         )
 
 
+def _references() -> dict[str, str]:
+    """The Helm release revision and the UID of this execution of its Job."""
+    return {
+        key: value
+        for key in ("release", "execution")
+        if (value := os.environ.get("IKI_MIGRATION_" + key.upper()))
+    }
+
+
 def authorize(
     *,
     filename: str,
@@ -408,6 +419,7 @@ def authorize(
             return audit.record(
                 UNCHANGED,
                 data={
+                    **_references(),
                     "candidate": candidate,
                     "deployed": str(unchanged.deployed.pk),
                     "compared": unchanged.compared,
@@ -425,6 +437,7 @@ def authorize(
                 return audit.record(
                     BYPASSED,
                     data={
+                        **_references(),
                         "operator": operator,
                         "reason": override_reason.strip(),
                         "candidate": candidate,
@@ -445,6 +458,7 @@ def authorize(
         return audit.record(
             STARTED,
             data={
+                **_references(),
                 "candidate": candidate,
                 "word_index_plan": plan,
                 "candidate_key_versions": key_versions(),
@@ -468,13 +482,18 @@ def finish(
             "against its recovery point before serving from it."
         )
     with audit.cli():
-        if start is not None or image:
-            audit.record(
-                FINISHED,
-                data={
-                    "started": str(start.pk) if start else None,
-                    "migration_revision": migration_revision(),
-                    "word_indexes": [item.model_dump(mode="json") for item in word_indexes or ()],
-                    "candidate": start.data["candidate"] if start else build_identity(image),
-                },
-            )
+        audit.record(
+            # Only a deployment with a candidate is a source for upgrade preflight.
+            FINISHED if start is not None or image else SCHEMA_MIGRATED,
+            data={
+                **_references(),
+                "started": str(start.pk) if start else None,
+                "migration_revision": migration_revision(),
+                "word_indexes": [item.model_dump(mode="json") for item in word_indexes or ()],
+                "candidate": start.data["candidate"]
+                if start
+                else build_identity(image)
+                if image
+                else {"image_digest": None},
+            },
+        )
