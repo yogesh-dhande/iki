@@ -277,6 +277,10 @@ _STANDBY_COMMON = (
     "deploy/live/standby_run.py",
     "deploy/live/standby_seed.py",
     "deploy/sql/",
+    # Even the SQL-only stages initialise Django with the test settings,
+    # which load the server settings and configure logging.
+    "server/tests/iki_test_settings.py",
+    "server/src/iki_server/observability/logging.py",
     "server/src/iki_server/settings.py",
     "server/src/iki_server/core/postgresql/",
     "server/src/iki_server/core/fence.py",
@@ -320,6 +324,19 @@ _STANDBY_STAGE_PATHS = {
     "B": (
         *_STANDBY_MIGRATIONS,
         "deploy/live/standby_promotion_evidence.py",
+        # Promotion starts web and task processes on both databases. Include
+        # the launcher, their commands and the services started by ASGI lifespan.
+        "server/tests/real_server.py",
+        "server/tests/iki_test_plugins.py",
+        "server/tests/iki_test_compute.json",
+        "server/src/iki_server/manage.py",
+        "server/src/iki_server/core/management/commands/serve.py",
+        "server/src/iki_server/tasks/management/commands/tasks.py",
+        "server/src/iki_server/asgi.py",
+        "server/src/iki_server/urls.py",
+        "server/src/iki_server/observability/telemetry.py",
+        "server/src/iki_server/mcp/runtime.py",
+        "spec/src/iki_spec/wasm.py",
         "server/src/iki_server/health.py",
         "spec/tests/plugins/",
         "examples/plugins/liquid_handling/migrations/",
@@ -347,6 +364,7 @@ _STANDBY_STAGE_PATHS = {
         "server/src/iki_server/core/management/commands/poll_recovery_authority.py",
         "server/src/iki_server/core/management/commands/recovery_journal.py",
         "server/src/iki_server/core/management/commands/standby_drain.py",
+        "server/src/iki_server/core/management/commands/recovery_mode.py",
         "server/src/iki_server/core/management/commands/recovery_sequence_watermark.py",
     ),
     "C": (
