@@ -67,6 +67,13 @@ A hold refuses the purge outright. Otherwise, the Org Admin gives a
 reason and types the plugin's name, as GitHub has you type a repository's
 name before deleting it.
 
+**The confirmation is for the report they read.** The form carries the
+report's SHA-256, and the request makes the report again in its own
+transaction. If anything in it has changed, such as a record signed since
+the page was opened, nothing is scheduled: the page shows the new report,
+keeps the reason and asks for the rest again (ADR 0207). The audit log
+keeps the SHA-256 beside the counts.
+
 **Then it waits.** A confirmed purge is scheduled. By default it runs
 after 30 days (`IKI_PURGE_WAIT`, at least 7 days), as AWS schedules a key
 for deletion, and an Org Admin can cancel it until then. A hold placed

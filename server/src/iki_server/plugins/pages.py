@@ -1,6 +1,6 @@
 """Admin → Plugins: what's installed, and purging a detached plugin (ADR 0092)."""
 
-from typing import Any
+from typing import Any, Self
 
 from django import forms
 from django.conf import settings
@@ -29,6 +29,15 @@ class PurgeForm(forms.Form):
     # Shown when any of the records is signed or locked; purge.request requires it then.
     acknowledge = forms.BooleanField(required=False)
     confirm = forms.CharField(label="Type the plugin’s name to confirm", max_length=100, strip=True)
+
+    @classmethod
+    def again(cls, reason: str) -> Self:
+        """The form for a report that isn't the one they confirmed: it keeps their reason,
+        and asks for the box and the name again, which were for the other report."""
+        form = cls({"reason": reason})
+        form.errors.pop("confirm", None)
+        form.add_error(None, purge.CHANGED)
+        return form
 
 
 def _installed() -> list[dict[str, Any]]:
@@ -118,10 +127,11 @@ def plugin(request: HttpRequest, name: str) -> HttpResponse:
                 name,
                 form.cleaned_data["reason"],
                 form.cleaned_data["confirm"],
+                shown=request.POST.get("report_sha256", ""),
                 acknowledge=form.cleaned_data["acknowledge"],
             )
         except Refused as refusal:
-            form.add_error(refusal.field, str(refusal))
+            form.add_error(refusal.field or None, str(refusal))
         else:
             messages.success(
                 request,
@@ -130,13 +140,19 @@ def plugin(request: HttpRequest, name: str) -> HttpResponse:
             )
             return redirect("org:plugin", name=name)
     detached = found["state"] == "detached"
+    report = scheduled.report if scheduled else (purge.report(name) if detached else None)
+    report_sha256 = purge.digest(report) if report is not None else ""
+    # Whatever else was wrong with it, the form was for the report they were shown.
+    if action == "purge" and request.POST.get("report_sha256") != report_sha256:
+        form = PurgeForm.again(request.POST.get("reason", ""))
     return render(
         request,
         "plugins/plugin.html",
         {
             "plugin": found,
             "detached": detached,
-            "report": scheduled.report if scheduled else (purge.report(name) if detached else None),
+            "report": report,
+            "report_sha256": report_sha256,
             "scheduled": scheduled,
             "why_not": None if scheduled else purge.why_not(name),
             "form": form,

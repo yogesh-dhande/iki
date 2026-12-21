@@ -11,6 +11,7 @@ from django.utils import timezone
 from org_world import World, build_world, post
 from test_signatures import lab, lot, signed
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import registry, services
 from iki_server.entities.models import Entity, Tombstone
@@ -50,6 +51,20 @@ def deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         monkeypatch.setattr(registry, "installed", lambda: found)
 
     return deploy
+
+
+def asked(by: User, plugin: str, reason: str, confirm: str, **kw: Any) -> PluginPurge:
+    """Asks for a purge of what it would delete now, as someone does who just read it."""
+    return purge.request(
+        by, plugin, reason, confirm, shown=purge.digest(purge.report(plugin)), **kw
+    )
+
+
+def shown(page: str) -> str:
+    """The report's SHA-256 in the page's form."""
+    found = re.search(r'name="report_sha256" value="([0-9a-f]{64})"', page)
+    assert found is not None
+    return found[1]
 
 
 def sequences(world: World) -> list[Any]:
@@ -92,15 +107,17 @@ def test_purge_acknowledges_signed_and_locked_records_once_each(
     impact = purge.report(plugin)
     assert (impact["signed_records"], impact["locked_records"]) == (1, 1)
     with pytest.raises(Refused, match="Tick the box to confirm"):
-        purge.request(admin, plugin, "Retention over", plugin)
+        asked(admin, plugin, "Retention over", plugin)
     assert purge.pending(plugin) is None
-    scheduled = purge.request(admin, plugin, "Retention over", plugin, acknowledge=True)
+    scheduled = asked(admin, plugin, "Retention over", plugin, acknowledge=True)
     assert scheduled.report["acknowledged"] is True
     event = AuditEvent.objects.get(action="plugin.purge_requested")
     assert event.data["signed_records"] == event.data["locked_records"] == 1
     assert event.data["acknowledged"] is True
+    assert event.data["report_sha256"] == purge.digest(impact)
 
 
+BOTH = " A record can be both."
 SIGNATURES_BEFORE = (
     " The signatures stay, but once the records’ content and history are gone, "
     "Iki can’t check them."
@@ -118,7 +135,7 @@ TICK_IT = "Tick the box to confirm that this deletes signed or locked records."
 
 def shown_impact(page: str) -> str | None:
     """The report's paragraph on signed and locked records, if it has one."""
-    found = re.search(r"<p>(\d+ of them (?:is|are|was|were) [^<]*)</p>", page)
+    found = re.search(r"<p>(Of these records, [^<]*)</p>", page)
     return found[1] if found else None
 
 
@@ -129,28 +146,28 @@ def shown_impact(page: str) -> str | None:
         (
             1,
             0,
-            f"1 of them is signed.{SIGNATURES_BEFORE}",
-            f"1 of them was signed.{SIGNATURES_AFTER}",
+            f"Of these records, 1 is signed.{SIGNATURES_BEFORE}",
+            f"Of these records, 1 was signed.{SIGNATURES_AFTER}",
         ),
         (
             4,
             0,
-            f"4 of them are signed.{SIGNATURES_BEFORE}",
-            f"4 of them were signed.{SIGNATURES_AFTER}",
+            f"Of these records, 4 are signed.{SIGNATURES_BEFORE}",
+            f"Of these records, 4 were signed.{SIGNATURES_AFTER}",
         ),
-        (0, 1, "1 of them is locked.", "1 of them was locked."),
-        (0, 3, "3 of them are locked.", "3 of them were locked."),
+        (0, 1, "Of these records, 1 is locked.", "Of these records, 1 was locked."),
+        (0, 3, "Of these records, 3 are locked.", "Of these records, 3 were locked."),
         (
             4,
             1,
-            f"4 of them are signed and 1 is locked. Some can be both.{SIGNATURES_BEFORE}",
-            f"4 of them were signed and 1 was locked. Some may have been both.{SIGNATURES_AFTER}",
+            f"Of these records, 4 are signed and 1 is locked.{BOTH}{SIGNATURES_BEFORE}",
+            f"Of these records, 4 were signed and 1 was locked.{BOTH}{SIGNATURES_AFTER}",
         ),
         (
             1,
             3,
-            f"1 of them is signed and 3 are locked. Some can be both.{SIGNATURES_BEFORE}",
-            f"1 of them was signed and 3 were locked. Some may have been both.{SIGNATURES_AFTER}",
+            f"Of these records, 1 is signed and 3 are locked.{BOTH}{SIGNATURES_BEFORE}",
+            f"Of these records, 1 was signed and 3 were locked.{BOTH}{SIGNATURES_AFTER}",
         ),
     ],
 )
@@ -184,7 +201,7 @@ def test_the_page_says_how_many_records_are_signed_or_locked(
     assert (LOCKED_BOX in page) == bool(locked_records and not signed_records)
 
     # Scheduled, and its entities tombstoned, but its tables still there.
-    scheduled = purge.request(
+    scheduled = asked(
         world.users["org_admin"], "acme/dna", "Retention over", "acme/dna", acknowledge=True
     )
     for tombstoned_at in (None, timezone.now()):
@@ -213,7 +230,7 @@ def test_an_earlier_report_without_the_counts_shows_none(
 ) -> None:
     sequences(world)
     deployed(*PLUGINS)
-    scheduled = purge.request(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
+    scheduled = asked(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
     earlier = {
         k: v
         for k, v in scheduled.report.items()
@@ -226,8 +243,68 @@ def test_an_earlier_report_without_the_counts_shows_none(
     assert "signatures stay" not in page
 
 
-def test_a_record_signed_after_the_page_was_opened_needs_the_box_ticked(
-    lab: World, deployed: Callable[..., None]
+def approve(lab: World, ref: str) -> None:
+    """Signs for the lot as its author, a reviewer and QA, which locks it."""
+    signed(lab, "editor", ref, "in_review")
+    signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+
+
+def the_box(page: str) -> str:
+    found = re.search(r'<input type="checkbox"[^>]*>', page)
+    assert found is not None
+    return found[0]
+
+
+def test_signed_records_need_the_box_ticked(lab: World, deployed: Callable[..., None]) -> None:
+    approve(lab, lot(lab)["id"])
+    plugin = "acme/protein"
+    path = f"/admin/plugins/{plugin}/"
+    deployed(plugin)
+    admin = lab.browser("org_admin")
+    opened = admin.get(path).content.decode()
+    sent = {
+        "action": "purge",
+        "reason": "Retention over",
+        "confirm": plugin,
+        "report_sha256": shown(opened),
+    }
+    page = post(admin, path, sent).content.decode()
+    # In the summary, which links to the box, and beside it.
+    assert f'<li><a href="#id_acknowledge">{TICK_IT}</a></li>' in page
+    assert f'<p class="field-error" id="id_acknowledge_error">{TICK_IT}</p>' in page
+    assert 'aria-describedby="id_acknowledge_error"' in the_box(page)
+    assert "checked" not in the_box(page)
+    # Nothing changed, so it's the same report.
+    assert shown(page) == sent["report_sha256"]
+    assert purge.pending(plugin) is None
+
+    # Ticked, it stays ticked when something else is refused.
+    page = post(admin, path, {**sent, "acknowledge": "on", "confirm": "protein"}).content.decode()
+    assert "Type acme/protein to confirm." in page
+    assert TICK_IT not in page
+    assert "checked" in the_box(page)
+
+    assert post(admin, path, {**sent, "acknowledge": "on"}).status_code == 302
+    scheduled = purge.pending(plugin)
+    assert scheduled is not None
+    assert scheduled.report["acknowledged"] is True
+    event = AuditEvent.objects.get(action="plugin.purge_requested")
+    assert event.data["report_sha256"] == sent["report_sha256"]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {},
+        {"acknowledge": "on"},
+        # Something else wrong with it too: the new report is still what they're told of.
+        {"confirm": "protein"},
+        {"acknowledge": "on", "confirm": ""},
+    ],
+)
+def test_a_record_signed_since_the_page_was_opened_is_reviewed_first(
+    lab: World, deployed: Callable[..., None], wrong: dict[str, str]
 ) -> None:
     ref = lot(lab)["id"]
     plugin = "acme/protein"
@@ -240,39 +317,97 @@ def test_a_record_signed_after_the_page_was_opened_needs_the_box_ticked(
 
     # Attached again, signed for, and detached again before the form is sent.
     deployed()
-    signed(lab, "editor", ref, "in_review")
-    signed(lab, "admin", ref, "approved")
-    signed(lab, "viewer", ref, "approved")
+    approve(lab, ref)
     deployed(plugin)
 
-    sent = {"action": "purge", "reason": "Retention over", "confirm": plugin}
+    sent = {
+        "action": "purge",
+        "reason": "Retention over",
+        "confirm": plugin,
+        "report_sha256": shown(opened),
+        **wrong,
+    }
     refused = post(admin, path, sent)
     assert refused.status_code == 200
     page = refused.content.decode()
-    # In the summary, which links to the box, and beside it.
-    assert f'<li><a href="#id_acknowledge">{TICK_IT}</a></li>' in page
-    assert f'<p class="field-error" id="id_acknowledge_error">{TICK_IT}</p>' in page
-    box = re.search(r'<input type="checkbox"[^>]*>', page)
-    assert box is not None
-    assert 'aria-describedby="id_acknowledge_error"' in box[0]
-    assert "checked" not in box[0]
-    assert SIGNED_BOX in page
-    impact = shown_impact(page)
-    assert impact is not None and impact.startswith("1 of them is signed and 1 is locked.")
+    assert f"<li>{purge.CHANGED}</li>" in page
+    # Only that, for the form as a whole.
+    assert page.count('<li><a href="#id_') == 0
+    assert 'class="field-error"' not in page
     assert purge.pending(plugin) is None
+    assert not PluginPurge.objects.exists()
+    assert not AuditEvent.objects.filter(action="plugin.purge_requested").exists()
+    # The new report, with the reason kept and the rest to be given again.
+    impact = shown_impact(page)
+    assert impact is not None
+    assert impact.startswith("Of these records, 1 is signed and 1 is locked.")
+    assert shown(page) != shown(opened)
+    assert ">\nRetention over</textarea>" in page
+    assert SIGNED_BOX in page
+    assert "checked" not in the_box(page)
+    name = re.search(r'<input type="text" name="confirm"[^>]*>', page)
+    assert name is not None and "value=" not in name[0]
 
-    # Ticked, it stays ticked when something else is refused.
-    again = post(admin, path, {**sent, "acknowledge": "on", "confirm": "protein"})
-    page = again.content.decode()
-    assert "Type acme/protein to confirm." in page
-    assert TICK_IT not in page
-    box = re.search(r'<input type="checkbox"[^>]*>', page)
-    assert box is not None and "checked" in box[0]
-
-    assert post(admin, path, {**sent, "acknowledge": "on"}).status_code == 302
+    # Confirming what the page shows now works.
+    again = {
+        "action": "purge",
+        "reason": "Retention over",
+        "confirm": plugin,
+        "report_sha256": shown(page),
+        "acknowledge": "on",
+    }
+    assert post(admin, path, again).status_code == 302
     scheduled = purge.pending(plugin)
     assert scheduled is not None
-    assert scheduled.report["acknowledged"] is True
+    assert scheduled.report["signed_records"] == 1
+
+
+@pytest.mark.parametrize("sha256", [None, "", "0" * 64])
+def test_a_form_that_doesnt_say_which_report_it_was_for_is_refused(
+    world: World, deployed: Callable[..., None], sha256: str | None
+) -> None:
+    sequences(world)
+    deployed(*PLUGINS)
+    path = "/admin/plugins/acme/dna/"
+    admin = world.browser("org_admin")
+    sent = {"action": "purge", "reason": "Retention over", "confirm": "acme/dna"}
+    if sha256 is not None:
+        sent["report_sha256"] = sha256
+    page = post(admin, path, sent).content.decode()
+    assert f"<li>{purge.CHANGED}</li>" in page
+    assert not PluginPurge.objects.exists()
+    with pytest.raises(Refused, match="has changed since you opened the page"):
+        purge.request(
+            world.users["org_admin"], "acme/dna", "Retention over", "acme/dna", shown=sha256 or ""
+        )
+    assert post(admin, path, {**sent, "report_sha256": shown(page)}).status_code == 302
+
+
+def test_any_other_change_to_the_report_is_reviewed_first(
+    world: World, deployed: Callable[..., None]
+) -> None:
+    made = sequences(world)
+    deployed(*PLUGINS)
+    read = purge.digest(purge.report("acme/dna"))
+    assert purge.digest(purge.report("acme/dna")) == read
+    admin = world.users["org_admin"]
+    # Another record refers to one of them.
+    services.create(
+        world.users["editor"],
+        "iki/core.Collection",
+        world.project,
+        {"name": "Primers", "members": [made[1].pk]},
+    )
+    with pytest.raises(Refused, match="has changed since you opened the page"):
+        purge.request(admin, "acme/dna", "Retention over", "acme/dna", shown=read)
+    # One more of them.
+    read = purge.digest(purge.report("acme/dna"))
+    deployed()
+    services.create(world.users["editor"], "acme/dna.DNASequence", world.project, {"bases": "TTAA"})
+    deployed(*PLUGINS)
+    with pytest.raises(Refused, match="has changed since you opened the page"):
+        purge.request(admin, "acme/dna", "Retention over", "acme/dna", shown=read)
+    assert not PluginPurge.objects.exists()
 
 
 def test_only_a_detached_plugin_not_on_hold_can_be_purged(
@@ -289,7 +424,7 @@ def test_only_a_detached_plugin_not_on_hold_can_be_purged(
         "purged once the hold is released."
     )
     with pytest.raises(Refused, match="legal hold"):
-        purge.request(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
+        asked(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
     holds.release(world.users["org_admin"], hold, reason="Matter resolved")
     assert purge.why_not("acme/dna") is None
     assert purge.why_not("nothing") == "There’s no plugin nothing installed."
@@ -302,20 +437,18 @@ def test_an_org_admin_schedules_it_with_a_reason_and_its_name(
     deployed(*PLUGINS)
     admin = world.users["org_admin"]
     with pytest.raises(PermissionDenied):
-        purge.request(world.users["admin"], "acme/dna", "Retention over", "acme/dna")
+        asked(world.users["admin"], "acme/dna", "Retention over", "acme/dna")
     with pytest.raises(Refused, match="Type acme/dna to confirm"):
-        purge.request(admin, "acme/dna", "Retention over", "ACME/DNA")
+        asked(admin, "acme/dna", "Retention over", "ACME/DNA")
     with pytest.raises(Refused, match="Say why"):
-        purge.request(admin, "acme/dna", "  ", "acme/dna")
+        asked(admin, "acme/dna", "  ", "acme/dna")
 
     settings.IKI_PURGE_WAIT = 30 * 86400
-    scheduled = purge.request(
-        admin, "acme/dna", "Retention of 10 years over; QA approved.", " acme/dna "
-    )
+    scheduled = asked(admin, "acme/dna", "Retention of 10 years over; QA approved.", " acme/dna ")
     assert scheduled.run_after - timezone.now() > dt.timedelta(days=29, hours=23)
     assert scheduled.report["entities"] == 2
     with pytest.raises(Refused, match="already scheduled"):
-        purge.request(admin, "acme/dna", "Again", "acme/dna")
+        asked(admin, "acme/dna", "Again", "acme/dna")
     assert purge.pending("acme/dna") == scheduled
 
     purge.cancel(admin, scheduled)
@@ -346,15 +479,14 @@ def test_the_plugins_page(world: World, deployed: Callable[..., None]) -> None:
     assert "2 DNA sequences" in page
     assert "the 2 registry entries they’re records of" in page
 
-    refused = post(
-        admin, "/admin/plugins/acme/dna/", {"action": "purge", "reason": "Over", "confirm": "x"}
-    )
+    sent = {"action": "purge", "reason": "Over", "report_sha256": shown(page)}
+    refused = post(admin, "/admin/plugins/acme/dna/", {**sent, "confirm": "x"})
     assert refused.status_code == 200
     assert "Type acme/dna to confirm." in refused.content.decode()
     made = post(
         admin,
         "/admin/plugins/acme/dna/",
-        {"action": "purge", "reason": "Over", "confirm": "acme/dna"},
+        {**sent, "confirm": "acme/dna"},
     )
     assert made.status_code == 302
     assert "Purge scheduled" in admin.get("/admin/plugins/acme/dna/").content.decode()
@@ -373,7 +505,7 @@ def test_the_plugins_page(world: World, deployed: Callable[..., None]) -> None:
 def due(world: World, deployed: Callable[..., None]) -> tuple[list[Any], PluginPurge]:
     made = sequences(world)
     deployed(*PLUGINS)
-    scheduled = purge.request(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
+    scheduled = asked(world.users["org_admin"], "acme/dna", "Retention over", "acme/dna")
     PluginPurge.objects.filter(pk=scheduled.pk).update(run_after=timezone.now())
     return made, scheduled
 

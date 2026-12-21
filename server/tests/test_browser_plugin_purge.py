@@ -2,7 +2,8 @@
 """Scheduling the purge of a detached plugin that has signed records (ADR 0092), in each
 browser, light and dark, by keyboard: the page says how many are signed or locked, the
 form isn't taken until the box about them is ticked, and it stays ticked when something
-else is refused."""
+else is refused. When a record is signed after the page was opened, the page shows what
+changed and asks for the confirmation again."""
 
 import json
 import os
@@ -80,9 +81,9 @@ def shot(page: Page, name: str) -> None:
         page.screenshot(path=str(Path(SHOTS) / f"{name}-{engine}.png"), full_page=True)
 
 
-def approved_lot(world: World) -> None:
-    """A lot signed for by its author, a reviewer and QA, which locks it. The plugin is
-    detached only in the server's process, so it can be made in this one."""
+def lots(world: World, *labels: str) -> list[str]:
+    """Lots, and people to sign for them. The plugin is detached only in the server's
+    process, so they can be made and signed for in this one."""
     ready(world)
     # Granted here, not through the API: its test client can't run beside Playwright's loop.
     for who, role in (("editor", ANALYST), ("admin", REVIEWER), ("viewer", QA)):
@@ -92,8 +93,15 @@ def approved_lot(world: World) -> None:
             granted_by=world.users["org_admin"],
         )
         permissions.forget(world.users[who])
-    made = entities.create(world.users["editor"], LOT, world.project, {"label": "LOT A"})
-    ref = str(made.entity.pk)
+    editor = world.users["editor"]
+    return [
+        str(entities.create(editor, LOT, world.project, {"label": label}).entity.pk)
+        for label in labels
+    ]
+
+
+def approve(world: World, ref: str) -> None:
+    """Signs for the lot as its author, a reviewer and QA, which locks it."""
     signed(world, "editor", ref, "in_review")
     signed(world, "admin", ref, "approved")
     signed(world, "viewer", ref, "approved")
@@ -103,12 +111,13 @@ def approved_lot(world: World) -> None:
 def test_purging_signed_records_takes_a_ticked_box(
     open_as: Any, world: World, color_scheme: str
 ) -> None:
-    approved_lot(world)
+    (ref,) = lots(world, "LOT A")
+    approve(world, ref)
     page: Page = open_as("org_admin", f"/admin/plugins/{PLUGIN}/", color_scheme)
     report = page.get_by_role("region", name="What a purge would delete")
     expect(report).to_contain_text(
-        "1 of them is signed and 1 is locked. Some can be both. The signatures stay, but once "
-        "the records’ content and history are gone, Iki can’t check them."
+        "Of these records, 1 is signed and 1 is locked. A record can be both. The signatures "
+        "stay, but once the records’ content and history are gone, Iki can’t check them."
     )
     form = page.get_by_role("region", name="Purge its data")
     why = form.get_by_role("textbox", name="Why")
@@ -164,10 +173,55 @@ def test_purging_signed_records_takes_a_ticked_box(
     page.keyboard.press("Enter")
     page.get_by_role("heading", name="Purge scheduled").wait_for()
     expect(page.get_by_role("region", name="What the purge deletes")).to_contain_text(
-        "1 of them is signed and 1 is locked."
+        "Of these records, 1 is signed and 1 is locked."
     )
     assert_clean(page)
     shot(page, f"purge-scheduled-{color_scheme}")
     scheduled = purge.pending(PLUGIN)
     assert scheduled is not None
     assert scheduled.report["acknowledged"] is True
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_record_signed_since_the_page_was_opened_is_reviewed_first(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    first, second = lots(world, "LOT A", "LOT B")
+    approve(world, first)
+    page: Page = open_as("org_admin", f"/admin/plugins/{PLUGIN}/", color_scheme)
+    report = page.get_by_role("region", name="What a purge would delete")
+    expect(report).to_contain_text("Of these records, 1 is signed and 1 is locked.")
+    form = page.get_by_role("region", name="Purge its data")
+    why = form.get_by_role("textbox", name="Why")
+    box = form.get_by_role("checkbox", name=BOX)
+    name = form.get_by_role("textbox", name="Type the plugin’s name to confirm")
+    why.fill("Retention of 10 years over; QA approved.")
+    box.focus()
+    page.keyboard.press("Space")
+    expect(box).to_be_checked()
+    name.fill(PLUGIN)
+
+    # The second lot is signed for before the form is sent.
+    approve(world, second)
+    name.press("Enter")
+    problem = page.get_by_role("alert", name="There’s a problem")
+    expect(problem).to_contain_text(purge.CHANGED)
+    expect(problem).to_be_focused()
+    expect(report).to_contain_text("Of these records, 2 are signed and 2 are locked.")
+    expect(why).to_have_value("Retention of 10 years over; QA approved.")
+    expect(box).not_to_be_checked()
+    expect(name).to_have_value("")
+    assert purge.pending(PLUGIN) is None
+    assert_clean(page)
+    shot(page, f"purge-changed-{color_scheme}")
+
+    # They read it, and confirm that.
+    box.focus()
+    page.keyboard.press("Space")
+    name.fill(PLUGIN)
+    name.press("Enter")
+    page.get_by_role("heading", name="Purge scheduled").wait_for()
+    assert_clean(page)
+    scheduled = purge.pending(PLUGIN)
+    assert scheduled is not None
+    assert scheduled.report["signed_records"] == 2

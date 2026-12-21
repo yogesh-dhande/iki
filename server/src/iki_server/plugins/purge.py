@@ -3,8 +3,9 @@
 An Org Admin asks for a purge of a detached plugin. :func:`report` says what would go:
 each type's entities, the projects they're in (and any on legal hold), and what else in
 Iki refers to them. :func:`request` records the request once they give a reason and type
-the plugin's name, to run after ``IKI_PURGE_WAIT``; :func:`cancel` withdraws it. The purge
-itself is the deploy's, once the wait is over and the lockfile says ``purged``.
+the plugin's name, if the report they were shown (its :func:`digest`) still holds. It runs
+after ``IKI_PURGE_WAIT``; :func:`cancel` withdraws it. The purge itself is the deploy's,
+once the wait is over and the lockfile says ``purged``.
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ from iki_server.org.services import Refused
 from iki_server.plugins.models import PluginPurge
 
 MAX_REASON = 2000
+CHANGED = (
+    "What this deletes has changed since you opened the page. Check the report above, then "
+    "confirm again."
+)
 #: Entities tombstoned in one transaction.
 BATCH = 500
 
@@ -78,10 +83,16 @@ def report(plugin: str) -> dict[str, Any]:
         ],
         "projects": [
             {"id": str(p.pk), "name": p.name, "team": p.team.name, "held": p.pk in held}
-            for p in in_projects.order_by("team__name", "name")
+            for p in in_projects.order_by("team__name", "name", "pk")
         ],
         "references": _references(plugin, found),
     }
+
+
+def digest(found: dict[str, Any]) -> str:
+    """SHA-256 of a :func:`report`: which one a person was shown. A report has only counts
+    and names, no times, so it's the same until what a purge would delete changes."""
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
 
 
 def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any]]:
@@ -100,6 +111,8 @@ def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any
             getattr(field.remote_field, "parent_link", False)
             # The graph's edges (ADR 0123) are kept from the rows counted here.
             or model in (ProjectLink, Revision, Edge)
+            # The search index is rebuilt in the background, and goes with the entities.
+            or model in (NotebookSearchDocument, NotebookSearchValue)
             or model._meta.app_label == plugin
             # A record's entry, and the entry that superseded another, are the plugin's own.
             or (model is Entity and field.name in ("entry", "superseded_by"))
@@ -141,29 +154,36 @@ def why_not(plugin: str) -> str | None:
 
 
 def request(
-    by: User, plugin: str, reason: str, confirm: str, *, acknowledge: bool = False
+    by: User, plugin: str, reason: str, confirm: str, *, shown: str, acknowledge: bool = False
 ) -> PluginPurge:
-    """Schedules the purge, once ``by`` has given a reason and typed the plugin's name."""
+    """Schedules the purge, once ``by`` has given a reason and typed the plugin's name.
+    ``shown`` is the :func:`digest` of the report they confirmed: it's refused if a purge
+    would delete anything else now."""
     permissions.require(by, Action.ORG_MANAGE)
-    why = why_not(plugin)
-    if why:
-        raise Refused(why)
-    reason = reason.strip()
-    if not reason:
-        raise Refused("Say why its data is being purged, for the audit log.", field="reason")
-    if len(reason) > MAX_REASON:
-        raise Refused(f"Keep it to {MAX_REASON:,} characters.", field="reason")
-    if confirm.strip() != plugin:
-        raise Refused(f"Type {plugin} to confirm.", field="confirm")
-    snapshot = report(plugin)
-    if (snapshot["signed_records"] or snapshot["locked_records"]) and not acknowledge:
-        raise Refused(
-            "Tick the box to confirm that this deletes signed or locked records.",
-            field="acknowledge",
-        )
-    snapshot["acknowledged"] = acknowledge
     try:
         with transaction.atomic():
+            why = why_not(plugin)
+            if why:
+                raise Refused(why)
+            snapshot = report(plugin)
+            report_sha256 = digest(snapshot)
+            if shown != report_sha256:
+                raise Refused(CHANGED)
+            reason = reason.strip()
+            if not reason:
+                raise Refused(
+                    "Say why its data is being purged, for the audit log.", field="reason"
+                )
+            if len(reason) > MAX_REASON:
+                raise Refused(f"Keep it to {MAX_REASON:,} characters.", field="reason")
+            if confirm.strip() != plugin:
+                raise Refused(f"Type {plugin} to confirm.", field="confirm")
+            if (snapshot["signed_records"] or snapshot["locked_records"]) and not acknowledge:
+                raise Refused(
+                    "Tick the box to confirm that this deletes signed or locked records.",
+                    field="acknowledge",
+                )
+            snapshot["acknowledged"] = acknowledge
             purge = PluginPurge.objects.create(
                 plugin=plugin,
                 reason=reason,
@@ -181,6 +201,7 @@ def request(
                     "entities": snapshot["entities"],
                     "signed_records": snapshot["signed_records"],
                     "locked_records": snapshot["locked_records"],
+                    "report_sha256": report_sha256,
                     "acknowledged": acknowledge,
                     "run_after": purge.run_after.isoformat(),
                 },
