@@ -606,11 +606,11 @@ class _Trail:
                     if run
                     else ("A run in a project you can’t read" if run is not None else ""),
                     revision.agent.client_name if revision.agent else revision.client,
+                    revision.reason,
                 ]
             else:
                 head += ["", KIND.get(revision.kind, revision.kind), UNDISCLOSED]
-                head += [""] * 4
-            reason = revision.reason if disclosed else ""
+                head += [""] * 5
             source = (
                 imports[revision.bundle_import_id]
                 if disclosed and revision.bundle_import_id
@@ -631,10 +631,11 @@ class _Trail:
                 "",
             ]
             changes = self._changes(entity, revision, fields)
-            # The reason explains the whole revision, including a change with no fields.
-            for label, before, after in changes or [("", "", "")]:
-                yield [*head, reason, label, before, after, *tail]
-                reason = ""
+            if not changes:
+                yield [*head, "", "", "", *tail]
+                continue
+            for label, before, after in changes:
+                yield [*head, label, before, after, *tail]
 
     def _changes(
         self, entity: Entity, revision: Revision, fields: Mapping[str, Any]

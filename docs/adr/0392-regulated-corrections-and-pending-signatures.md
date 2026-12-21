@@ -82,8 +82,10 @@ The server checks again at save time because another person can sign
 between opening the form and saving it.
 
 The activity log, its CSV, the audit stream and the inspection copy carry
-the reason with the revision it explains. A record's trail CSV gives the
-reason on the first row of that revision. An inspection copy uses the
+the reason with the revision it explains. A protocol step event points to
+the revision that records the reason for a skip, deviation or correction.
+The record trail CSV repeats the reason on every field row of the revision
+so a reader can review any field on its own. An inspection copy uses the
 history selected at request time and the names recorded on each revision.
 A legal hold protects the copy from expiry.
 

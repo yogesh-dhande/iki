@@ -298,7 +298,6 @@ def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
     csv_data = auditor.get("/admin/audit/export.csv", {"target": ref}).getvalue().decode()
     rows = list(csv.DictReader(StringIO(csv_data)))
     fields = trail(api, ref)
-    assert len([row for row in fields if row["Revision"] == "2"]) == 2
     for number, reason in enumerate(changes, start=2):
         revision = Revision.objects.get(entity_id=ref, number=number)
         assert revision.reason == reason
@@ -311,4 +310,7 @@ def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
         assert json.loads(row["Details"])["reason"] == reason
         assert row["Actor name"] == recorded
         assert row["Current actor name"] == author.name
-        assert [r["Revision"] for r in fields if r["Reason"] == reason] == [str(number)]
+        # Filtering to either corrected field must still explain the change.
+        changed = [r for r in fields if r["Revision"] == str(number)]
+        assert len(changed) == (2 if number == 2 else 1)
+        assert all(r["Reason"] == reason for r in changed)

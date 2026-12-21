@@ -1029,3 +1029,41 @@ def test_an_editor_checkpoint_cannot_commit_without_its_search_document(
     assert entity.revision == 1
     assert response(editor.get(url + "/draft")) == pending
     assert NotebookSearchDocument.objects.get(entity=entity).revision == 1
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        {"status": "skipped", "reason": "The probe was unavailable"},
+        {
+            "status": "done_with_deviation",
+            "reason": "The primary display was offline",
+            "performed": "Used the backup display",
+        },
+    ],
+)
+def test_a_step_alone_records_its_reason_on_the_revision_in_activity(
+    world: World, outcome: dict[str, str]
+) -> None:
+    from test_notebook_protocols import run_url
+
+    from iki_server.entities import protocols
+
+    entry, _ = regulated_run(world)
+    author = Api(world.browser("editor"))
+    url = run_url(entry)
+    run = response(author.get(url))
+    step = run["steps"][0]["block_id"]
+    saved = response(author.put(f"{url}/steps/{step}", outcome, headers=seen(run["revision"])))
+    assert saved["revision"] == run["revision"] + 1
+    revision = Revision.objects.get(entity_id=entry["id"], number=saved["revision"])
+    assert revision.changed_fields == [protocols.STEPS]
+    assert revision.reason == outcome["reason"]
+    page = world.browser("auditor").get("/admin/audit/", {"target": entry["id"]})
+    assert page.content.decode().count(revision.reason) == 1
+    (change,) = [event for event, *_ in page.context["events"] if event.pk == revision.pk]
+    assert change.action == "revision.edited" and change.data["reason"] == revision.reason
+    (event,) = [
+        row for row, *_ in page.context["events"] if row.action == "notebook.protocol_step_recorded"
+    ]
+    assert event.data["revision"] == revision.number and "reason" not in event.data
