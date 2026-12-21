@@ -274,6 +274,9 @@ def delete_stale(limit: int = 10 * _BATCH) -> int:
 def _delete(checkpoints: list[RunCheckpoint]) -> None:
     now = timezone.now()
     for checkpoint in checkpoints:
+        checkpoint.deleted_at = now
+    RunCheckpoint.objects.bulk_update(checkpoints, ["deleted_at"])
+    for checkpoint in checkpoints:
         if checkpoint.upload.state in (
             UploadState.PENDING,
             UploadState.CHECKING,
@@ -281,5 +284,3 @@ def _delete(checkpoints: list[RunCheckpoint]) -> None:
         ):
             files.cancel(checkpoint.upload)
         storage.delete_for_good(storage.checkpoint_key(checkpoint.upload_id))
-        checkpoint.deleted_at = now
-    RunCheckpoint.objects.bulk_update(checkpoints, ["deleted_at"])

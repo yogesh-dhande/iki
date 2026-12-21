@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import requests
+from cleanup_fixtures import refused_cleanup
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
@@ -225,6 +226,8 @@ def test_maintenance_deletes_what_no_attempt_will_resume_from(world: World) -> N
     saved = save(pod, job)
     # Ended without the task that deletes its checkpoints having run.
     ActionRun.objects.filter(pk=run["id"]).update(status="failed", finished_at=timezone.now())
+    with refused_cleanup(RunCheckpoint):
+        checkpoints.delete_stale()
     out = StringIO()
     call_command("maintain", stdout=out)
     assert "deleted 1 run checkpoint(s) nothing will resume from," in out.getvalue()

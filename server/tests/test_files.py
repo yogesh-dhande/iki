@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import requests
 from api_client import Api, problem
+from cleanup_fixtures import refused_cleanup
 from django.db import transaction
 from django.utils import timezone
 from org_world import World, build_world
@@ -318,6 +319,8 @@ def test_abandoned_uploads_expire(world: World, s3: Any) -> None:
     Upload.objects.filter(pk=started["id"]).update(
         expires_at=Upload.objects.get().created_at - timedelta(seconds=1)
     )
+    with refused_cleanup(Upload):
+        services.expire()
     assert services.expire() == 1
     upload = api.get(f"/uploads/{started['id']}").json()
     assert upload["state"] == "expired" and upload["error"] == "It wasn't finished in time."

@@ -199,12 +199,14 @@ def _delete_archive(pk: uuid.UUID) -> bool:
     )
     if made is None or holds.is_held(made.project):
         return False
+    # The standby drain must admit the write before we touch storage. A failed
+    # deletion rolls it back, and repeating a successful deletion is safe.
+    made.archive_pending_deletion = False
+    made.save(update_fields=["archive_pending_deletion"])
     if made.upload.state in ("pending", "checking", "scanning"):
         files.cancel(made.upload)
     else:
         storage.delete_for_good(storage.imported_key(made.upload_id))
-    made.archive_pending_deletion = False
-    made.save(update_fields=["archive_pending_deletion"])
     return True
 
 

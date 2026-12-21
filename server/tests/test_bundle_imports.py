@@ -15,7 +15,8 @@ from unittest import mock
 import pytest
 import requests
 from api_client import Api, problem
-from django.db import connection, transaction
+from cleanup_fixtures import refused_cleanup
+from django.db import OperationalError, connection, transaction
 from django.db.utils import ProgrammingError
 from django.test import override_settings
 from org_world import World, build_world
@@ -342,10 +343,55 @@ def test_discard_keeps_the_archive_until_the_last_hold_ends(
     holds.release(admin, first, reason="Closed")
     assert imports.delete_discarded() == 0 and storage.exists(key)
     holds.release(admin, second, reason="Closed")
+    with refused_cleanup(BundleImport):
+        imports.delete_discarded()
+    assert storage.exists(key)
     assert imports.delete_discarded() == 1
     assert not storage.exists(key)
     assert imports.delete_discarded() == 0
     assert AuditEvent.objects.filter(action="bundle.import_discarded").count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("failure", ["storage", "commit"])
+def test_cleanup_retries_a_discard_even_if_its_archive_is_already_gone(
+    world: World, tmp_path: Path, failure: str
+) -> None:
+    admin = world.users["admin"]
+    path = bundle_of(world, tmp_path, lambda: [protein(world, "MKGGGGGG")])
+    made = upload(Api(world.browser("admin")), world.project, path)
+    kept = BundleImport.objects.get(pk=made["id"])
+    key = storage.imported_key(kept.upload_id)
+    hold = holds.place(admin, world.project, "Case A")
+    imports.discard(admin, kept)
+    holds.release(admin, hold, reason="Closed")
+    assert storage.exists(key)
+
+    if failure == "storage":
+        with (
+            mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")),
+            pytest.raises(OSError, match="Store offline"),
+        ):
+            imports.delete_discarded()
+        assert storage.exists(key)
+    else:
+        with (
+            mock.patch.object(
+                transaction.get_connection(),
+                "commit",
+                side_effect=OperationalError("Commit failed"),
+            ),
+            pytest.raises(OperationalError, match="Commit failed"),
+        ):
+            imports.delete_discarded()
+        assert not storage.exists(key)
+
+    pending = BundleImport.objects.filter(pk=kept.pk, archive_pending_deletion=True)
+    assert pending.exists()
+    assert imports.delete_discarded() == 1
+    assert not storage.exists(key)
+    assert not pending.exists()
+    assert imports.delete_discarded() == 0
 
 
 @pytest.mark.parametrize("outcome", ["planned", "discarded", "applied"])

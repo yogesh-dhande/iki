@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import requests
+from cleanup_fixtures import refused_cleanup
 from django.db import connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
@@ -222,6 +223,9 @@ def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: 
         expires_at=timezone.now() - timedelta(seconds=1)
     )
 
+    with refused_cleanup(RunArtifact):
+        artifacts.delete_expired()
+    assert storage.exists(key)
     with CaptureQueriesContext(connection) as queries:
         assert artifacts.delete_expired() == 1
     locks = [q["sql"] for q in queries if "FOR UPDATE OF" in q["sql"]]
