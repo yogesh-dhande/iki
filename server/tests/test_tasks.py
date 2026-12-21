@@ -2,8 +2,6 @@
 
 import json
 import signal
-import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -20,7 +18,7 @@ from django.db import DatabaseError, transaction
 from django.tasks import TaskResultStatus, task_backends
 from django.tasks.exceptions import InvalidTask, TaskResultDoesNotExist
 from django.utils import timezone
-from real_server import NOT_ANSWERING, STARTUP, app_role, free_port, server_env
+from real_server import answer, app_role, run_tasks, server_env
 from structlog.testing import capture_logs
 from task_fixtures import (
     add,
@@ -357,37 +355,6 @@ def test_enqueueing_notifies_when_the_transaction_commits() -> None:
     assert [n.payload for n in notified] == ["default"]
 
 
-@pytest.fixture
-def runner_process(
-    django_db_blocker: Any, tmp_path: Path
-) -> Iterator[tuple[subprocess.Popen[str], int]]:
-    """``iki-server tasks`` in its own process, as the least-privileged role."""
-    with django_db_blocker.unblock(), app_role() as role:
-        port = free_port()
-        env = server_env(
-            role,
-            tmp_path,
-            IKI_TASKS_HEALTH_PORT=str(port),
-            IKI_TASKS_GRACE_SECONDS="5",
-            PYTHONPATH=str(Path(__file__).parent),
-        )
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "iki_server.manage", "tasks", "--concurrency", "2"],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        try:
-            yield proc, port
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=10)
-            assert proc.stdout is not None
-            proc.stdout.close()
-
-
 def _get(port: int, path: str) -> tuple[int, dict[str, Any]]:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2) as response:
@@ -398,39 +365,29 @@ def _get(port: int, path: str) -> tuple[int, dict[str, Any]]:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_the_runner_process_runs_tasks_answers_probes_and_stops_on_sigterm(
-    runner_process: tuple[subprocess.Popen[str], int], tmp_path: Path
-) -> None:
-    proc, port = runner_process
-    # Starting is importing Django and every plugin, which takes as long as a server's.
-    deadline = time.monotonic() + STARTUP
-    while True:
-        try:
-            status, body = _get(port, "/healthz/ready")
-            break
-        # Starting, or slow to answer while the machine is busy (as under xdist).
-        except NOT_ANSWERING:
-            assert proc.poll() is None, proc.stdout.read() if proc.stdout else ""
-            assert time.monotonic() < deadline, "the runner never answered its probes"
-            time.sleep(0.2)
-    assert status == 200, body
-    assert body["checks"]["database_role"] == "ok"
-    assert _get(port, "/healthz/live") == (200, {"status": "ok"})
-    assert _get(port, "/elsewhere")[0] == 404
+def test_the_runner_process_runs_tasks_answers_probes_and_stops_on_sigterm(tmp_path: Path) -> None:
+    with app_role() as role:
+        env = server_env(role, tmp_path, IKI_TASKS_CONCURRENCY="2")
+        with run_tasks(env) as runner:
+            status, body = answer(f"{runner.url}/healthz/ready")
+            assert status == 200, body
+            assert json.loads(body)["checks"]["database_role"] == "ok"
+            status, body = answer(f"{runner.url}/healthz/live")
+            assert (status, json.loads(body)) == (200, {"status": "ok"})
+            assert answer(f"{runner.url}/elsewhere")[0] == 404
 
-    proof = tmp_path / "ran"
-    touch.enqueue(str(proof))
-    ran_by = time.monotonic() + 30
-    while not proof.exists():
-        assert time.monotonic() < ran_by, "the task never ran"
-        time.sleep(0.1)
+            proof = tmp_path / "ran"
+            touch.enqueue(str(proof))
+            ran_by = time.monotonic() + 30
+            while not proof.exists():
+                assert time.monotonic() < ran_by, "the task never ran"
+                time.sleep(0.1)
 
-    stopped = time.monotonic()
-    proc.send_signal(signal.SIGTERM)
-    assert proc.wait(timeout=15) == 0
-    assert time.monotonic() - stopped < 10
-    assert proc.stdout is not None
-    lines = [json.loads(line) for line in proc.stdout.read().splitlines() if line.startswith("{")]
+            stopped = time.monotonic()
+            runner.process.send_signal(signal.SIGTERM)
+            assert runner.process.wait(timeout=15) == 0
+            assert time.monotonic() - stopped < 10
+    lines = [json.loads(line) for line in runner.output if line.startswith("{")]
     events = [line["event"] for line in lines]
     assert "task_runner_started" in events
     assert "task_succeeded" in events
