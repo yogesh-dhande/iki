@@ -362,6 +362,27 @@ def test_post_merge_runs_all_suites() -> None:
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
 
 
+def test_only_the_selected_shards_prepare_their_disposable_postgres() -> None:
+    script = "scripts/ci/prepare-test-postgres.sh"
+    found = {}
+    for path in WORKFLOWS.glob("*.y*ml"):
+        for job, config in definition(path)["jobs"].items():
+            steps = config.get("steps", [])
+            for index, step in enumerate(steps):
+                if script not in step.get("run", ""):
+                    continue
+                assert step["run"] == script
+                assert step["env"]["POSTGRES_CONTAINER"] == "${{ job.services.postgres.id }}"
+                assert "continue-on-error" not in step
+                assert index < next(i for i, s in enumerate(steps) if "pytest " in s.get("run", ""))
+                assert (path.name, job) not in found
+                found[path.name, job] = step.get("if")
+    assert found == {
+        ("post-merge.yml", "python-tests"): "matrix.kind == 'plain' || matrix.kind == 'browser'",
+        ("nightly.yml", "postgres-17"): None,
+    }
+
+
 def test_science_timings_run_only_in_the_nightly_performance_job() -> None:
     nightly = workflow("nightly.yml")["jobs"]
     steps = [step.get("run") for step in nightly["science-performance"]["steps"]]
