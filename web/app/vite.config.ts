@@ -48,7 +48,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
-    setupFiles: ["src/test-setup.ts"],
+    setupFiles: ["src/test-setup.ts", "../packages/science/test-styles.ts"],
     // A test that types a whole form, key by key, takes seconds on a busy machine: more
     // than the default five. One that hangs still fails.
     testTimeout: 20_000,

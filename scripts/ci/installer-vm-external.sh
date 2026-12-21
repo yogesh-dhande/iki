@@ -64,11 +64,28 @@ dba() {
 }
 uri() { printf 'postgresql://%s:%s@%s:%s/iki_lab' "$1" "$2" "$db_host" "$db_port"; }
 
-# Catch an endpoint translated to another port or address before installing
-# k3s. Only QEMU translates the guest's 10.0.2.2 to the host loopback.
-expected_host=$db_host
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then expected_host=127.0.0.1; fi
-test "$(dba iki_lab 'SELECT host(inet_server_addr()), inet_server_port()')" = "$expected_host|$db_port"
+if [[ -n ${published_image:-} ]]; then
+  step "Publish PostgreSQL on the Iki host through Docker"
+  apt-get -qq install -y --no-install-recommends docker.io >/dev/null
+  docker run -d --name published --publish "$db_host:$db_port:5432" \
+    --env POSTGRES_PASSWORD="$admin_password" --volume "$drill_dir/db:/drill:ro" \
+    "$published_image" bash -c 'install -m 600 -o postgres /drill/server.key /tmp/server.key &&
+      cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/drill/server.crt \
+        -c ssl_key_file=/tmp/server.key' >/dev/null
+  for _ in {1..60}; do
+    if dba iki_lab 'SELECT 1' >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  # The server answers on the host, and its end of the connection is translated.
+  test "$(dba iki_lab 'SELECT inet_server_port()')" = 5432
+else
+  # Catch an endpoint translated to another port or address before installing
+  # k3s. Only QEMU translates the guest's 10.0.2.2 to the host loopback.
+  expected_host=$db_host
+  if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then expected_host=127.0.0.1; fi
+  test "$(dba iki_lab 'SELECT host(inet_server_addr()), inet_server_port()')" = "$expected_host|$db_port"
+fi
 
 step "Install Iki on the institution's PostgreSQL $db_major, with backups"
 address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -94,7 +111,8 @@ JSON
   uri iki_owner "$owner_password" > /root/drill/db-owner.uri
   uri iki_check "$check_password" > /root/drill/db-check.uri
 )
-python3 -IB install.py install --hostname iki.example.org --address "$address" \
+install_iki() {
+  timeout "${install_timeout:-0}" python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --data-dir /var/lib/iki-drill/iki --access personal --database external \
   --database-app-uri-file /root/drill/db-app.uri \
   --database-migrator-uri-file /root/drill/db-owner.uri \
@@ -104,8 +122,19 @@ python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --certificate /root/drill/tls.crt --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt \
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link \
   --backup-target /srv/iki-backup --recovery-kit-out /root/drill/kit.txt \
-  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt \
-  2>&1 | tee ../install.log
+  --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt
+}
+if [[ -n ${published_image:-} ]]; then
+  install_timeout=20m
+  if install_iki 2>&1 | tee ../install.log; then exit 1; fi
+  grep -F "the connection was refused" ../install.log
+  grep -F "Nothing was installed in the database." ../install.log
+  test -z "$(kubectl -n iki get job iki-migrate --ignore-not-found -o name)"
+  test -z "$(kubectl -n iki get pod,networkpolicy -l app.kubernetes.io/instance=iki-db-check -o name)"
+  test "$(dba iki_lab "SELECT count(*) FROM pg_tables WHERE schemaname='public'")" = 0
+  exit 0
+fi
+install_iki 2>&1 | tee ../install.log
 grep -F 'Iki is ready at https://iki.example.org' ../install.log
 grep -F 'Restore test passed' ../install.log
 test -z "$(kubectl get cluster.postgresql.cnpg.io -A -o name)"
@@ -175,12 +204,30 @@ test "$status" = 1
 grep -F "other than Iki's iki_lab" ../upgrade-refused-2.log
 test "$(web_image)" = "$previous_image"
 
+step "The candidate connection check leaves the running web service and its policies alone"
+live_policies() {
+  kubectl -n iki get networkpolicy -l app.kubernetes.io/instance=iki \
+    -o 'custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion' | sort
+}
+before=$(live_policies)
+grep -F 'iki-egress' <<< "$before"
+(
+  kubectl -n iki wait --for=create pod/iki-db-check --timeout=300s
+  test "$(live_policies)" = "$before"
+  curl -fsS --max-time 10 --cacert /root/drill/ca.crt https://iki.example.org/healthz/ready >/dev/null
+  test -n "$(kubectl -n iki get networkpolicy -l app.kubernetes.io/instance=iki-db-check -o name)"
+) &
+traffic=$!
+
 step "An upgrade that fails after its migration restores its point into the rollback database"
 cp "$drill_dir/drill_faults.py" "$next/"
 status=0
 IKI_INSTALLER_DRILL_FAULT=health python3 -IB install.py upgrade --rollback-database iki_rollback \
   --database-free-gib 20 > ../upgrade-failed.log 2>&1 || status=$?
 cat ../upgrade-failed.log
+wait "$traffic"
+grep -F "Checking that Iki can reach the database from inside the cluster" ../upgrade-failed.log
+test -z "$(kubectl -n iki get pod,networkpolicy -l app.kubernetes.io/instance=iki-db-check -o name)"
 rm "$next/drill_faults.py"
 test "$status" = 1
 grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log

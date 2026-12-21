@@ -119,6 +119,11 @@ jobs:
           kind: ${{ matrix.kind }}
           uv-version: ${{ env.UV_VERSION }}
           helm-version: ${{ env.HELM_VERSION }}
+      - name: Prepare the disposable PostgreSQL service
+        if: matrix.kind == 'plain' || matrix.kind == 'browser'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: scripts/ci/prepare-test-postgres.sh
       - name: Build iki-worker
         if: matrix.kind == 'worker'
         working-directory: worker

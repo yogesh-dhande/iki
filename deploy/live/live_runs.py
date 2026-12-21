@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["packaging==26.4", "pyyaml==6.0.4"]
+# ///
 """Which commits the live cloud tests passed on, and whether a cloud is due to be tested again.
 
 The live tests (make check-gcp-live, make check-aws-live) deploy Iki to a real cloud, check
@@ -19,15 +23,15 @@ available for the original suites and releases that predate the managed standby 
 RELEVANT lists, for each cloud, the paths a change to which the last passing run didn't
 test. Then:
 
-    python deploy/live/live_runs.py due [--strict]   # make live-due
-    python deploy/live/live_runs.py gate <ref> [--dry-run]
+    uv run --script deploy/live/live_runs.py due [--strict]   # make live-due
+    uv run --script deploy/live/live_runs.py gate <ref> [--dry-run]
 
 ``due`` says, for each cloud, its last passing run and what relevant paths changed since
 (exit 1 for any due only with --strict). ``gate`` is the release workflow's: for a tag,
 every cloud needs a passing run of an ancestor of it with no relevant change between them,
 of a variant that exercises everything the cloud's suite can (REQUIRED_VARIANT).
 
-Only the standard library and git: the release workflow runs it with the runner's Python.
+The script environment is independent of the lockfiles it checks, including a broken uv.lock.
 """
 
 import argparse
@@ -39,6 +43,8 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, TypedDict
+
+import live_dependencies
 
 REPO = Path(__file__).resolve().parents[2]
 RECORD = REPO / "deploy" / "live-runs.json"
@@ -73,12 +79,9 @@ SHARED = (
     "scripts/verify-server-wasm.sh",
     "plugins/plasmid/data/dna-annotation.wasm.sha256",
     "plugins/plasmid/data/plasmid-tools.wasm.sha256",
-    # What those images are built from besides the code below: the locked dependencies
-    # (the server's Python and its transport to the cloud's APIs; the worker's Rust) and
-    # the worker's toolchain and manifest, which `cargo build --locked` reads.
-    "uv.lock",
+    # The server, web bundle, worker and Wasm builds select from these locks.
+    *live_dependencies.LOCKS,
     "worker/.cargo/",
-    "worker/Cargo.lock",
     "worker/Cargo.toml",
     "worker/rust-toolchain.toml",
     # `iki deploy build`, which builds the plugins into the server's image and writes the
@@ -569,7 +572,7 @@ def pretty(value: Any, indent: int = 0, lead: int = 0, trail: int = 0, width: in
 
 def git(*args: str, repo: Path = REPO) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - argv built here
-        ["git", "-C", str(repo), *args],  # noqa: S607 - git from the PATH
+        [*live_dependencies.GIT, "-C", str(repo), *args],
         capture_output=True,
         text=True,
         check=False,
@@ -586,19 +589,22 @@ def clean_head(repo: Path = REPO) -> str | None:
     return head.stdout.strip() if head.returncode == 0 else None
 
 
-def changed(
-    tested: str,
-    ref: str,
-    cloud: str,
-    repo: Path = REPO,
-    *,
-    stage: str | None = None,
-    major: int = 18,
-) -> list[str] | None:
-    """The relevant paths that differ between tested and ref, excluding documentation.
-    Return None if tested isn't a commit this repository has."""
-    if git("cat-file", "-e", f"{tested}^{{commit}}", repo=repo).returncode != 0:
-        return None
+@dataclass
+class Changes:
+    paths: list[str]
+    notes: list[str]
+
+    def describe(self, current: str, due: str) -> str:
+        lines = [current]
+        if self.paths:
+            lines = [f"{due}; since then, changed:", *(f"    {p}" for p in self.paths[:40])]
+            if len(self.paths) > 40:
+                lines.append(f"    ... and {len(self.paths) - 40} more")
+        return "\n".join([*lines, *self.notes])
+
+
+def changed(tested: str, ref: str, watched: tuple[str, ...], repo: Path = REPO) -> Changes:
+    """Compare the paths covered by one passing receipt against the requested tree."""
     diff = git(
         "diff",
         "--name-only",
@@ -607,14 +613,30 @@ def changed(
         tested,
         ref,
         "--",
-        *(standby_paths(cloud, stage, major=major) if stage else RELEVANT[cloud]),
+        *watched,
         ":(exclude,glob)**/*.md",
         ":(exclude,glob)**/docs/**",
         repo=repo,
     )
     if diff.returncode != 0:
         raise RuntimeError(f"git diff {tested} {ref}: {diff.stderr.strip()}")
-    return [path for path in diff.stdout.split("\0") if path]
+    paths = [path for path in diff.stdout.split("\0") if path]
+    notes = []
+    if locks := set(paths).intersection(live_dependencies.LOCKS):
+        # Cache only immutable commits. HEAD may move between calls to due().
+        head = git("rev-parse", "--verify", f"{ref}^{{commit}}", repo=repo).stdout.strip()
+        for lock in sorted(locks):
+            due, reason = live_dependencies.compare(repo, tested, head, lock)
+            notes.append(f"    {lock} ({'due' if due else 'ignored'}): {reason}")
+            if not due:
+                paths.remove(lock)
+                if lock == live_dependencies.RUST:
+                    paths = [
+                        path
+                        for path in paths
+                        if not live_dependencies.only_requirement_versions(repo, tested, head, path)
+                    ]
+    return Changes(paths, notes)
 
 
 def is_ancestor(commit: str, ref: str, repo: Path = REPO) -> bool:
@@ -629,7 +651,11 @@ class Verdict:
     cloud: str
     entry: Entry | None
     #: Relevant paths changed since entry's commit; None if there's no usable entry.
-    paths: list[str] | None
+    changes: Changes | None
+
+    @property
+    def paths(self) -> list[str] | None:
+        return self.changes.paths if self.changes else None
 
     @property
     def due(self) -> bool:
@@ -640,7 +666,7 @@ class Verdict:
         return self.cloud
 
     def text(self) -> str:
-        if self.entry is None or self.paths is None:
+        if self.entry is None or self.changes is None:
             required = REQUIRED_VARIANT.get(self.cloud)
             of = f" with {required}" if required else ""
             return f"{self.cloud}: due: no passing run{of} recorded of a commit this branch has"
@@ -649,11 +675,10 @@ class Verdict:
             f"last passed at {self.entry.commit[:12]} ({self.entry.started}, "
             f"{_cost(self.entry.cost_usd)}, suite {self.entry.suite_version}{variant})"
         )
-        if not self.paths:
-            return f"{self.cloud}: not due: {run}, and nothing it tests has changed since"
-        shown = "\n".join(f"    {p}" for p in self.paths[:40])
-        more = f"\n    ... and {len(self.paths) - 40} more" if len(self.paths) > 40 else ""
-        return f"{self.cloud}: due: {run}; since then, changed:\n{shown}{more}"
+        return self.changes.describe(
+            f"{self.cloud}: not due: {run}, and nothing it tests has changed since",
+            f"{self.cloud}: due: {run}",
+        )
 
 
 @dataclass
@@ -662,7 +687,11 @@ class StageVerdict:
     stage: str
     major: int
     entry: StageEntry | None
-    paths: list[str] | None
+    changes: Changes | None
+
+    @property
+    def paths(self) -> list[str] | None:
+        return self.changes.paths if self.changes else None
 
     @property
     def label(self) -> str:
@@ -674,14 +703,10 @@ class StageVerdict:
         return self.paths is None or bool(self.paths)
 
     def text(self) -> str:
-        if self.entry is None or self.paths is None:
+        if self.entry is None or self.changes is None:
             return f"{self.label}: due: no passing stage recorded of a commit this branch has"
         run = f"passed at {self.entry.commit[:12]} ({_cost(self.entry.cost_usd)})"
-        if not self.paths:
-            return f"{self.label}: current: {run}"
-        shown = "\n".join(f"    {path}" for path in self.paths[:40])
-        more = f"\n    ... and {len(self.paths) - 40} more" if len(self.paths) > 40 else ""
-        return f"{self.label}: due: {run}; since then, changed:\n{shown}{more}"
+        return self.changes.describe(f"{self.label}: current: {run}", f"{self.label}: due: {run}")
 
 
 def _cost(usd: float | None) -> str:
@@ -701,29 +726,28 @@ def verdict(cloud: str, ref: str, entries: list[Entry], repo: Path = REPO) -> Ve
     ):
         if not is_ancestor(entry.commit, ref, repo):
             continue
-        paths = changed(entry.commit, ref, cloud, repo)
-        if paths is None:
-            continue
-        if not paths:
-            return Verdict(cloud, entry, paths)
+        changes = changed(entry.commit, ref, RELEVANT[cloud], repo)
+        if not changes.paths:
+            return Verdict(cloud, entry, changes)
         if best is None:
-            best = Verdict(cloud, entry, paths)
+            best = Verdict(cloud, entry, changes)
     return best or Verdict(cloud, None, None)
 
 
 def stage_verdict(
     cloud: str, stage: str, major: int, ref: str, entries: list[StageEntry], repo: Path
 ) -> StageVerdict:
+    watched = standby_paths(cloud, stage, major=major)
     best = StageVerdict(cloud, stage, major, None, None)
     for entry in sorted(entries, key=lambda item: item.started, reverse=True):
         if (entry.cloud, entry.stage, entry.major) != (cloud, stage, major):
             continue
         if not is_ancestor(entry.commit, ref, repo):
             continue
-        paths = changed(entry.commit, ref, cloud, repo, stage=stage, major=major)
-        if paths is not None and (best.paths is None or len(paths) < len(best.paths)):
-            best = StageVerdict(cloud, stage, major, entry, paths)
-            if not paths:
+        changes = changed(entry.commit, ref, watched, repo)
+        if best.paths is None or len(changes.paths) < len(best.paths):
+            best = StageVerdict(cloud, stage, major, entry, changes)
+            if not changes.paths:
                 break
     return best
 

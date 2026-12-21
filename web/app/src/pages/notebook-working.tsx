@@ -221,6 +221,9 @@ export function useWorkingCalculation(
   const key = sent && JSON.stringify(sent.blocks);
   // What was last calculated, or what the page opened with: not calculated again unasked.
   const last = useRef<string | null>(null);
+  // The working blocks as they were first shown, and as they are.
+  const opened = useRef<readonly Block[] | null>(null);
+  const shown = useRef(blocks);
   const [errors, setErrors] = useState<ReadonlyMap<string, WorkingErrors>>(new Map());
   const [calculating, setCalculating] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -231,11 +234,14 @@ export function useWorkingCalculation(
   const latest = useRef(sent);
   useEffect(() => {
     latest.current = sent;
+    shown.current = blocks;
+    if (has) opened.current ??= blocks;
   });
 
   useEffect(() => {
     if (!has || key === null) return;
-    last.current ??= key;
+    // The grammar can load after the first edit: that one is calculated too.
+    last.current ??= sameWorking(opened.current ?? shown.current, shown.current) ? key : "";
     const asked = force !== forced.current;
     if (key === last.current && !asked) return;
     const abort = new AbortController();
@@ -314,6 +320,13 @@ export function useWorkingCalculation(
     ],
   );
   return has ? working : NO_WORKING;
+}
+
+/** Whether two states of an entry would be calculated alike. */
+function sameWorking(a: readonly Block[], b: readonly Block[]): boolean {
+  const content = (blocks: readonly Block[]) =>
+    JSON.stringify(previewOf(blocks, NO_WORKING.problems).blocks);
+  return a === b || content(a) === content(b);
 }
 
 /** Asks Iki to calculate: every row that can be is, and the problems say where the rest

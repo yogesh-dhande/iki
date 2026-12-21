@@ -13,6 +13,7 @@ from typing import Any
 
 from django.db import transaction
 
+from iki_server.audit import log as audit
 from iki_server.files import services as files
 from iki_server.files.models import Upload, UploadKind, UploadState
 from iki_server.org import permissions
@@ -39,19 +40,22 @@ def start(
 ) -> Upload:
     with transaction.atomic():
         job = held(worker, job_id, token)
-        run = ActionRun.objects.select_related("project__team", "requested_by").get(pk=job.run_id)
+        run = ActionRun.objects.select_related("project__team", "requested_by", "agent").get(
+            pk=job.run_id
+        )
         if not permissions.can(run.requested_by, Action.PROJECT_EDIT, run.project):
             raise Refused(f"{run.requested_by.name} can no longer add files to the project.")
         if RunUpload.objects.filter(run=run).count() >= MAX_UPLOADS:
             raise Refused(f"A run can upload at most {MAX_UPLOADS:,} files.")
-        upload = files.start(
-            run.requested_by,
-            run.project,
-            name=name,
-            media_type=media_type,
-            size=size,
-            sha256=sha256,
-        )
+        with audit.resume(via="run", client=run.client, agent=run.agent, credential=run.credential):
+            upload = files.start(
+                run.requested_by,
+                run.project,
+                name=name,
+                media_type=media_type,
+                size=size,
+                sha256=sha256,
+            )
         RunUpload.objects.create(upload=upload, run=run, job=job)
     return upload
 

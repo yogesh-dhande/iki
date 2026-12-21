@@ -35,22 +35,37 @@ version tag `vX.Y.Z` publishes the images as `:X.Y.Z` and `:X.Y`, the chart
 
 ### Before a release
 
-A release is deployed for real on every cloud Iki has reference
-infrastructure for, first. The live tests (`make check-gcp-live`,
-`make check-aws-live`) stand each cloud's production root up in a real
-account, check Iki end to end and tear it all down. They bill that account,
-so they never run on CI, nor on every commit: run them when `make live-due`
-says a cloud is due, because something its test covers changed since its
-last passing run (`deploy/live/live_runs.py` lists what each covers), and
-always on the commit you mean to tag.
+The managed standby suite records five independent passes per cloud in
+`deploy/live-standby-runs.json`. Stage A runs on PostgreSQL 17 and 18.
+Stages B, C and D run on 18. Each receipt covers the paths that stage
+exercises. Run `make live-due` to see which stages need a new pass.
+Live tests bill real accounts and never run in CI.
 
-Each passing run, of a clean tree, appends to `deploy/live-runs.json`: the
-cloud, the commit, when, how long, its cost at list prices, the suite's
-version and the checks that passed. Commit that. `release.yml` and
-`publish.yml` refuse a tag before they build anything unless each cloud has
-a passing run of a commit the tag descends from, with nothing that cloud's
-test covers changed since, and name what's missing. Run either by hand
-(workflow_dispatch) for the same report without failing.
+For a changed lockfile, the report and the release gate compare what the
+images ship at the tested commit and at the requested commit. They use
+the server Dockerfile's Python groups and extras, the web app's production
+dependencies through workspace links, and the worker and Wasm builds'
+Cargo packages and targets. A change to a shipped package's name, version,
+source or digest makes the test due. A test tool or a dependency used only
+on another platform can change without invalidating a passing run.
+A development group update can still change a library shared with the
+server. For example, upgrading Playwright alone leaves the stages current,
+but a change to the server's resolved psycopg version affects all ten.
+Only stage B checks the worker lockfile in the standby suite.
+
+Run `make live-due` with Git, uv and Cargo available. Cargo may fetch
+locked crates on the first comparison. The report explains each ignored
+lockfile and shows package changes. If it cannot resolve either build, it
+marks the test due and prints the error. Fix the error and check again
+before spending money on another run. With `STRICT=1`, the command fails
+if any test is due.
+
+Commit each clean stage's receipt. For releases before the standby suite,
+the gate uses the original full runs in `deploy/live-runs.json`.
+`release.yml` and `publish.yml` require every applicable pass on an
+ancestor of the tag or on the tagged commit itself. Each pass must still
+cover what ships. A manual run (workflow_dispatch) reports missing passes
+without failing.
 
 Every artifact comes with:
 
