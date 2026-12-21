@@ -287,6 +287,10 @@ _STANDBY_COMMON = (
     "server/src/iki_server/core/read_only.py",
     "server/src/iki_server/core/recovery_mode.py",
     "server/src/iki_server/core/recovery_standby.py",
+    # Every seed records control operations and waits for the applied marker.
+    "server/src/iki_server/core/recovery_authority.py",
+    "server/src/iki_server/core/standby_metrics.py",
+    "server/src/iki_server/core/standby_operations.py",
     "server/src/iki_server/core/standby_credentials.py",
     "server/src/iki_server/core/standby_drain.py",
     "server/src/iki_server/core/standby_publisher.py",
@@ -317,7 +321,8 @@ _STANDBY_MIGRATIONS = (
 _STANDBY_STAGE_PATHS = {
     "A": (
         "deploy/live/rds_audit.py",
-        "server/src/iki_server/core/standby_metrics.py",
+        "deploy/live/standby_wal_reserve.py",
+        "server/src/iki_server/core/standby_verify.py",
         "server/src/iki_server/core/management/commands/observe_recovery_standby.py",
         "server/src/iki_server/core/management/commands/plan_standby_wal.py",
     ),
@@ -348,7 +353,6 @@ _STANDBY_STAGE_PATHS = {
         "worker/Cargo.lock",
         "worker/crates/",
         "server/src/iki_server/core/recovery.py",
-        "server/src/iki_server/core/recovery_authority.py",
         "server/src/iki_server/core/recovery_reconcile.py",
         "server/src/iki_server/core/recovery_files.py",
         "server/src/iki_server/core/recovery_receipts.py",
@@ -369,7 +373,6 @@ _STANDBY_STAGE_PATHS = {
     ),
     "C": (
         "server/src/iki_server/core/cutover_data.py",
-        "server/src/iki_server/core/recovery_authority.py",
         "server/src/iki_server/core/standby_verify.py",
         *_STANDBY_MIGRATIONS,
         "server/tests/standby_exercise.py",
@@ -382,7 +385,11 @@ _STANDBY_STAGE_PATHS = {
 }
 
 _STANDBY_PROVIDER_STAGE_PATHS = {
-    ("gcp", "B"): ("deploy/gcp/scripts/prepare-standby-serving.sh",),
+    ("gcp", "B"): (
+        # The long response through the load balancer uses the gateway's backend timeout.
+        "deploy/gcp/production/outputs.tf",
+        "deploy/gcp/scripts/prepare-standby-serving.sh",
+    ),
 }
 
 
