@@ -75,6 +75,8 @@ function onEntry(
   values: Record<string, unknown> = {},
   correction: Schemas["NotebookCorrectionOut"] | null = null,
   can: Schemas["ChangeReasons"] = {},
+  /** What the entry itself says of its fields, as a regulated one does. */
+  entityCan: Partial<Schemas["EntityOut"]["can"]> = {},
 ): void {
   withTypes();
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
@@ -87,6 +89,7 @@ function onEntry(
       type: "iki/core.NotebookEntry",
       revision: 3,
       values: { title: "Kinase panel expression", body, ...values },
+      can: { ...entity().can, ...entityCan },
     }),
   );
   answer("GET /api/v1/entities/NBK-000001/provenance", {});
@@ -465,6 +468,9 @@ function step(id: string, instruction: string): Extract<ServerBlock, { kind: "st
   return { block_id: id, kind: "step", instruction, required: true };
 }
 
+/** What a regulated entry says of its own fields. Its draft leaves what's written to Iki. */
+const REGULATED = { correction_reason_required: true, archive_reason_required: true };
+
 /** The run as Iki answers it: each step's outcome, and what differs from the protocol. */
 function run(
   statuses: [Schemas["ProtocolStepOut"]["status"], Schemas["ProtocolStepOut"]["status"]],
@@ -690,52 +696,74 @@ describe("a protocol run in an entry", () => {
 });
 
 describe("a protocol run's reasons (ADR 0392)", () => {
-  const REGULATED = { correction_reason_required: true, archive_reason_required: true };
   const PINNED = {
     protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
   };
   const STEPS = [step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")];
 
-  it("asks once why a regulated entry's step is done, and records the next with the same reason", async () => {
-    onEntry(STEPS, PINNED, null, REGULATED);
-    runs([
-      [`PUT ${RUN}/steps/${P1}`, run(["done", "pending"])],
-      [`PUT ${RUN}/steps/${P2}`, run(["done", "done"])],
-    ]);
-    const { user } = await renderApp("/entities/NBK-000001/");
-    await user.click(
-      await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
+  /** Iki's refusal to change an outcome without a reason, for this cause. */
+  const needsReason = (cause: Schemas["NotebookReasonCause"]["cause"], message: string) =>
+    problem(
+      422,
+      "notebook_reason_required",
+      "Some values are invalid.",
+      [{ pointer: "#/reason", detail: message }],
+      { causes: [{ cause, block_ids: [E1] }] },
     );
+
+  it("asks why a regulated entry's recorded outcome changes, not for a step's first", async () => {
+    onEntry(STEPS, PINNED, null, { archive_reason_required: true }, REGULATED);
+    let current = run(["pending", "pending"]);
+    answer(`GET ${RUN}`, () => current);
+    // Iki asks for a reason only where an outcome is recorded.
+    answer(`PUT ${RUN}/steps/${P1}`, (call: Sent) => {
+      const sent = call.body as { status: "done" | "skipped"; reason: string };
+      if (current.steps[0]?.status !== "pending" && !sent.reason) {
+        return needsReason("recorded_content", "This changes content in the saved revision.");
+      }
+      return (current = run([sent.status, "pending"]));
+    });
+    answer(`PUT ${RUN}/steps/${P2}`, () => (current = run(["done", "done"])));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const thaw = "Thaw one vial of HEK293 on ice";
+    await user.click(await screen.findByRole("button", { name: `Skip: ${thaw}` }));
+    const skip = await screen.findByRole("alertdialog", { name: "Skip this step" });
+    await user.type(
+      within(skip).getByRole("textbox", { name: "Why you skipped it" }),
+      "Cells were already thawed",
+    );
+    await user.click(within(skip).getByRole("button", { name: "Skip step" }));
+
+    await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
-    await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
     const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
     expect(field).toHaveAccessibleDescription(
-      "Give a reason for changing a saved value. Changing what’s saved in a regulated entry needs a reason. It goes with your other changes here, and is kept in its history.",
+      "Give a reason for changing a saved value. Changing what’s saved in a regulated entry needs a reason. It’s kept in its history.",
     );
     expect(field).toHaveAttribute("aria-invalid", "true");
     await waitFor(() => {
       expect(field).toHaveFocus();
     });
-    expect(calls("PUT", `${RUN}/steps/${P1}`)).toEqual([]);
-    await user.type(field, "Thaw recorded after the run, from the bench log");
+    await user.type(field, "Thawed this vial after all");
     await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
     await waitFor(() => {
-      expect(calls("PUT", `${RUN}/steps/${P1}`)[0]?.body).toEqual({
-        status: "done",
-        reason: "Thaw recorded after the run, from the bench log",
-        performed: "",
-      });
+      expect(calls("PUT", `${RUN}/steps/${P1}`).map((c) => c.body)).toEqual([
+        { status: "skipped", reason: "Cells were already thawed", performed: "" },
+        { status: "done", reason: "", performed: "" },
+        { status: "done", reason: "Thawed this vial after all", performed: "" },
+      ]);
     });
-    // Given once: the next goes in one press with it.
+
+    // That reason was for that change: the next step's first outcome is one press, with none.
     await user.click(await screen.findByRole("button", { name: "Done: Count with trypan blue" }));
     await waitFor(() => {
-      expect(calls("PUT", `${RUN}/steps/${P2}`)[0]?.body).toEqual({
-        status: "done",
-        reason: "Thaw recorded after the run, from the bench log",
-        performed: "",
-      });
+      expect(calls("PUT", `${RUN}/steps/${P2}`).map((c) => c.body)).toEqual([
+        { status: "done", reason: "", performed: "" },
+      ]);
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Correction" })).not.toBeInTheDocument();
   });
 
   it("marks the rest done with the reason a pending signature's lapse needs", async () => {
@@ -775,9 +803,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     answer(`GET ${RUN}`, () => current);
     answer(`PUT ${RUN}/steps/${P1}`, (call: Sent) => {
       if (!(call.body as { reason: string }).reason) {
-        return problem(422, "validation_failed", "Some values are invalid.", [
-          { pointer: "#/reason", detail: message },
-        ]);
+        return needsReason("pending_signature", "A pending signature will lapse.");
       }
       return (current = run(["done", "pending"]));
     });
@@ -786,6 +812,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
       await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    expect(dialog).toHaveTextContent("Recording this outcome lapses a pending signature");
     const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
     expect(field).toHaveAccessibleDescription(new RegExp(`^${message}`));
     expect(field).toHaveAttribute("aria-invalid", "true");
@@ -837,12 +864,12 @@ describe("an experiment's method", () => {
   });
 
   it("asks why a regulated entry's recorded method changes, not when it's first given", async () => {
-    const regulated = { correction_reason_required: true, archive_reason_required: true };
     onEntry(
       [],
       { entry_kind: "experiment", protocol_id: "SOP-0042", protocol_revision: "3" },
       null,
-      regulated,
+      { archive_reason_required: true },
+      REGULATED,
     );
     answer(
       "PATCH /api/v1/entities/" + ENTRY_ID,
@@ -883,10 +910,7 @@ describe("an experiment's method", () => {
   });
 
   it("records a regulated entry's first method without asking why", async () => {
-    onEntry([], { entry_kind: "experiment" }, null, {
-      correction_reason_required: true,
-      archive_reason_required: true,
-    });
+    onEntry([], { entry_kind: "experiment" }, null, { archive_reason_required: true }, REGULATED);
     answer(
       "PATCH /api/v1/entities/" + ENTRY_ID,
       entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" }),

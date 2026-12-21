@@ -372,9 +372,12 @@ export class DraftController {
       correction,
       can,
       reasonNeeded,
-      // The reason given carries on till the next checkpoint (see `checkpoint`), as does one
-      // given in an earlier visit for this round of corrections, till the entry locks again.
-      reason: relocked ? "" : this.state.reason || (correction?.reason ?? ""),
+      // The reason given carries on till the next checkpoint (see `checkpoint`), through a
+      // reload too, as Iki keeps it with the autosaves. One given for this round of
+      // corrections carries on till the entry locks again.
+      reason: relocked
+        ? ""
+        : ([this.state.reason, correction?.reason, draft.pending_reason].find(Boolean) ?? ""),
     });
     if (changed) this.onChanged();
   }

@@ -84,12 +84,12 @@ export type ChangeReasons = Schemas["ChangeReasons"];
 
 /** What a notebook entry's changes need, from what Iki says with its draft or protocol run,
  * and whether its lock was lifted, as review returning it does. A value edit that needs a
- * reason on an entry still locked lapses a pending signature. */
+ * reason on an entry still locked lapses a pending signature. Whether a change to what's
+ * written in a regulated entry needs one, Iki says when it refuses it (see `reasonCauses`). */
 export function entryFlags(can: ChangeReasons | undefined, returned: boolean): ReasonFlags {
   const flags: ReasonFlags = {};
   if (returned || can?.edit_reason_required) flags.editReasonRequired = true;
   if (can?.edit_reason_required && !returned) flags.lapsesSignature = true;
-  if (can?.correction_reason_required) flags.savedFields = [];
   return flags;
 }
 
@@ -135,15 +135,20 @@ export const REASON_HELP: Record<ChangeReason, string> = {
 /** Why Iki refused to save an entry's draft, or to checkpoint it, without a reason, and the
  * blocks it's about: none for a cause that's the entry's as a whole, or for a block that has
  * no ID yet. Iki decides at each save; the page only says what it answered. */
-export interface ReasonCause {
-  cause: "recorded_content" | "other_author" | "draft_age" | "pending_signature" | "reopened";
-  block_ids: string[];
-}
+export type ReasonCause = Schemas["NotebookReasonCause"];
 
 /** The causes Iki gave with its refusal, or none if it gave no causes. */
 export function reasonCauses(problem: Problem): ReasonCause[] {
-  const { code, causes } = problem as { code: string; causes?: ReasonCause[] };
-  return code === "notebook_reason_required" ? (causes ?? []) : [];
+  return problem.code === "notebook_reason_required" ? problem.causes : [];
+}
+
+/** Why Iki refused one change made on an entry's page without a reason, such as a step's
+ * outcome: only a recorded outcome is a saved value, whoever recorded it and when. */
+export function refusedReason(problem: Problem): ChangeReason {
+  const causes = new Set(reasonCauses(problem).map((each) => each.cause));
+  if (causes.has("pending_signature")) return "lapse";
+  if (causes.has("reopened")) return "reopened";
+  return causes.size ? "correction" : "unknown";
 }
 
 /** What each cause that's about what was written says. A pending signature and an entry
@@ -168,7 +173,7 @@ export const ENTRY_REASON_HELP: Record<ChangeReason, string> = {
   reopened:
     "The entry was returned for correction, so each change needs a reason. It goes with your other changes in this round.",
   correction:
-    "Changing what’s saved in a regulated entry needs a reason. It goes with your other changes here, and is kept in its history.",
+    "Changing what’s saved in a regulated entry needs a reason. It’s kept in its history.",
   lapse: "Your reason is saved with these changes in the entry’s history.",
   unknown: UNKNOWN_REASON,
 };

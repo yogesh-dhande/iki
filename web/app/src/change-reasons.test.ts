@@ -1,8 +1,17 @@
 /** When a record's change needs a reason (ADR 0392), as the forms ask for one. */
 
+import type { Problem } from "@ikisci/sdk";
 import { describe, expect, it } from "vitest";
 
-import { entryFlags, hasSavedValue, lapseText, reasonFor, valueReason } from "./change-reasons";
+import {
+  entryFlags,
+  hasSavedValue,
+  lapseText,
+  reasonFor,
+  refusedReason,
+  valueReason,
+  type ReasonCause,
+} from "./change-reasons";
 
 describe("a change's reason", () => {
   it("counts zero and false as saved values, and nothing, blanks and empties as none", () => {
@@ -54,12 +63,25 @@ describe("a change's reason", () => {
   });
 
   it("reads a notebook entry's needs from Iki's flags, a returned entry apart from a lapse", () => {
-    const regulated = entryFlags({ correction_reason_required: true }, false);
-    expect(valueReason(regulated, true)).toBe("correction");
-    expect(valueReason(regulated, false)).toBeNull();
     expect(valueReason(entryFlags({ edit_reason_required: true }, false), false)).toBe("lapse");
     expect(valueReason(entryFlags({ edit_reason_required: true }, true), false)).toBe("reopened");
     expect(valueReason(entryFlags({}, true), false)).toBe("reopened");
     expect(valueReason(entryFlags(undefined, false), true)).toBeNull();
+  });
+
+  it("reads why Iki refused a change from the causes it gave, a lapse before the rest", () => {
+    const refusal = (...causes: ReasonCause["cause"][]): Problem => ({
+      type: "about:blank",
+      title: "Unprocessable Content",
+      status: 422,
+      code: "notebook_reason_required",
+      detail: "Some values are invalid.",
+      causes: causes.map((cause) => ({ cause, block_ids: ["b1"] })),
+    });
+    expect(refusedReason(refusal("recorded_content"))).toBe("correction");
+    expect(refusedReason(refusal("recorded_content", "other_author"))).toBe("correction");
+    expect(refusedReason(refusal("reopened", "recorded_content"))).toBe("reopened");
+    expect(refusedReason(refusal("recorded_content", "pending_signature"))).toBe("lapse");
+    expect(refusedReason({ ...refusal(), code: "validation_failed" } as Problem)).toBe("unknown");
   });
 });

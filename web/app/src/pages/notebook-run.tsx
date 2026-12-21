@@ -13,8 +13,10 @@
  * whose method is then the one written in the entry.
  *
  * Each of these changes asks for the person's reason when the entry needs one (ADR 0120,
- * 0392): after its lock was lifted, under a regulated flow, or when it lapses a pending
- * signature. The reason given once goes with the entry's other changes on its page.
+ * 0392): after its lock was lifted, or when it lapses a pending signature. The reason given
+ * once then goes with the entry's other changes on its page. Under a regulated flow a first
+ * outcome or method needs none, and changing one that's recorded does: that reason is the
+ * change's own, as it makes a revision at once.
  */
 
 import { ifMatch, isStale, unwrap } from "@ikisci/sdk";
@@ -27,9 +29,10 @@ import {
   ENTRY_MISSING_REASON,
   ENTRY_REASON_HELP,
   entryFlags,
-  hasSavedValue,
   lapseText,
-  valueReason,
+  reasonFlags,
+  reasonFor,
+  refusedReason,
   type ChangeReason,
   type Pending,
 } from "../change-reasons";
@@ -77,15 +80,20 @@ export function outcomesOf(run: ProtocolRun, names: Names): Map<string, Outcome>
   return shown;
 }
 
-/** Whether Iki refused a change for want of its reason. */
-function reasonRefused(error: unknown): string | undefined {
-  return error ? fieldErrors(problemOf(error))["reason"] : undefined;
+interface Refusal {
+  message: string;
+  why: ChangeReason;
 }
 
-/** Why recording a step's outcome needs a reason, or null: an entry's steps are a saved
- * value from the moment it's run from a protocol, so a regulated entry asks for each. */
-function stepReason(draft: DraftSnapshot): ChangeReason | null {
-  return valueReason(entryFlags(draft.can, draft.correction !== null), true);
+/** What the Reason field says when Iki refused a change for want of one, or undefined: the
+ * page's own words for the cause, or Iki's when it gave none. */
+function reasonRefused(error: unknown): Refusal | undefined {
+  if (!error) return undefined;
+  const problem = problemOf(error);
+  const message = fieldErrors(problem)["reason"];
+  if (!message) return undefined;
+  const why = refusedReason(problem);
+  return { message: why === "unknown" ? message : ENTRY_MISSING_REASON[why], why };
 }
 
 /** Records outcomes on the entry the person is writing: over its draft's revision, then
@@ -113,12 +121,14 @@ function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftContr
       }
     }
   };
-  const why = stepReason(draft);
+  const why = draft.reasonNeeded;
   return {
-    /** Why an outcome needs a reason, or null. */
+    /** Why every outcome needs a reason, or null: changing a recorded one can need one too,
+     * which Iki says when it refuses it. */
     why,
-    /** The reason the person gave for their changes, sent with each outcome that needs one. */
-    reason: why ? draft.reason : "",
+    /** The reason the person gave for their changes, sent with an outcome that needs one, or
+     * that replaces one recorded. A first outcome otherwise has nothing to explain. */
+    reasonFor: (status: StepOutcome["status"]) => (why || status !== "pending" ? draft.reason : ""),
     needsReason: why !== null && !draft.reason.trim(),
     step: (step: StepOutcome, status: Status, reason: string, performed: string) =>
       send(async (revision) =>
@@ -165,17 +175,21 @@ function OutcomeDialog({
   recorder: Recorder;
   controller: DraftController;
   pending: readonly Pending[];
-  refused?: string | undefined;
+  refused?: Refusal | undefined;
   onClose: () => void;
 }) {
   const { say } = useMessages();
   const [performed, setPerformed] = useState(status === step.status ? (step.performed ?? "") : "");
   const [reason, setReason] = useState(
-    status === step.status ? (step.reason ?? "") : status === "done" ? recorder.reason : "",
+    status === step.status
+      ? (step.reason ?? "")
+      : status === "done"
+        ? recorder.reasonFor(step.status)
+        : "",
   );
   const [missing, setMissing] = useState(false);
   const record = useApiMutation(async () => {
-    if (status === "done" && (recorder.why || refusedBefore)) controller.giveReason(reason);
+    if (status === "done" && recorder.why) controller.giveReason(reason);
     return recorder.step(
       step,
       status,
@@ -185,10 +199,11 @@ function OutcomeDialog({
   });
   const problem = record.error ? problemOf(record.error) : undefined;
   const errors = fieldErrors(problem);
-  const refused = errors["reason"] ?? (record.error ? undefined : refusedBefore);
+  const refused = record.error ? reasonRefused(record.error) : refusedBefore;
   const field = useRef<HTMLDivElement>(null);
-  const ask = useReasonFocus(field, refused);
-  const why = recorder.why ?? (refused ? "unknown" : null);
+  const ask = useReasonFocus(field, refused?.message);
+  // Still needed once Iki has said so, while the person's next try is on its way.
+  const why = recorder.why ?? refused?.why ?? refusedBefore?.why ?? null;
   const title =
     status === "skipped"
       ? "Skip this step"
@@ -247,7 +262,7 @@ function OutcomeDialog({
             maxLength={2000}
             multiline
             optional={!why}
-            error={missing && why ? ENTRY_MISSING_REASON[why] : refused}
+            error={missing && why ? ENTRY_MISSING_REASON[why] : refused?.message}
             help={why ? ENTRY_REASON_HELP[why] : "Why, for the record. It’s kept in its history."}
           />
         </div>
@@ -286,8 +301,10 @@ export function StepActions({
   const recorder = useRecord(entryId, draft, controller);
   const [asking, setAsking] = useState<Status | null>(null);
   // Iki refused a press of Done for want of a reason: the dialog asks for one, saying why.
-  const [refused, setRefused] = useState<string>();
-  const done = useApiMutation(() => recorder.step(step, "done", recorder.reason, ""));
+  const [refused, setRefused] = useState<Refusal>();
+  const done = useApiMutation(() =>
+    recorder.step(step, "done", recorder.reasonFor(step.status), ""),
+  );
   const pressDone = () => {
     setRefused(undefined);
     if (recorder.needsReason) {
@@ -573,16 +590,16 @@ function FinishDialog({
 }) {
   const { say } = useMessages();
   const recorder = useRecord(entity.id, writing.draft, writing.controller);
-  const [reason, setReason] = useState(recorder.reason);
+  const [reason, setReason] = useState(recorder.reasonFor("pending"));
   const [missing, setMissing] = useState(false);
   const finish = useApiMutation(async (asks: boolean) => {
-    if (asks) writing.controller.giveReason(reason);
+    if (recorder.why) writing.controller.giveReason(reason);
     return recorder.finish(asks ? reason.trim() : "");
   });
   const refused = reasonRefused(finish.error);
   const field = useRef<HTMLDivElement>(null);
-  const ask = useReasonFocus(field, refused);
-  const why = recorder.why ?? (refused ? "unknown" : null);
+  const ask = useReasonFocus(field, refused?.message);
+  const why = recorder.why ?? refused?.why ?? null;
   const steps = count === 1 ? "step" : `${String(count)} steps`;
   return (
     <ConfirmDialog
@@ -623,7 +640,7 @@ function FinishDialog({
             }}
             maxLength={2000}
             multiline
-            error={missing ? ENTRY_MISSING_REASON[why] : refused}
+            error={missing ? ENTRY_MISSING_REASON[why] : refused?.message}
             help={ENTRY_REASON_HELP[why]}
           />
         </div>
@@ -764,14 +781,15 @@ function MethodDialog({
     const was = saved[name];
     return (values[name] ?? null) !== (typeof was === "string" && was ? was : null);
   });
-  const asked = changed.length
-    ? valueReason(
-        entryFlags(writing.draft.can, writing.draft.correction !== null),
-        changed.some((name) => hasSavedValue(saved[name])),
-      )
-    : null;
+  const asked = reasonFor(
+    {
+      ...entryFlags(writing.draft.can, writing.draft.correction !== null),
+      savedFields: reasonFlags(entity).savedFields ?? [],
+    },
+    changed,
+  );
   const save = useApiMutation(async (asks: boolean) => {
-    if (asks) writing.controller.giveReason(reason);
+    if (asks && writing.draft.reasonNeeded) writing.controller.giveReason(reason);
     for (let tries = 0; ; tries++) {
       try {
         const saved = unwrap(

@@ -179,7 +179,7 @@ const SIGNED_ONCE: Schemas["EntityOut"]["can"] = {
 
 /** A regulated entry, whose saves Iki refuses without a reason for these causes, if any. */
 function regulated(...causes: ReasonCause[]): void {
-  const can = { correction_reason_required: true, archive_reason_required: true };
+  const can = { archive_reason_required: true };
   onEntry();
   answer(`GET ${DRAFT}`, draft({ can }));
   const save = saving();

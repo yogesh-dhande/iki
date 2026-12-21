@@ -719,7 +719,7 @@ describe("after the entry's lock was lifted", () => {
 
 describe("reasons a regulated entry or a pending signature needs (ADR 0392)", () => {
   const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
-  const REGULATED = { correction_reason_required: true, archive_reason_required: true };
+  const REGULATED = { archive_reason_required: true };
   const SIGNED = { edit_reason_required: true, archive_reason_required: true };
   const reasonsSent = () => calls("PUT", DRAFT).map((c) => (c.body as { reason: string }).reason);
   const sentText = (n: number) =>
@@ -882,6 +882,26 @@ describe("reasons a regulated entry or a pending signature needs (ADR 0392)", ()
     typed(controller, "Seeded 3e5 HEK293");
     await refused(controller);
     expect(reasonsSent()).toEqual(["", "Cell count was misread", ""]);
+  });
+
+  it("carries on with the reason given before a reload, until the checkpoint", async () => {
+    answer(
+      `GET ${DRAFT}`,
+      draft({ can: REGULATED, edit: 2, pending: true, pending_reason: "Cell count was misread" }),
+    );
+    refusing({ cause: "recorded_content", block_ids: ["b1"] });
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 3, can: REGULATED }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    expect(controller.getSnapshot().reason).toBe("Cell count was misread");
+    typed(controller, "Seeded 2.5e5 HEK293");
+    await saved(controller);
+    expect(reasonsSent()).toEqual(["Cell count was misread"]);
+    expect(await controller.checkpoint()).toBe(true);
+    expect(controller.getSnapshot()).toMatchObject({ revision: 4, error: null, reason: "" });
+    typed(controller, "Seeded 3e5 HEK293");
+    await refused(controller);
+    expect(reasonsSent()).toEqual(["Cell count was misread", ""]);
   });
 
   it("makes the checkpoint Iki asked why for once the reason is given", async () => {
