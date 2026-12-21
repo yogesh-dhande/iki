@@ -2152,7 +2152,9 @@ describe("a run's page", () => {
         finished_at: null,
         inherited_grant_restriction: { narrowed: false, at },
       });
-      expect(sourceNote()).toHaveTextContent(`revoked 14 Mar 2026. It doesn’t start. ${advice}`);
+      expect(sourceNote()).toHaveTextContent(
+        `revoked 14 Mar 2026. This run doesn’t start. ${advice}`,
+      );
     });
 
     it("shows its own grant's note too, and says what to do once", async () => {

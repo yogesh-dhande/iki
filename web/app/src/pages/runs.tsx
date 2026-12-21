@@ -747,9 +747,11 @@ function RunAgain({
 
 /** What a restricted grant stops of a run that's waiting: a worker already on it finishes (ADR
  * 0072), but nothing else starts, whether its first attempt, a retry or a parked run's next. */
-function stoppedStart(run: Run): string | null {
+function stoppedStart(run: Run, named = false): string | null {
   if (finished(run.status) || run.status === "running") return null;
-  return run.started_at === null ? "It doesn’t start." : "Its next attempt doesn’t start.";
+  return run.started_at === null
+    ? `${named ? "This run" : "It"} doesn’t start.`
+    : `${named ? "This run’s" : "Its"} next attempt doesn’t start.`;
 }
 
 /** For a run whose agent's grant was revoked or narrowed after it was requested (ADR 0072):
@@ -794,7 +796,8 @@ function SourceGrantNote({
   const source = run.reused_from ?? run.reproduces;
   if (!source) return null;
   // A reproduction needs its source's grant to start. A run that reused results has them.
-  const stopped = run.reused_from ? null : stoppedStart(run);
+  // The sentence before is about the source, so this one names the run.
+  const stopped = run.reused_from ? null : stoppedStart(run, true);
   return (
     <div className="alert alert-warning" role="status">
       <p className="alert-title">Can’t be reproduced</p>
