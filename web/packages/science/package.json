@@ -179,7 +179,7 @@
     "./plasmid-thumbnail": 3328,
     "./virtual-gel": 3072,
     "./virtual-gel.css": 1152,
-    "./sequence-viewer": 103424,
+    "./sequence-viewer": 104448,
     "./alignment-viewer": 80000,
     "./alignment-compare": 1500,
     "./structure-viewer": 1200000,
@@ -194,7 +194,7 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
-    "@tanstack/react-virtual": "^3.14.32",
+    "@tanstack/react-virtual": "^3.14.34",
     "@types/react": "^19.3.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
