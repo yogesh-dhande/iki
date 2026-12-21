@@ -539,5 +539,5 @@ def test_a_result_table_asks_which_decimal_mark_its_numbers_have(
     assert notebooks.draft(written)[1][0]["table"]["decimal"] == "point"
     # The confirmations at the window's foot stay over the entry's toolbar beneath them:
     # dismissed, so axe measures the toolbar's own targets.
-    dismiss_notices(page)
+    dismiss_notices(page, "All 1 row submitted.")
     assert_clean(page)
