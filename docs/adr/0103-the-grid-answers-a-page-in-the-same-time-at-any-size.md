@@ -69,6 +69,15 @@ broad prefix can stop early, and a single match needs no scan of other
 records' titles. The sorted ID index seeks to either end of the range
 because the only characters that can follow the hyphen are digits.
 
+Start the text branch from the distinct matching keys, including when
+searching one project. A lateral lookup checks each key against the
+filtered records. Its one-row limit keeps PostgreSQL from reversing the
+join and walking the ID index in the hope of finding enough matches.
+The lookup returns whether its row is past the cursor. Filtering on that
+answer before taking the page avoids a range scan per matching key.
+Allow hash joins inside the search for notebook hits even in one project.
+Otherwise joining two lists of hits can compare every pair.
+
 Use the readable project IDs already resolved for the request in the
 visibility predicate. Looking them up again through the projects table
 hid the link counts from the planner. In a project with ten million

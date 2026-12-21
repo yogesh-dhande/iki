@@ -5,13 +5,16 @@ from typing import Any
 
 import pytest
 from api_client import Api, problem
+from django.core import signing
 from django.db import DatabaseError, connection, transaction
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
 from iki_server.entities import access, search
-from iki_server.org.models import Project
+from iki_server.entities.models import Entity
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_spec import conditions
 
 pytestmark = pytest.mark.django_db
@@ -105,6 +108,81 @@ def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
             "sort": {"field": "updated_at", "descending": True},
         },
     ) == ["abl1", newer, older]
+
+
+@pytest.mark.parametrize("field", ["hrid", "host", "compound", "created_at"])
+@pytest.mark.parametrize("descending", [False, True])
+def test_id_mentions_have_the_same_pages_as_the_matching_titles(
+    world: World, field: str, descending: bool
+) -> None:
+    editor, reader = api_as(world), api_as(world, "viewer")
+    for n, residue in enumerate("ACDEFGHIK"):
+        values = {"name": f"Review TAG-123 PRT- batch {n}", "sequence": f"MKVL{residue}"}
+        # Both ties and blanks cross page boundaries.
+        if n < 6:
+            values["host"] = "human" if n < 3 else "mouse"
+        made(editor, world.project, values, "acme/protein.Protein")
+    query: dict[str, Any] = {
+        "type": "acme/protein.Protein",
+        "project": str(world.project.pk),
+        "sort": {"field": "host" if field == "compound" else field, "descending": descending},
+    }
+    if field == "compound":
+        query["then"] = [{"field": "name", "descending": not descending}]
+    whole = reader.post("/entities/search", query | {"q": "Review", "limit": 100}).json()
+    expected = [row["id"] for row in whole["items"]]
+    assert len(set(expected)) == len(expected) == 9 and whole["next_cursor"] is None
+    for term in ("tag-123", "PRT-"):  # Title only, then the same keys in both branches.
+        cursor = None
+        for start in range(0, len(expected), 2):
+            page = reader.post(
+                "/entities/search", query | {"q": term, "limit": 2, "cursor": cursor}
+            ).json()
+            assert [row["id"] for row in page["items"]] == expected[start : start + 2]
+            cursor = page["next_cursor"]
+            assert bool(cursor) == (start + 2 < len(expected))
+
+
+@pytest.mark.parametrize("purged", [False, True])
+@pytest.mark.parametrize("descending", [False, True])
+def test_an_id_search_can_continue_after_the_cursor_record_disappears(
+    world: World, purged: bool, descending: bool
+) -> None:
+    editor, reader = api_as(world), api_as(world, "viewer")
+    private = Project.objects.create(team=world.team, name="Other work")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    grant = ProjectMembership.objects.create(
+        project=private, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    kind = "acme/protein.Protein"
+    for n, residue in enumerate("ACDEFG"):
+        project = private if n == (4 if descending else 1) else world.project
+        made(editor, project, {"name": f"TAG-123 batch {n}", "sequence": f"MKVL{residue}"}, kind)
+    query = {"type": kind, "q": "TAG-123", "sort": {"field": "name", "descending": descending}}
+    ordered = [r["id"] for r in reader.post("/entities/search", query).json()["items"]]
+    assert len(ordered) == 6
+    first = reader.post("/entities/search", query | {"limit": 2}).json()
+    assert [r["id"] for r in first["items"]] == ordered[:2]
+    if purged:
+        Entity.objects.filter(pk=ordered[1]).update(purged_at=timezone.now())
+    else:
+        grant.delete()
+    assert reader.get(f"/entities/{ordered[1]}").status_code == (410 if purged else 404)
+    rest = reader.post("/entities/search", query | {"cursor": first["next_cursor"]}).json()
+    assert [r["id"] for r in rest["items"]] == ordered[2:]
+    assert rest["next_cursor"] is None
+    again = reader.post("/entities/search", query | {"limit": 2}).json()
+    assert [r["id"] for r in again["items"]] == [ordered[0], ordered[2]]
+    counts = reader.get("/entities/counts").json()
+    assert {row["type"]: row["count"] for row in counts["types"]}[kind] == 5
+
+
+def test_an_id_search_rejects_a_cursor_with_a_null_record_id(world: World) -> None:
+    cursor = signing.Signer(salt=search._SALT).sign_object(["hrid", False, "PRT-1", None])
+    body = {"q": "PRT-", "sort": {"field": "hrid"}, "cursor": cursor}
+    assert errors(world, body) == [{"pointer": "#/cursor", "detail": "Not a cursor from this API."}]
 
 
 # --- Conditions ---------------------------------------------------------------------------------
@@ -601,6 +679,7 @@ def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: Wo
     # branches as well as the final page. Scale checks the index chosen at 10M.
     assert "Append" in plan and plan.count("Limit") >= 3, plan
     assert sql.count("LIMIT 21") == 3, sql
+    assert "CROSS JOIN LATERAL" in sql, sql
 
 
 @pytest.mark.parametrize(
