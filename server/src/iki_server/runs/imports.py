@@ -378,7 +378,10 @@ def _give_up(imported: RunImport, why: str) -> None:
         run,
         JobState.FAILED,
         RunStatus.FAILED,
-        {"code": "import_failed", "message": f"Iki couldn't import its creates: {why}"},
+        {
+            "code": "import_failed",
+            "message": f"Iki couldn't save the records this run made, so none were added: {why}",
+        },
     )
 
 
