@@ -60,6 +60,15 @@ def current(*, using: str = DEFAULT_DB_ALIAS) -> Refusal | None:
         return _installed(cursor)
 
 
+def limit_lock_wait(cursor: ControlCursor) -> None:
+    """Bound each lock wait to five seconds without loosening a shorter policy."""
+    # pg_settings reports lock_timeout in milliseconds. Zero means unlimited.
+    cursor.execute("""
+        SELECT set_config('lock_timeout', least(nullif(setting::int, 0), 5000)::text, true)
+        FROM pg_settings WHERE name = 'lock_timeout'
+    """)
+
+
 def lock_control(*, using: str = DEFAULT_DB_ALIAS, shared: bool = False) -> None:
     """Serialize controller transactions. The app's writes are governed by triggers."""
     name = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
@@ -156,7 +165,7 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
     if not tables and not guarded:
         return False
 
-    cursor.execute("SET LOCAL lock_timeout = '5s'")
+    limit_lock_wait(cursor)
     table_oids = list(tables.values())
     owner = _check_application(cursor, table_oids)
     armed_at = _armed_at(cursor)
@@ -252,7 +261,7 @@ def _armed_at(cursor: ControlCursor) -> datetime | None:
 
 
 def _remove(cursor: ControlCursor) -> None:
-    cursor.execute("SET LOCAL lock_timeout = '5s'")
+    limit_lock_wait(cursor)
     if (armed_at := _armed_at(cursor)) is not None:
         cursor.execute("SELECT to_regclass('public.iki_task') IS NOT NULL")
         if cursor.fetchall()[0][0]:
