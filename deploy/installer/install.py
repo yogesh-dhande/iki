@@ -2274,7 +2274,11 @@ class Installer(ClusterTools):
     def load_samples(self) -> dict[str, Any]:
         """The sample data, in a project and registry of its own (``iki-server load_samples``,
         which the dev cluster runs too). Loading it again changes nothing."""
-        lines = self.exec_web("load_samples", "--json", timeout=1800).decode().strip()
+        lines = (
+            self.exec_web("load_samples", "--operator", operator(), "--json", timeout=1800)
+            .decode()
+            .strip()
+        )
         try:
             loaded = json.loads(lines.splitlines()[-1])
         except (ValueError, IndexError):
@@ -3127,7 +3131,14 @@ class Installer(ClusterTools):
             return {"skipped": "setup already complete"}
         config = self.bootstrap_config()
         if self.settings.access == "organization":
-            self.exec_web("operator_bootstrap", "--config", "-", stdin=json.dumps(config).encode())
+            self.exec_web(
+                "operator_bootstrap",
+                "--operator",
+                operator(),
+                "--config",
+                "-",
+                stdin=json.dumps(config).encode(),
+            )
             return {"access": "organization", "protocol": config["protocol"]}
         code, _ = self.invitation(
             "operator_bootstrap --config -", stdin=json.dumps(config).encode()
@@ -3140,7 +3151,7 @@ class Installer(ClusterTools):
         Also the command's own message."""
         script = (
             "d=$(mktemp -d); trap 'rm -rf \"$d\"' EXIT; "
-            f'iki-server {command} --invitation-out "$d/code" >&2; '
+            f'iki-server {command} --invitation-out "$d/code" --operator "$1" >&2; '
             'cat "$d/code"'
         )
         pod = self.kubectl(
@@ -3149,6 +3160,7 @@ class Installer(ClusterTools):
         ).stdout.decode()  # fmt: skip
         ran = self.kubectl(
             "exec", "-i", "-n", NAMESPACE, pod, "-c", "tasks", "--", "sh", "-eu", "-c", script,
+            "iki-installer", operator(),
             stdin=stdin, timeout=300,
         )  # fmt: skip
         code = ran.stdout.decode(errors="replace").strip()
@@ -3430,7 +3442,7 @@ class Personal:
         ) not in {"oidc", "saml"}:
             raise InstallError('Name your provider with "protocol": "oidc" or "saml".')
         ran = installer.exec_web(
-            "operator_bootstrap", "--convert-to-sso", "--config", "-",
+            "operator_bootstrap", "--operator", operator(), "--convert-to-sso", "--config", "-",
             stdin=json.dumps(config).encode(),
         )  # fmt: skip
         installer.state.event(

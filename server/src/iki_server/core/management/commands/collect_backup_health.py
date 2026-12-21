@@ -1,11 +1,11 @@
 from typing import Any
 
-from django.core.management.base import BaseCommand
-
+from iki_server.audit.commands import ServiceCommand
 from iki_server.core import backup_health
 
 
-class Command(BaseCommand):
+class Command(ServiceCommand):
+    service = "iki-collect-backup-health"
     help = "Read database backup and file replication status from the deployment's provider."
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature

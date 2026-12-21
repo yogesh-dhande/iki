@@ -76,11 +76,17 @@ def projects_read_now(user: Any) -> Iterator[None]:  # noqa: ANN401 - User or An
         _held.reset(held)
 
 
+def resolved_projects(user: Any) -> tuple[UUID, ...] | None:  # noqa: ANN401 - User or AnonymousUser
+    """The IDs already read for this caller in projects_read_now, if any."""
+    held = _held.get()
+    return held[1] if held is not None and held[0] is user else None
+
+
 def readable_projects(user: Any) -> QuerySet[Project]:  # noqa: ANN401 - User or AnonymousUser
     """Projects whose data the user can read (:attr:`Action.PROJECT_READ`)."""
-    held = _held.get()
-    if held is not None and held[0] is user:
-        return Project.objects.filter(pk__in=held[1])
+    ids = resolved_projects(user)
+    if ids is not None:
+        return Project.objects.filter(pk__in=ids)
     return _readable_projects(user)
 
 
@@ -214,7 +220,11 @@ def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: AN
     entity's tombstone isn't one (ADR 0092): see :func:`tombstones`."""
     from iki_server.entities import notebook_templates
 
-    projects = readable_projects(user).values("pk")
+    # Give Postgres the actual project IDs when the caller already resolved them.
+    # Looking them up again through Project hides the link counts by project and
+    # can make it group millions of links before checking a single matching record.
+    ids = resolved_projects(user)
+    projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     return cast(
         "QuerySet[E]",

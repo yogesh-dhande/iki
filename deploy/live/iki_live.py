@@ -154,6 +154,7 @@ class Token:
         self.path = self.dir / "token"
         self.minted = 0.0
         self.lock = threading.Lock()
+        self.file_lock = threading.Lock()
         self.stopped = threading.Event()
         self.refresher: threading.Thread | None = None
 
@@ -172,8 +173,10 @@ class Token:
                 status = result.returncode
                 token = result.stdout.strip().splitlines()[-1:] if result.returncode == 0 else []
                 if token and TOKEN.fullmatch(token[0]):
-                    write_private(self.path, token[0])
-                    self.minted = time.monotonic()
+                    with self.file_lock:
+                        if not self.stopped.is_set():
+                            write_private(self.path, token[0])
+                            self.minted = time.monotonic()
                     return
                 if attempt < attempts - 1:
                     time.sleep(wait)
@@ -205,7 +208,8 @@ class Token:
 
     def stop(self) -> None:
         self.stopped.set()
-        shutil.rmtree(self.dir, ignore_errors=True)
+        with self.file_lock:
+            shutil.rmtree(self.dir, ignore_errors=True)
 
 
 def write_private(path: Path, text: str) -> None:
@@ -984,7 +988,7 @@ print(json.dumps({"ssl": ssl, "version": version, "address": address,
 
 
 def check_setup_link(tools: Tools, iki: Iki, host: str) -> None:
-    out = tools.server("setup_link")
+    out = tools.server("setup_link", "--operator", "iki-live-test")
     match = re.search(rf"https://{re.escape(host)}/setup/#(\S+)", out)
     assert match, out
     start = iki.page("/setup/")
@@ -1169,64 +1173,6 @@ else:
         raise AssertionError("the server could delete a durable file version")
 assert storage.head(name, key, version) == before, "the durable version must remain readable"
 """
-    )
-
-
-def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[str, Any]) -> None:
-    """Read the retention actually applied by RDS in each region."""
-    assert int(database["BackupRetentionPeriod"]) == 35, database
-    assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
-
-
-#: How far behind a read replica may be, in seconds, and how long to wait for it to be
-#: within that: the first ReplicaLag comes a few minutes after the replica is made
-#: (ADR 0368).
-READ_REPLICA_TARGET_SECONDS = 300
-READ_REPLICA_WAIT_SECONDS = 900
-
-
-def check_aws_read_replica(
-    replica: Mapping[str, Any],
-    database: Mapping[str, Any],
-    backups: Mapping[str, Any],
-    lag: Callable[[], float | None],
-) -> None:
-    """The database's read replica as RDS describes it (ADR 0368): replicating from the
-    database, encrypted with the key its replicated backups in the same Region use,
-    reachable by no one, refusing deletion, its master signing in with IAM tokens; within
-    5 minutes by its ReplicaLag; and the replicated backups still beside it, since recovery
-    falls back to them."""
-    assert replica["ReadReplicaSourceDBInstanceIdentifier"] == database["DBInstanceArn"], replica
-    assert replica["StorageEncrypted"], replica
-    assert replica["KmsKeyId"] == backups["KmsKeyId"], (replica["KmsKeyId"], backups["KmsKeyId"])
-    assert replica["KmsKeyId"].split(":")[3] == replica["DBInstanceArn"].split(":")[3], replica
-    assert not replica["PubliclyAccessible"], replica
-    assert replica["DeletionProtection"], replica
-    assert replica["DBInstanceClass"] == database["DBInstanceClass"], replica
-    assert replica["EngineVersion"] == database["EngineVersion"], replica
-    # Its master, once promoted, signs in as the database's does: with IAM tokens (ADR 0371).
-    assert replica["IAMDatabaseAuthenticationEnabled"], replica
-    assert replica["MasterUsername"] == database["MasterUsername"], replica
-    # Monitored and logged as the database is, with its own key for Performance Insights.
-    assert replica["PerformanceInsightsEnabled"], replica
-    assert replica["PerformanceInsightsKMSKeyId"] == replica["KmsKeyId"], replica
-    assert replica["MonitoringInterval"] == 30, replica
-    assert {"postgresql", "upgrade"} <= set(replica.get("EnabledCloudwatchLogsExports", [])), (
-        replica
-    )
-    statuses = {i["StatusType"]: i for i in replica.get("StatusInfos", [])}
-    replication = statuses.get("read replication")
-    assert replication is None or replication["Normal"], replica
-    assert backups["Status"] == "replicating", backups
-
-    def within() -> bool:
-        seconds = lag()
-        return seconds is not None and seconds <= READ_REPLICA_TARGET_SECONDS
-
-    until(
-        f"the read replica within {READ_REPLICA_TARGET_SECONDS} seconds",
-        within,
-        READ_REPLICA_WAIT_SECONDS,
     )
 
 
@@ -1511,95 +1457,24 @@ def _record(
     )
 
 
-def check_backup_health(
-    tools: Tools, provider: str, *, require_lag: bool = False, read_replica: bool = False
-) -> None:
-    """Read what the deployment actually collected with its own pod identity. With
-    read_replica, the AWS deployment has the regional recovery tier on (ADR 0368)."""
+def check_backup_health(tools: Tools, provider: str, *, require_lag: bool = False) -> None:
+    """Read local database and file observations collected under the deployment identity."""
 
     def received() -> bool:
         output = tools.shell(
             "from iki_server.core.backup_health import status; "
             "h = status(); "
             "print(h.source, h.pitr, h.latest_restorable_at is not None, "
-            "h.failed_backups is not None, h.file_replication, h.database_replica)"
+            "h.failed_backups is not None, h.file_replication)"
         )
         lines = output.strip().splitlines()
         if not lines or not lines[-1].startswith(f"{provider} enabled True True "):
             return False
-        # Replication metrics can be absent until there are writes. The deployment must
-        # say they are unknown in that case, rather than presenting a zero. The database's
-        # copy in its other region is never missing; with lag required, it's measured
-        # wherever the deployment has one (ADR 0366).
-        replication, replica = lines[-1].split()[-2:]
-        if require_lag:
-            return replication == "measured" and replica in {"measured", "unavailable"}
-        return replication in {"measured", "unknown", "unavailable"} and replica not in {
-            "missing",
-            "broken",
-        }
+        replication = lines[-1].split()[-1]
+        states = {"measured"} if require_lag else {"measured", "unknown", "unavailable"}
+        return replication in states
 
     until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
-    if require_lag:
-        check_replica_target(tools, provider, read_replica=read_replica)
-
-
-#: The documented target for the database's copy in its other region, in minutes: on AWS
-#: it's replicated automated backups, whose restorable time advances every 6 to 12 minutes
-#: (ADR 0097), unless the regional recovery tier's read replica is on; on Google Cloud it's
-#: a replica, seconds behind (ADR 0107), as is AWS's (ADR 0368).
-REPLICA_TARGET_MINUTES = {"aws": 30, "gcp": 5}
-READ_REPLICA_TARGET_MINUTES = 5
-
-
-def check_replica_target(tools: Tools, provider: str, *, read_replica: bool = False) -> None:
-    """The deployment, given the reference root's values, measures its database's copy in the
-    other region against its provider's documented target, and a measured copy is within it.
-    With AWS's read replica, the replicated backups are a check of their own, against AWS's
-    30 minutes, and measured: recovery falls back to them. Without it, there's no such
-    check."""
-    output = tools.shell(
-        "from iki_server.core.backup_health import status; "
-        "cs = {c.key: c for c in status().checks}; "
-        "c = cs['database_replica']; b = cs.get('database_backup_copy'); "
-        "print(c.target, c.state, c.measured, b and b.target, b and b.state)"
-    )
-    target, state, measured, copy_target, copy_state = output.strip().splitlines()[-1].split()
-    minutes = READ_REPLICA_TARGET_MINUTES if read_replica else REPLICA_TARGET_MINUTES[provider]
-    assert target == str(minutes * 60), output
-    assert state != "failing", f"The {provider} database copy is {measured} seconds behind"
-    if read_replica:
-        assert copy_target == str(REPLICA_TARGET_MINUTES[provider] * 60), output
-        assert copy_state in ("good", "warning"), f"The replicated backups are {copy_state}"
-    else:
-        assert (copy_target, copy_state) == ("None", "None"), output
-
-
-def check_recovery_copies(tools: Tools, provider: str, window_days: int) -> None:
-    """Opt-in account-loss exercise. Call after provisioning and seeding the independent copy."""
-
-    def received() -> bool:
-        output = tools.shell(
-            "import json; from iki_server.core.backup_health import as_dict; "
-            "print(json.dumps(as_dict(), default=str))"
-        )
-        report = json.loads(output.strip().splitlines()[-1])
-        age = report["locked_backup_age_seconds"]
-        interval = report["locked_backup_interval_seconds"]
-        lag = report["locked_files_lag_seconds"]
-        return bool(
-            report["source"] == provider
-            and report["pitr"] == "enabled"
-            and report["expected_recovery_window_days"] == window_days
-            and report["recovery_window_days"] == window_days
-            and age is not None
-            and interval is not None
-            and age <= interval
-            and lag is not None
-            and lag <= 900
-        )
-
-    until(f"{provider} isolated backups meet retention and freshness targets", received, 900)
 
 
 def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:

@@ -15,6 +15,7 @@ from org_world import World
 from playwright.sync_api import Browser, Page, expect
 from real_server import Server
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     WATCH_CSP,
     _orm_beside_playwright,
     assert_clean,
@@ -63,6 +64,18 @@ def test_setup_offers_the_browsers_time_zone_and_keeps_the_choice(
         expect(zone).to_have_value("Asia/Tokyo")
         expect(zone.locator("option:checked")).to_have_text("Asia/Tokyo (UTC+9)")
         expect(page.get_by_text("New projects start in this time zone.")).to_be_visible()
+        assert page.evaluate("""async () => {
+            const fonts = await document.fonts.load('13px "Inter Variable"');
+            return fonts.length > 0 && fonts.every(font => font.status === 'loaded');
+        }""")
+        # Firefox can cancel the setup link page's font when that page redirects.
+        # The destination must still load the font and pass the console and axe checks.
+        canceled_font = f"status=2152398850 source: {server.url}/static/iki/fonts/"
+        PAGE_ERRORS[page][:] = [
+            error
+            for error in PAGE_ERRORS[page]
+            if not ("downloadable font: download failed" in error and canceled_font in error)
+        ]
         assert_clean(page)
 
         # Sent back for its name, it keeps the zone chosen.

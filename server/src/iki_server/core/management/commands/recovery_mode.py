@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from iki_server.core import recovery_mode, recovery_reconcile
 from iki_server.core.models import RecoveryOutcome
+from iki_server.core.standby_operations import recorded
 
 
 class Command(BaseCommand):
@@ -25,6 +26,7 @@ class Command(BaseCommand):
         parser.add_argument("--accept", type=UUID, action="append", default=[])
         parser.add_argument("--json", action="store_true")
 
+    @recorded
     def handle(self, *args: object, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         mode = options["mode"]
         data = {"operator": options["operator"], "explanation": options["reason"]}

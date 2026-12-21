@@ -7064,6 +7064,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/run-preauthorisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run budgets for your tokens, grants and triggers
+         * @description In the web app, list live credentials and their monthly budgets, including reservations.
+         */
+        get: operations["iki_server_api_preauthorisations_list_run_preauthorisations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/run-preauthorisations/{credential}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or change a monthly run budget
+         * @description In person, authorise automatic launches within this amount each UTC calendar month.
+         */
+        put: operations["iki_server_api_preauthorisations_set_run_preauthorisation"];
+        post?: never;
+        /** Revoke a run pre-authorisation */
+        delete: operations["iki_server_api_preauthorisations_revoke_run_preauthorisation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -8880,7 +8921,7 @@ export interface components {
             parks: boolean;
             /**
              * Priced
-             * @description This deployment prices its calls, so runs are costly: budgets hold them, and an agent's wait for approval (ADR 0130).
+             * @description This deployment prices its calls, so runs are costly: budgets hold them, and automatic launches need a covering pre-authorisation (ADR 0130).
              */
             priced: boolean;
             /**
@@ -8922,7 +8963,7 @@ export interface components {
         ActionOut: {
             /**
              * Apis
-             * @description The outside APIs its runs send data to (ADR 0130), with what each sends. Launching needs each approved in the project by an Org Admin, and `consent` naming each.
+             * @description The outside APIs its runs send data to (ADR 0130), with what each sends. Each needs project approval and a person’s agreement in Iki.
              */
             apis: components["schemas"]["ActionApiOut"][];
             /**
@@ -10004,19 +10045,19 @@ export interface components {
             alert: string | null;
             /**
              * At
-             * @description The time the reading is of.
+             * @description The reading's time, or the verified standby cutoff during a fence.
              */
             at: string | null;
             /**
              * Key
-             * @description database, database_replica, database_backup_copy, failed_backups, file_replication, restore_drill, recovery_window, locked_backup or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too.
+             * @description database, failed_backups, file_replication, restore_drill, recovery_window or locked_files; with the single-machine installer's backups, backup_files, backup_keys and backup_copy too. A recovery standby adds recovery_standby, recovery_authority, standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup and standby_recovery_window.
              */
             key: string;
             /** Label */
             label: string;
             /**
              * Measured
-             * @description The reading, in unit: an age, a lag or a count.
+             * @description The reading in its unit, such as lag or the share of reserved WAL held.
              */
             measured: number | null;
             /**
@@ -10024,6 +10065,11 @@ export interface components {
              * @description Why it's in this state, in a sentence.
              */
             note: string;
+            /**
+             * Reason
+             * @description Whether a release or promotion has paused the standby.
+             */
+            reason?: ("release" | "promotion") | null;
             /**
              * State
              * @description unknown: it can't be read.
@@ -10039,7 +10085,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "seconds" | "days" | "count";
+            unit: "seconds" | "days" | "count" | "percent";
         };
         /** BackupHealthOut */
         BackupHealthOut: {
@@ -10050,26 +10096,6 @@ export interface components {
              * @description What Admin → Backup health shows, in its order, against the targets.
              */
             checks: components["schemas"]["BackupCheckOut"][];
-            /**
-             * Database Backup Copy
-             * @description On AWS with a read replica as the copy, the automated backups also replicated to the other region, which recovery falls back to: unavailable otherwise.
-             * @enum {string}
-             */
-            database_backup_copy: "measured" | "missing" | "broken" | "unavailable" | "unknown";
-            /** Database Backup Copy Lag Seconds */
-            database_backup_copy_lag_seconds: number | null;
-            /** Database Backup Copy Restorable At */
-            database_backup_copy_restorable_at: string | null;
-            /**
-             * Database Replica
-             * @description The database's copy in its other region: unavailable when none is set up to be read, broken when it's a replica no longer replicating.
-             * @enum {string}
-             */
-            database_replica: "measured" | "missing" | "broken" | "unavailable" | "unknown";
-            /** Database Replica Lag Seconds */
-            database_replica_lag_seconds: number | null;
-            /** Database Replica Restorable At */
-            database_replica_restorable_at: string | null;
             /** Expected Recovery Window Days */
             expected_recovery_window_days: number | null;
             /**
@@ -10090,12 +10116,6 @@ export interface components {
             last_restore_drill_at: string | null;
             /** Latest Restorable At */
             latest_restorable_at: string | null;
-            /** Locked Backup Age Seconds */
-            locked_backup_age_seconds: number | null;
-            /** Locked Backup At */
-            locked_backup_at: string | null;
-            /** Locked Backup Interval Seconds */
-            locked_backup_interval_seconds: number | null;
             /** Locked Files Lag Seconds */
             locked_files_lag_seconds: number | null;
             /**
@@ -10113,7 +10133,7 @@ export interface components {
             pitr: "enabled" | "disabled" | "unknown";
             /**
              * Recovery Window Days
-             * @description Shortest observed protection window across the locked files and database.
+             * @description Observed retention window for locked files.
              */
             recovery_window_days: number | null;
             /** Restore Drill Age Seconds */
@@ -15324,6 +15344,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** @description The Admin whose authority launched this run. */
+            enabled_by: components["schemas"]["PersonRef"] | null;
             /** @description The visible entity its run takes: the one whose change fired it, or one naming it (`source`). */
             entity: components["schemas"]["FiredEntityOut"] | null;
             error: components["schemas"]["FiringErrorOut"] | null;
@@ -15782,6 +15804,19 @@ export interface components {
              */
             signed_at: string;
             signer: components["schemas"]["PersonRef"];
+        };
+        /** GrantRestrictionOut */
+        GrantRestrictionOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Narrowed
+             * @description True for a narrower grant, false for revocation.
+             */
+            narrowed: boolean;
         };
         /** GraphEdgeOut */
         GraphEdgeOut: {
@@ -23353,6 +23388,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[RunCredentialOut] */
+        Page_RunCredentialOut_: {
+            /** Items */
+            items: components["schemas"]["RunCredentialOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[RunOut] */
         Page_RunOut_: {
             /** Items */
@@ -24674,6 +24719,54 @@ export interface components {
              */
             project_webhooks: boolean;
         };
+        /** PreauthorisationIn */
+        PreauthorisationIn: {
+            /** Amount */
+            amount: number | string;
+            /**
+             * Expires At
+             * @description At most the credential’s own lifetime.
+             */
+            expires_at?: string | null;
+            /**
+             * Kinds
+             * @description All applicable kinds must be included. Outside APIs include agreement to send data to approved, priced APIs.
+             * @default [
+             *       "container",
+             *       "vm",
+             *       "outside_api"
+             *     ]
+             */
+            kinds: ("container" | "vm" | "outside_api")[];
+        };
+        /** PreauthorisationOut */
+        PreauthorisationOut: {
+            /** Amount */
+            amount: number;
+            authorised_by: components["schemas"]["PersonRef"];
+            /** Currency */
+            currency: string;
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kinds */
+            kinds: ("container" | "vm" | "outside_api")[];
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Remaining */
+            remaining: number;
+            /** Reserved */
+            reserved: number;
+            /** Spent */
+            spent: number;
+        };
         /** PreviewRowOut */
         PreviewRowOut: {
             /** Held */
@@ -25585,7 +25678,7 @@ export interface components {
             schedule: string;
             /**
              * Tier
-             * @description Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.
+             * @description Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.
              */
             tier: ("self_hosted" | "backend" | "container" | "vm" | "server") | null;
             /**
@@ -27418,7 +27511,7 @@ export interface components {
         ReproduceIn: {
             /**
              * Consent
-             * @description For a run that sent data to outside APIs: each API, agreeing to send it again (ADR 0130).
+             * @description In the web app only. Each outside API, agreeing to send the data again (ADR 0130).
              */
             consent?: string[];
             /**
@@ -27673,7 +27766,7 @@ export interface components {
         RerunIn: {
             /**
              * Consent
-             * @description For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.
+             * @description For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.
              */
             consent?: string[];
             /**
@@ -28509,6 +28602,11 @@ export interface components {
              * @description Why it was declined, if they said.
              */
             note: string;
+            /**
+             * Reason
+             * @description Why the pre-authorisation could not cover this launch.
+             */
+            reason?: string | null;
             /** @description Whom the app or trigger asked for. */
             requested_by: components["schemas"]["PersonRef"];
             /**
@@ -28670,7 +28768,7 @@ export interface components {
             add_to_project: boolean;
             /**
              * Consent
-             * @description For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).
+             * @description For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says every run sends (ADR 0130).
              */
             consent?: string[];
             /**
@@ -28812,6 +28910,41 @@ export interface components {
              */
             seconds: number;
         };
+        /** RunCredentialOut */
+        RunCredentialOut: {
+            /**
+             * Client Id
+             * @description The public OAuth client ID for a token or grant.
+             */
+            client_id: string | null;
+            /**
+             * Credential
+             * @description A server-issued reference. Use it in the budget URL.
+             */
+            credential: string;
+            /** Currency */
+            currency: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Grant */
+            grant: string | null;
+            /**
+             * Issued At
+             * Format: date-time
+             * @description When the token, grant or trigger enablement began.
+             */
+            issued_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "token" | "grant" | "trigger";
+            /** Label */
+            label: string;
+            preauthorisation: components["schemas"]["PreauthorisationOut"] | null;
+            /** Project */
+            project: string | null;
+        };
         /** RunFileOut */
         RunFileOut: {
             /** Media Type */
@@ -28918,7 +29051,7 @@ export interface components {
             add_to_project: boolean;
             /**
              * Consent
-             * @description For an action that sends data to outside APIs: each API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.
+             * @description For a person in the web app only. Each outside API, by qualified name, agreeing to what its `statement` says is sent (ADR 0130). Without it, the launch is refused with 409 `consent_required`, which gives the statements.
              */
             consent?: string[];
             /**
@@ -29075,6 +29208,8 @@ export interface components {
             finished_at: string | null;
             /** @description For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads. */
             follows: components["schemas"]["RunRefOut"] | null;
+            /** @description First revocation or narrowing after launch. */
+            grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /** Hrid */
             hrid: string;
             /**
@@ -29089,6 +29224,8 @@ export interface components {
              * @description What its inputs' references named, that it read too, when its action's inputs include them (ADR 0105).
              */
             included: components["schemas"]["RunInclusionOut"][];
+            /** @description Restriction on the run this one reproduces or reuses, if you can read it. */
+            inherited_grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /** Inputs */
             inputs: components["schemas"]["RunInputOut"][];
             /**
@@ -29125,6 +29262,11 @@ export interface components {
             plugin_sha: string;
             /** Plugin Version */
             plugin_version: string;
+            /**
+             * Preauthorisation
+             * @description The monthly pre-authorisation that covered this run.
+             */
+            preauthorisation?: string | null;
             /**
              * Project
              * Format: uuid
@@ -33507,7 +33649,7 @@ export interface components {
             schedule: string;
             /**
              * Tier
-             * @description Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.
+             * @description Its tier. Costly launches need the enabling Admin’s approval or pre-authorisation. Null once its action isn’t installed.
              */
             tier: ("self_hosted" | "backend" | "container" | "vm" | "server") | null;
             /**
@@ -35201,7 +35343,7 @@ export interface components {
         WorkflowOut: {
             /**
              * Apis
-             * @description What its steps send to outside APIs, by step (ADR 0130). Starting it needs `consent` naming each API, for all of them.
+             * @description What its steps send to outside APIs, by step (ADR 0130). Each needs project approval and a person’s agreement in Iki.
              */
             apis: components["schemas"]["ConsentStatementOut"][];
             /**
@@ -35292,7 +35434,7 @@ export interface components {
             add_to_project: boolean;
             /**
              * Consent
-             * @description For a workflow whose steps send data to outside APIs: each API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.
+             * @description For a person in the web app only. Each outside API, by qualified name, agreeing to what its steps send (ADR 0130). Without it, starting is refused with 409 `consent_required`, which gives the statements.
              */
             consent?: string[];
             /**
@@ -35340,6 +35482,7 @@ export interface components {
             error: components["schemas"]["WorkflowErrorOut"] | null;
             /** Finished At */
             finished_at: string | null;
+            grant_restriction?: components["schemas"]["GrantRestrictionOut"] | null;
             /**
              * Hrid
              * @description Such as WF-000123.
@@ -67436,6 +67579,240 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunApprovalOut"];
                 };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_preauthorisations_list_run_preauthorisations: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_RunCredentialOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_preauthorisations_set_run_preauthorisation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreauthorisationIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreauthorisationOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_preauthorisations_revoke_run_preauthorisation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
             401: {

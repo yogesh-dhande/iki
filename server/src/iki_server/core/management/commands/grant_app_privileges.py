@@ -12,9 +12,11 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.db import connection, transaction
 
+from iki_server.audit import log as audit
+from iki_server.audit.commands import OperatorCommand
 from iki_server.core import db_roles
 
 
@@ -54,7 +56,7 @@ def wait_for(role: str, timeout: float, stderr: Any) -> None:  # noqa: ANN401 - 
         raise CommandError(f"Postgres has no role {role!r}. Create it first.")
 
 
-class Command(BaseCommand):
+class Command(OperatorCommand):
     help = "Grant the app's database role exactly the privileges it needs."
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -71,6 +73,7 @@ class Command(BaseCommand):
         wait_for(role, options["timeout"], self.stderr)
         with transaction.atomic():
             statements = db_roles.grant(role)
+            audit.record("deployment.privileges_granted", data={"role": role})
         for statement in statements:
             self.stdout.write(f"  {statement}")
         self.stdout.write(f"Granted app privileges to {role}.")

@@ -232,19 +232,14 @@ clear_cni_interfaces() {
 
 state=$(tofu -chdir="$root" state list 2>/dev/null || true)
 if [[ -n $state ]]; then
-  if grep -q '^module\.database\.aws_db_instance\.this$' <<<"$state"; then
+  if grep -q '^module\.database\[0\]\.aws_db_instance\.this$' <<<"$state"; then
     log "The database's deletion protection off"
     # Its resource ID first: its retained backups are found by it once it's gone.
     aws rds describe-db-instances --db-instance-identifier "$deployment" \
       --query 'DBInstances[0].DbiResourceId' --output text >"$root/.teardown-database" 2>/dev/null || true
     # check_plan.py --decommission lets this plan change only deletion protection, and the
     # parameter groups the databases use in place, which targeting them brings along (ADR 0356).
-    targets=(-target=module.database.aws_db_instance.this)
-    # Its read replica in the DR region, if it has one (database_replica).
-    if grep -q '^module\.database_replica\[0\]\.aws_db_instance\.this$' <<<"$state"; then
-      targets+=('-target=module.database_replica[0].aws_db_instance.this')
-    fi
-    apply_production_plan --decommission "${targets[@]}"
+    apply_production_plan --decommission '-target=module.database[0].aws_db_instance.this'
   fi
 
   log "The buckets' objects"

@@ -17,7 +17,7 @@ import navigation from "../../../server/src/iki_server/web/navigation.json";
 import { meQuery, type Me } from "./api";
 import { useDrawer } from "./drawer";
 import { useLiveUpdates } from "./events";
-import { Layout, organizationName, SignedOut } from "./layout";
+import { Layout, ModeBanners, organizationName, SignedOut } from "./layout";
 import { ActionsSlot, TopBar } from "./page-top";
 import { Account } from "./sidebar";
 import { markNavigated, MessagesProvider } from "./ui";
@@ -229,6 +229,7 @@ export function AdminLayout({ me }: { me: Me }) {
           <div className="admin-actions" ref={setSlot} />
         </header>
         <main id="main" className="admin-main" tabIndex={-1}>
+          <ModeBanners />
           <SignedOut />
           <ActionsSlot slot={slot}>
             <MessagesProvider>

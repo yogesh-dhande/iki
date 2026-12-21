@@ -13,7 +13,6 @@ CHECKER = Path(__file__).resolve().parents[1] / "modules/key-reference/check_pla
 REGION = "eu-west-2"
 KEY = f"arn:aws:kms:{REGION}:222222222222:key/22222222-2222-4222-8222-222222222222"
 OLD = f"arn:aws:kms:{REGION}:333333333333:key/33333333-3333-4333-8333-333333333333"
-BACKUP = f"arn:aws:rds:{REGION}:111111111111:auto-backup:ab-test"
 
 
 @pytest.fixture
@@ -214,37 +213,36 @@ def metadata(arn: str) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("backup_key", [KEY, OLD])
-def test_recovery_checks_the_selected_regional_backup_key(preflight: Path, backup_key: str) -> None:
-    recovery = plan(keys={"database": KEY})
+@pytest.mark.parametrize("public", [False, True])
+def test_recovery_attaches_its_private_database(preflight: Path, public: bool) -> None:
+    recovery = plan()
+    database = {
+        "identifier": "iki-standby",
+        "arn": f"arn:aws:rds:{REGION}:111111111111:db:iki-standby",
+        "address": "standby.internal",
+    }
     recovery["variables"] = {
         "region": {"value": REGION},
-        "recovery": {"value": {"database_backups_arn": BACKUP}},
+        "recovery": {"value": {"database": database}},
     }
     result = run(
         preflight,
         recovery,
         replies={
-            "kms describe-key": metadata(KEY),
-            "rds describe-db-instance-automated-backups": {
-                "DBInstanceAutomatedBackups": [
-                    {"DBInstanceAutomatedBackupsArn": BACKUP, "KmsKeyId": backup_key}
+            "rds describe-db-instances": {
+                "DBInstances": [
+                    {
+                        "DBInstanceArn": database["arn"],
+                        "DBInstanceStatus": "available",
+                        "Endpoint": {"Address": database["address"]},
+                        "PubliclyAccessible": public,
+                        "StorageEncrypted": True,
+                    }
                 ]
             },
         },
     )
-    assert (result.returncode == 0) == (backup_key == KEY), result.stderr
-    calls = [json.loads(line) for line in (preflight / "calls.jsonl").read_text().splitlines()]
-    assert calls[1] == [
-        "rds",
-        "describe-db-instance-automated-backups",
-        "--db-instance-automated-backups-arn",
-        BACKUP,
-        "--region",
-        REGION,
-        "--output",
-        "json",
-    ]
+    assert (result.returncode == 0) == (not public), result.stderr
 
 
 @pytest.mark.parametrize("reply", [{}, "AccessDenied"])
@@ -308,36 +306,6 @@ def test_recovery_reads_versions_from_the_adopted_bucket(preflight: Path) -> Non
     assert "bucket selected for recovery" in result.stderr
 
 
-REPLICA = "module.database_replica[0].aws_db_instance.this"
-SOURCE = f"arn:aws:rds:{REGION}:111111111111:db:iki-production"
-
-
-def test_turning_the_read_replica_off_deletes_only_a_copy(preflight: Path) -> None:
-    replica = change("aws_db_instance", ["delete"], {"replicate_source_db": SOURCE}, None)
-    replica["address"] = REPLICA
-    result = run(preflight, plan(replica))
-    assert result.returncode == 0, result.stderr
-
-
-@pytest.mark.parametrize(
-    ("actions", "before"),
-    [
-        # Promoted, it names no source: it may be the only copy left.
-        (["delete"], {"replicate_source_db": ""}),
-        # Replacing a replica is a delete too, but not the one turning it off.
-        (["delete", "create"], {"replicate_source_db": SOURCE}),
-    ],
-)
-def test_a_promoted_or_replaced_replica_is_existing_data(
-    preflight: Path, actions: list[str], before: dict[str, Any]
-) -> None:
-    replica = change("aws_db_instance", actions, before, None if actions == ["delete"] else {})
-    replica["address"] = REPLICA
-    result = run(preflight, plan(replica))
-    assert result.returncode == 1
-    assert "existing data" in result.stderr
-
-
 def protection_off(address: str, **also: Any) -> dict[str, Any]:
     database = change(
         "aws_db_instance",
@@ -349,10 +317,10 @@ def protection_off(address: str, **also: Any) -> dict[str, Any]:
     return database
 
 
-def test_decommissioning_turns_off_the_database_and_replicas_protection(preflight: Path) -> None:
+def test_decommissioning_turns_off_database_protection(preflight: Path) -> None:
     result = run(
         preflight,
-        plan(protection_off("module.database.aws_db_instance.this"), protection_off(REPLICA)),
+        plan(protection_off("module.database[0].aws_db_instance.this")),
         "--decommission",
     )
     assert result.returncode == 0, result.stderr
@@ -361,7 +329,7 @@ def test_decommissioning_turns_off_the_database_and_replicas_protection(prefligh
 @pytest.mark.parametrize(
     "resource_change",
     [
-        protection_off(REPLICA, multi_az=True),
+        protection_off("module.database[0].aws_db_instance.this", multi_az=True),
         protection_off("module.other.aws_db_instance.this"),
     ],
 )
@@ -373,8 +341,7 @@ def test_decommissioning_changes_nothing_else(
     assert "only turn off database deletion protection" in result.stderr
 
 
-GROUP = "module.database.aws_db_parameter_group.this"
-REPLICA_GROUP = "module.database_replica[0].aws_db_parameter_group.this"
+GROUP = "module.database[0].aws_db_parameter_group.this"
 
 
 def using(database: dict[str, Any], group: str) -> dict[str, Any]:
@@ -400,8 +367,9 @@ def parameters(
 
 def decommissioning(*also: dict[str, Any]) -> dict[str, Any]:
     return plan(
-        using(protection_off("module.database.aws_db_instance.this"), "iki-production-postgres18"),
-        using(protection_off(REPLICA), "iki-production-dr-postgres18"),
+        using(
+            protection_off("module.database[0].aws_db_instance.this"), "iki-production-postgres18"
+        ),
         *also,
     )
 
@@ -411,7 +379,6 @@ def test_decommissioning_may_update_the_databases_own_parameter_groups_in_place(
 ) -> None:
     content = decommissioning(
         parameters(GROUP, "iki-production-postgres18"),
-        parameters(REPLICA_GROUP, "iki-production-dr-postgres18"),
     )
     result = run(preflight, content, "--decommission")
     assert result.returncode == 0, result.stderr
@@ -451,48 +418,3 @@ def test_a_teardowns_destroy_plan_refuses_a_parameter_group_update(preflight: Pa
     result = run(preflight, content, "--destroy")
     assert result.returncode == 1
     assert "unchanged or deleted" in result.stderr
-
-
-def promoted(**instance: Any) -> dict[str, Any]:
-    return {
-        "DBInstances": [
-            {
-                "DBInstanceIdentifier": "old-dr",
-                "KmsKeyId": KEY,
-                "LatestRestorableTime": "2026-12-05T17:40:00+00:00",
-                **instance,
-            }
-        ]
-    }
-
-
-@pytest.mark.parametrize(
-    ("reply", "failure"),
-    [
-        (promoted(), None),
-        (promoted(ReadReplicaSourceDBInstanceIdentifier=SOURCE), "Promote old-dr"),
-        (promoted(KmsKeyId=OLD), "does not use the supplied database key"),
-        (promoted(LatestRestorableTime=None), "no restorable time yet"),
-        ("DBInstanceNotFound", "DBInstanceNotFound"),
-    ],
-)
-def test_recovery_from_the_read_replica_checks_it_was_promoted_with_the_key(
-    preflight: Path, reply: dict[str, Any] | str, failure: str | None
-) -> None:
-    recovery = plan(keys={"database": KEY})
-    recovery["variables"] = {
-        "region": {"value": REGION},
-        "recovery": {"value": {"name": "old", "promoted_replica": True}},
-    }
-    result = run(
-        preflight,
-        recovery,
-        replies={"kms describe-key": metadata(KEY), "rds describe-db-instances": reply},
-    )
-    if failure is None:
-        assert result.returncode == 0, result.stderr
-    else:
-        assert result.returncode == 1
-        assert failure in result.stderr
-    calls = [json.loads(line) for line in (preflight / "calls.jsonl").read_text().splitlines()]
-    assert calls[1][:4] == ["rds", "describe-db-instances", "--db-instance-identifier", "old-dr"]

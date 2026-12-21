@@ -319,8 +319,8 @@ Retention forgets points with restic's hourly, daily, weekly and monthly
 policy, then the database copies, file archives and evidence that no kept
 point names, and prunes once a day. A run that fails before its point is
 complete leaves an archive no point names, so the next run archives those
-versions again. A retention step blocked by a long restore test waits for
-the next point. Every run is reported through `iki-server record_backup`,
+versions again. If restic itself stays locked, the next backup retries
+retention. Every run is reported through `iki-server record_backup`,
 including failures with their stage. If Iki itself is down, the point
 becomes late in Backup health.
 
@@ -341,6 +341,18 @@ records a pass as a verified drill with its timings, or a failure with its
 stage, which Backup health raises as an alert until a later test passes. The
 namespace, volumes and directories are removed afterwards, also after an
 interrupted test.
+
+The lock order on this machine is installer, job (backup before restore
+test when taking both), retention, then the restore point. The test picks
+the latest snapshot and writes its ID under a process-held file lock before
+releasing the retention lock. It holds the point through cleanup, evidence
+and reporting, even if paused. Exiting releases it, including after a crash.
+Retention holds the same short lock from planning through forgetting points
+and their unused dumps, files and evidence. It checks the point lock without
+waiting and keeps a locked snapshot alongside the upgrade points. The next
+backup after release applies normal retention. Neither taking a backup nor
+pruning needs the retention lock. These locks cannot protect a reader on
+another machine.
 
 systemd timers run backups (hourly by default, catching up after downtime)
 and the restore test (weekly by default) from a verified copy of the

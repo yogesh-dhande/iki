@@ -88,10 +88,10 @@ name) and "poolMaxSize".
 {{- end -}}
 
 {{/*
-Environment for the migrate Job: connects as the migrator, which owns the
-schema, and knows the app's role so it can grant it privileges.
+Only database owner commands get both connections. They grant app privileges
+or verify the app login before installing a drain.
 */}}
-{{- define "iki.migratorEnv" -}}
+{{- define "iki.ownerEnv" -}}
 {{- $ctx := . -}}
 - name: IKI_DATABASE_URL
   valueFrom:
@@ -133,7 +133,7 @@ schema, and knows the app's role so it can grant it privileges.
 - name: IKI_RECOVERY_WINDOW_DAYS
   value: {{ $ctx.Values.backupHealth.recoveryWindowDays | quote }}
 - name: IKI_BACKUP_HEALTH
-  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "replica" "replicaInstance" "targets" "recoveryWindowDays" "recoveryCopy" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
+  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "targets" "recoveryWindowDays" "recoveryCopy" "authority" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL
   value: {{ $ctx.Values.publicUrl | quote }}
 - name: IKI_ALLOW_LOCAL_PLUGINS

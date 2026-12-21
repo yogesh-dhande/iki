@@ -62,7 +62,7 @@ resource "google_cloud_scheduler_job" "replicate" {
   region    = var.region
   schedule  = "*/5 * * * *"
   time_zone = "Etc/UTC"
-  paused    = !var.association_enabled
+  paused    = !var.replication_enabled
   http_target {
     http_method = "POST"
     uri         = "https://run.googleapis.com/v2/${google_cloud_run_v2_job.replicate[0].id}:run"

@@ -1,6 +1,6 @@
 # Tox21 firefly luciferase inhibition: apigenin and daidzein
 
-The sample data that `iki-server load_samples` loads, and the Tox21 tutorial
+The sample data that `iki-server load_samples --operator "$USER"` loads, and the Tox21 tutorial
 (`examples/dose_response`) and the dev cluster's seed use. There is one copy, here,
 so the server image carries it.
 

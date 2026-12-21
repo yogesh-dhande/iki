@@ -66,6 +66,7 @@ from iki_server.runs import (
     costs,
     egress,
     endings,
+    grants,
     included,
     launches,
     leases,
@@ -593,6 +594,10 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
     claim = claim._replace(job=job)
     now = job.started_at
     run = job.run
+    if grants.stopped(run) or (run.reproduces and grants.stopped(run.reproduces)):
+        _unclaim(claim)
+        fail_queued(job, "not_allowed", grants.STOPPED)
+        return None
     if not permissions.can(run.requested_by, TIER_ACTIONS[run.tier], run.project):
         # Its launcher was removed, or lost the role it needs there, since: it doesn't
         # start in their name. Nor does what's packed with it, until it's leased itself.
@@ -1203,7 +1208,7 @@ def finish(
     run.status, run.finished_at, run.error = status, now, error
     run.save(update_fields=["status", "finished_at", "error"])
     live.changed(run.pk, run.batch_id)
-    endings.ended(run)
+    endings.ended(run, job)
     return run
 
 
@@ -1440,9 +1445,14 @@ def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
         run.status = RunStatus.CANCELLED
         run.finished_at = now
         run.save(update_fields=["status", "finished_at"])
-        endings.ended(run)
+        endings.ended(run, job)
         return run
-    if reason in run.retry_on and job.attempt < run.max_attempts:
+    if (
+        reason in run.retry_on
+        and job.attempt < run.max_attempts
+        and not grants.stopped(run)
+        and not (run.reproduces and grants.stopped(run.reproduces))
+    ):
         Job.objects.create(
             run=run,
             attempt=job.attempt + 1,
@@ -1465,5 +1475,5 @@ def _end_attempt(job: Job, state: str, reason: str, message: str) -> ActionRun:
     run.finished_at = now
     run.error = job.error
     run.save(update_fields=["status", "finished_at", "error"])
-    endings.ended(run)
+    endings.ended(run, job)
     return run
