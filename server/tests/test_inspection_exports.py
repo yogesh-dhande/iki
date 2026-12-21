@@ -1046,7 +1046,12 @@ def test_a_held_copy_keeps_the_correction_frozen_at_selection(world: World) -> N
     content, _ = download(api, url)
     text = _text(content)
     assert text.count(reason) == 1 and later not in text
-    assert f"{then} (current name: {author.name})" in text
+    corrected = record.revisions.get(number=2)
+    at = corrected.created_at
+    heading = f"Revision 2 · Edited · {at.day} {at:%b %Y, %H:%M:%S} UTC"
+    history = text.split("Revision history", 1)[1].split("Audit trail", 1)[0]
+    assert f"{heading} By {then} (current name: {author.name})" in history
+    assert reason in history.split(heading, 1)[1]
 
     made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
     key = storage.bundle_key(made.pk)

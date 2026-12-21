@@ -308,9 +308,13 @@ def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
         assert csv_data.count(reason) == 1
         (row,) = [r for r in rows if r["Event ID"] == str(revision.pk)]
         assert json.loads(row["Details"])["reason"] == reason
+        assert row["Time (UTC)"] == revision.created_at.isoformat().replace("+00:00", "Z")
         assert row["Actor name"] == recorded
         assert row["Current actor name"] == author.name
         # Filtering to either corrected field must still explain the change.
         changed = [r for r in fields if r["Revision"] == str(number)]
         assert len(changed) == (2 if number == 2 else 1)
-        assert all(r["Reason"] == reason for r in changed)
+        for field in changed:
+            assert field["Reason"] == reason
+            assert field["Who"] == recorded
+            assert field["When (UTC)"] == revision.created_at.strftime("%Y-%m-%d %H:%M:%S")
