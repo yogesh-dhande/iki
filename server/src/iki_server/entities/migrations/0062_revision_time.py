@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0060_revision_bundle_import")]
+    dependencies = [("iki_entities", "0061_grid_hrid")]
     operations = [
         migrations.AddIndex(
             model_name="revision",

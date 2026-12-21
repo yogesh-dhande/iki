@@ -141,9 +141,8 @@ class Entity(models.Model):
                 fields=["hrid"], opclasses=["varchar_pattern_ops"], name="iki_entity_hrid_prefix"
             ),
             GinIndex(fields=["hrid"], opclasses=["gin_trgm_ops"], name="iki_entity_hrid_trgm"),
-            models.Index(
-                fields=["hrid"], name="iki_entity_record_hrid", condition=Q(entry__isnull=False)
-            ),
+            # Also serves record lookups by HRID. Without a type, order ties by ID.
+            models.Index(fields=["hrid", "id"], name="iki_entity_hrid_id"),
             models.Index(
                 fields=["entry"], name="iki_entity_records", condition=Q(entry__isnull=False)
             ),
