@@ -68,6 +68,13 @@ def _plan(context: members.Planning) -> dict[str, Any]:
     for line in lines:
         section["searches"] += 1
         label = f"the saved search “{line['name']}”"
+        q = line["query"].get("q")
+        if q is not None and (not isinstance(q, str) or len(q) > search.MAX_TEXT):
+            context.problems.append(
+                f"The search term in {label} must be text of at most {search.MAX_TEXT} characters. "
+                "Export it again from Iki."
+            )
+            continue
         here = ids.get(line["id"])
         if here is not None and here.project_id == project.pk:
             action = "here" if _same(here, line) and here.name == line["name"] else "kept"

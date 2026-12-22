@@ -280,6 +280,9 @@ in six more members, each only in a whole project's bundle: they're the
 project's, not a record's, so records picked from it go without them.
 
 - **`searches.ndjson`**: its saved searches, each its owner's (ADR 0037).
+  A search term, if supplied, must be text of at most 200 characters,
+  as when saving a search. The import plan flags an invalid term and
+  prevents the import, even if the project already has that search.
   A search of every project is its owner's alone and stays.
 - **`dashboard.ndjson`**: the app its page opens with (ADR 0090), which is
   one of its records.
