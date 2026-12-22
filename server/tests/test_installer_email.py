@@ -40,7 +40,7 @@ PASSWORD = "do-not-show-" + secrets.token_hex(8)
 
 @dataclass
 class Server:
-    """A Mailpit container: its SMTP port on this machine, and its API."""
+    """A Mailpit container: its SMTP port on 127.0.0.1, and its API."""
 
     smtp: int
     api: str
@@ -79,7 +79,7 @@ class Servers:
 
 @pytest.fixture(scope="module")
 def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
-    from testcontainers.core.container import DockerContainer
+    from host_containers import HostContainer, free_ports
 
     fixture = tmp_path_factory.mktemp("mail")
 
@@ -120,23 +120,20 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
         "tls": [*tls, "--smtp-require-tls", "--smtp-auth-file", "/mail/auth", *common],
         "plain": common,
     }
-    containers = {
-        name: DockerContainer(MAILPIT)
+    picked = iter(free_ports(len(options) * 2))
+    ports = {name: (next(picked), next(picked)) for name in options}
+    containers = [
+        HostContainer(MAILPIT)
         .with_volume_mapping(str(fixture), "/mail", "ro")
-        .with_exposed_ports(1025, 8025)
-        .with_command(arguments)
-        for name, arguments in options.items()
-    }
-    for container in containers.values():
+        .with_command(
+            ["--smtp", f"127.0.0.1:{smtp}", "--listen", f"127.0.0.1:{api}", *options[name]]
+        )
+        for name, (smtp, api) in ports.items()
+    ]
+    found = {name: Server(smtp, f"http://127.0.0.1:{api}") for name, (smtp, api) in ports.items()}
+    for container in containers:
         container.start()
     try:
-        found = {
-            name: Server(
-                int(c.get_exposed_port(1025)),
-                f"http://127.0.0.1:{c.get_exposed_port(8025)}",
-            )
-            for name, c in containers.items()
-        }
         deadline = time.monotonic() + 60
         for server in found.values():
             while True:
@@ -149,7 +146,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
                     time.sleep(0.5)
         yield Servers(fixture / "ca.crt", fixture / "other-ca.crt", **found)
     finally:
-        for container in containers.values():
+        for container in containers:
             container.stop()
 
 
