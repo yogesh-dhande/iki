@@ -10,6 +10,7 @@ import inspect
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -195,3 +196,62 @@ def test_uris_name_the_bucket_and_key(store: str) -> None:
     origin = storage.upload_origin()
     assert origin is not None
     assert urlsplit(storage.part_url(where, "x", 1)).netloc == urlsplit(origin).netloc
+
+
+def test_a_server_stream_publishes_all_parts_or_none(
+    store: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = b"abc"
+    rest = b"x" * storage.READ_CHUNK
+    where = key("stream")
+    digest = storage.upload_stream(where, iter([first, rest]))
+    assert (
+        digest
+        == storage.digest(where)
+        == (hashlib.sha256(first + rest).hexdigest(), len(first + rest))
+    )
+    monkeypatch.setattr(storage, "MAX_PARTS", 1)
+    with pytest.raises(storage.TooManyPartsError):
+        storage.upload_stream(where, [rest, first])
+    assert storage.digest(where) == digest
+
+    def interrupted() -> Iterator[bytes]:
+        yield rest
+        raise ValueError("interrupted")
+
+    missing = key("interrupted")
+    with pytest.raises(ValueError, match="interrupted"):
+        storage.upload_stream(missing, interrupted())
+    assert not storage.exists(missing)
+
+
+@pytest.mark.parametrize("prefix", ["", "site/lab"])
+def test_every_key_belongs_to_a_root_covered_by_cleanup(prefix: str, settings: Any) -> None:
+    settings.IKI_FILES_PREFIX = prefix
+    expected = {storage.staging_key(""), *storage.multipart_prefixes()}
+    assert expected == {f"{prefix}/{root}/" if prefix else f"{root}/" for root in storage.Root}
+    found = set()
+    for name, build in inspect.getmembers(storage, inspect.isfunction):
+        if name.startswith("_") or not name.endswith("_key"):
+            continue
+        args = [
+            "a" * 64 if key == "sha256" else 1 if key == "round_" else str(uuid.uuid4())
+            for key in inspect.signature(build).parameters
+        ]
+        value = build(*args)
+        roots = {root for root in expected if value.startswith(root)}
+        assert len(roots) == 1, (name, value)
+        found.update(roots)
+    assert found == expected
+
+
+def test_setup_keeps_a_completed_export(store: str, settings: Any) -> None:
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    settings.IKI_PUBLIC_URL = "https://iki.example.com"
+    where = storage.record_export_key(uuid.uuid4())
+    digest = storage.upload_stream(where, [b"kept"])
+    call_command("setup_storage", stdout=StringIO(), stderr=StringIO())
+    assert storage.digest(where) == digest

@@ -28,21 +28,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Busy state: disable submit buttons after the first click, so a slow
   // redirect to the identity provider isn't submitted twice.
-  for (const form of document.querySelectorAll("form[data-busy-form]")) {
-    form.addEventListener("submit", (event) => {
-      if (form.dataset.busy === "true") {
-        event.preventDefault();
-        return;
-      }
-      form.dataset.busy = "true";
-      const button = event.submitter || form.querySelector("button[type=submit]");
-      if (button) {
-        button.setAttribute("aria-disabled", "true");
-        button.setAttribute("aria-busy", "true");
-        if (button.dataset.busyText) button.textContent = button.dataset.busyText;
-      }
-    });
-  }
+  // Heard on the document, so a form that arrives later (setUpRefresh) has it too.
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("form[data-busy-form]");
+    if (!form || event.defaultPrevented) return;
+    if (form.dataset.busy === "true") {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.busy = "true";
+    const button = event.submitter || form.querySelector("button[type=submit]");
+    if (button) {
+      button.setAttribute("aria-disabled", "true");
+      button.setAttribute("aria-busy", "true");
+      if (button.dataset.busyText) button.textContent = button.dataset.busyText;
+    }
+  });
 
   // Copy buttons: data-copy names the element whose text is copied.
   for (const button of document.querySelectorAll("button[data-copy]")) {
@@ -75,7 +76,61 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const description = document.querySelector("[data-description]");
   if (description) setUpDescription(description);
+
+  const refreshed = document.querySelector("[data-refresh]");
+  if (refreshed) setUpRefresh(refreshed);
 });
+
+// --- What's being prepared in the background ---------------------------------------------
+
+// Asks for a part of the page again, at its data-refresh, until it comes back without one:
+// what it was waiting for is done. Until then nothing on the page changes. Then its words
+// change in their live region, which a screen reader reads once, and what follows them is
+// replaced. Focus stays where it is, and so does what's being read below.
+function setUpRefresh(region) {
+  const words = region.querySelector("[role=status]");
+  const trouble = region.querySelector("[data-refresh-trouble]");
+  // Two seconds at first, as the app asks after an export, then less often for a long one.
+  let wait = 2000;
+  const again = () => {
+    setTimeout(ask, wait);
+    wait = Math.min(wait * 1.25, 15000);
+  };
+  const ask = () => {
+    // The browser parses the answer into a document, without running anything in it.
+    const request = new window.XMLHttpRequest();
+    request.open("GET", region.dataset.refresh);
+    request.responseType = "document";
+    request.timeout = 30000;
+    request.addEventListener("loadend", () => {
+      const next = request.status === 200 && request.response?.querySelector("[data-state]");
+      trouble.hidden = Boolean(next);
+      if (next && !next.hasAttribute("data-refresh")) finish(next);
+      // Signed out, or no longer theirs: asking again won't help, and reloading says why.
+      else if (next || request.status === 0 || request.status === 429 || request.status >= 500)
+        again();
+    });
+    request.send();
+  };
+  const finish = (next) => {
+    const above = region.getBoundingClientRect().bottom <= 0;
+    const height = document.documentElement.scrollHeight;
+    // The browser's own adjustment would be on top of this one, and not every browser has it.
+    document.documentElement.style.overflowAnchor = "none";
+    const nextWords = next.querySelector("[role=status]");
+    const rest = [...next.children].filter((child) => child !== nextWords);
+    region.className = next.className;
+    region.dataset.state = next.dataset.state;
+    delete region.dataset.refresh;
+    // The live region itself stays in the page: one put back in it may not be read.
+    while (words.nextSibling) words.nextSibling.remove();
+    region.append(...rest);
+    words.replaceChildren(...nextWords.childNodes);
+    if (above) window.scrollBy(0, document.documentElement.scrollHeight - height);
+    document.documentElement.style.overflowAnchor = "";
+  };
+  again();
+}
 
 // --- A page's line about itself (ADR 0176), as the web app's PageHeader shows it ---------
 

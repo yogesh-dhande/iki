@@ -32,6 +32,7 @@ from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, DrawPurpose, Movement
 from iki_server.entities import requests, services, states
 from iki_server.entities.models import Entity
+from iki_server.entities.values import Invalid
 from iki_server.files.models import File
 from iki_server.org.models import LabRoleGrant
 from iki_server.org.services import Refused
@@ -737,6 +738,8 @@ def exercise_stability() -> None:
     study = shelf_life_study("3", current_sec)
     run, doc = start("schedule_pulls", "study", study, more={"specification": [schedule.pk]})
     commit(run, workflow.schedule(doc))
+    with pytest.raises(Invalid, match="saved value"):
+        start("schedule_pulls", "study", study, more={"specification": [schedule.pk]})
     pinned = services.current_values_of([study, schedule])
     assert pinned[study.pk]["specification"] == version.pk
     assert pinned[study.pk]["specification_schedule"] == schedule.pk

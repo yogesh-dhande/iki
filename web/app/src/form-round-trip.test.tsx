@@ -11,9 +11,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { onlyAdds } from "./change-reasons";
 import type { EntityType, FieldDef } from "./entities";
 import { field, KINASE, renderApp } from "./entity-fixtures";
-import { encode, toDraft } from "./entity-values";
+import { encode, same, toDraft, type Draft, type RowDraft } from "./entity-values";
 import { answer, calls, page, signedIn } from "./test-server";
 
 /** A file of the repository's, from web/app (as pnpm runs the tests) or from its root. */
@@ -309,6 +310,40 @@ for (const zone of ZONES) {
           const f = { ...fieldOf("list", given, `${kind}_list`), items: kind };
           expect(text(again(f, given.values)), `a list of ${kind}`).toBe(text(given.values));
         }
+      }
+    });
+
+    it("is each saved item still, when another is added to a list", () => {
+      for (const kind of ITEM_KINDS) {
+        if (kind === "row") continue;
+        for (const given of CASES[kind] ?? []) {
+          const f = { ...fieldOf("list", given, `${kind}_list`), items: kind };
+          const draft = toDraft(f, given.values, NAMED) as Draft[];
+          const read = { draft, value: given.values };
+          const last = draft.at(-1) ?? null;
+          expect(onlyAdds(f, [...draft, last], TYPE, read), `a list of ${kind}`).toBe(true);
+          expect(onlyAdds(f, draft.slice(1), TYPE, read), `a list of ${kind}`).toBe(false);
+        }
+      }
+    });
+
+    it("is each saved row still, when another is added", () => {
+      const rows = rowsField();
+      const value = storedRows();
+      const draft = toDraft(rows, value, NAMED) as RowDraft[];
+      const read = { draft, value };
+      const added: RowDraft = { cells: { note: "added" } };
+      expect(onlyAdds(rows, [...draft, added], TYPE, read)).toBe(true);
+      expect(onlyAdds(rows, [added, ...draft], TYPE, read)).toBe(true);
+      expect(onlyAdds(rows, [...draft.slice(1), added], TYPE, read)).toBe(false);
+      // Each field of a saved row is part of it.
+      const [first, ...others] = draft;
+      if (!first) throw new Error("There are no rows.");
+      for (const [name, was] of Object.entries(first.cells)) {
+        const other = others.map((r) => r.cells[name]).find((d) => !same(d, was));
+        if (other === undefined) throw new Error(`Every row has the same ${name}.`);
+        const edited = { ...first, cells: { ...first.cells, [name]: other } };
+        expect(onlyAdds(rows, [edited, ...others], TYPE, read), name).toBe(false);
       }
     });
 

@@ -673,7 +673,7 @@ def effects(action: Action, output: Mapping[str, Any]) -> list[str]:
     """What the output updates that its action doesn't declare, as the server would refuse.
     What it creates is checked as the server checks it, by :mod:`iki_spec.outputs`."""
     out = []
-    declared = {u.input: set(u.fields) for u in action.updates}
+    declared = {u.input: set(u.writes) for u in action.updates}
     for name, updates in (output.get("updates") or {}).items():
         if name not in declared:
             out.append(f"It updates {name}, which {action.name} doesn't declare it updates.")

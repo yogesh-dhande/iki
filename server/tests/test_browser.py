@@ -3215,7 +3215,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         ],
         params=[],
         params_schema={"type": "object", "properties": {}},
-        updates=[{"input": "sequence", "fields": ["library_features"]}],
+        updates=[{"input": "sequence", "fields": ["library_features"], "appends": []}],
     )
 
     def declare_library(sequence: dict[str, Any]) -> None:

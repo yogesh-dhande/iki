@@ -1169,6 +1169,7 @@ def update(
     _notebook_checkpoint: str = "",
     _notebook_draft: NotebookEdit | None = None,
     _protocol_steps: list[dict[str, Any]] | None = None,
+    appends: tuple[str, ...] = (),
 ) -> Saved:
     """Changes some of an entity's fields. Fields not named keep their values. Its registry
     entry's are set only while they're empty (see :func:`fill_entry`).
@@ -1192,6 +1193,7 @@ def update(
     edit of them would.
     """
     from iki_server.entities import (
+        corrections,
         notebook_capture,
         notebook_files,
         notebook_references,
@@ -1350,7 +1352,9 @@ def update(
                     using.namer.keeping(_named_in(f, current)),
                     using.keeping(_referred_in(f, current)),
                 ):
-                    converted = form.field_value(f, value, using)
+                    converted = form.field_value(
+                        f, value, using, current_rows=(current or ()) if f.is_rows else ()
+                    )
                     existing = current
                     if is_body:
                         converted = converted or []
@@ -1407,6 +1411,13 @@ def update(
             # when the client sends null. Compare what will actually be stored.
             if converted is None and not f.required and stored_in_list_table(f):
                 converted = []
+            if name in appends and (
+                f.type != "list" or not corrections.preserves_items(current, converted)
+            ):
+                errors[name] = [
+                    "This action may only add items. Keep saved items unchanged and in order."
+                ]
+                continue
             # The unit it's entered in is the record's too (ADR 0316): 2500 nM is what the
             # record says once it's re-entered so, though it's the 2.5 μM it was.
             for made, unit in entered_units(fields, {name: value}).items():
@@ -1472,6 +1483,8 @@ def update(
             entry_revision=checked_entry_revision,
             sides=allowed or frozenset(),
             notebook_checkpoint=_notebook_checkpoint,
+            notebook_pin_only=_notebook_draft is None
+            and _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
         )
         checked = pipeline.evaluate(plan)
         if returns:

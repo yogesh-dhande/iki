@@ -1,0 +1,42 @@
+{# An activity CSV's state (ADR 0025): in audit/log.html, and alone for iki.js, which asks #}
+{# for it again at data-refresh until the file is ready. The words are in a live region that #}
+{# stays while they change, so a screen reader hears each state once. The button is outside. #}
+{% with made=activity_export state=activity_export.state %}
+<section class="alert export-state {% if problem or state == 'failed' %}alert-error{% elif state == 'ready' %}alert-success{% else %}alert-info{% endif %}" aria-labelledby="export-title" data-state="{{ state }}"{% if state == "queued" or state == "writing" %} data-refresh="{% url 'audit:export_status' made.pk %}?state"{% endif %}>
+  <div role="status">
+    {% if problem == "discussion" %}
+    <h2 class="alert-title" id="export-title">You can’t download this CSV</h2>
+    <p>It includes comments on a record you can no longer read. Export again for a file without them.</p>
+    {% elif state == "ready" %}
+    <h2 class="alert-title" id="export-title">Your CSV is ready</h2>
+    <p>{{ made.done|floatformat:"0g" }} row{{ made.done|pluralize }}, {{ made.size|filesizeformat }}. It covers activity up to {{ made.created_at|date:"j M Y, H:i T" }}{% if export_filtered %} that matches the filters below{% endif %}.</p>
+    {% if export_held %}
+    <p>It was due to be deleted on {{ made.expires_at|date:"j M Y, H:i T" }}, but a project in it is on legal hold. It’s kept until the hold is released.</p>
+    {% else %}
+    <p>You can download it until {{ made.expires_at|date:"j M Y, H:i T" }}. Then it’s deleted.</p>
+    {% endif %}
+    {% elif state == "failed" %}
+    <h2 class="alert-title" id="export-title">Your CSV couldn’t be made</h2>
+    <p>{{ made.error }}</p>
+    {% elif state == "expired" %}
+    <h2 class="alert-title" id="export-title">This CSV was deleted</h2>
+    <p>Files are kept for 7 days. Export again for a new one{% if export_filtered %} with the same filters{% endif %}.</p>
+    {% else %}
+    <h2 class="alert-title" id="export-title">Preparing your CSV</h2>
+    <p>It covers activity up to {{ made.created_at|date:"j M Y, H:i T" }}{% if export_filtered %} that matches the filters below{% endif %}.</p>
+    <p>This page will say when it’s ready. You can also leave and come back: the file will be under “Your CSV files” in the audit log for 7 days.</p>
+    {% endif %}
+  </div>
+  {% if problem or state == "failed" or state == "expired" %}
+  <form class="actions" method="post" action="{% url 'audit:export' %}?{{ export_again }}" data-busy-form>
+    {% csrf_token %}
+    <button class="button" type="submit" data-busy-text="Preparing…">Export again</button>
+  </form>
+  {% elif state == "ready" %}
+  <div class="actions"><a class="button button-primary" href="{% url 'audit:export_download' made.pk %}">Download CSV</a></div>
+  {% else %}
+  <p class="muted" data-refresh-trouble hidden>Iki couldn’t check whether it’s ready. If this message stays, reload the page.</p>
+  <noscript><p class="muted">Reload the page to see whether it’s ready.</p></noscript>
+  {% endif %}
+</section>
+{% endwith %}

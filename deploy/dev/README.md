@@ -49,6 +49,16 @@ and stores it in the `iki-worker-registration` Secret. Delete that Secret
 and rerun the script to replace an older token without auto-approval. [`compute.yaml`](compute.yaml) binds the plugins' environments to the
 worker pod, so their backend actions run there.
 
+The cluster never pulls an image built on your machine. `kind load` puts it on
+the node, and it can return a moment before the kubelet sees the image.
+[`local-images.yaml`](manifests/local-images.yaml) sets
+`imagePullPolicy: Never` on every container whose image name starts with
+`iki-`, so an early pod waits as `ErrImageNeverPull` and starts once the image
+arrives. Without it, the pod asks docker.io, and `tilt ci` ends on the failed
+pull. Setting the policy in a manifest has no effect, because Tilt replaces
+it with `IfNotPresent`. Give any new local image a name that starts with
+`iki-`.
+
 ## Which cluster to run
 
 For ordinary development, `make dev-up` builds the product plugins in

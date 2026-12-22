@@ -6,8 +6,8 @@
   ``GET`` from those origins only, with links Iki signed. A preview of a large file
   reads it in ranges (ADR 0227), so the rule allows the ``Range`` header, and lets
   pages read ``Content-Range``, which says which bytes came back.
-- **Lifecycle:** multipart uploads abandoned for 2 days are aborted, and
-  staging objects older than 2 days are deleted, in case maintenance never ran.
+- **Lifecycle:** abort unfinished transfers after seven days under Iki's own
+  roots. In staging, abort uploads and delete staged objects after two days.
 - **Versioning** is checked, not changed: turning it on is the bucket
   owner's decision, and Iki says so if it's off. ``--enable-versioning``
   turns it on (the dev cluster does).
@@ -21,6 +21,7 @@ Cloud Storage's own API, and checks too that the bucket encrypts with a
 customer-managed key of its own, which, like versioning, it never changes.
 """
 
+from hashlib import sha256
 from typing import Any
 
 from django.conf import settings
@@ -29,10 +30,10 @@ from django.core.management.base import CommandError, CommandParser
 from iki_server.audit.commands import ServiceCommand
 from iki_server.files import storage
 
-RULE_ID = "iki-uploads"
 #: Named for uploads, which it allowed first; kept, so Iki recognizes its own rule.
 CORS_ID = "iki-browser-uploads"
 STALE_DAYS = 2
+ABORT_DAYS = 7
 
 
 def origins() -> list[str]:
@@ -55,15 +56,63 @@ def cors_rule() -> dict[str, Any]:
     }
 
 
+def _rule_id(prefix: str) -> str:
+    root = prefix.rstrip("/").rsplit("/", 1)[-1]
+    return f"iki-{root}-{sha256(prefix.encode()).hexdigest()[:16]}"
+
+
 def lifecycle_rule() -> dict[str, Any]:
     prefix = storage.staging_key("").rstrip("/") + "/"
     return {
-        "ID": RULE_ID,
+        "ID": _rule_id(prefix),
         "Status": "Enabled",
         "Filter": {"Prefix": prefix},
         "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": STALE_DAYS},
         "Expiration": {"Days": STALE_DAYS},
     }
+
+
+def _covers(found: dict[str, Any], wanted: dict[str, Any]) -> bool:
+    # Older S3 stores return Prefix at the top level. Extra filters would
+    # narrow the scope even if the prefix itself matched.
+    scope = found.get("Filter", {"Prefix": found.get("Prefix", "")})
+    return scope == wanted["Filter"] and _same(
+        {**found, "Filter": scope}, {k: v for k, v in wanted.items() if k != "ID"}
+    )
+
+
+def _s3_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace only our own IDs. Accept another rule covering the same objects."""
+    abort = {"DaysAfterInitiation": ABORT_DAYS}
+    managed = any(
+        r.get("Status") == "Enabled"
+        and r.get("AbortIncompleteMultipartUpload") == abort
+        and r.get("Filter", {}) in ({}, {"Prefix": ""})
+        and not r.get("Prefix")
+        for r in rules
+    )
+    positions = {r.get("ID"): i for i, r in enumerate(rules)}
+    wanted = [lifecycle_rule()]
+    for prefix in storage.multipart_prefixes():
+        name = _rule_id(prefix)
+        if not managed or name in positions:
+            wanted.append(
+                {
+                    "ID": name,
+                    "Status": "Enabled",
+                    "Filter": {"Prefix": prefix},
+                    "AbortIncompleteMultipartUpload": abort,
+                }
+            )
+    updated = list(rules)
+    for rule in wanted:
+        index = positions.get(rule["ID"])
+        if index is not None:
+            if not _covers(rules[index], rule):
+                updated[index] = rule
+        elif not any(_covers(existing, rule) for existing in rules):
+            updated.append(rule)
+    return updated
 
 
 class Command(ServiceCommand):
@@ -115,9 +164,8 @@ class Command(ServiceCommand):
                 )
 
         rules = _get(lambda: s3.get_bucket_lifecycle_configuration(Bucket=bucket)["Rules"])
-        others = [r for r in rules if r.get("ID") != RULE_ID]
-        mine = next((r for r in rules if r.get("ID") == RULE_ID), None)
-        if mine is None or not _same(mine, lifecycle_rule()):
+        updated = _s3_rules(rules)
+        if updated != rules:
             missing.append("lifecycle rules for abandoned uploads")
             if not options["check"]:
                 if options["managed_lifecycle"]:
@@ -127,7 +175,7 @@ class Command(ServiceCommand):
                     )
                 s3.put_bucket_lifecycle_configuration(
                     Bucket=bucket,
-                    LifecycleConfiguration={"Rules": [*others, lifecycle_rule()]},  # type: ignore[list-item]
+                    LifecycleConfiguration={"Rules": updated},  # type: ignore[typeddict-item]
                 )
 
         if not missing:
@@ -165,6 +213,12 @@ class Command(ServiceCommand):
             changed = True
         rules = [dict(rule) for rule in bucket.lifecycle_rules]
         absent = [want for want in gcs_lifecycle_rules() if not any(_same(r, want) for r in rules)]
+        if any(
+            rule.get("action", {}).get("type") == "AbortIncompleteMultipartUpload"
+            and rule.get("condition") == {"age": ABORT_DAYS}
+            for rule in rules
+        ):
+            absent = [rule for rule in absent if rule["condition"]["age"] != ABORT_DAYS]
         if absent:
             missing.append("lifecycle rules for abandoned uploads")
             bucket.lifecycle_rules = [*rules, *absent]
@@ -211,13 +265,16 @@ def _iki_gcs_rule(rule: dict[str, Any]) -> bool:
 
 
 def gcs_lifecycle_rules() -> list[dict[str, Any]]:
-    """Abandoned multipart uploads aborted, and staging objects deleted, every version of
-    them, after 2 days."""
+    """Abort transfers under every Iki root. Only staging has a deletion rule."""
     prefix = storage.staging_key("").rstrip("/") + "/"
     when = {"age": STALE_DAYS, "matchesPrefix": [prefix]}
     return [
         {"action": {"type": "AbortIncompleteMultipartUpload"}, "condition": when},
         {"action": {"type": "Delete"}, "condition": when},
+        {
+            "action": {"type": "AbortIncompleteMultipartUpload"},
+            "condition": {"age": ABORT_DAYS, "matchesPrefix": storage.multipart_prefixes()},
+        },
     ]
 
 

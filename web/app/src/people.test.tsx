@@ -497,6 +497,64 @@ describe("reassigning from the grid", () => {
     });
   });
 
+  it("asks why a regulated record's saved person changes, not why one is added", async () => {
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const can = { ...sample().can, correction_reason_required: true };
+    const second = `${SAMPLE_ID.slice(0, -1)}2`;
+    answer(
+      "POST /api/v1/entities/search",
+      page([
+        sample({ can }),
+        sample({
+          id: second,
+          hrid: "SMP-000002",
+          can,
+          values: { ...sample().values, analyst: null },
+        }),
+      ]),
+    );
+    answer(
+      `GET /api/v1/projects/${KINASE.id}/people`,
+      page([{ id: BO, name: "Bo Chen", email: "bo@example.com" }]),
+    );
+    answer("POST /api/v1/entities/assign", { changed: [second], skipped: [], group: "g1" });
+    const { user } = await renderApp("/projects/kinase-atlas/entities/?type=iki/lims.Sample");
+    const rows = within(await screen.findByRole("table", { name: "2 samples" })).getAllByRole(
+      "row",
+    );
+    const reassign = async (...picked: number[]) => {
+      for (const n of picked) await user.click(within(nth(rows, n)).getByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "Reassign" }));
+      const dialog = await screen.findByRole("alertdialog", { name: /^Reassign / });
+      await user.selectOptions(within(dialog).getByRole("combobox", { name: "Field" }), "Analyst");
+      await user.type(within(dialog).getByRole("combobox", { name: /^Analyst/ }), "Bo");
+      await user.click(await screen.findByRole("option", { name: /Bo Chen/ }));
+      return { dialog, reason: within(dialog).getByRole("textbox", { name: /^Reason/ }) };
+    };
+    const { dialog, reason } = await reassign(1, 2);
+    expect(reason).toBeRequired();
+    expect(reason).toHaveAccessibleDescription(
+      "This changes saved values on SMP-000001, which is regulated. Your reason is kept in each one’s history.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Reassign" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(/^Give a reason for these changes\./);
+    expect(calls("POST", "/api/v1/entities/assign")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // Only the record that names nobody yet: a first fill.
+    const only = await reassign(1);
+    expect(only.reason).not.toBeRequired();
+    await user.click(within(only.dialog).getByRole("button", { name: "Reassign" }));
+    await waitFor(() => {
+      expect(calls("POST", "/api/v1/entities/assign")).toHaveLength(1);
+    });
+  });
+
   it("assigns nothing if a picked record changed, and reassigns once the selection is refreshed", async () => {
     withTypes();
     answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
