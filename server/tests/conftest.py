@@ -324,15 +324,27 @@ def _postgres_server(config: pytest.Config) -> AbstractContextManager[str]:
 @contextmanager
 def _postgres_container(settings: str) -> Iterator[str]:
     """A throwaway Postgres container, removed afterwards."""
-    from testcontainers.community.postgres import PostgresContainer
+    from host_containers import HostContainer, free_ports
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-    container = PostgresContainer(POSTGRES_IMAGE, username="iki", password="iki", dbname="iki")
-    container.with_command(settings)
-    # Parallel queries share memory through /dev/shm, which Docker gives 64MB by default:
-    # too little for a search over millions of rows. A deployment's database has more.
-    container.with_kwargs(shm_size="1g")
-    with container as pg:
-        yield pg.get_connection_url(driver=None)
+    (port,) = free_ports(1)
+    # The server that initialises the database listens on its socket only: the one on the
+    # port is the one the tests use.
+    ready = LogMessageWaitStrategy(
+        rf'(?s)listening on IPv4 address "127\.0\.0\.1", port {port}\b'
+        ".*database system is ready to accept connections"
+    )
+    container = HostContainer(
+        POSTGRES_IMAGE,
+        command=f"-c listen_addresses=127.0.0.1 -c port={port} {settings}",
+        env={"POSTGRES_USER": "iki", "POSTGRES_PASSWORD": "iki", "POSTGRES_DB": "iki"},
+        _wait_strategy=ready.with_startup_timeout(120),
+        # Parallel queries share memory through /dev/shm, which Docker gives 64MB by default:
+        # too little for a search over millions of rows. A deployment's database has more.
+        shm_size="1g",
+    )
+    with container:
+        yield f"postgresql://iki:iki@127.0.0.1:{port}/iki"
 
 
 @pytest.fixture(scope="session")
@@ -706,20 +718,28 @@ def _seaweedfs_container() -> Iterator[str]:
     import time
     import urllib.request
 
-    from testcontainers.core.container import DockerContainer
+    from host_containers import HostContainer, free_ports
 
+    # Each of its servers on a port of its own, and the ones the tests don't use off.
+    servers = ("master", "volume", "filer", "s3", "admin")
+    picked = iter(free_ports(len(servers) * 2))
+    ports = {name: (next(picked), next(picked)) for name in servers}
+    command = [
+        "mini", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-bucket=iki",
+        "-admin.ui=false", "-master.telemetry=false", "-webdav=false", "-mq.broker=false",
+        "-vector=false", "-s3.port.iceberg=0", "-s3.port.lance=0", "-admin.port.legacy=0",
+        "-debug.port=0", "-s3.debug.port=0",
+        *(f"-{name}.port={http}" for name, (http, _) in ports.items()),
+        *(f"-{name}.port.grpc={grpc}" for name, (_, grpc) in ports.items()),
+    ]  # fmt: skip
     container = (
-        DockerContainer(SEAWEEDFS_IMAGE)
-        .with_command(
-            "mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -bucket=iki "
-            "-admin.ui=false -master.telemetry=false"
-        )
+        HostContainer(SEAWEEDFS_IMAGE)
+        .with_command(command)
         .with_env("AWS_ACCESS_KEY_ID", S3_ACCESS_KEY)
         .with_env("AWS_SECRET_ACCESS_KEY", S3_SECRET_KEY)
-        .with_exposed_ports(8333)
     )
     with container:
-        url = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(8333)}"
+        url = f"http://127.0.0.1:{ports['s3'][0]}"
         deadline = time.monotonic() + 60
         while True:
             try:
