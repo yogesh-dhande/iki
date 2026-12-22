@@ -72,8 +72,7 @@ def test_only_ordinary_tests_skip_syncing_their_throwaway_database(
 def test_a_flush_leaves_the_rows_every_deployment_has() -> None:
     """A transactional test's flush empties every table, then sends post_migrate: the rows
     data migrations made are made again for the tests after it on the worker. Without the
-    usage journal's, this deployment's ID is new at each read, and a bundle exported in a
-    transaction that rolls back isn't from here (ADR 0380). This test's own rolls back."""
+    usage journal's, the deployment has no ID (ADR 0380). This test's own rolls back."""
     from django.core.management.sql import emit_post_migrate_signal
 
     from iki_server.core.models import UsageJournal

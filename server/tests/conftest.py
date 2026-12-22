@@ -255,10 +255,8 @@ def _seed_after_flush(sender: Any, app_config: Any, **kwargs: Any) -> None:
     other files' tests follow them on the same worker. The plugins' baseline, which a
     sync keeps, is kept again too: a plugin's preflight compares against it (ADR 0181).
 
-    So is the usage journal's one row, which holds this deployment's ID (ADR 0380). Without
-    it, each read of the ID makes the row with a new one, and a read inside a transaction
-    that rolls back, as a test's bundle export does, keeps none: what it exported then
-    isn't from here, and its people aren't matched to their accounts."""
+    So is the usage journal's one row, which holds this deployment's ID (ADR 0380): without
+    it, reading the ID refuses, as it does in a deployment that hasn't migrated."""
     if app_config.label == "iki_plugins":
         from iki_server.plugins import baseline
 

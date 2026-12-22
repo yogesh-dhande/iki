@@ -7,7 +7,8 @@ import pytest
 from cryptography.fernet import Fernet
 from django.core.management import call_command
 
-from iki_server.core import crypto, ids
+from iki_server.core import crypto, identity, ids
+from iki_server.core.models import UsageJournal
 from iki_server.plugins import makemigrations
 
 
@@ -141,3 +142,17 @@ def test_every_encrypted_field_is_one_rotation_re_encrypts() -> None:
 def test_models_and_migrations_are_in_sync() -> None:
     """Compare the logical graph with the same detector the plugin builder uses."""
     call_command(makemigrations._command(), "--check", "--dry-run", stdout=StringIO())
+
+
+@pytest.mark.django_db
+def test_the_deployment_id_is_the_migrations_and_never_made_when_missing() -> None:
+    """The ID the first migration made is the one every read gives. Without its row, a read
+    refuses, saying why, and makes no row: an ID made then would be new at each read."""
+    made = str(UsageJournal.objects.get(pk=1).deployment_id)
+    assert identity.deployment_id() == identity.deployment_id() == made
+    UsageJournal.objects.all().delete()
+    with pytest.raises(identity.MissingDeploymentIdError, match=r"ID is missing.*migrations"):
+        identity.deployment_id()
+    with pytest.raises(identity.MissingDeploymentIdError):
+        identity.current()
+    assert not UsageJournal.objects.exists()

@@ -30,11 +30,25 @@ class Identity:
     name: str
 
 
+class MissingDeploymentIdError(RuntimeError):
+    """The row holding the deployment's ID isn't in the database."""
+
+
 def deployment_id() -> str:
+    """This deployment's ID, as the first migration made it. Never made here: an ID made on
+    demand would be new whenever the row was missing, and lost with a transaction that rolls
+    back, so its bundles and signatures would name a deployment that doesn't exist."""
     from iki_server.core.models import UsageJournal
 
-    journal, _ = UsageJournal.objects.get_or_create(pk=1)
-    return str(journal.deployment_id)
+    try:
+        found = UsageJournal.objects.values_list("deployment_id", flat=True).get(pk=1)
+    except UsageJournal.DoesNotExist:
+        raise MissingDeploymentIdError(
+            "This deployment's ID is missing: the database has no usage journal row "
+            "(iki_usage_journal), which its migrations make. Run the migrations "
+            "(migrate_deployment) before Iki signs, exports or imports anything."
+        ) from None
+    return str(found)
 
 
 def label() -> str:
