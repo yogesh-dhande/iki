@@ -327,7 +327,11 @@ container started with `--network host`.
 Before reporting readiness, the installer checks Iki's readiness endpoint
 over HTTPS, verifying the certificate chain and hostname through the
 machine's own ingress. It stores a file twice through signed upload URLs and
-reads back the earlier version, then runs Iki's deployment checks.
+reads back the earlier version, then runs Iki's deployment checks. If the store
+fails a request (HTTP 5xx) or doesn't answer, the installer asks twice more, a
+few seconds apart. It doesn't ask again when the store refuses (HTTP 4xx) or
+keeps no version, as the store's settings decide those. The message gives the
+store's HTTP status and S3 error code, and says what to check.
 
 ### Resume, status and the receipt
 

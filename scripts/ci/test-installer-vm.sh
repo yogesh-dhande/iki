@@ -463,6 +463,11 @@ for scenario in $scenarios; do
   else
     echo "IKI_INSTALLER_DRILL_SCENARIO $scenario FAILED"
     status=1
+    # The drill's own services' logs, as they go with their containers.
+    for container in "${services[@]}"; do
+      echo "--- the last of $container's log"
+      docker logs --tail 80 "$container" 2>&1 || true
+    done
   fi
   if (( ${#services[@]} )); then
     docker rm --force "${services[@]}" >/dev/null

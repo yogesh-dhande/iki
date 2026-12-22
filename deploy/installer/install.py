@@ -230,6 +230,25 @@ class InstallError(Exception):
     exit_code = 1
 
 
+#: How long the installer waits before asking a store again that failed or didn't answer.
+STORE_RETRY_DELAYS = (2.0, 5.0)
+
+
+def s3_error_code(body: bytes) -> str:
+    """An S3 error's code, such as AccessDenied, from its XML: nothing else of it."""
+    found = re.search(rb"<Code>([A-Za-z][A-Za-z0-9.]{0,63})</Code>", body[:4096])
+    return found[1].decode() if found else ""
+
+
+class UnreachableError(InstallError):
+    """A request that got no answer. ``transient`` unless TLS refused the server, which
+    trying again doesn't change."""
+
+    def __init__(self, message: str, *, transient: bool = True) -> None:
+        super().__init__(message)
+        self.transient = transient
+
+
 class InstallParser(argparse.ArgumentParser):
     #: Set while the installer checks the combination of options: its messages name
     #: options only. argparse's own messages can quote a mistakenly pasted credential.
@@ -3616,8 +3635,12 @@ class Installer(ClusterTools):
             connection.request(method, target, body=body)
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
+        except ssl.SSLError as error:
+            raise UnreachableError(
+                f"Could not reach {host} over HTTPS: {error}", transient=False
+            ) from None
         except (OSError, http.client.HTTPException) as error:
-            raise InstallError(f"Could not reach {host} over HTTPS: {error}") from None
+            raise UnreachableError(f"Could not reach {host} over HTTPS: {error}") from None
         finally:
             connection.close()
 
@@ -3640,7 +3663,7 @@ class Installer(ClusterTools):
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
         except (OSError, http.client.HTTPException) as error:
-            raise InstallError(f"Could not reach localhost:{port}: {error}") from None
+            raise UnreachableError(f"Could not reach localhost:{port}: {error}") from None
         finally:
             connection.close()
 
@@ -3703,15 +3726,59 @@ class Installer(ClusterTools):
         put = signed()
         versions = []
         for body in (b"Iki installer readiness check 1\n", b"Iki installer readiness check 2\n"):
-            status, headers, _ = self.request(put, "PUT", body)
+            headers, _ = self.store_request(put, "PUT", body, "upload")
             lowered = {name.lower(): value for name, value in headers.items()}
-            if status != 200 or not lowered.get("x-amz-version-id"):
-                raise InstallError("The object store refused a signed upload or kept no version.")
+            if not lowered.get("x-amz-version-id"):
+                raise InstallError(
+                    "The object store took Iki's signed upload but kept no version. Turn on "
+                    f"versioning for the bucket {self.settings.bucket}."
+                )
             versions.append(lowered["x-amz-version-id"])
-        status, _, body = self.request(signed(versions[0]), "GET")
-        if status != 200 or body != b"Iki installer readiness check 1\n":
+        _, body = self.store_request(
+            signed(versions[0]), "GET", None, "read of the earlier version"
+        )
+        if body != b"Iki installer readiness check 1\n":
             raise InstallError("The object store did not return the earlier version.")
         return {"signed_upload": "ok", "earlier_version": "ok"}
+
+    def store_request(
+        self, url: str, method: str, body: bytes | None, what: str
+    ) -> tuple[dict[str, str], bytes]:
+        """A request through a URL Iki signed, which the store answers with 200. A store that
+        fails or doesn't answer is asked again, as one can blip; one that refuses isn't, as
+        its settings decide that. What it says is told by its HTTP status and S3 error code,
+        never its words."""
+        retried = 0
+        while True:
+            try:
+                status, headers, answer = self.request(url, method, body)
+            except UnreachableError as error:
+                if not error.transient:
+                    raise
+                if retried == len(STORE_RETRY_DELAYS):
+                    raise InstallError(
+                        f"Iki couldn't reach the object store for its signed {what}, also after "
+                        f"{retried} retries. {error}. Check that the store is running and that "
+                        "this machine can reach it."
+                    ) from None
+            else:
+                if status == 200:
+                    return headers, answer
+                code = " " + found if (found := s3_error_code(answer)) else ""
+                if status < 500:
+                    raise InstallError(
+                        f"The object store refused Iki's signed {what}: HTTP {status}{code}. "
+                        f"Check that the store accepts signed URLs for the bucket "
+                        f"{self.settings.bucket} from Iki's credentials, and that its clock is "
+                        "right."
+                    )
+                if retried == len(STORE_RETRY_DELAYS):
+                    raise InstallError(
+                        f"The object store failed Iki's signed {what}: HTTP {status}{code}, also "
+                        f"after {retried} retries. Check the store's health and its logs."
+                    )
+            time.sleep(STORE_RETRY_DELAYS[retried])
+            retried += 1
 
     def bootstrap(self) -> dict[str, Any]:
         completed = self.exec_web(
