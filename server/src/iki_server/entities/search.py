@@ -73,14 +73,17 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
 
+from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.search import SearchQuery, SearchVectorExact
 from django.core import signing
 from django.core.exceptions import EmptyResultSet
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
+    BooleanField,
     Case,
     Exists,
     F,
+    Func,
     IntegerField,
     Model,
     OuterRef,
@@ -1224,6 +1227,36 @@ def _text_predicate(user: User, search: Search) -> Q:
     return matching(user, text, _text_types(search), project=search.project) if text else Q()
 
 
+# At 50,000 links even a word in every name left half the page budget (ADR 0103).
+_LINK_LIMIT = 50_000
+
+
+def _small_scope(user: User, project: uuid.UUID | None) -> Q | None:
+    """Probe for one link past the cap, including shares. Only the plan depends
+    on this answer. Read the links again in the search statement, where the
+    usual visibility checks still decide which records can appear."""
+    ids = access.resolved_projects(user)
+    projects: access.ProjectIds = (
+        ids if ids is not None else access.readable_projects(user).values("pk")
+    )
+    links = ProjectLink.objects.filter(project__in=projects)
+    if project is not None:
+        links = links.filter(project_id=project)
+    if links[_LINK_LIMIT:].exists():
+        return None
+    # One array for the statement. ANY lets the primary-key index look up the
+    # linked rows once each, including records shared into several projects.
+    return Q(
+        Func(
+            F("pk"),
+            ArraySubquery(links.values("entity_id")),
+            template="%(expressions)s)",
+            arg_joiner=" = ANY(",
+            output_field=BooleanField(),
+        )
+    )
+
+
 def matching(
     user: User,
     q: str,
@@ -1233,15 +1266,20 @@ def matching(
 ) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
-    One ``IN`` over a union, not an ``OR``: each part then uses its own trigram index.
+    A small scope checks the titles of linked records by key. For larger
+    searches the union lets each source use its own trigram index.
     ``q`` shaped like the start of an HRID (``prt-0001``) finds the HRIDs that start
     with it, by the HRIDs' own index: their digits' trigrams are in nearly every HRID,
     so at 100M entities a trigram search for one took most of a second (ADR 0103).
     """
+    prefix = looks_like_hrid(q)
+    linked = None if prefix else _small_scope(user, project)
     scoped_type = project is not None and len(type_names) == 1
-    direct, parts = _titles(user, q, type_names, project, scoped_type=scoped_type)
-    hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    if scoped_type:
+    direct, parts = _titles(
+        user, q, type_names, project, scoped_type=scoped_type, link_first=linked is not None
+    )
+    hrid = Q(hrid__startswith=q.upper()) if prefix else Q(hrid__containing=q)
+    if linked is not None or scoped_type:
         direct |= hrid
     else:
         parts.insert(0, Entity.objects.filter(hrid).values("pk"))
@@ -1249,7 +1287,7 @@ def matching(
         parts = [part.filter(links__project_id=project).values("pk") for part in parts]
     if parts:
         direct |= Q(pk__in=_union(parts))
-    return direct
+    return linked & direct if linked is not None else direct
 
 
 def _union(parts: list[QuerySet[Any]]) -> QuerySet[Any]:
@@ -1257,7 +1295,13 @@ def _union(parts: list[QuerySet[Any]]) -> QuerySet[Any]:
 
 
 def _titles(
-    user: User, q: str, type_names: set[str], project: uuid.UUID | None, *, scoped_type: bool
+    user: User,
+    q: str,
+    type_names: set[str],
+    project: uuid.UUID | None,
+    *,
+    scoped_type: bool,
+    link_first: bool = False,
 ) -> tuple[Q, list[QuerySet[Any]]]:
     from iki_server.entities import notebook_search, notebooks
 
@@ -1279,10 +1323,10 @@ def _titles(
                 own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
         for model, text in own.items():
             titles = model._default_manager.filter(text, type=name).values("pk")
-            if scoped_type:
-                # The outer query already limits candidates to the requested project.
-                # Look up an inherited title by record ID instead of scanning its table.
-                direct |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+            if link_first or scoped_type:
+                # Only look up the linked record's own type, including inherited fields.
+                hit = Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+                direct |= Q(type=name) & hit if len(type_names) > 1 else hit
             else:
                 parts.append(titles)
         held = [f for f in fields if form.part_of(f).entry]
@@ -1292,7 +1336,10 @@ def _titles(
             for f in held:
                 text |= Q(**{f"{f}__containing": q})
             entries = form.part_of(held[0]).model._default_manager.filter(text).values("pk")
-            parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
+            if link_first:
+                direct |= Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
+            else:
+                parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
     return direct, parts
 
 

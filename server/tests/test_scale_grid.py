@@ -18,6 +18,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import Any, cast
 
 import pytest
@@ -29,6 +30,7 @@ from org_world import World, build_world
 from psycopg.errors import QueryCanceled
 from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, prose, section
 from test_scale_notebook_search import ENTRY, _copy, entry_id
+from test_scale_notebook_search import _timed as _timed_call
 from test_signatures import ready
 from test_states import roles
 
@@ -110,7 +112,7 @@ ENTRY_OWN = {"hrid": HRID, "sequence": SEQUENCE, "updated_at": UPDATED_AT}
 RECORD_OWN = {
     "hrid": HRID,
     "entry_id": ENTRY_ID,
-    "name": "'P' || n",
+    "name": "'P' || n || ' protein' || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END",
     "molecular_weight": "1100 + (n * 7919) %% 100000",
     "lims_id": "'LIMS-' || n",
     "temperature_optimum": "20 + (n * 104729) %% 6000 / 100.0",
@@ -576,6 +578,7 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     assert sorted(e["hrid"] for e in answer["items"]) == sorted(theirs)
     for name in ("every type's, last changed first", "a small project's, last changed first"):
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201 - the load test's report
+    _small_readers(world, rows, took)
     _notebook_mentions(world, client, rows, took)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
@@ -584,6 +587,49 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     if rows > SMALL:
         slow = {name: f"{s:.2f}s" for name, s in took.items() if s > BUDGET}
         assert not slow, slow
+
+
+def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
+    """Only shared records. The common word still matches millions outside this scope."""
+    for principal, size in (("compute_admin", 25), ("auditor", min(rows, 10_121))):
+        project = Project.objects.create(team=world.other_team, name=f"{size} shared proteins")
+        ProjectMembership.objects.create(
+            project=project, user=world.users[principal], role=ProjectRole.VIEWER
+        )
+        numbers = [1 + i * rows // size for i in range(size)]
+        ProjectLink.objects.bulk_create(
+            [ProjectLink(project=project, entity_id=entity_id(n)) for n in numbers]
+        )
+        _sql("ANALYZE iki_entity_project")
+        reader = Api(world.browser(principal))
+        cases: list[tuple[str, dict[str, Any], list[int]]] = [
+            ("UUID", {"q": "protein"}, numbers),
+            (
+                "record ID",
+                {"type": TYPE, "q": "kinase", "sort": {"field": "hrid"}},
+                [n for n in numbers if n % 100 == 1],
+            ),
+            (
+                "weight",
+                {"type": TYPE, "q": "protein", "sort": {"field": "molecular_weight"}},
+                sorted(numbers, key=weight),
+            ),
+        ]
+        for label, query, expected in cases:
+            name = f"{size} links, {label}"
+            took[name], answer = _timed(reader, query | {"limit": LIMIT})
+            assert [r["id"] for r in answer["items"]] == [
+                str(entity_id(n)) for n in expected[:LIMIT]
+            ], name
+            assert bool(answer["next_cursor"]) == (len(expected) > LIMIT)
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        name = f"{size} links, count"
+        took[name], everything = _timed_call(
+            partial(reader.get, "/search", q="protein", kind="entities")
+        )
+        [group] = everything["groups"]
+        assert (group["total"], group["more_than_total"]) == (min(size, 1000), size > 1000)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
 
 
 def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, float]) -> None:

@@ -84,6 +84,37 @@ hid the link counts from the planner. In a project with ten million
 records it estimated 200,000 links and grouped all ten million before
 checking the one matching key.
 
+**Start a plain text search from links when there are at most 50,000.**
+Look for link 50,001 in the requested readable project or, without a
+project, across the reader's projects. Count shares too. The probe only
+chooses how to find candidates. The search reads the links again and
+applies the usual visibility, filters and text checks. A record linked
+twice appears once. Every sort and the count in search use this rule.
+
+At most 50,000 links, look up the linked keys and check their titles.
+Above that, keep the existing search starting from indexed hits or the
+requested project and type. Starting from links everywhere would read
+millions of records to find one rare word. Starting from hits everywhere
+timed out on a word in every name for a reader with just 10,121 links.
+
+On ten million proteins the first page in record ID order took these
+times in milliseconds in the link-first trial, including the probe
+(about 5 ms at 50,000 links). These measurements used 64 MiB of
+PostgreSQL work memory. The same threshold held at 4 MiB.
+
+|   Links | Aldolase (10 hits) | Kinase (1%) | Globulin (10%) | Protein (all) |
+| ------: | -----------------: | ----------: | -------------: | ------------: |
+|   1,000 |                 45 |          47 |             63 |            81 |
+|  10,000 |                 84 |         105 |            124 |           135 |
+|  50,000 |                328 |         366 |            379 |           488 |
+| 100,000 |                681 |         719 |            753 |           991 |
+| 300,000 |              2,090 |       2,140 |          2,251 |         3,040 |
+
+At 50,000 links starting from names took 75 ms for aldolase, 763 ms
+for kinase and 2,837 ms for globulin. The fixed limit leaves half the
+one-second page budget even for the most common word in the trial.
+It needs no estimate of the number of matches.
+
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it. When no type is
 specified, the index on (hrid, id) orders records from every type in
