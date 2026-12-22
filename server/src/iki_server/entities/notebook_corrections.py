@@ -10,6 +10,7 @@ from django.db.models import Q, QuerySet
 from django.utils.timezone import now
 
 from iki_server.audit import log
+from iki_server.core.postgresql import cursors
 from iki_server.entities.corrections import Reasons
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.entities.values import Invalid
@@ -174,16 +175,17 @@ def _draft_causes(
             causes.setdefault("draft_age", set()).add(path[0])
 
     newer = None
-    for edit in _pending(entry).order_by("-sequence").iterator(chunk_size=2):
-        if newer is not None:
-            values = _content(edit.body)
-            for path in list(changes):
-                if values.get(path) != changes[path]:
-                    check_writer(path, newer)
-                    del changes[path]
-            if not changes:
-                return
-        newer = edit
+    with cursors.rows(_pending(entry).order_by("-sequence"), chunk_size=2) as edits:
+        for edit in edits:
+            if newer is not None:
+                values = _content(edit.body)
+                for path in list(changes):
+                    if values.get(path) != changes[path]:
+                        check_writer(path, newer)
+                        del changes[path]
+                if not changes:
+                    return
+            newer = edit
     if newer is not None:
         for path in changes:
             check_writer(path, newer)

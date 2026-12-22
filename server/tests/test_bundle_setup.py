@@ -486,6 +486,68 @@ def test_a_trigger_that_cant_run_here_arrives_paused_saying_why(
     assert triggers.tick(timezone.now() + dt.timedelta(days=2)) == 0
 
 
+def test_the_plan_lists_each_invalid_field_in_a_saved_search(world: World, tmp_path: Path) -> None:
+    editor = world.users["editor"]
+    here = SavedSearch.objects.create(
+        project=world.project, name="Lab A", query={"q": "primers"}, created_by=editor
+    )
+
+    def saved() -> dict[str, Any]:
+        plasmid(world)
+        # Even a search the destination already has by ID needs valid text.
+        SavedSearch.objects.filter(pk=here.pk).update(query={"q": False})
+        SavedSearch.objects.create(
+            project=world.project,
+            name="Lab B",
+            query={"q": "é" * 201, "then": [{"field": "hrid"}] * 4},
+            created_by=editor,
+        )
+        return {}
+
+    path, _ = at_lab_a(world, tmp_path, saved)
+    made = upload(Api(world.browser("admin")), world.project, path)
+    assert made["state"] == "planned", made
+    assert not made["plan"]["applicable"]
+    problems = made["plan"]["problems"]
+    assert len(problems) == 3
+    for name, field in (("Lab A", "q"), ("Lab B", "q"), ("Lab B", "then")):
+        assert any(f"“{field}” in the saved search “{name}”" in reason for reason in problems)
+
+
+def test_a_saved_search_can_omit_text_or_use_all_200_characters(
+    world: World, tmp_path: Path
+) -> None:
+    queries = {
+        "Absent": {},
+        "Null": {"q": None},
+        "Empty": {"q": ""},
+        "Full": {"q": "é" * 200},
+        "Sorted": {
+            "sort": "created_at",
+            "descending": True,
+            "then": [{"field": "hrid", "descending": False}],
+        },
+    }
+
+    def saved() -> dict[str, Any]:
+        plasmid(world)
+        for name, query in queries.items():
+            SavedSearch.objects.create(
+                project=world.project, name=name, query=query, created_by=world.users["editor"]
+            )
+        return {}
+
+    path, _ = at_lab_a(world, tmp_path, saved)
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    assert made["plan"]["applicable"], made["plan"]["problems"]
+    assert applied(api, made)["state"] == "applied"
+    assert (
+        dict(SavedSearch.objects.filter(project=world.project).values_list("name", "query"))
+        == queries
+    )
+
+
 def test_a_search_arrives_saying_what_it_cant_find_and_beside_one_of_its_name(
     world: World, tmp_path: Path
 ) -> None:

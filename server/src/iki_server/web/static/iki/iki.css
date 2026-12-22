@@ -361,6 +361,7 @@ input:focus-visible {
   color: var(--error);
   font-weight: 600;
   margin: 0 0 0.35rem;
+  overflow-wrap: anywhere;
 }
 
 /* An error put right while the person is still in its field: its room, till they leave. */
@@ -526,9 +527,11 @@ input:focus-visible {
   color: var(--muted);
 }
 
+/* A value never widens the page: a long host without spaces breaks. */
 .summary dd {
   margin: 0;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .disclosure {
@@ -1204,6 +1207,7 @@ input[type="date"] {
 }
 
 .plain-list li {
+  overflow-wrap: anywhere;
   padding: 0.3rem 0;
   border-bottom: 1px solid var(--border);
 }
@@ -1960,6 +1964,7 @@ main.admin-main {
 }
 
 .comment-meta {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-sm);
   color: var(--muted);
@@ -3088,7 +3093,7 @@ main.admin-main {
 
 /* An import's plan (ADR 0096): on a phone its tables fit the screen, with the most room for
    the reasons. Addresses, hosts and what matched someone break rather than widen the page. */
-.import-source dd {
+.import-table td:last-child {
   overflow-wrap: anywhere;
 }
 
@@ -3107,6 +3112,11 @@ main.admin-main {
     white-space: normal;
     border-radius: var(--radius);
   }
+}
+
+/* Where someone imported is from: a deployment's whole host, which has nowhere to break. */
+.imported-from {
+  overflow-wrap: anywhere;
 }
 
 /* What happened to a record at the deployment it came from (ADR 0378): the source's

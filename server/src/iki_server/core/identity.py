@@ -16,9 +16,6 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
-#: The longest a label is: it's kept where a deployment's name was (100 characters).
-LABEL_LENGTH = 100
-
 
 @dataclass(frozen=True)
 class Identity:
@@ -30,16 +27,31 @@ class Identity:
     name: str
 
 
+class MissingDeploymentIdError(RuntimeError):
+    """The row holding the deployment's ID isn't in the database."""
+
+
 def deployment_id() -> str:
+    """This deployment's ID, as the first migration made it. Never made here: an ID made on
+    demand would be new whenever the row was missing, and lost with a transaction that rolls
+    back, so its bundles and signatures would name a deployment that doesn't exist."""
     from iki_server.core.models import UsageJournal
 
-    journal, _ = UsageJournal.objects.get_or_create(pk=1)
-    return str(journal.deployment_id)
+    try:
+        found = UsageJournal.objects.values_list("deployment_id", flat=True).get(pk=1)
+    except UsageJournal.DoesNotExist:
+        raise MissingDeploymentIdError(
+            "This deployment's ID is missing: the database has no usage journal row "
+            "(iki_usage_journal), which its migrations make. Run the migrations "
+            "(migrate_deployment) before Iki signs, exports or imports anything."
+        ) from None
+    return str(found)
 
 
 def label() -> str:
     """The organization's name, or a personal install's owner's, with the host it answers
-    at: what someone who has used it recognises."""
+    at: what someone who has used it recognises. Signed files keep it, so it's never cut:
+    the bundle format's ``deploymentLabel`` holds the longest name and host Iki accepts."""
     from iki_server.setup.models import Installation, PersonalPasskey
 
     installation = Installation.objects.filter(pk=1).first()
@@ -54,8 +66,7 @@ def label() -> str:
             who = f"{owner.owner.name}'s personal Iki"
     host = urlsplit(settings.IKI_PUBLIC_URL).netloc or "no address set"
     who = who or f"Iki {settings.IKI_ENVIRONMENT}"
-    host = host[:40]
-    return f"{who[: LABEL_LENGTH - len(host) - 3].rstrip()} ({host})"
+    return f"{who} ({host})"
 
 
 def current() -> Identity:

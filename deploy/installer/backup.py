@@ -517,6 +517,15 @@ def stage(name: str) -> Iterator[None]:
 # --- The manager --------------------------------------------------------------------------------
 
 
+#: The mail server's settings, which a restore test's copy of Iki goes without.
+RESTORE_WITHOUT_EMAIL = (
+    "IKI_EMAIL_URL",
+    "IKI_EMAIL_FROM",
+    "IKI_EMAIL_ALLOW_PLAINTEXT",
+    "IKI_EMAIL_CA_FILE",
+)
+
+
 class Backups(install.ClusterTools):
     """Configure, take and test recovery points for this machine's installation."""
 
@@ -1956,8 +1965,10 @@ class Backups(install.ClusterTools):
                 # The point's keys, as its marker recorded them: a point from before a key
                 # rotation is checked against the keys it was taken with.
                 "IKI_RECOVERY_KEY_VERSIONS": json.dumps(key_versions, sort_keys=True),
+                # The copy sends no email: its notifications stay in the copy.
+                **dict.fromkeys(RESTORE_WITHOUT_EMAIL, ""),
             },
-            drop=("files-ca",),
+            drop=("files-ca", "email-ca"),
         )
         container = pod["spec"]["containers"][0]
         pod["spec"]["serviceAccountName"] = "default"

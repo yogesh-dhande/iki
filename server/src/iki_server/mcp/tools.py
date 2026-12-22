@@ -21,7 +21,6 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api.comments import CommentIn, CommentThreadIn
-from iki_server.api.entities import Condition, SortIn
 from iki_server.api.folders import (
     FolderIn,
     FolderItemKind,
@@ -71,6 +70,7 @@ from iki_server.graph import queries
 from iki_server.mcp.api import Query, call, path, web_url
 from iki_server.org.services import RosterOperation
 from iki_server.runs.models import RunStatus
+from iki_server.searches.schema import Condition, SortIn
 
 INSTRUCTIONS = """\
 Iki is a scientific data platform: typed entities (DNA, proteins, compounds, datasets…)

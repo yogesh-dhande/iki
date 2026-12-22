@@ -12,6 +12,7 @@ from django.http import Http404
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access
 from iki_server.entities.models import Entity, Folder, FolderPlacement, ProjectLink
 from iki_server.org import permissions
@@ -256,14 +257,15 @@ def _path_changed(user: User, folder: Folder, before: list[Crumb], after: list[C
             )
         )
     )
-    for record in records.iterator():
-        audit.record(
-            "folder.path_changed",
-            actor=user,
-            target=record,
-            project=folder.project,
-            data={"before": before, "after": after},
-        )
+    with cursors.rows(records) as scan:
+        for record in scan:
+            audit.record(
+                "folder.path_changed",
+                actor=user,
+                target=record,
+                project=folder.project,
+                data={"before": before, "after": after},
+            )
 
 
 @transaction.atomic
@@ -421,7 +423,8 @@ def delete(user: User, project: Project, folder_id: UUID, mode: DeleteMode) -> N
     before = paths(nodes)
     for node in nodes.values():
         if mode == "remove_tree":
-            _placement_events(user, _members(node).iterator(), node, None)
+            with cursors.rows(_members(node)) as scan:
+                _placement_events(user, scan, node, None)
         audit.record(
             "folder.deleted",
             actor=user,
@@ -435,5 +438,6 @@ def delete(user: User, project: Project, folder_id: UUID, mode: DeleteMode) -> N
 def remove_for_unlink(user: User, membership: ProjectLink) -> None:
     """Audit the folder links that removing a record from a project will cascade."""
     held = Folder.objects.filter(placements__membership=membership)
-    for folder in held.iterator():
-        _placement_events(user, [membership], folder, None)
+    with cursors.rows(held) as scan:
+        for folder in scan:
+            _placement_events(user, [membership], folder, None)

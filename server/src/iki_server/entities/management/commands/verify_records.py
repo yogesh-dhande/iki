@@ -9,6 +9,7 @@ from django.db import transaction
 from iki_server.accounts.models import User
 from iki_server.audit import log
 from iki_server.audit.commands import ServiceCommand
+from iki_server.core.postgresql import cursors
 from iki_server.entities.consistency import check_current
 from iki_server.entities.models import Entity
 from iki_server.notifications import kinds
@@ -25,26 +26,27 @@ class Command(ServiceCommand):
         missing_types: set[str] = set()
         ids = Entity.objects.filter(purged_at=None).order_by("pk").values_list("pk", flat=True)
         with log.cli():
-            for batch in batched(ids.iterator(chunk_size=500), 500):
-                results = check_current(batch)
-                total += len(results)
-                for key, result in results.items():
-                    if result.ok:
-                        continue
-                    record = Entity.objects.get(pk=key)
-                    data: dict[str, object] = {
-                        "revision": result.revision,
-                        "entry_revision": result.entry_revision,
-                    }
-                    if result.ok is None:
-                        unavailable += 1
-                        missing_types.add(record.type)
-                        data["reason"] = result.detail
-                        action = kinds.RECORD_VERIFICATION_UNAVAILABLE.key
-                    else:
-                        failed += 1
-                        action = kinds.RECORD_VERIFICATION_FAILED.key
-                    log.record(action, target=record, data=data)
+            with cursors.rows(ids, chunk_size=500) as scan:
+                for batch in batched(scan, 500):
+                    results = check_current(batch)
+                    total += len(results)
+                    for key, result in results.items():
+                        if result.ok:
+                            continue
+                        record = Entity.objects.get(pk=key)
+                        data: dict[str, object] = {
+                            "revision": result.revision,
+                            "entry_revision": result.entry_revision,
+                        }
+                        if result.ok is None:
+                            unavailable += 1
+                            missing_types.add(record.type)
+                            data["reason"] = result.detail
+                            action = kinds.RECORD_VERIFICATION_UNAVAILABLE.key
+                        else:
+                            failed += 1
+                            action = kinds.RECORD_VERIFICATION_FAILED.key
+                        log.record(action, target=record, data=data)
 
             alerts = {}
             if failed:

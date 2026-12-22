@@ -70,6 +70,17 @@ document.addEventListener("DOMContentLoaded", () => {
     summary.focus();
   }
 
+  // A form sent to its own page goes to the page's address without its #part. The page that
+  // comes back would open at that part, and Chromium and WebKit then take focus away from its
+  // error summary, so a refusal after a link to #run-budget or a summary's link to its field
+  // wouldn't land on the summary.
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!window.location.hash || form.getAttribute("action")) return;
+    if (event.submitter?.hasAttribute("formaction")) return;
+    form.setAttribute("action", window.location.pathname + window.location.search);
+  });
+
   // The main sidebar, or the admin area's: either is a drawer on a narrow screen.
   const sidebar = document.querySelector("[data-sidebar]");
   if (sidebar) setUpSidebar(sidebar);

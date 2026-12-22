@@ -6,10 +6,10 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
-        "iki_accounts": "0011_people_across_providers",
+        "iki_accounts": "0012_whole_deployment_labels",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0010_activity_batches",
-        "iki_bundles": "0017_recorded_names",
+        "iki_bundles": "0018_whole_deployment_labels",
         "iki_core": "0013_retire_replica_observations",
         "iki_entities": "0063_recorded_names",
         "iki_files": "0018_collection_worker_names",

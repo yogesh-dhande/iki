@@ -8,6 +8,7 @@ from django.db import transaction
 
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Revision
 
 
@@ -67,8 +68,9 @@ def migration_events(ids: list[UUID], *, using: str) -> None:
 
     def emit() -> None:
         rows = AuditEvent.objects.using(using).filter(pk__in=ids).order_by("pk")
-        for event in rows.iterator():
-            log._emit(event)
+        with cursors.rows(rows) as scan:
+            for event in scan:
+                log._emit(event)
 
     if ids:
         transaction.on_commit(emit, using=using)

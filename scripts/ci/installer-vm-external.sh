@@ -122,6 +122,16 @@ if [[ -n ${s3_first:-} ]]; then
     --object-ca-file "$drill_dir/store-first-ca.crt")
   cat "$drill_dir"/store-*-ca.crt >> /root/drill/trust.crt
 fi
+# With PostgreSQL 18, Iki also sends email through the institution's mail server: STARTTLS
+# from a CA of its own, with a login.
+email=()
+if [[ -n ${mail_tls_port:-} ]]; then
+  (umask 077; printf 'smtp+tls://iki-drill:%s@%s:%s' "$mail_password" "$db_host" "$mail_tls_port" \
+    > /root/drill/email.url)
+  email=(--email-url-file /root/drill/email.url --email-from "Iki drill <iki@example.org>"
+    --email-test-to owner@example.org --email-ca-file "$drill_dir/mail-ca.crt"
+    --email-network "$db_host/32")
+fi
 install_iki() {
   timeout "${install_timeout:-0}" python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --data-dir /var/lib/iki-drill/iki --access personal --database external \
@@ -129,7 +139,7 @@ install_iki() {
   --database-migrator-uri-file /root/drill/db-owner.uri \
   --database-preflight-uri-file /root/drill/db-check.uri \
   --database-ca-file "$drill_dir/db-ca.crt" --database-network "$db_host/32" \
-  "${objects[@]}" --tls provided \
+  "${objects[@]}" "${email[@]}" --tls provided \
   --certificate /root/drill/tls.crt --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt \
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link \
   --backup-target /srv/iki-backup --recovery-kit-out /root/drill/kit.txt \
@@ -284,4 +294,8 @@ dba iki_rollback "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded -$' ../audit-2.txt
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/trust.crt ../session.json
 python3 -IB install.py status
+if ! email_report; then
+  echo "An email step failed: see its result above."
+  exit 1
+fi
 step "Installer drill passed"

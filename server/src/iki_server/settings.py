@@ -55,6 +55,23 @@ IKI_DATABASE_CUTOVER_REPORT = env.str("IKI_DATABASE_CUTOVER_REPORT", default="")
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).
 IKI_PUBLIC_URL: str = env.str("IKI_PUBLIC_URL", default="")
+# Signed files name this deployment by its whole host and port (core.identity.label), so
+# they're no longer than an address can be, and never hold a password.
+try:
+    _public = urlsplit(IKI_PUBLIC_URL)
+    _public_ok = (
+        _public.port != 0
+        and len(_public.hostname or "") <= 253
+        and len(_public.netloc) <= 253 + len(":65535")
+        and "@" not in _public.netloc
+    )
+except ValueError:
+    _public_ok = False
+if not _public_ok:
+    raise environ.ImproperlyConfigured(
+        "IKI_PUBLIC_URL's host is at most 253 characters, with an optional port from 1 to "
+        "65535 and no user name or password."
+    )
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -731,8 +748,14 @@ SOCIALACCOUNT_OPENID_CONNECT_URL_PREFIX = "oidc"
 # unless IKI_HTTPS is off (local development) or IKI_EMAIL_ALLOW_PLAINTEXT
 # says the relay is inside your own network. Percent-encode special
 # characters in the user and password.
+# A relay that takes mail from allowed addresses has no user and password.
+# IKI_EMAIL_CA_FILE names the CA that signs a relay's certificate, if an
+# internal CA does: Iki then trusts it instead of the public CAs.
 
 _EMAIL_URL = env.str("IKI_EMAIL_URL", default="")
+IKI_EMAIL_CA_FILE: str = env.str("IKI_EMAIL_CA_FILE", default="")
+if IKI_EMAIL_CA_FILE and not Path(IKI_EMAIL_CA_FILE).is_file():
+    raise environ.ImproperlyConfigured(f"IKI_EMAIL_CA_FILE: no file at {IKI_EMAIL_CA_FILE}")
 IKI_EMAIL_ENABLED: bool = bool(_EMAIL_URL)
 if IKI_EMAIL_ENABLED:
     _scheme = _EMAIL_URL.split("://", 1)[0]
@@ -749,7 +772,7 @@ if IKI_EMAIL_ENABLED:
     _email = env.email_url_config(_EMAIL_URL)
     MAILERS: dict[str, dict[str, Any]] = {
         "default": {
-            "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+            "BACKEND": "iki_server.notifications.mail.EmailBackend",
             "OPTIONS": {
                 "host": _email["EMAIL_HOST"] or "",
                 "port": _email["EMAIL_PORT"] or {"smtp+ssl": 465, "smtp+tls": 587}.get(_scheme, 25),

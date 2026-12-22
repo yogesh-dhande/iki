@@ -63,6 +63,17 @@ def test_invalid_bundle_keys_are_rejected(env: dict[str, str], expected: str) ->
     assert expected in result.stderr
 
 
+def test_the_public_hosts_length_is_one_a_signed_file_can_name() -> None:
+    from org_world import LONGEST_HOST
+
+    longest = run_manage("check", env={**PROD_ENV, "IKI_PUBLIC_URL": f"https://{LONGEST_HOST}/"})
+    assert longest.returncode == 0, longest.stderr
+    for host in ("a" + LONGEST_HOST, "admin:secret@iki.example.com", "iki.example.com:65536"):
+        result = run_manage("check", env={**PROD_ENV, "IKI_PUBLIC_URL": f"https://{host}"})
+        assert result.returncode != 0
+        assert "IKI_PUBLIC_URL's host is at most 253 characters" in result.stderr
+
+
 def test_cookies_use_host_prefixes_over_https() -> None:
     from django.conf import settings
 
@@ -170,6 +181,22 @@ def test_unencrypted_email_needs_an_explicit_choice() -> None:
     ambiguous = _email_settings({**plain, "IKI_EMAIL_URL": "smtps://u:p@smtp.example.com"})
     assert ambiguous.returncode != 0
     assert "smtp+tls://" in ambiguous.stderr
+
+
+def test_a_relay_that_trusts_by_address_needs_no_login_and_its_ca_is_a_file(
+    tmp_path: Path,
+) -> None:
+    ca = tmp_path / "mail-ca.pem"
+    ca.write_text("-----BEGIN CERTIFICATE-----\n")
+    relay = {"IKI_EMAIL_URL": "smtp+tls://relay.corp.example", "IKI_EMAIL_FROM": "iki@corp.example"}
+    result = _email_settings({**relay, "IKI_EMAIL_CA_FILE": str(ca)})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1].split()[:5] == [
+        "True", "relay.corp.example", "587", "True", "False"
+    ]  # fmt: skip
+    missing = _email_settings({**relay, "IKI_EMAIL_CA_FILE": str(tmp_path / "none.pem")})
+    assert missing.returncode != 0
+    assert "IKI_EMAIL_CA_FILE" in missing.stderr
 
 
 def _plugins(tmp_path: Path, body: str) -> dict[str, str]:

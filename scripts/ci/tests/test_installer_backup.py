@@ -1192,6 +1192,29 @@ def test_the_verifier_runs_the_same_build_against_the_copy(tmp_path: Path) -> No
         subject.restore_pod("iki-restore-verify", versions)
 
 
+def test_the_copy_sends_no_email_with_the_installations_mail_server(tmp_path: Path) -> None:
+    from test_installer_install import RELEASE as INSTALLED
+    from test_installer_install import helm_template
+
+    chosen = install.Settings(**state(tmp_path).settings)
+    values = install.iki_values(chosen, INSTALLED, "iki-stock-lock-bbbb", file_ca=False)
+    values["email"] = {
+        "existingSecret": "iki-email",
+        "from": "Iki <iki@kinase-lab.example.org>",
+        "caSecret": {"name": "iki-email-ca", "key": "ca.crt"},
+    }
+    [web] = [
+        doc
+        for doc in helm_template(values, tmp_path)
+        if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "iki-web"
+    ]
+    assert "iki-email" in json.dumps(web) and "iki-email-ca" in json.dumps(web)
+    cluster = Cluster([])
+    cluster.on("get", "deployment")(json.dumps(web))
+    pod = manager(tmp_path, cluster).restore_pod("iki-restore-verify", {})
+    assert "email" not in json.dumps(pod).lower()
+
+
 def test_a_restore_test_after_a_change_of_settings_uses_the_copys_own(tmp_path: Path) -> None:
     """Iki's Secrets have the change's names, and the copy's have the ones they always had."""
     cluster = Cluster([])

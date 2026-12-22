@@ -60,6 +60,7 @@ from iki_server.audit.models import Agent
 from iki_server.bundles import members, reading
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan, ImportEntity
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access, registry
 from iki_server.entities.models import (
     Entity,
@@ -106,21 +107,22 @@ def _export_requests(context: members.Exporting) -> Iterator[dict[str, Any]]:
         .select_related("entity", "entity__owner_project", "service")
         .order_by("entity_id")
     )
-    for batch in batched(found.iterator(BATCH), BATCH):
-        units = _units(list(batch))
-        named = {i for unit in units for i in _named(unit)}
-        readable = access.readable_reference_ids(context.by, named) if named else set()
-        for request, unit in zip(batch, units, strict=True):
-            context.references.add(request.entity_id)
-            context.people.update(uuid.UUID(p) for p in _ids(unit, _PEOPLE))
-            context.agents.update(uuid.UUID(a) for a in _ids(unit, _AGENTS))
-            if _named(unit) <= readable:
-                context.references.update(_named(unit))
-                yield unit
-            else:
-                # Its rows name what its exporter can't read: the other project's bundle
-                # carries them.
-                yield {**unit, "withheld": True, "links": [], "lines": [], "receipts": []}
+    with cursors.rows(found, BATCH) as scan:
+        for batch in batched(scan, BATCH):
+            units = _units(list(batch))
+            named = {i for unit in units for i in _named(unit)}
+            readable = access.readable_reference_ids(context.by, named) if named else set()
+            for request, unit in zip(batch, units, strict=True):
+                context.references.add(request.entity_id)
+                context.people.update(uuid.UUID(p) for p in _ids(unit, _PEOPLE))
+                context.agents.update(uuid.UUID(a) for a in _ids(unit, _AGENTS))
+                if _named(unit) <= readable:
+                    context.references.update(_named(unit))
+                    yield unit
+                else:
+                    # Its rows name what its exporter can't read: the other project's bundle
+                    # carries them.
+                    yield {**unit, "withheld": True, "links": [], "lines": [], "receipts": []}
 
 
 def _units(requests: list[Request]) -> list[dict[str, Any]]:

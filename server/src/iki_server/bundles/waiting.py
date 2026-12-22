@@ -35,6 +35,7 @@ from iki_server.accounts.models import User
 from iki_server.audit.models import Agent
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import BundleImport, WaitingRow, WaitingState
+from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
 from iki_server.runs.models import ActionRun
@@ -219,8 +220,9 @@ def _offer(by: BundleImport, *, write: bool, brought: _Brought | None) -> Outcom
         # leaves them to it.
         waiting = waiting.select_for_update(of=("self",), skip_locked=True)
     ready: list[WaitingRow] = []
-    for batch in batched(waiting.iterator(BATCH), BATCH):
-        ready.extend(_ready(by, list(batch), brought))
+    with cursors.rows(waiting, BATCH) as scan:
+        for batch in batched(scan, BATCH):
+            ready.extend(_ready(by, list(batch), brought))
     registered = members.registered()
     order = {m.name: n for n, m in enumerate(registered)}
     named = {m.name: m for m in registered}

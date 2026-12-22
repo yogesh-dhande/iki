@@ -15,7 +15,7 @@ from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project, require_scope
-from iki_server.api.entities import Condition, RefOut, SortIn, _searching
+from iki_server.api.entities import RefOut, _searching
 from iki_server.api.entities import _out as entities_out
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
@@ -28,6 +28,7 @@ from iki_server.entities.guards import draws_of
 from iki_server.entities.values import ids_in, shape
 from iki_server.org.calendar import Evaluation
 from iki_server.org.permissions import Action
+from iki_server.searches.schema import Condition, SortIn
 from iki_spec.model import Component
 
 router = Router(tags=["components"])

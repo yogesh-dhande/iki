@@ -11,7 +11,7 @@ from ninja.responses import Status
 from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project
-from iki_server.api.entities import Condition, SortIn, _searching
+from iki_server.api.entities import _searching
 from iki_server.api.files import ContentUrlOut, _storage
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
@@ -21,6 +21,7 @@ from iki_server.entities import registry, search
 from iki_server.entities.models import RecordExport
 from iki_server.files import storage
 from iki_server.org.services import Refused
+from iki_server.searches.schema import Condition, SortIn
 
 router = Router(tags=["entities"])
 

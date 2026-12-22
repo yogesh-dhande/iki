@@ -193,14 +193,17 @@ start_new_services() {
   database_roles "$owner" "$app" "$check" > "$work/db-new/roles.sql"
   printf '%s\n' "new_db_port=$port" "new_owner_password=$owner" "new_app_password=$app" \
     "new_check_password=$check" >> "$work/db.env"
-  services+=("iki-installer-drill-postgres-new-$$" "iki-installer-drill-store-$$")
+  services+=("iki-installer-drill-postgres-new-$$" "iki-installer-drill-store-$$"
+    "iki-installer-drill-mail-$$-tls" "iki-installer-drill-mail-$$-plain")
   run_postgres "iki-installer-drill-postgres-new-$$" "${postgres_images[$1]}" \
     "$work/db-new" "$port" "$2" >/dev/null
   image=$(python3 -IB -c 'import json, sys
 print(json.load(open(sys.argv[1]))["seaweedfs"]["image"])' "$root/deploy/installer/dependencies.json")
   run_store "iki-installer-drill-store-$$" "$image" "$work/store"
   cat "$work/store/store.env" >> "$work/db.env"
-  echo "The drill's second PostgreSQL and its S3 store answer"
+  run_mail "iki-installer-drill-mail-$$" "$work/mail"
+  cat "$work/mail/mail.env" >> "$work/db.env"
+  echo "The drill's second PostgreSQL, its S3 store and its mail servers answer"
 }
 
 # Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
@@ -251,6 +254,7 @@ elif scenario.startswith("external-"):
             "db-new-ca.crt": Path("db-new-ca.crt"),
             "store-first-ca.crt": Path("store/first-ca.crt"),
             "store-second-ca.crt": Path("store/second-ca.crt"),
+            "mail-ca.crt": Path("mail/ca.crt"),
         }
     if scenario == "external-published":
         for fixture in ("server.crt", "server.key", "roles.sql"):
@@ -280,7 +284,14 @@ if native == "1":
             shutil.copyfile(source, destination)
     sys.exit()
 with Path("user-data").open("w") as config:
-    config.write("#cloud-config\nusers: [default]\nwrite_files:\n")
+    config.write("#cloud-config\nusers: [default]\n")
+    # The image's own upgrades would restart systemd under the drill: a run once lost its
+    # systemctl call to systemd re-executing itself. The drill installs what it needs.
+    config.write(
+        "bootcmd:\n  - [systemctl, mask, --now, apt-daily.timer, apt-daily-upgrade.timer, "
+        "apt-daily.service, apt-daily-upgrade.service, unattended-upgrades.service]\n"
+    )
+    config.write("write_files:\n")
     for filename, source in files.items():
         content = base64.b64encode(source.read_bytes()).decode("ascii")
         config.write(
@@ -459,6 +470,11 @@ for scenario in $scenarios; do
   else
     echo "IKI_INSTALLER_DRILL_SCENARIO $scenario FAILED"
     status=1
+    # The drill's own services' logs, as they go with their containers.
+    for container in "${services[@]}"; do
+      echo "--- the last of $container's log"
+      docker logs --tail 80 "$container" 2>&1 || true
+    done
   fi
   if (( ${#services[@]} )); then
     docker rm --force "${services[@]}" >/dev/null

@@ -1,6 +1,7 @@
 """Inventory, evidence and replay decisions for an isolated database restore."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import closing
 from datetime import datetime
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from django.utils import timezone
 from iki_server.audit import log as audit
 from iki_server.core import recovery_mode
 from iki_server.core.models import RecoveryItem, RecoveryKind, RecoveryOutcome, RecoverySession
+from iki_server.core.postgresql import cursors
 from iki_server.core.recovery_receipts import Receipt, since
 from iki_server.notifications.models import Notification
 from iki_server.runs import endings
@@ -40,74 +42,84 @@ JOB_CANDIDATES = (JobState.AWAITING_APPROVAL, JobState.QUEUED, *HELD)
 EMAIL_TASK = "iki_server.notifications.tasks.send_email"
 
 
-def _candidates(session: RecoverySession) -> Iterator[RecoveryItem]:
+def _candidates(session: RecoverySession) -> Generator[RecoveryItem]:
     jobs = Job.objects.filter(state__in=JOB_CANDIDATES, packed_into__isnull=True)
-    for pk, hrid in jobs.values_list("pk", "run__hrid").iterator():
-        yield RecoveryItem(session=session, kind=RecoveryKind.JOB, object_id=pk, reference=hrid)
+    with cursors.rows(jobs.values_list("pk", "run__hrid")) as job_rows:
+        for pk, hrid in job_rows:
+            yield RecoveryItem(session=session, kind=RecoveryKind.JOB, object_id=pk, reference=hrid)
 
     deliveries = Delivery.objects.filter(status=DeliveryStatus.PENDING)
-    for pk, message in deliveries.values_list("pk", "message_id").iterator():
-        yield RecoveryItem(
-            session=session, kind=RecoveryKind.WEBHOOK, object_id=pk, reference=message
-        )
+    with cursors.rows(deliveries.values_list("pk", "message_id")) as delivery_rows:
+        for pk, message in delivery_rows:
+            yield RecoveryItem(
+                session=session, kind=RecoveryKind.WEBHOOK, object_id=pk, reference=message
+            )
 
     email_tasks = TaskRecord.objects.filter(
         task_path=EMAIL_TASK, status__in=(TaskResultStatus.READY, TaskResultStatus.RUNNING)
     )
-    queued_emails = {notification for (notification,) in email_tasks.values_list("args").iterator()}
+    with cursors.rows(email_tasks.values_list("args")) as task_rows:
+        queued_emails = {notification for (notification,) in task_rows}
     emails = Notification.objects.filter(pk__in=queued_emails, emailed_at__isnull=True)
-    for pk in emails.values_list("pk", flat=True).iterator():
-        yield RecoveryItem(session=session, kind=RecoveryKind.EMAIL, object_id=pk)
+    with cursors.rows(emails.values_list("pk", flat=True)) as email_ids:
+        for pk in email_ids:
+            yield RecoveryItem(session=session, kind=RecoveryKind.EMAIL, object_id=pk)
 
     parks = RunPark.objects.filter(ended_at__isnull=True)
-    for pk, job, reference in parks.values_list("pk", "job_id", "external_id").iterator():
-        yield RecoveryItem(
-            session=session,
-            kind=RecoveryKind.OUTSIDE_JOB,
-            object_id=pk,
-            reference=reference,
-            job_id=job,
-        )
+    with cursors.rows(parks.values_list("pk", "job_id", "external_id")) as park_rows:
+        for pk, job, reference in park_rows:
+            yield RecoveryItem(
+                session=session,
+                kind=RecoveryKind.OUTSIDE_JOB,
+                object_id=pk,
+                reference=reference,
+                job_id=job,
+            )
 
     # Restored scheduling and fan-out records can otherwise recreate jobs with
     # entirely new IDs, after their original workers already acted.
-    for pk, hrid in (
-        SetupBuild.objects.exclude(state__in=SETUP_FINISHED).values_list("pk", "hrid").iterator()
-    ):
-        yield RecoveryItem(session=session, kind=RecoveryKind.SETUP, object_id=pk, reference=hrid)
-    for pk, hrid in (
-        WorkflowRun.objects.filter(status=WorkflowStatus.RUNNING)
-        .values_list("pk", "hrid")
-        .iterator()
-    ):
-        yield RecoveryItem(
-            session=session, kind=RecoveryKind.WORKFLOW, object_id=pk, reference=hrid
+    with cursors.rows(
+        SetupBuild.objects.exclude(state__in=SETUP_FINISHED).values_list("pk", "hrid")
+    ) as build_rows:
+        for pk, hrid in build_rows:
+            yield RecoveryItem(
+                session=session, kind=RecoveryKind.SETUP, object_id=pk, reference=hrid
+            )
+    with cursors.rows(
+        WorkflowRun.objects.filter(status=WorkflowStatus.RUNNING).values_list("pk", "hrid")
+    ) as workflow_rows:
+        for pk, hrid in workflow_rows:
+            yield RecoveryItem(
+                session=session, kind=RecoveryKind.WORKFLOW, object_id=pk, reference=hrid
+            )
+    with cursors.rows(
+        TriggerFiring.objects.filter(state=FiringState.PENDING).values_list(
+            "pk", "trigger__trigger"
         )
-    for pk, trigger in (
-        TriggerFiring.objects.filter(state=FiringState.PENDING)
-        .values_list("pk", "trigger__trigger")
-        .iterator()
-    ):
-        yield RecoveryItem(
-            session=session, kind=RecoveryKind.FIRING, object_id=pk, reference=trigger
-        )
+    ) as firing_rows:
+        for pk, trigger in firing_rows:
+            yield RecoveryItem(
+                session=session, kind=RecoveryKind.FIRING, object_id=pk, reference=trigger
+            )
     due = ProjectTrigger.objects.filter(enabled=True, next_run_at__lte=timezone.now())
-    for pk, at in due.values_list("pk", "next_run_at").iterator():
-        assert at is not None  # noqa: S101 - constrained by the query
-        yield RecoveryItem(
-            session=session, kind=RecoveryKind.SCHEDULE, object_id=pk, reference=at.isoformat()
-        )
+    with cursors.rows(due.values_list("pk", "next_run_at")) as trigger_rows:
+        for pk, at in trigger_rows:
+            assert at is not None  # noqa: S101 - constrained by the query
+            yield RecoveryItem(
+                session=session, kind=RecoveryKind.SCHEDULE, object_id=pk, reference=at.isoformat()
+            )
 
 
 def capture(session: RecoverySession) -> None:
     # Capture before exposing the restore, so queued work created during recovery
     # does not need evidence about a time before it existed.
     batch = []
-    for item in _candidates(session):
-        batch.append(item)
-        if len(batch) == 500:
-            RecoveryItem.objects.bulk_create(batch, ignore_conflicts=True)
-            batch = []
+    with closing(_candidates(session)) as candidates:
+        for item in candidates:
+            batch.append(item)
+            if len(batch) == 500:
+                RecoveryItem.objects.bulk_create(batch, ignore_conflicts=True)
+                batch = []
     RecoveryItem.objects.bulk_create(batch, ignore_conflicts=True)
 
 
@@ -263,8 +275,9 @@ def finish(session: RecoverySession, accept: set[UUID], data: dict[str, str]) ->
         .exclude(outcome=RecoveryOutcome.NOT_DONE)
         .values_list("object_id", flat=True)
     )
-    for item in session.items.order_by("kind", "pk").iterator():
-        _apply(item, blocked_jobs, blocked_workflows, data)
+    with cursors.rows(session.items.order_by("kind", "pk")) as scan:
+        for item in scan:
+            _apply(item, blocked_jobs, blocked_workflows, data)
 
 
 def _apply(

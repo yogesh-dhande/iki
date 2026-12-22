@@ -98,7 +98,7 @@ class User(AbstractBaseUser):
     scim_name = models.JSONField(default=dict, blank=True)
     #: A placeholder's: the deployment their records were imported from (ADR 0096). They
     #: can't sign in until the person they stand for does, and takes them over (ADR 0382).
-    imported_from = models.CharField(max_length=100, blank=True, default="")
+    imported_from = models.TextField(blank=True, default="")
     #: A placeholder's: who the deployment it was imported from knew them as (ADR 0382):
     #: ``deployment`` and ``source_id``, their ``email`` there, the provider that verified it
     #: (``email_verified_by``: ``issuer`` and ``protocol``), whether it was typed on a personal

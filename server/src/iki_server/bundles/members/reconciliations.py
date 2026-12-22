@@ -26,6 +26,7 @@ from iki_server.bundles import members, reading
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
+from iki_server.core.postgresql import cursors
 from iki_server.storage.models import (
     ObservationEvent,
     ReceiptStatus,
@@ -49,19 +50,20 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
     counts = Reconciliation.objects.filter(container_id__in=list(context.entities)).order_by(
         "container_id", "started_at", "id"
     )
-    for batch in batched(counts.iterator(_ledgers.BATCH), _ledgers.BATCH):
-        ids = [r.pk for r in batch]
-        lines: dict[uuid.UUID, list[ReconciliationLine]] = {}
-        for line in ReconciliationLine.objects.filter(reconciliation_id__in=ids).order_by("id"):
-            lines.setdefault(line.reconciliation_id, []).append(line)
-        seen: dict[uuid.UUID, list[ObservationEvent]] = {}
-        for o in ObservationEvent.objects.filter(reconciliation_id__in=ids).order_by(
-            "created_at", "id"
-        ):
-            assert o.reconciliation_id is not None  # noqa: S101 - filtered so
-            seen.setdefault(o.reconciliation_id, []).append(o)
-        for r in batch:
-            yield _count(context, r, lines.get(r.pk, []), seen.get(r.pk, []))
+    with cursors.rows(counts, _ledgers.BATCH) as scan:
+        for batch in batched(scan, _ledgers.BATCH):
+            ids = [r.pk for r in batch]
+            lines: dict[uuid.UUID, list[ReconciliationLine]] = {}
+            for line in ReconciliationLine.objects.filter(reconciliation_id__in=ids).order_by("id"):
+                lines.setdefault(line.reconciliation_id, []).append(line)
+            seen: dict[uuid.UUID, list[ObservationEvent]] = {}
+            for o in ObservationEvent.objects.filter(reconciliation_id__in=ids).order_by(
+                "created_at", "id"
+            ):
+                assert o.reconciliation_id is not None  # noqa: S101 - filtered so
+                seen.setdefault(o.reconciliation_id, []).append(o)
+            for r in batch:
+                yield _count(context, r, lines.get(r.pk, []), seen.get(r.pk, []))
 
 
 def _count(
