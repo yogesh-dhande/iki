@@ -58,7 +58,7 @@ from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
-from iki_server.core import standby_drain
+from iki_server.core import fence, standby_drain
 from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
@@ -154,8 +154,8 @@ STEP_FOR = 30.0
 #: cores (the installer's least). Measured 2026-12-21 on an EPYC 9B14: 100,000 proteins, 17
 #: MiB of lines, took 13 seconds to check and 37 to write.
 LARGE_FILE = 16 * 1024 * 1024
-#: Steps that fail unexpectedly, in a row, before the import gives up.
-MAX_FAILURES = 5
+#: Starts without committed progress before the import stops.
+MAX_FAILURES = 3
 #: An import that hasn't moved for this long gets another step (its runner died).
 STALLED_AFTER = timedelta(minutes=10)
 #: Staged lines deleted per transaction, once they're done with.
@@ -315,15 +315,21 @@ def step(import_id: str) -> str:
     from iki_server.runs import tasks
     from iki_server.tasks.backend import Retry
 
-    try:
-        done = _advance(uuid.UUID(import_id))
-    except Exception as error:
-        if standby_drain.refusal(error):
-            raise
-        safe = reportable(error)
-        if _failed(uuid.UUID(import_id), safe):
-            return "gave up"
-        raise Retry(f"The import failed for now: {safe}") from safe
+    # Keep a duplicate delivery out between committing a start and locking
+    # the row again for the work. A lost session releases this lock.
+    pk = uuid.UUID(import_id)
+    with fence.try_background(f"iki.import:{pk}") as acquired:
+        if not acquired:
+            return "busy"
+        try:
+            done = _advance(pk)
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
+            safe = reportable(error)
+            if _failed(pk, safe):
+                return "gave up"
+            raise Retry(f"The import failed for now: {safe}") from safe
     if done == "scanning":
         # Normal queue backoff. Housekeeping also resumes an import whose task ran
         # out of attempts while waiting, without counting the wait as an import failure.
@@ -336,31 +342,21 @@ def step(import_id: str) -> str:
 
 
 def recover() -> int:
-    """Gives imports whose runner went away another step, or ends them past a few tries.
+    """Gives imports whose runner went away another step.
     The task runner's housekeeping calls it. Returns how many it moved on."""
     from iki_server.runs import tasks
 
     moved = 0
     with transaction.atomic():
-        stalled = (
-            RunImport.objects.select_for_update(skip_locked=True, of=("self",))
-            .filter(~Q(phase=ImportPhase.ENDED), updated_at__lt=timezone.now() - STALLED_AFTER)
-            .annotate(
-                waiting=Q(file__blob__scan_decisions__isnull=True)
-                | Q(run__cancel_requested_at__isnull=False)
-            )[:100]
-        )
+        stalled = RunImport.objects.select_for_update(skip_locked=True, of=("self",)).filter(
+            ~Q(phase=ImportPhase.ENDED), updated_at__lt=timezone.now() - STALLED_AFTER
+        )[:100]
         for imported in stalled:
-            # A pending scan or a requested cancellation still needs its step to run.
-            # A lost task in either state is no evidence that staging or writing failed.
-            if not imported.waiting:
-                imported.failures += 1
+            # A sweep and an expired lease can both schedule the same work.
+            # Only the step that actually starts it charges the counter.
             imported.updated_at = timezone.now()
-            imported.save(update_fields=["failures", "updated_at"])
-            if not imported.waiting and imported.failures >= MAX_FAILURES:
-                _give_up(imported, "Its runner stopped, again and again.")
-            else:
-                tasks.import_creates.enqueue(str(imported.pk))
+            imported.save(update_fields=["updated_at"])
+            tasks.import_creates.enqueue(str(imported.pk))
             moved += 1
         # Lines whose clearing stopped (its runner died) are cleared again.
         left = RunImport.objects.filter(
@@ -375,15 +371,12 @@ def recover() -> int:
 
 
 def _failed(import_id: uuid.UUID, error: BaseException) -> bool:
-    """Counts a step that failed unexpectedly. True if the import gave up."""
+    """Report an unexpected error on the last try. Its start was already counted."""
     logger.error("import_step_failed", import_id=str(import_id), exc_info=error)
     with transaction.atomic():
         imported = RunImport.objects.select_for_update().filter(pk=import_id).first()
         if imported is None or imported.phase == ImportPhase.ENDED:
             return True
-        imported.failures += 1
-        imported.updated_at = timezone.now()
-        imported.save(update_fields=["failures", "updated_at"])
         if imported.failures < MAX_FAILURES:
             return False
         _give_up(imported, str(error)[:500])
@@ -402,6 +395,36 @@ def _give_up(imported: RunImport, why: str) -> None:
         {
             "code": "import_failed",
             "message": f"Iki couldn't save the records this run made, so none were added: {why}",
+        },
+    )
+
+
+def _stopped(imported: RunImport) -> None:
+    """No exception was saved by the last worker. A lost lease cannot say why."""
+    job = Job.objects.select_for_update().get(pk=imported.job_id)
+    run = ActionRun.objects.select_for_update().get(pk=imported.run_id)
+    if run.cancel_requested_at is not None:
+        _end(imported, job, run, JobState.CANCELLED, RunStatus.CANCELLED, None)
+        return
+    audit.record(
+        "run.import_stopped",
+        target=run,
+        project=run.project,
+        data={"starts_without_progress": imported.failures},
+    )
+    _end(
+        imported,
+        job,
+        run,
+        JobState.FAILED,
+        RunStatus.FAILED,
+        {
+            "code": "import_failed",
+            "message": (
+                "Iki stopped importing these records: its worker stopped three times without "
+                "saving any progress. Try a smaller file, or ask whoever runs Iki to check "
+                "the worker's memory."
+            ),
         },
     )
 
@@ -449,6 +472,16 @@ def _advance(import_id: uuid.UUID) -> bool | Literal["scanning"]:
                         return "scanning"
                     _give_up(imported, error.detail)
                     return True
+                if imported.failures >= MAX_FAILURES:
+                    _stopped(imported)
+                    return True
+                # Commit the start first. A killed worker can't record a failure,
+                # and the work transaction will roll back on disconnect.
+                imported.failures += 1
+                imported.updated_at = timezone.now()
+                imported.save(update_fields=["failures", "updated_at"])
+            with transaction.atomic():
+                RunImport.objects.select_for_update().only("pk").get(pk=import_id)
                 if imported.phase == ImportPhase.WRITING:
                     return _finish(imported)
                 if imported.offset >= imported.size or len(imported.errors) >= MAX_ERRORS:
@@ -491,8 +524,9 @@ def _checked(imported: RunImport, run: ActionRun) -> None:
         )
         return
     imported.phase = ImportPhase.WRITING
+    imported.failures = 0
     imported.updated_at = timezone.now()
-    imported.save(update_fields=["phase", "updated_at"])
+    imported.save(update_fields=["phase", "failures", "updated_at"])
     _progress(imported, CHECKING_SHARE, f"Writing {imported.staged:,} entities.")
 
 
@@ -1081,7 +1115,7 @@ def _finish(
         imported.round += 1
         tasks.clear_import.enqueue(str(imported.pk))
         imported.phase = ImportPhase.CHECKING
-        imported.offset = imported.lines = imported.staged = 0
+        imported.offset = imported.lines = imported.staged = imported.failures = 0
         imported.errors = []
         imported.schema = _schema(staged=True)
         imported.updated_at = timezone.now()
@@ -2453,6 +2487,8 @@ def _end(
     from iki_server.runs import queue, tasks
 
     imported.phase = ImportPhase.ENDED
+    if state == JobState.SUCCEEDED:
+        imported.failures = 0
     imported.finished_at = imported.updated_at = timezone.now()
     imported.save()
     tasks.clear_import.enqueue(str(imported.pk))

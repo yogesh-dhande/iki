@@ -1276,6 +1276,124 @@ def test_a_staged_import_waits_for_its_first_scan(
         assert len(body["effects"]) == len(KINASES)
 
 
+class WorkerStopped(BaseException):
+    """Leave the lease behind without passing through the exception handler."""
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stage", ["_check_chunk", "_insert"])
+def test_three_stops_without_progress_end_the_import(
+    world: World, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    from iki_server.audit.models import AuditEvent
+    from iki_server.tasks.runner import Runner
+
+    run, _ = started(world, lambda f: lines(protein(KINASES[0], "A", f)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    attempts = 0
+    work = getattr(imports, stage)
+
+    def stopped(*args: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        work(*args)
+        raise WorkerStopped
+
+    monkeypatch.setattr(imports, stage, stopped)
+    for number in (1, 2, 3):
+        with pytest.raises(WorkerStopped):
+            run_tasks()
+        imported.refresh_from_db()
+        assert imported.failures == number
+        assert imported.staged == (0 if stage == "_check_chunk" else 1)
+        assert not Entity.objects.filter(type="acme/protein.Protein").exists()
+        task = TaskRecord.objects.get(args=[str(imported.pk)], status="RUNNING")
+        TaskRecord.objects.filter(pk=task.pk).update(lease_expires_at=timezone.now())
+        assert Runner.recover_expired() == 1
+        if number == 2:
+            # This time the task disappears. Housekeeping has to enqueue a new one.
+            task.delete()
+            RunImport.objects.filter(pk=imported.pk).update(
+                updated_at=timezone.now() - imports.STALLED_AFTER
+            )
+            assert imports.recover() == 1
+        else:
+            TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())
+        imported.refresh_from_db()
+        assert imported.failures == number
+
+    body = finished(world, run)
+    assert attempts == 3
+    assert body["status"] == "failed"
+    assert body["error"]["message"] == (
+        "Iki stopped importing these records: its worker stopped three times without saving "
+        "any progress. Try a smaller file, or ask whoever runs Iki to check the worker's memory."
+    )
+    assert not body["effects"] and not _staged_tables()
+    # A duplicate delivery cannot charge a fourth attempt or record another stop.
+    imports.step(str(imported.pk))
+    event = AuditEvent.objects.get(action="run.import_stopped", target_id=run["id"])
+    assert event.data["starts_without_progress"] == 3
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_duplicate_delivery_between_start_and_work_costs_no_attempt(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    run, _ = started(world, lambda f: lines(protein(KINASES[0], "A", f)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    save = RunImport.save
+    deliveries: list[str] = []
+
+    def duplicate() -> str:
+        try:
+            return imports.step(str(imported.pk))
+        finally:
+            connection.close()
+
+    def deliver() -> None:
+        # The start has committed, so the row lock alone cannot exclude this worker.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            deliveries.append(pool.submit(duplicate).result(timeout=15))
+
+    def after_start(self: RunImport, *args: Any, **kwargs: Any) -> None:
+        save(self, *args, **kwargs)
+        if self.failures == 1 and self.phase == ImportPhase.CHECKING and not self.lines:
+            transaction.on_commit(deliver)
+
+    monkeypatch.setattr(RunImport, "save", after_start)
+    assert finished(world, run)["status"] == "succeeded"
+    assert deliveries == ["busy"]
+    imported.refresh_from_db()
+    assert imported.failures == 0 and imported.created == 1
+
+
+def test_a_committed_chunk_resets_the_stop_count(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _ = started(world, lambda f: lines(*(protein(s, s, f) for s in KINASES)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    monkeypatch.setattr(imports, "CHUNK_LINES", 1)
+
+    def stopped(*args: Any) -> None:
+        raise WorkerStopped
+
+    for staged in (1, 2):
+        with monkeypatch.context() as crash:
+            crash.setattr(imports, "_check_chunk", stopped)
+            for _ in range(2):
+                with pytest.raises(WorkerStopped):
+                    imports.step(str(imported.pk))
+        with monkeypatch.context() as single:
+            single.setattr(imports, "STEP_FOR", 0)
+            assert imports.step(str(imported.pk)) == "continues"
+        imported.refresh_from_db()
+        assert (imported.staged, imported.failures) == (staged, 0)
+    assert finished(world, run)["status"] == "succeeded"
+
+
 @pytest.mark.parametrize("after_insert", [False, True])
 def test_an_import_that_keeps_failing_gives_up(
     world: World, monkeypatch: pytest.MonkeyPatch, after_insert: bool

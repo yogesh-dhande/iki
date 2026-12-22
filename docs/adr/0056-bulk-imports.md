@@ -100,10 +100,20 @@ task does in one go, leaves the runner's other threads to short tasks.
 If a plugin changes after checking began, the lines may no longer fit, so the
 import checks them all again. It records a hash of the installed plugins and
 starts a new round when they differ. Cancelling stops it at its next chunk,
-writing nothing. A step that fails unexpectedly is retried with backoff, and
-after five in a row the run fails `import_failed`. The task runner's
-housekeeping gives a stalled import another step. Staged lines are deleted
-50,000 at a time once an import ends.
+writing nothing.
+
+**Three starts without progress stop the import.** A worker commits the
+start before checking a chunk or writing the records. Committing progress
+resets the count in the same transaction as that progress. A lost worker
+leaves its start counted. Neither waiting for a file scan nor requesting
+cancellation charges a start.
+
+An expired lease and housekeeping can both schedule the next step. Only the
+worker holding the import's session lock (ADR 0393) can start work. After
+three lost attempts the next worker records the count in the run's history
+and ends the run with `import_failed` before trying the work again. A worker
+that catches an exception on the last attempt can report the reason itself.
+Staged lines are deleted 50,000 at a time once an import ends.
 
 An import's errors never copy record content into logs or history. When
 PostgreSQL identifies a row it cannot store, Iki reports the original file

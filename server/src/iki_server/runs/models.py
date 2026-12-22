@@ -2219,7 +2219,7 @@ class RunImport(models.Model):
     round = models.PositiveSmallIntegerField(default=1)
     #: Its staged lines are all deleted (they are, a batch at a time, once it ends).
     cleared = models.BooleanField(default=False)
-    #: Attempts at a step that failed unexpectedly, in a row; past a few, it gives up.
+    #: Consecutive starts since the last committed progress, including a start still running.
     failures = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
