@@ -61,8 +61,9 @@ backup = [check for check in report["checks"] if check["id"] == "backup"]
 assert backup and "survive losing it" in backup[0]["detail"], report["checks"]
 print("Bundled preflight, backup target and chart digest checked.")
 PY
+# apt-config also opens /dev/null for output while querying dpkg's architectures.
 if grep -E 'open(at|at2)?\(.*O_(WRONLY|RDWR|CREAT|TRUNC|TMPFILE)| (mkdir(at)?|rename(at2?)?|unlink(at)?|rmdir|creat|chmod|fchmodat|chown|fchownat)\(| bind\(.*, .*sa_family=AF_INET6?,' \
-  ../preflight.trace | grep -v '"/dev/null", O_RDWR'; then
+  ../preflight.trace | grep -Ev '"/dev/null", O_(RDWR|WRONLY)'; then
   exit 1
 fi
 
@@ -144,9 +145,72 @@ install_command=(python3 -IB install.py install --hostname iki.example.org --add
   --registry-mirror "ghcr.io=https://$mirror_host:$mirror_port" --registry-ca ../mirror-ca.crt)
 kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$@"; }
 
+# In the VM, run the guest's own daily script on both sides of the installer's lock.
+# Only these two extra invocations skip package work. The timers and their jobs keep
+# Ubuntu's settings. Observe the real flock on fd 3 and pause the first job there.
+# Keep the test executable beside the other root-only fixtures. /run can be noexec.
+probe=/root/drill/daily
+daily_job() {
+  APT_CONFIG="$probe/apt.conf" PATH="$probe:$PATH" /usr/lib/apt/apt.systemd.daily install
+}
+timers_running() {
+  for unit in apt-daily.timer apt-daily-upgrade.timer; do
+    systemctl is-enabled --quiet "$unit"
+    systemctl is-active --quiet "$unit"
+  done
+}
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  timers_running
+  grep -F "waits up to 15 minutes" ../report.txt
+  install -d -m 700 "$probe" "$probe/empty" /run/systemd/system/iki-firewall.service.d
+  cat > "$probe/apt.conf" <<'CONF'
+Dir::Etc::Parts "/root/drill/daily/empty";
+APT::Periodic::Enable "0";
+CONF
+  cat > "$probe/flock" <<'SH'
+#!/bin/sh
+set -eu
+cd /root/drill/daily
+if test -e release; then
+  # The firewall is starting. A real nonblocking attempt must fail.
+  if /usr/bin/flock -n 3; then exit 1; fi
+  touch blocked
+  /usr/bin/flock "$@"
+  touch resumed
+else
+  /usr/bin/flock "$@"
+  touch holding
+  timeout 300 sh -c 'until test -e release; do sleep 0.2; done'
+fi
+SH
+  chmod 700 "$probe/flock"
+  test "$(PATH="$probe:$PATH" sh -c 'command -v flock')" = "$probe/flock"
+  cat > /run/systemd/system/iki-firewall.service.d/drill.conf <<'CONF'
+[Service]
+ExecStartPre=/usr/bin/touch /root/drill/daily/firewall
+ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until test -e /root/drill/daily/blocked; do sleep 0.2; done'
+CONF
+  daily_job &
+  daily=$!
+  timeout 930 bash -c 'until test -e "$1/holding"; do kill -0 "$2" || exit 1; sleep 1; done' \
+    _ "$probe" "$daily" || { echo "The daily job did not acquire the lock."; exit 1; }
+fi
+
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
 setsid "${install_command[@]}" > ../install-1.log 2>&1 &
 first=$!
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
+  timeout 240 bash -c 'until grep -q "Waiting up to 15 minutes" ../install-1.log; do sleep 1; done' \
+    || { cat ../install-1.log; exit 1; }
+  test ! -e "$probe/firewall"
+  touch "$probe/release"
+  wait "$daily"
+  timeout 930 bash -c 'until test -e "$1/firewall"; do sleep 1; done' _ "$probe" \
+    || { cat ../install-1.log; exit 1; }
+  daily_job
+  test -e "$probe/resumed"
+  echo "Iki waited for Ubuntu, then Ubuntu waited for the firewall and resumed."
+fi
 until kubectl -n iki get job iki-migrate >/dev/null 2>&1; do
   if ! kill -0 "$first" 2>/dev/null; then
     cat ../install-1.log
@@ -168,6 +232,7 @@ assert not state["completed_at"]
 print("Interrupted during the Iki release, after", ", ".join(state["steps"]))
 PY
 
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then timers_running; fi
 step "Resume the interrupted install"
 "${install_command[@]}" 2>&1 | tee ../install-2.log
 grep -F 'Resuming Iki' ../install-2.log
@@ -189,6 +254,7 @@ assert stat.S_IMODE(receipt.stat().st_mode) == 0o400 and receipt.stat().st_uid =
 data = json.loads(receipt.read_text())
 assert data["installation_id"] == state["installation_id"]
 assert data["steps"]["readiness"]["file_path"] == {"signed_upload": "ok", "earlier_version": "ok"}
+assert data["steps"]["firewall"]["automatic_updates"]["status"] == "coordinated"
 assert data["steps"]["bootstrap"]["access"] == "personal"
 assert "secret" not in json.dumps(data["settings"]).lower()
 print("Install receipt", receipt, "records", ", ".join(data["steps"]))
@@ -200,8 +266,10 @@ kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/d
 
 step "Sign in as the owner and write a record"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
-apt-get -qq update
-apt-get -qq install -y --no-install-recommends python3-fido2 >/dev/null
+# This guest alone installs test dependencies. Wait for both daily jobs and dpkg.
+packages() { flock -w 900 -o /var/lib/apt/daily_lock apt-get -o DPkg::Lock::Timeout=900 -qq "$@"; }
+packages update
+packages install -y --no-install-recommends python3-fido2 >/dev/null
 timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/enrolment.link ../session.json
 
 step "Run the install again: nothing changes"
@@ -225,6 +293,8 @@ timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../ses
   passed /srv/iki-backup
 
 step "Finish a backup while the restore test still needs its point"
+# Let the drill use the extracted package for its own synchronous service starts.
+ln -s "$PWD" ../deploy/installer
 python3 -B ../installer_vm_check.py overlap
 test "$(systemctl show -P Result iki-backup.service)" = success
 journalctl -u iki-backup.service --no-pager | tail -n 5
@@ -254,7 +324,7 @@ else
   step "Move the backups to an NFS share; the next restore test passes"
   backup_mount=/mnt/iki-backup
   backup_target=nfs://127.0.0.1/srv/nfs-backup
-  apt-get -qq install -y --no-install-recommends nfs-kernel-server >/dev/null
+  packages install -y --no-install-recommends nfs-kernel-server >/dev/null
   install -d -m 700 /srv/nfs-backup
   install -d -m 755 /etc/exports.d
   printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
@@ -298,7 +368,7 @@ restart_drill_failed() {
   journalctl --no-pager -u iki-backup.service --since "@$backup_move_started" >&2 || true
   exit 1
 }
-systemctl start --no-block iki-backup.service || restart_drill_failed "could not start the backup"
+flock -w 900 -o /var/lib/apt/daily_lock systemctl start --no-block iki-backup.service || restart_drill_failed "could not start the backup"
 for _ in {1..300}; do
   if lock_held /run/iki-backup.lock; then break; fi
   sleep 1
@@ -331,7 +401,7 @@ done
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json \
   || restart_drill_failed "could not read back the record"
 python3 -IB install.py status || restart_drill_failed "could not read installation status"
-systemctl start iki-backup.service || restart_drill_failed "could not take the next backup"
+python3 -B ../installer_vm_check.py backup-lost-reply || restart_drill_failed "could not take the next backup"
 result=$(systemctl show -P Result iki-backup.service) \
   || restart_drill_failed "could not read the post-restart backup result"
 [[ "$result" == success ]] || restart_drill_failed "post-restart backup Result=$result"
@@ -450,7 +520,7 @@ for step in upgrade["steps"]:
     print(f"  {step['seconds']:>5} s  {step['name']}")
 PY
 # The timers run the new release's installer.
-systemctl start iki-backup.service
+python3 -B ../installer_vm_check.py backup
 test "$(systemctl show -P Result iki-backup.service)" = success
 
 step "Rerun the upgrade, and try an earlier release: neither changes Iki"
@@ -464,4 +534,5 @@ test "$status" = 1
 grep -F 'Iki never moves back to an earlier release' ../upgrade-back.log
 test "$(web_image)" = "$next_image"
 python3 -IB install.py status
+if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then timers_running; fi
 step "Installer drill passed"

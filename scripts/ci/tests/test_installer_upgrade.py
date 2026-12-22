@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import fcntl
 import io
 import json
 import shutil
@@ -68,8 +69,8 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "server_image": image,
     }
     (directory / "release.json").write_text(json.dumps(release))
-    for name in ("dependencies.json", "install.py", "preflight.py", "backup.py",
-                 "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
+    for name in ("dependencies.json", "install.py", "preflight.py", "systemd.py", "apt-lock.sh",
+                 "backup.py", "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     stock = INSTALLER.parent / "stock-plugins"
     for name in ("stock_package.py", "reconcile.py"):
@@ -1034,7 +1035,7 @@ def test_backups_take_the_upgrades_point_with_the_installed_build(tmp_path: Path
 
 
 def test_a_failed_component_upgrade_puts_k3s_and_the_component_back(
-    machine: Machine, tmp_path: Path
+    machine: Machine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The release pins a k3s patch and a cert-manager release; cert-manager fails, so both
     go back, k3s with the datastore it had, and Iki was never changed."""
@@ -1078,7 +1079,12 @@ def test_a_failed_component_upgrade_puts_k3s_and_the_component_back(
 
     machine.installer = lambda: Steps()  # type: ignore[method-assign]
 
+    lock = tmp_path / "daily_lock"
+    monkeypatch.setattr(preflight, "daily_lock", lambda root: lock)
+
     def restart(command: tuple[str, ...], stdin: bytes | None) -> str:
+        with lock.open() as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
         running["k3s"] = machine.paths.k3s.read_text()
         (data / "k3s" / "server" / "db" / "state.db").write_text(f"written by {running['k3s']}")
         return ""

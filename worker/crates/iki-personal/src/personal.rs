@@ -19,7 +19,8 @@ pub const GUEST_PRIVATE: &str = "/root/iki-setup";
 const DATA_DIR: &str = "/var/lib/iki";
 /// Readies a fresh guest for the installer: its first boot finished, and the few tools the
 /// installer uses, from Ubuntu's signed archive if the image lacks them.
-pub const PREPARE: &str = r#"#!/bin/sh
+pub const PREPARE: &str = concat!(
+    r#"#!/bin/sh
 # Written by iki-personal (ADR 0376).
 set -eu
 if command -v cloud-init >/dev/null 2>&1; then cloud-init status --wait >/dev/null 2>&1 || true; fi
@@ -30,12 +31,43 @@ done
 [ -x /usr/lib/systemd/systemd-socket-proxyd ] || missing="$missing systemd"
 if [ -n "$missing" ]; then
   echo "Adding$missing from Ubuntu's archive ..."
+  unset APT_CONFIG
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -q
+  # Before Python is available, use the verifier shipped with the installer.
+  daily_lock() (
+"#,
+    include_str!("../../../../deploy/installer/apt-lock.sh"),
+    r#"
+  )
+  if ! lock=$(daily_lock); then
+    echo "Automatic updates are not coordinated. Check Ubuntu's apt daily script and try again." >&2
+    exit 1
+  fi
+  echo "Waiting up to 15 minutes for Ubuntu's automatic updates ..."
+  exec 3>>"$lock"
+  if ! flock -w 900 3; then
+    owner=""
+    for proc in /proc/[0-9]*; do
+      if [ "$lock" -ef "$proc/fd/3" ] && grep -q 'FLOCK.*WRITE' "$proc/fdinfo/3" 2>/dev/null; then
+        unit=$(sed -n 's|.*/\([^/]*\.service\)$|, \1|p' "$proc/cgroup" 2>/dev/null || true)
+        owner=" (PID ${proc##*/}$unit)"
+        break
+      fi
+    done
+    echo "Ubuntu's daily lock $lock is still held$owner. Wait for the update to finish, then run the same command again." >&2
+    exit 1
+  fi
+  if [ "$(daily_lock)" != "$lock" ] || ! [ "$lock" -ef /proc/self/fd/3 ]; then
+    echo "Ubuntu's update lock changed. Run the same command again." >&2
+    exit 1
+  fi
+  # The shell holds the lock for both calls. No package script inherits it.
+  apt-get -o DPkg::Lock::Timeout=900 update -q 3>&-
   # shellcheck disable=SC2086
-  apt-get install -y -q --no-install-recommends $missing
+  apt-get -o DPkg::Lock::Timeout=900 install -y -q --no-install-recommends $missing 3>&-
 fi
-"#;
+"#
+);
 
 /// What iki-personal records on the laptop: which guest and release, never anything
 /// private. The guest's installer keeps the installation's own record.
@@ -315,7 +347,7 @@ impl Personal<'_> {
             self.guest.up()?;
         } else {
             self.say("Creating Iki's Linux guest ...");
-            self.guest.create(image, options.resources, None)?;
+            self.guest.create(image, options.resources)?;
         }
         state.guest = Some(self.guest.kind());
         state.version.clone_from(&package.version);
@@ -619,11 +651,7 @@ impl Personal<'_> {
             Kind::Wsl => {
                 self.ensure_running()?;
                 self.guest.mount_backups(folder)?;
-                let ran = self.guest.exec(
-                    &["systemctl", "start", "mnt-backups.mount"],
-                    None,
-                    Mode::Capture,
-                )?;
+                let ran = self.install_py(&state.version, &["mount-backups"], Mode::Show)?;
                 guest_ok(&ran, "Mounting the backup folder")?;
             }
         }
@@ -739,6 +767,103 @@ mod tests {
             .answer("status --json", 0, "{\"installation_id\": \"inst-1\"}");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_bootstrap_holds_the_daily_lock_across_both_package_commands() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = crate::release::tests::tempdir();
+        // A minimal guest with no Python. Real sh and flock, fixture package commands.
+        for name in ["sed", "flock"] {
+            symlink(format!("/usr/bin/{name}"), dir.join(name)).expect("tool");
+        }
+        let tool = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).expect("script");
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        };
+        tool("apt-config", r#"echo "StateDir='$PWD/'""#);
+        tool(
+            "apt-get",
+            r#"
+            if flock -n daily_lock /bin/true; then exit 41; fi
+            test ! -e /proc/self/fd/3
+            echo "$*" >> calls
+        "#,
+        );
+        let run = || {
+            std::process::Command::new("/bin/sh")
+                .env("PATH", &dir)
+                .current_dir(&dir)
+                .arg("-c")
+                .arg(PREPARE.replace("/usr/lib/apt/apt.systemd.daily", "daily"))
+                .output()
+                .expect("bootstrap")
+        };
+        let daily = dir.join("daily");
+        std::fs::write(&daily, "exit 0").expect("unknown protocol");
+        assert!(!run().status.success());
+        assert!(!dir.join("calls").exists());
+        std::fs::write(
+            &daily,
+            include_str!("../../../../scripts/ci/tests/fixtures/apt-2.8-daily.txt"),
+        )
+        .expect("Ubuntu fixture");
+        let result = run();
+        assert!(result.status.success(), "{result:?}");
+        let calls = std::fs::read_to_string(dir.join("calls")).expect("packages");
+        let lines: Vec<_> = calls.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], "-o DPkg::Lock::Timeout=900 update -q");
+        assert!(lines[1].starts_with("-o DPkg::Lock::Timeout=900 install -y -q"));
+        assert!(lines[1].contains(" python3 "));
+    }
+
+    #[test]
+    fn wsl_activates_the_mount_through_the_installed_guest_before_remembering_it() {
+        let dir = crate::release::tests::tempdir();
+        let folder = dir.join(if cfg!(windows) {
+            "Backups"
+        } else {
+            r"D:\Backups"
+        });
+        std::fs::create_dir(&folder).expect("folder");
+        let fake = Fake::new();
+        guest_answers(&fake, "sum");
+        fake.answer("install.py mount-backups", 1, "failed");
+        let wsl = Wsl {
+            runner: &fake,
+            folder: dir.join("wsl"),
+            sleep: |_| {},
+        };
+        let mut out = Vec::new();
+        let mut personal = Personal {
+            guest: &wsl,
+            state_file: dir.join("state.json"),
+            out: &mut out,
+            terminal: true,
+            operator: "priya".into(),
+        };
+        let mut state = State {
+            version: "0.4.0".into(),
+            ..State::default()
+        };
+        assert!(
+            personal
+                .give_folder(&folder.display().to_string(), &mut state)
+                .is_err()
+        );
+        assert!(state.backup_folder.is_none());
+        let commands = fake.commands();
+        let write = commands
+            .iter()
+            .position(|c| c.contains("/etc/systemd/system/mnt-backups.mount"))
+            .expect("unit");
+        assert!(commands[write + 1].ends_with(
+            "python3 -IB /var/lib/iki-personal/iki-installer-0.4.0/install.py mount-backups"
+        ));
+    }
+
     #[test]
     fn install_hands_the_guest_the_package_and_the_owner_on_stdin_only() {
         let dir = crate::release::tests::tempdir();
@@ -769,6 +894,18 @@ mod tests {
             assert!(!cmd.display().contains("Priya") && !cmd.display().contains("example.org"));
             assert!(!cmd.display().contains("code="));
         }
+        let prepare = ran
+            .iter()
+            .find(|c| {
+                c.display()
+                    .ends_with("install -m 600 /dev/stdin /var/lib/iki-personal/prepare.sh")
+            })
+            .expect("preparation script");
+        assert_eq!(prepare.stdin.as_deref(), Some(PREPARE.as_bytes()));
+        assert!(
+            ran.iter()
+                .any(|c| c.display().ends_with("sh /var/lib/iki-personal/prepare.sh"))
+        );
         let bootstrap = ran
             .iter()
             .find(|c| {

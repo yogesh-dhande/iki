@@ -209,7 +209,7 @@ def test_a_loopback_plan_listens_on_this_machine_only_without_names_or_certifica
         10250,
     ]
     assert [check["id"] for check in result["checks"]] == [
-        "k3s_support", "platform", "cpu", "memory", "disk", "ports",
+        "k3s_support", "platform", "automatic_updates", "cpu", "memory", "disk", "ports",
     ]  # fmt: skip
 
 

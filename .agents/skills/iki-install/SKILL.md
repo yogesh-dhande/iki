@@ -229,17 +229,18 @@ Quote the installer's message to the person, with what you'll do about it. The m
 
 ### Preflight checks
 
-| Check         | What to do                                                                                                                                                                                                      |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `k3s_support` | The installer release is too old to install. Download a current release.                                                                                                                                        |
-| `platform`    | Use Ubuntu Server 24.04 with systemd on amd64 or arm64. Preflight checks nothing else until this passes. On a Mac or Windows laptop, use `iki-personal` instead.                                                |
-| `cpu`         | Give the machine or VM 4 CPUs that Iki can use.                                                                                                                                                                 |
-| `memory`      | Free memory, or give the machine more: 8 GiB must be available, beyond what Ubuntu and its other services use.                                                                                                  |
-| `disk`        | Point `--data-dir` at a volume with 40 GiB free, or grow the volume.                                                                                                                                            |
-| `ports`       | The detail names the busy ports. `sudo ss -ltnup` shows what holds them. Ask before stopping it. With `--loopback`, `--port` chooses another pair.                                                              |
-| `dns`         | Each name must resolve to exactly the `--address` values. Correct the DNS records, or add each address with another `--address`.                                                                                |
-| `tls`         | With `--tls acme`, the addresses must be public, and ports 80 and 443 open from the internet. With `--tls provided`, the certificate must cover every name and match the key. Add `--ca-file` for a private CA. |
-| `backup`      | The detail says why: a directory that isn't empty, a share without its mount helper (`sudo apt install nfs-common` or `cifs-utils`), or a host that doesn't resolve.                                            |
+| Check               | What to do                                                                                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `k3s_support`       | The installer release is too old to install. Download a current release.                                                                                                                                        |
+| `platform`          | Use Ubuntu Server 24.04 with systemd on amd64 or arm64. Preflight checks nothing else until this passes. On a Mac or Windows laptop, use `iki-personal` instead.                                                |
+| `automatic_updates` | Leave Ubuntu's timers on. If updates are not coordinated, install between updates. If Iki times out after 15 minutes, let the daily job finish and rerun the same command.                                      |
+| `cpu`               | Give the machine or VM 4 CPUs that Iki can use.                                                                                                                                                                 |
+| `memory`            | Free memory, or give the machine more: 8 GiB must be available, beyond what Ubuntu and its other services use.                                                                                                  |
+| `disk`              | Point `--data-dir` at a volume with 40 GiB free, or grow the volume.                                                                                                                                            |
+| `ports`             | The detail names the busy ports. `sudo ss -ltnup` shows what holds them. Ask before stopping it. With `--loopback`, `--port` chooses another pair.                                                              |
+| `dns`               | Each name must resolve to exactly the `--address` values. Correct the DNS records, or add each address with another `--address`.                                                                                |
+| `tls`               | With `--tls acme`, the addresses must be public, and ports 80 and 443 open from the internet. With `--tls provided`, the certificate must cover every name and match the key. Add `--ca-file` for a private CA. |
+| `backup`            | The detail says why: a directory that isn't empty, a share without its mount helper (`sudo apt install nfs-common` or `cifs-utils`), or a host that doesn't resolve.                                            |
 
 On a laptop, `iki-personal preflight` checks `os`, `architecture`, `virtualization`, `cpu`, `memory`, `wsl`, `networking`, `disk`, `ports` and `guest`. Each detail names the fix, such as `wsl --update` or a setting in `%UserProfile%\.wslconfig`.
 

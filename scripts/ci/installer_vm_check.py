@@ -5,6 +5,7 @@ Then the owner adds a file, and Admin → Backup health shows the installer's ba
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
     python3 -B installer_vm_check.py overlap
+    python3 -B installer_vm_check.py backup|backup-lost-reply
     python3 -B installer_vm_check.py read CA STATE
     python3 -B installer_vm_check.py upload CA STATE
     python3 -B installer_vm_check.py health CA STATE passed|failed LOCATION
@@ -234,10 +235,35 @@ def health(ca: str, state: Path, expected: str, location: str) -> None:
         print(f"The failed restore test is an alert, stage {test['stage']}: {test['message']}")
 
 
+def start_service(service: str, *, lose_reply: bool = False) -> None:
+    """Long-running jobs use the packaged reply check without holding up updates."""
+    from deploy.installer import install, systemd
+
+    starts = 0
+
+    def run(
+        *command: str, timeout: float, check: bool, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        nonlocal starts
+        if command[1] == "start":
+            starts += 1
+            if starts > 1:
+                raise SystemExit("Tried to replay the backup.")
+        result = install.run_command(*command, timeout=timeout, check=check, env=env)
+        if lose_reply and command[1] == "start" and result.returncode == 0:
+            result.returncode = 1
+            result.stderr = b"Failed to wait for response: Connection reset by peer"
+        return result
+
+    systemd.Controller(run, {})("start", service, timeout=1500)
+    if lose_reply:
+        print(f"Verified {service} after a lost reply with {starts} start.")
+
+
 def overlap() -> None:
     """Pause the restore after key retrieval but before its database and file reads."""
     service = "iki-restore-test.service"
-    with subprocess.Popen(["/usr/bin/systemctl", "start", service]) as restore:  # noqa: S603
+    with subprocess.Popen([sys.executable, __file__, "restore"]) as restore:  # noqa: S603
         deadline = time.monotonic() + 300
         while not subprocess.check_output(
             [
@@ -260,9 +286,7 @@ def overlap() -> None:
         subprocess.run([*signal, "--signal=STOP"], check=True)  # noqa: S603
         try:
             selected = Path("/run/iki-restore-point.lock").read_text()
-            subprocess.run(
-                ["/usr/bin/systemctl", "start", "iki-backup.service"], check=True, timeout=600
-            )
+            start_service("iki-backup.service")
             points = json.loads(
                 subprocess.check_output(
                     [
@@ -297,6 +321,10 @@ def main() -> None:
         read(args[0], Path(args[1]))
     elif mode == "upload":
         upload(args[0], Path(args[1]))
+    elif mode == "restore":
+        start_service("iki-restore-test.service")
+    elif mode in {"backup", "backup-lost-reply"}:
+        start_service("iki-backup.service", lose_reply=mode == "backup-lost-reply")
     elif mode == "overlap":
         overlap()
     elif mode == "health":

@@ -406,6 +406,36 @@ def run_readonly(*command: str) -> bytes:
     ).stdout
 
 
+#: Ubuntu 24.04 runs both daily units through this script. Its lock is an
+#: implementation detail, so check the installed code before relying on it.
+DAILY_SCRIPT = "usr/lib/apt/apt.systemd.daily"
+UPDATE_WAIT = 15 * 60
+
+
+def daily_lock(root: Path = Path("/")) -> Path | None:
+    """Discover apt's own exclusion protocol without running the job or taking its lock."""
+    try:
+        verifier = Path(__file__).with_name("apt-lock.sh")
+        lock = run_readonly("/bin/sh", str(verifier), str(root / DAILY_SCRIPT)).decode().strip()
+        if not Path(lock).is_absolute():
+            return None
+        return root / lock.lstrip("/")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def updates_message(lock: Path | None) -> str:
+    if lock is None:
+        return (
+            "Automatic updates are not coordinated. The apt daily script or its lock could not be "
+            "verified on this machine. Run the installer when Ubuntu is not updating."
+        )
+    return (
+        f"Before changing services, Iki waits up to {UPDATE_WAIT // 60} minutes for Ubuntu's "
+        "automatic updates. Updates can continue between service changes."
+    )
+
+
 def tcp_ports(args: argparse.Namespace) -> tuple[int, ...]:
     """The TCP ports the installation listens on: Iki's and its files' on loopback, or
     HTTP and HTTPS on the network; and the cluster's own, which the firewall keeps local."""
@@ -525,6 +555,7 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     )
     if not supported:
         return checks
+    checks.append(Check("automatic_updates", True, updates_message(daily_lock())))
 
     try:
         get_affinity: Callable[[int], set[int]] | None = getattr(os, "sched_getaffinity", None)

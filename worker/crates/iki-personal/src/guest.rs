@@ -31,12 +31,7 @@ pub trait Guest {
     fn exists(&self) -> Result<bool, String>;
     fn running(&self) -> Result<bool, String>;
     /// Creates and starts the guest from its pinned image.
-    fn create(
-        &self,
-        image: &Path,
-        resources: Resources,
-        backup: Option<&str>,
-    ) -> Result<(), String>;
+    fn create(&self, image: &Path, resources: Resources) -> Result<(), String>;
     fn start(&self) -> Result<(), String>;
     /// Makes sure the guest runs, and keeps running after this command ends.
     fn up(&self) -> Result<(), String> {
@@ -173,14 +168,9 @@ impl Guest for Lima<'_> {
         Ok(self.status()?.as_deref() == Some("Running"))
     }
 
-    fn create(
-        &self,
-        image: &Path,
-        resources: Resources,
-        backup: Option<&str>,
-    ) -> Result<(), String> {
+    fn create(&self, image: &Path, resources: Resources) -> Result<(), String> {
         let digest = crate::release::sha256_file(image)?;
-        let template = lima_template(image, &digest, self.arch, resources, backup);
+        let template = lima_template(image, &digest, self.arch, resources, None);
         std::fs::create_dir_all(&self.home).map_err(|e| e.to_string())?;
         let file = self.home.join("iki-template.yaml");
         let text = serde_json::to_string_pretty(&template).map_err(|e| e.to_string())?;
@@ -392,7 +382,7 @@ impl Guest for Wsl<'_> {
         Ok(self.distributions(true)?.iter().any(|d| d == WSL_NAME))
     }
 
-    fn create(&self, image: &Path, _: Resources, backup: Option<&str>) -> Result<(), String> {
+    fn create(&self, image: &Path, _: Resources) -> Result<(), String> {
         std::fs::create_dir_all(&self.folder).map_err(|e| e.to_string())?;
         checked(
             self.runner.run(
@@ -427,9 +417,6 @@ impl Guest for Wsl<'_> {
             self.runner.run(&wsl_cmd(&["--terminate", WSL_NAME])),
             "Restarting the guest",
         )?;
-        if let Some(folder) = backup {
-            self.mount_backups(folder)?;
-        }
         self.start()
     }
 
@@ -479,8 +466,7 @@ impl Guest for Wsl<'_> {
         checked(
             self.runner.run(
                 &wsl_cmd(&["-d", WSL_NAME, "-u", "root", "--cd", "/", "--exec", "/bin/sh", "-c",
-                    "umask 022; mkdir -p /mnt/backups && cat > /etc/systemd/system/mnt-backups.mount \
-                     && systemctl daemon-reload && systemctl enable mnt-backups.mount"])
+                    "umask 022; mkdir -p /mnt/backups && cat > /etc/systemd/system/mnt-backups.mount"])
                 .stdin(unit.into_bytes()),
             ),
             "Giving the guest the backup folder",
@@ -656,7 +642,7 @@ mod tests {
             folder: "C:\\Users\\priya\\AppData\\Local\\Iki\\wsl".into(),
             sleep: |_| {},
         };
-        wsl.create(Path::new("C:\\Iki\\ubuntu.wsl"), Resources::default(), None)
+        wsl.create(Path::new("C:\\Iki\\ubuntu.wsl"), Resources::default())
             .expect("created");
         let commands = fake.commands();
         assert_eq!(

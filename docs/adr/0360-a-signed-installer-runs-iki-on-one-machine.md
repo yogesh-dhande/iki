@@ -77,6 +77,22 @@ settings scoped to the Iki instance. Qualify both host and guest pairs
 independently of native Linux. [ADR 0376](0376-laptops-run-personal-iki-in-a-managed-linux-guest.md)
 builds this as `iki-personal`, a host tool for macOS and Windows.
 
+Ubuntu's apt daily jobs can re-execute systemd. Preflight verifies the
+installed `apt.systemd.daily` protocol and resolves `Dir::State` through
+`apt-config`. The installer checks it again for each group of service
+changes. Take the daily job's own exclusive `flock` on `daily_lock` for
+those changes, after Iki's lock. Release it before waiting for cluster
+readiness, contacting the backup repository or taking recovery points.
+The kernel releases it on process exit, including interruption. Leave
+timers, services and package manager locks alone. Record when the daily
+protocol cannot be verified.
+
+Use one controller for service changes. A lost reply permits read-only
+checks of systemd's current state and monotonic transition times. Require
+fresh evidence for every affected unit, including a successful exit for
+a completed one-shot job. Stop on uncertainty. Replaying a start could
+take a second recovery point.
+
 Require an explicit configuration for the public origin, access mode and
 storage choices. A read-only preflight checks OS and architecture, usable
 CPU, available memory and disk, required ports, DNS and the chosen TLS
