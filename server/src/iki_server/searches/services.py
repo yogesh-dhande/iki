@@ -105,7 +105,7 @@ def clean(user: User, project: Project | None, query: Mapping[str, Any]) -> dict
         and not (k in ("exact_type", "descending") and query[k] is False)
     }
     try:
-        search.queryset(
+        search.validate(
             user,
             search.Search(
                 project=project.pk if project is not None else None,

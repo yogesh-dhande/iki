@@ -91,6 +91,13 @@ chooses how to find candidates. The search reads the links again and
 applies the usual visibility, filters and text checks. A record linked
 twice appears once. Every sort and the count in search use this rule.
 
+Resolve the reader’s projects once when building a text search, including
+one inside a collection. Otherwise the database can scan every link for
+the probe and again for the page and count. A CSV download takes a new
+snapshot for each page, so it resolves access again at each cursor.
+Checking a search for later use validates the input without looking for
+matches or probing links.
+
 At most 50,000 links, look up the linked keys and check their titles.
 Above that, keep the existing search starting from indexed hits or the
 requested project and type. Starting from links everywhere would read

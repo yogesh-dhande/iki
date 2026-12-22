@@ -2,6 +2,7 @@
 
 import re
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from api_client import Api, problem
@@ -617,6 +618,42 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     assert problem(api.post("/entities/search", forged), 422, "validation_failed")["errors"] == [
         {"pointer": "#/cursor", "detail": "Not a cursor from this API."}
     ]
+
+
+@pytest.mark.wasm
+def test_validating_search_text_does_not_look_for_matches(world: World) -> None:
+    from test_apps import GRID, app, with_props
+    from test_collections import collection, make
+    from test_component_places import PATH, PROTEIN
+    from test_saved_searches import save
+
+    editor = api_as(world)
+    with patch.object(search, "matching", wraps=search.matching) as lookup:
+        for bad in ("a" * 201, 42):
+            query = {"type": PROTEIN, "q": bad}
+            for response, pointer in (
+                (save(editor, world, query=query), "#/query/q"),
+                (make(editor, world, query, "search"), "#/search/q"),
+                (collection(editor, world, search=query), "#/values/search"),
+                (app(editor, world.project, with_props(GRID, q=bad)), "#/values/spec"),
+                (editor.post(PATH, {"search": query}), "#/search/q"),
+            ):
+                errors = problem(response, 422, "validation_failed")["errors"]
+                assert errors[0]["pointer"] == pointer, errors
+        # q is literal text. Its schema checks the length and type, even when
+        # no results are needed.
+        text = "[]" * 100
+        query = {"type": PROTEIN, "q": text}
+        assert save(editor, world, query=query).status_code == 201
+        assert app(editor, world.project, with_props(GRID, q=text)).status_code == 201
+        made = collection(editor, world, search=query)
+        assert made.status_code == 201
+        lookup.assert_not_called()
+        # A component validates the place first, then runs the refined query.
+        # Only execution should look up its text and the collection's text.
+        request = {"search": {**query, "collection": made.json()["id"]}}
+        assert editor.post(PATH, request).status_code == 200
+        assert lookup.call_count == 2
 
 
 def test_plain_text_starts_from_the_requested_links_and_rereads_them(

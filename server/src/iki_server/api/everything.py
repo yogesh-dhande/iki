@@ -362,10 +362,7 @@ def _records(me: User, q: str, limit: int, kind: str, names: list[str], path: st
     if not names:
         return group
     wanted = search.Search(types=tuple(sorted(names)), exact_type=True, archived=False, q=q)
-    # Resolve projects as the grid does. A membership subquery can make the
-    # probe, the page and the count each scan every project's links (ADR 0103).
-    with access.projects_read_now(me):
-        found = search.queryset(me, wanted)
+    found = search.queryset(me, wanted)
     # The one it names, if the text is a whole HRID, then the newest.
     exact = list(found.filter(hrid=q.upper())[:limit]) if search.looks_like_hrid(q) else []
     rest = list(found.exclude(pk__in=[e.pk for e in exact]).order_by("-pk")[: limit - len(exact)])

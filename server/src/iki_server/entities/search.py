@@ -70,7 +70,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from django.contrib.postgres.expressions import ArraySubquery
@@ -299,7 +299,7 @@ def _by_run(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
     return Q(pk__in=RunEffect.objects.filter(run=run).values("entity_id"))
 
 
-def _in_collection(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
+def _in_collection(user: User, reference: str, *, validating: bool) -> Q:
     """Entities in the collection, as ``user`` may see them. Raises :class:`SearchError`."""
     model = cast("type[Entity]", registry.model("iki/core.Collection"))
     try:
@@ -316,7 +316,11 @@ def _in_collection(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
         # A member of a type with an identity is its registry entry: its records match.
         return Q(pk__in=members) | Q(entry_id__in=members)
     try:
-        inner = queryset(user, stored(data))
+        wanted = stored(data)
+        if validating:
+            validate(user, wanted)
+            return Q()
+        inner = queryset(user, wanted)
     except SearchError as error:
         details = " ".join(d for _, d in error.errors)
         raise SearchError(
@@ -1020,18 +1024,32 @@ def form_of(type_name: str | None) -> Shape | None:
 # --- Running ------------------------------------------------------------------------------------
 
 
-def queryset(
-    user: Any,  # noqa: ANN401 - User
-    search: Search,
-    templated: Callable[[Any], bool] | None = None,
-    *,
-    with_text: bool = True,
-) -> QuerySet[Entity]:
+def validate(user: User, search: Search, templated: Callable[[Any], bool] | None = None) -> None:
+    """Check a search without probing links or looking for its literal text.
+    Its input schema checks q. App expressions supply templated values later."""
+    _queryset(user, search, validating=True, templated=templated)
+
+
+def queryset(user: User, search: Search) -> QuerySet[Entity]:
     """The entities the user can read that match. Raises :class:`SearchError`.
 
-    ``templated`` says which conditions' values are filled in later, as an app's
-    expressions are: their fields and operators are checked, not their values.
-    The first page can read exact HRIDs before applying the text predicate."""
+    A collection can itself contain a text search. Resolve projects once for
+    the whole statement. A membership subquery can make the probe, page and
+    count each scan every project's links (ADR 0103). Rebuild on a new snapshot.
+    """
+    if (search.q or search.collection) and access.resolved_projects(user) is None:
+        with access.projects_read_now(user):
+            return _queryset(user, search)
+    return _queryset(user, search)
+
+
+def _queryset(
+    user: User,
+    search: Search,
+    *,
+    validating: bool = False,
+    templated: Callable[[Any], bool] | None = None,
+) -> QuerySet[Entity]:
     if search.type is not None and search.type not in registry.types():
         raise SearchError([("#/type", f"There’s no entity type {search.type}.")])
     unknown = [t for t in search.types if t not in registry.types()]
@@ -1064,10 +1082,10 @@ def queryset(
     if search.archived is not None:
         found = found.filter(archived_at__isnull=not search.archived)
     if search.collection is not None:
-        found = found.filter(_in_collection(user, search.collection))
+        found = found.filter(_in_collection(user, search.collection, validating=validating))
     if search.run is not None:
         found = found.filter(_by_run(user, search.run))
-    if with_text:
+    if not validating:
         found = found.filter(_text_predicate(user, search))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
@@ -1235,10 +1253,8 @@ def _small_scope(user: User, project: uuid.UUID | None) -> Q | None:
     """Probe for one link past the cap, including shares. Only the plan depends
     on this answer. Read the links again in the search statement, where the
     usual visibility checks still decide which records can appear."""
-    ids = access.resolved_projects(user)
-    projects: access.ProjectIds = (
-        ids if ids is not None else access.readable_projects(user).values("pk")
-    )
+    projects = access.resolved_projects(user)
+    assert projects is not None  # noqa: S101 - queryset resolves projects before matching
     links = ProjectLink.objects.filter(project__in=projects)
     if project is not None:
         links = links.filter(project_id=project)
@@ -1357,12 +1373,11 @@ def result_page(
 ) -> tuple[list[Entity], str | None]:
     """Read a search page. The exact HRID lookup uses the same filters, and the HRID
     itself already satisfies the text search."""
-    candidates = queryset(user, search, with_text=False)
     text = (search.q or "").strip()
     if not looks_like_hrid(text):
-        found = candidates.filter(_text_predicate(user, search))
-        return page(found, search, cursor, limit)
+        return page(queryset(user, search), search, cursor, limit)
 
+    candidates = queryset(user, replace(search, q=None))
     prefix = text.upper()
     ids = Q(hrid__startswith=prefix)
     if search.sort == "hrid":

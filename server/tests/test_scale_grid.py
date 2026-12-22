@@ -16,7 +16,7 @@ import os
 import statistics
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from typing import Any, cast
@@ -31,10 +31,11 @@ from psycopg.errors import QueryCanceled
 from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, prose, section
 from test_scale_notebook_search import ENTRY, _copy, entry_id
 from test_scale_notebook_search import _timed as _timed_call
+from test_search_exports import by_header, download
 from test_signatures import ready
 from test_states import roles
 
-from iki_server.entities import identity, notebooks, registry, search
+from iki_server.entities import collections, identity, notebooks, record_exports, registry, search
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, registry_of
@@ -112,7 +113,10 @@ ENTRY_OWN = {"hrid": HRID, "sequence": SEQUENCE, "updated_at": UPDATED_AT}
 RECORD_OWN = {
     "hrid": HRID,
     "entry_id": ENTRY_ID,
-    "name": "'P' || n || ' protein' || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END",
+    "name": (
+        "'P' || n || ' protein' || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END"
+        " || CASE WHEN n <= 3 THEN ' aldolase' ELSE '' END"
+    ),
     "molecular_weight": "1100 + (n * 7919) %% 100000",
     "lims_id": "'LIMS-' || n",
     "temperature_optimum": "20 + (n * 104729) %% 6000 / 100.0",
@@ -597,13 +601,14 @@ def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
         ("auditor", min(rows, 10_121), 3 if rows == SMALL else 121),
     ):
         project = Project.objects.create(team=world.other_team, name=f"{size} shared records")
-        ProjectMembership.objects.create(
-            project=project, user=world.users[principal], role=ProjectRole.VIEWER
-        )
+        role = ProjectRole.EDITOR if principal == "auditor" else ProjectRole.VIEWER
+        ProjectMembership.objects.create(project=project, user=world.users[principal], role=role)
         proteins = size - notes
         numbers = [
             1 + i * rows // proteins + i % min(rows // proteins, 100) for i in range(proteins)
         ]
+        # Include the three aldolases so both scopes can freeze the same search.
+        numbers[:3] = [1, 2, 3]
         entries = [entry_id(i) for i in range(1, notes + 1)]
         links = [entity_id(n) for n in numbers] + entries
         ProjectLink.objects.bulk_create(
@@ -644,6 +649,80 @@ def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
         [group] = everything["groups"]
         assert (group["total"], group["more_than_total"]) == (min(proteins, 1000), proteins > 1000)
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+        if principal == "auditor":
+            _other_searches(world, reader, project, numbers, took)
+
+
+def _other_searches(
+    world: World, reader: Api, project: Project, numbers: list[int], took: dict[str, float]
+) -> None:
+    """Text outside the grid. The exports and the collection read every match."""
+    user = world.users["auditor"]
+    wanted = {"type": TYPE, "q": "kinase"}
+    expected = [str(entity_id(n)) for n in numbers if n % 100 == 1]
+
+    def measure(name: str, read: Callable[[], list[str]]) -> None:
+        assert read() == expected, name
+        times = []
+        for _ in range(5):
+            start = time.perf_counter()
+            result = read()
+            times.append(time.perf_counter() - start)
+            assert result == expected, name
+        took[name] = statistics.median(times)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+    def csv_ids() -> list[str]:
+        response, rows = download(reader, **wanted, columns=["id"])
+        assert response.status_code == 200
+        return [row["UUID"] for row in by_header(rows)]
+
+    def pins() -> list[str]:
+        records = record_exports._searched(user, search.Search(type=TYPE, q="kinase"))
+        return [str(record.id) for record in records]
+
+    measure("CSV download", csv_ids)
+    measure("record export selection", pins)
+    measure("collection members", lambda: [str(pk) for pk in collections.found_now(user, wanted)])
+    name = "component search"
+    took[name], answer = _timed_call(
+        partial(reader.post, "/components/acme/protein.board/entities", {"search": wanted})
+    )
+    ids = [r["id"] for r in answer["items"]]
+    assert ids and ids == expected[: len(ids)]
+    print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+    # These records are shared from the large project. Granting the reader
+    # access to it crosses 50,000 links at scale without changing the matches.
+    query = {"type": TYPE, "q": "aldolase"}
+    selected = [entity_id(n) for n in (1, 2, 3)]
+    references = (
+        Entity.objects.filter(pk__in=selected).order_by("pk").values_list("entry_id", flat=True)
+    )
+    expected_members = [str(entry) for entry in references]
+    frozen = []
+    for scope in ("shared", "both"):
+        made = reader.post(
+            "/collections",
+            {"project": str(project.pk), "name": scope, "search": query, "keep": "search"},
+        )
+        assert made.status_code == 201, made.content
+        ref = made.json()["id"]
+        name = f"embedded collection, {scope}"
+        took[name], page = _timed(reader, {"collection": ref})
+        assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        response = reader.post(f"/collections/{ref}/freeze", {}, headers={"If-Match": '"1"'})
+        assert response.status_code == 200, response.content
+        members = response.json()["values"]["members"]
+        assert members == expected_members
+        frozen.append(members)
+        if scope == "shared":
+            ProjectMembership.objects.create(
+                project=world.project, user=user, role=ProjectRole.VIEWER
+            )
+    assert frozen[0] == frozen[1]
 
 
 def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, float]) -> None:
