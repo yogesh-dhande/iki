@@ -67,6 +67,9 @@ is already backed up, monitored and qualified.
   doubling to at most an hour, with jitter. A task can raise `Retry(after=…)`
   to choose its own delay, or `GiveUp` to fail at once (a 5xx from the mail
   server, say).
+- **A database failure has a fixed description.** Logs, the task's span
+  and its saved errors use it even when another exception wraps the failure.
+  Retry decisions still use the original exception.
 - **Only declared tasks run.** The runner imports a task by its path, and
   refuses anything at that path that isn't a declared task.
 - **Runners stop gracefully.** SIGTERM or SIGINT wakes even an idle runner.

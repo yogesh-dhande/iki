@@ -41,10 +41,11 @@ from itertools import batched
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, transaction
 from django.db.models import F
 from django.utils import timezone
 from jsonschema import Draft202012Validator
@@ -268,8 +269,8 @@ def _prepared(made: BundleImport, writer: _Writer) -> set[uuid.UUID]:
         return writer.prepare_files()
     except Problem as error:
         raise _Failed(made, error.detail) from error
-    except (reading.BundleError, IntegrityError, DatabaseError) as error:
-        logger.warning("bundle_import_failed", import_id=str(made.pk), error=str(error))
+    except (reading.BundleError, DatabaseError, psycopg.Error) as error:
+        logger.warning("bundle_import_failed", import_id=str(made.pk), error=_said(error))
         raise _Failed(made, _said(error)) from error
 
 
@@ -287,8 +288,8 @@ def _read_archive(made: BundleImport, path: Path) -> reading.Bundle:
         _verify_registered_files(made, bundle)
     except Problem as error:
         raise _Failed(made, error.detail) from error
-    except (reading.BundleError, IntegrityError, DatabaseError) as error:
-        logger.warning("bundle_import_failed", import_id=str(made.pk), error=str(error))
+    except (reading.BundleError, DatabaseError, psycopg.Error) as error:
+        logger.warning("bundle_import_failed", import_id=str(made.pk), error=_said(error))
         raise _Failed(made, _said(error)) from error
     return bundle
 
@@ -417,8 +418,7 @@ def _verify_registered_files(made: BundleImport, bundle: reading.Bundle) -> None
 def _said(error: Exception) -> str:
     if isinstance(error, reading.BundleError):
         return str(error)
-    first = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
-    return f"The database refused it, so nothing was imported: {first}"
+    return "The database refused it, so nothing was imported."
 
 
 def _failed(made: BundleImport, message: str) -> str:
@@ -484,9 +484,9 @@ def _apply(
                         raise _Changed(found, difference or "It can't be applied as planned.")
                 writer.made = found
                 _written(found, writer.write())
-    except (reading.BundleError, IntegrityError, DatabaseError) as error:
+    except (reading.BundleError, DatabaseError, psycopg.Error) as error:
         culprit = _culprit(ready)
-        logger.warning("bundle_import_failed", import_id=str(culprit.pk), error=str(error))
+        logger.warning("bundle_import_failed", import_id=str(culprit.pk), error=_said(error))
         raise _Failed(culprit, _said(error)) from error
     except Problem as error:
         raise _Failed(_culprit(ready), error.detail) from error

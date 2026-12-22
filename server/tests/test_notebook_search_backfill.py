@@ -228,7 +228,7 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
     pk = UUID(entry["id"])
     make(world, title="Title only")
     recorder = MigrationRecorder(connection)
-    migration = ("iki_entities", "0064_retire_notebook_search_marker")
+    migration = ("iki_entities", "0065_retire_notebook_search_marker")
     # An old deployment may already have recorded the development release anchor.
     completed = timezone.now()
     NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": completed})

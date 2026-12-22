@@ -243,7 +243,7 @@ def test_text_hits_page_through_tied_hrids_and_changes_in_access(
 
 
 def test_an_id_search_rejects_a_cursor_with_a_null_record_id(world: World) -> None:
-    cursor = signing.Signer(salt=search._SALT).sign_object(["hrid", False, "PRT-1", None])
+    cursor = signing.Signer(salt=search._HRID_SALT).sign_object(["hrid", False, "PRT-1", None])
     body = {"q": "PRT-", "sort": {"field": "hrid"}, "cursor": cursor}
     assert errors(world, body) == [{"pointer": "#/cursor", "detail": "Not a cursor from this API."}]
 
@@ -682,6 +682,73 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ]
 
 
+PROTEIN = "acme/protein.Protein"
+
+
+def _numbered(world: World, hrids: list[str]) -> None:
+    """Proteins with these HRIDs, as an import keeps them from where they were made."""
+    api = api_as(world)
+    for residue, hrid in zip("ACDEFGHIK", hrids, strict=False):
+        record = made(api, world.project, {"sequence": f"MKW{residue}"}, PROTEIN)
+        entity = Entity.objects.get(pk=record["id"])
+        Entity.objects.filter(pk__in=[entity.pk, entity.entry_id]).update(hrid=hrid)
+
+
+@pytest.mark.parametrize("type_name", [PROTEIN, None])
+def test_hrids_sort_by_bytes_with_each_prefix_together(world: World, type_name: str | None) -> None:
+    """Byte order (ADR 0103): a hyphen sorts before every digit and letter, so each prefix's
+    IDs are together, ``AA1-`` after all of ``AA-``. Numbers past their padding sort by
+    their digits, as text: ``PRT-1000000`` before ``PRT-999999``."""
+    _numbered(world, ["AA-200", "AA1-000", "AA-100", "AA0-500", "PRT-999999", "PRT-1000000"])
+    scope: dict[str, Any] = {"type": type_name} if type_name else {}
+    every = ["AA-100", "AA-200", "AA0-500", "AA1-000", "PRT-1000000", "PRT-999999"]
+    ids = find(world, scope | {"sort": {"field": "hrid"}, "q": None})
+    assert [h for h in ids if h in every] == every
+    down = find(world, scope | {"sort": {"field": "hrid", "descending": True}})
+    assert [h for h in down if h in every] == every[::-1]
+    for q, expected in (("AA-", ["AA-100", "AA-200"]), ("aa1-", ["AA1-000"])):
+        for descending in (False, True):
+            body = scope | {"q": q, "sort": {"field": "hrid", "descending": descending}}
+            assert find(world, body) == (expected[::-1] if descending else expected), body
+    # By a field first, then by HRID: none has a name, so the HRIDs order them all.
+    body = scope | {"q": "AA", "sort": {"field": "name"}, "then": [{"field": "hrid"}]}
+    if type_name is not None:
+        assert find(world, body) == every[:4]
+
+
+def test_a_cursor_in_hrid_order_from_before_byte_order_starts_again(
+    world: World, lab: dict[str, Any]
+) -> None:
+    """A cursor of a page in HRID order names a place in the order it was made in. One
+    signed before HRIDs sorted by bytes (ADR 0103) is no cursor of this API's; cursors of
+    other orders go on as before."""
+    api = api_as(world, "viewer")
+    sorts: list[dict[str, Any]] = [
+        {"sort": {"field": "hrid"}},
+        {"sort": {"field": "hrid", "descending": True}},
+        {"sort": {"field": "name"}, "then": [{"field": "hrid"}]},
+        {"sort": {"field": "hrid"}, "q": "PRT-"},
+    ]
+    for order in sorts:
+        body = {"type": PROTEIN, "limit": 1, **order}
+        cursor = api.post("/entities/search", body).json()["next_cursor"]
+        assert cursor and api.post("/entities/search", body | {"cursor": cursor}).status_code == 200
+        payload = signing.Signer(salt=search._HRID_SALT).unsign_object(cursor)
+        before = signing.Signer(salt="iki.entities.search").sign_object(payload, compress=True)
+        refused = problem(
+            api.post("/entities/search", body | {"cursor": before}), 422, "validation_failed"
+        )
+        assert refused["errors"] == [
+            {"pointer": "#/cursor", "detail": "Not a cursor from this API."}
+        ]
+    for order in ({"sort": {"field": "name"}}, {"sort": {"field": "created_at"}}, {}):
+        body = {"type": PROTEIN, "limit": 1, **order}
+        cursor = api.post("/entities/search", body).json()["next_cursor"]
+        # Signed as before: it goes on.
+        signing.Signer(salt="iki.entities.search").unsign_object(cursor)
+        assert api.post("/entities/search", body | {"cursor": cursor}).status_code == 200
+
+
 @pytest.mark.wasm
 def test_validating_search_text_does_not_look_for_matches(world: World) -> None:
     from test_apps import GRID, app, with_props
@@ -791,10 +858,6 @@ def test_plain_text_pages_and_counts_match_across_the_link_limit(
     ("where", "index"),
     [
         (search.Search(type="acme/protein.Protein", q="kin"), "iki_entity_hrid_trgm"),
-        # The trigram index can also answer a prefix, and on tables this small the planner may
-        # cost it lower, so it's set aside here: the prefix index must serve the HRID's prefix.
-        # Which one wins at scale is test_scale_grid's to measure.
-        (search.Search(type="acme/protein.Protein", q="PRT-000123"), "iki_entity_hrid_prefix"),
         (
             search.Search(
                 type="acme/protein.Protein",
@@ -828,13 +891,68 @@ def test_text_searches_use_their_indexes(
         # Tables this small would be scanned: leave the planner only index-driven bitmaps.
         for scan in ("seqscan", "indexscan", "indexonlyscan"):
             cursor.execute(f"SET LOCAL enable_{scan} = off")
-        if index == "iki_entity_hrid_prefix":
-            # Rolled back with the test's transaction.
-            cursor.execute("DROP INDEX iki_entity_hrid_trgm")
         sql, params = found.query.sql_with_params()
         cursor.execute(f"EXPLAIN {sql}", params)
         plan = "\n".join(row[0] for row in cursor.fetchall())
     assert index in plan, plan
+
+
+def _index_scans(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    found = [plan] if "Index Name" in plan else []
+    for child in plan.get("Plans", []):
+        found += _index_scans(child)
+    return found
+
+
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize(
+    ("type_name", "index"),
+    [("acme/protein.Protein", "iki_entity_hrid_sorted"), (None, "iki_entity_hrid_id")],
+)
+def test_an_hrid_prefix_is_one_range_of_the_ordinary_index(
+    world: World, type_name: str | None, index: str, descending: bool
+) -> None:
+    """In byte order an HRID prefix is one range (ADR 0103), so the IDs' ordinary index seeks
+    to it and reads only what starts with it, in either direction, with or without a type."""
+    api = api_as(world)
+    for residue in "ACDEFGHIKLMN":
+        made(api, world.project, {"sequence": f"MKV{residue}"}, "acme/protein.Protein")
+    numbers = sorted(
+        Entity.objects.filter(type="acme/protein.Protein", entry__isnull=True).values_list(
+            "hrid", flat=True
+        )
+    )
+    # Twelve numbers in a row: the last one's ten hold some of them, not all.
+    prefix = numbers[-1][:-1]
+    expected = [h for h in numbers if h.startswith(prefix)]
+    assert 0 < len(expected) < len(numbers)
+    sign = "-" if descending else ""
+    found = Entity.objects.filter(hrid__startswith=prefix)
+    if type_name is not None:
+        found = found.filter(type=type_name)
+    found = found.order_by(f"{sign}hrid", f"{sign}pk")
+    with connection.cursor() as cursor:
+        # Tables this small would be scanned. The trigram index, which can also answer a
+        # prefix, is set aside: rolled back with the test's transaction.
+        cursor.execute("SET LOCAL enable_seqscan = off")
+        cursor.execute("DROP INDEX iki_entity_hrid_trgm")
+        # With one type here, the IDs' index and the type's tie: the other is set aside too.
+        if type_name is not None:
+            cursor.execute("DROP INDEX iki_entity_hrid_id")
+        sql, params = found.query.sql_with_params()
+        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}", params)
+        plan = cursor.fetchone()[0][0]["Plan"]
+    (scan,) = _index_scans(plan)
+    assert scan["Index Name"] == index, plan
+    bounds = scan["Index Cond"]
+    upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    assert f">= '{prefix}'" in bounds and f"< '{upper}'" in bounds, bounds
+    # It reads what starts with the prefix (each entry and its record), and nothing else.
+    assert scan["Actual Rows"] == found.count(), scan
+    assert not scan.get("Rows Removed by Filter") and not scan.get("Rows Removed by Index Recheck")
+    assert [e.hrid for e in found if e.entry_id is None] == (
+        expected[::-1] if descending else expected
+    )
 
 
 def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:

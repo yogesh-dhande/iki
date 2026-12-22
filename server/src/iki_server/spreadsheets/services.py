@@ -57,6 +57,7 @@ from iki_server.entities.values import Invalid, Shape, referable, shape
 from iki_server.files import listing, scan_state, storage
 from iki_server.files import services as files
 from iki_server.files.models import File
+from iki_server.observability.errors import reportable
 from iki_server.org import permissions
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
@@ -747,9 +748,10 @@ def step(import_id: str, round_: int) -> str:
     except Exception as error:
         if standby_drain.refusal(error):
             raise
-        if _stumbled(uuid.UUID(import_id), round_, error):
+        safe = reportable(error)
+        if _stumbled(uuid.UUID(import_id), round_, safe):
             return "gave up"
-        raise Retry(f"The preview failed for now: {error}") from error
+        raise Retry(f"The preview failed for now: {safe}") from safe
     if done:
         return "ended"
     with transaction.atomic():
@@ -757,8 +759,8 @@ def step(import_id: str, round_: int) -> str:
     return "continues"
 
 
-def _stumbled(import_id: uuid.UUID, round_: int, error: Exception) -> bool:
-    logger.exception("spreadsheet_preview_failed", import_id=str(import_id))
+def _stumbled(import_id: uuid.UUID, round_: int, error: BaseException) -> bool:
+    logger.error("spreadsheet_preview_failed", import_id=str(import_id), exc_info=error)
     with transaction.atomic():
         found = SpreadsheetImport.objects.select_for_update().filter(pk=import_id).first()
         if found is None or found.round != round_ or found.state != ImportState.PREVIEWING:

@@ -11,7 +11,7 @@
         "iki_audit": "0010_activity_batches",
         "iki_bundles": "0018_whole_deployment_labels",
         "iki_core": "0013_retire_replica_observations",
-        "iki_entities": "0064_retire_notebook_search_marker",
+        "iki_entities": "0065_retire_notebook_search_marker",
         "iki_files": "0018_collection_worker_names",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0005_alter_notification_kind_and_more",

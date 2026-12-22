@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 from deploy.installer import backup, install, preflight
+from this_thread import replace_sleep
 
 INSTALLER = Path(install.__file__).resolve().parent
 DIGEST = "sha256:" + "b" * 64
@@ -1440,7 +1441,7 @@ def test_a_scheduled_job_uses_the_repository_chosen_while_it_waited(
         assert job.configuration.parsed.location == "/srv/replacement"
         return {"result": "passed"}
 
-    monkeypatch.setattr(time, "sleep", finish_configure)
+    replace_sleep(monkeypatch, finish_configure)
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(install, "Paths", lambda: paths)
     monkeypatch.setattr(backup.Backups, "verify_package", lambda self: None)

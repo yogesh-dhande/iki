@@ -42,6 +42,7 @@ from iki_server import health
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
 from iki_server.core.shutdown import stop_signals
 from iki_server.files import instrument_collection
+from iki_server.observability.errors import reportable
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
 from iki_server.runs import imports as runs_imports
@@ -105,7 +106,7 @@ def backoff(attempt: int) -> timedelta:
 
 def _error(error: BaseException) -> dict[str, str]:
     kind = type(error)
-    text = "".join(traceback.format_exception(error))
+    text = "".join(traceback.format_exception(reportable(error)))
     if len(text) > TRACEBACK_LIMIT:
         text = "…\n" + text[-TRACEBACK_LIMIT:]
     return {"exception_class_path": f"{kind.__module__}.{kind.__qualname__}", "traceback": text}
@@ -247,7 +248,7 @@ class Runner:
                     if standby_drain.refusal(error):
                         outcome = self._defer(record)
                         return
-                    span.record_exception(error)
+                    span.record_exception(reportable(error))
                     span.set_status(trace.StatusCode.ERROR)
                     outcome = self._failed(
                         record, error, retry=not isinstance(error, GiveUp), log=log
@@ -295,6 +296,7 @@ class Runner:
 
     def _failed(self, record: TaskRecord, error: Exception, *, retry: bool, log: Any) -> str:  # noqa: ANN401
         errors = [*record.errors, _error(error)]
+        safe = reportable(error)
         if retry and record.attempts < record.max_attempts:
             delay = error.after if isinstance(error, Retry) and error.after else None
             run_after = timezone.now() + (delay or backoff(record.attempts))
@@ -303,14 +305,14 @@ class Runner:
             ):
                 log.warning("task_lease_lost")
                 return "lease_lost"
-            log.warning("task_will_retry", error=str(error), run_after=run_after.isoformat())
+            log.warning("task_will_retry", error=str(safe), run_after=run_after.isoformat())
             return "retrying"
         if not self._finish(
             record, status=TaskResultStatus.FAILED, finished_at=timezone.now(), errors=errors
         ):
             log.warning("task_lease_lost")
             return "lease_lost"
-        log.error("task_failed", error=str(error), exc_info=error)
+        log.error("task_failed", error=str(safe), exc_info=safe)
         return "failed"
 
     # --- Leases ---------------------------------------------------------------

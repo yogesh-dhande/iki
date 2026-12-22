@@ -7,11 +7,11 @@ import fcntl
 import io
 import os
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
 from deploy.installer import install, preflight, systemd
+from this_thread import replace_sleep
 
 # Ubuntu 24.04, apt 2.8.4ubuntu0.1, /usr/lib/apt/apt.systemd.daily (comments omitted).
 DAILY = (Path(__file__).parent / "fixtures/apt-2.8-daily.txt").read_text()
@@ -85,7 +85,7 @@ def test_preflight_only_reads_and_the_group_releases_on_interruption(
     out = io.StringIO()
     with lock.open("w") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
-        monkeypatch.setattr(time, "sleep", lambda _: fcntl.flock(other, fcntl.LOCK_UN))
+        replace_sleep(monkeypatch, lambda _: fcntl.flock(other, fcntl.LOCK_UN))
         with pytest.raises(KeyboardInterrupt), systemd.changes(host, install.run_command, out) as c:
             assert c.receipt["status"] == "coordinated"
             assert "Waiting" in out.getvalue()

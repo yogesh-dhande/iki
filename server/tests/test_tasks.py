@@ -680,3 +680,30 @@ def test_maintenance_deletes_finished_tasks_after_their_keep_time() -> None:
     call_command("maintain", stdout=out)
     assert ", 2 finished task(s) and 0 old webhook deliveries," in out.getvalue()
     assert set(TaskRecord.objects.values_list("pk", flat=True)) == {r.pk for r in kept}
+
+
+def test_a_database_error_in_a_task_is_safe_on_retry_and_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import IntegrityError
+
+    marker = "LAB-PRIVATE-TASK"
+    result = flaky.enqueue(fail_times=0)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        try:
+            raise IntegrityError(marker)
+        except IntegrityError as error:
+            raise RuntimeError(f"Saving failed: {error}") from error
+
+    monkeypatch.setattr(type(flaky), "call", fail)
+    with capture_logs() as logs:
+        for _ in range(3):
+            due(result.id)
+            runner().run_ready()
+    result.refresh()
+    assert result.status == TaskResultStatus.FAILED
+    assert len(result.errors) == 3
+    assert all("database" in item.traceback for item in result.errors)
+    assert marker not in str((logs, TaskRecord.objects.get(pk=result.id).errors))
+    assert {"task_failed", "task_will_retry"} <= {event["event"] for event in logs}

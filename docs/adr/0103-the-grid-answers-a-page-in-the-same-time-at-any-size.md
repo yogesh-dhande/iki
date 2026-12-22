@@ -1,6 +1,6 @@
 # 0103. The grid answers a page in the same time at any size
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-22: HRIDs are in byte order, the C collation)
 - Date: 2026-11-16
 - Refines: [0005](0005-postgres-only-data-infrastructure.md)
 
@@ -67,7 +67,11 @@ full page and the extra row ahead of it in that branch alone. The outer
 query selects the combined keys once each and uses the same order. A
 broad prefix can stop early, and a single match needs no scan of other
 records' titles. The sorted ID index seeks to either end of the range
-because the only characters that can follow the hyphen are digits.
+because the only characters that can follow the hyphen are digits. In
+byte order (see the amendment) the planner finds that range in the
+`LIKE` itself, but only for a literal pattern: a generic plan of a
+prepared `LIKE $1` has none and walks the whole index (2 s at 10M
+records), so the search states the range as well.
 
 Start the text branch from the distinct matching keys, including when
 searching one project. A lateral lookup checks each key against the
@@ -220,8 +224,8 @@ so the index on the type and the time serves it. When no type is
 specified, the index on (hrid, id) orders records from every type in
 either direction. It replaces the partial index on hrid for records
 linked to entries. It serves the same equality lookups and breaks ties
-between records of a shared entry. The pattern index still serves prefix
-matching where the database collation differs from byte order.
+between records of a shared entry. In byte order (see the amendment) the
+same indexes serve a prefix too, as one range of each.
 
 **A sort no index serves is refused at once when it's too long for a
 page.** Before running one, the search asks Postgres for its estimate.
@@ -293,3 +297,91 @@ before a release, on a machine with the disk.
   64MB: a parallel search over millions of rows needs more. A
   deployment's database (RDS, or CloudNativePG's in development) has its
   own.
+
+## Amendment of 2026-12-22 — HRIDs are in byte order
+
+**Context.** The HRID column sorted in the database's collation, which is
+an operating system's locale (`en_US.utf8` in the tests). A locale's
+rules change with its C library, so an operating system update can
+reorder the same HRIDs. Every index on them is then wrong until
+rebuilt. Locales also ignore punctuation at first: `AA1-000` sorted
+between `AA-100` and `AA-200`, so a prefix's IDs weren't one range
+of the ordered indexes. A separate pattern index (`varchar_pattern_ops`)
+answered prefix searches, beside the three ordered ones.
+
+**Decision.**
+
+- **The HRID column has the C collation**: bytes compared as bytes, the
+  same on every machine and through every update. HRIDs are ASCII
+  (`^[A-Z0-9]{2,8}-[0-9]{3,}$`), so this is also code-point order. A
+  hyphen sorts before every digit and letter, so `AA-` IDs all come
+  before `AA0-` and `AA1-` ones, and each prefix's IDs are together.
+- **The ordinary indexes serve prefixes.** In byte order, what starts
+  with `PRT-00` is one range of the IDs' index and of the type's, so the
+  pattern index is dropped, in the same migration and before the column's
+  indexes are rebuilt.
+- **Numbers past their padding sort as text.** `PRT-1000000` comes before
+  `PRT-999999`. The order is lexical by design, as it was before: IDs
+  sort as the text they are, in the grid, exports and cursors alike.
+- **Cursors that carry an HRID are signed anew.** A cursor names a place
+  in the order it was made in. Search pages sorted or tied by HRID, graph
+  pages, and API lists keyed on one (storage places, file samples, apps)
+  sign with new salts, so a cursor from before is refused as any foreign
+  cursor is, and the list starts again. Cursors of other orders go on.
+- **Folder names keep the database's collation.** A project's contents
+  list folders and records together. The folders' names and the records'
+  HRIDs are now separate sort columns, so names still sort as words and
+  HRIDs by bytes, and neither decides the other's collation.
+- **Only the column changes collation.** Text compared with HRIDs (an
+  import's staging rows, a temporary table) takes the column's collation,
+  since an explicit one outranks the default. Sequences start past
+  existing HRIDs by their numbers, not their order (ADR 0033), and an
+  import keeps a free foreign HRID as it is (ADR 0096): neither depends on
+  the collation.
+
+**Consequences.**
+
+- Positive: the order of HRIDs doesn't move with the operating system, and
+  no index on them can silently go stale.
+- Positive: one index fewer to write. At 10M records the HRID indexes are
+  479 MB smaller (the pattern index's 474 MB), and inserting 50,000 entity
+  rows took 3,244 ms where it took 3,834 ms.
+- Positive: pages are as fast or faster, with the same answers. On a copy
+  of 10M records, before and after the change, through the API (median of
+  interleaved rounds, milliseconds):
+
+  | Page                                                  | Before      | After   |
+  | ----------------------------------------------------- | ----------- | ------- |
+  | An exact ID, every type                               | 294         | 293     |
+  | `PRT-003` by ID, the grid, either way                 | 116         | 116     |
+  | `PRT-0` by ID, every type, up and down                | 377/302     | 374/283 |
+  | `PRT-0` by ID, a reader of 400 records, up and down   | 634/521     | 358/266 |
+  | `PRT-003` by ID, a reader of 400 records, up and down | 2,269/2,176 | 361/269 |
+  | `PRT-999` (no IDs) by ID                              | 89          | 88      |
+  | By ID, the grid, first and 90% of the way in          | 88–89       | 88–89   |
+  | A word (kinase, globulin, aldolase) by ID             | 99–495      | 99–489  |
+  | Notebook text by ID, every type                       | 689         | 668     |
+
+  For the reader of 400 records the page's queries read 236,000 buffers,
+  where they read up to 1,165,000.
+
+- Negative: the migration rebuilds the column's four indexes while it holds
+  the entity table's exclusive lock. On a copy of 10M records (20M entity
+  rows) the change took 75.5 s, during which reads and writes of records
+  waited. It wrote 5.9 GB of WAL and 5.3 GB of temporary files. That only
+  applies to a database made before M1. A new installation makes the column
+  in byte order on an empty table.
+- Negative: an open page in HRID order, and a link that carries its cursor,
+  starts again from its first page once.
+
+**Alternatives considered.**
+
+- **Rebuild the indexes concurrently in byte order first**, so the
+  column's change reuses them. Rejected: the partial unique index is always
+  rebuilt (PostgreSQL never reuses an index with a predicate) and the check
+  constraint is read again, so it would shorten the lock, not remove it, by
+  a second, non-atomic path for databases that exist only before M1.
+- **An ICU collation.** Rejected: ICU's rules change between its versions
+  too. Only byte order is fixed.
+- **Keep the pattern index.** Rejected: in byte order it duplicates the
+  ordinary indexes.

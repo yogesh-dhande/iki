@@ -20,6 +20,7 @@ from test_states import reviewed
 from test_views import protein, view
 
 from iki_server.accounts.models import User
+from iki_server.api import pagination
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import folders
 from iki_server.entities.models import Entity, Folder, FolderPlacement, ProjectLink, Revision
@@ -74,6 +75,47 @@ def membership_paths(api: Api, record: str) -> dict[str, list[str]]:
         row["breadcrumb"][-1]["id"]: [crumb["name"] for crumb in row["breadcrumb"]]
         for row in api.every(f"/entities/{record}/folders")
     }
+
+
+@pytest.mark.parametrize("sort", ["position", "name", "updated"])
+def test_folders_keep_their_name_order_beside_records_in_hrid_order(
+    world: World, sort: str
+) -> None:
+    """Folder names sort as words, record HRIDs by bytes (ADR 0103): each by its own column,
+    so a page of both orders the folders as a page of folders alone does, a page at a time
+    too, and a cursor from before HRIDs sorted by bytes starts the list again."""
+    editor, viewer = Api(world.browser("editor")), Api(world.browser("viewer"))
+    project = world.project
+    for name in ("a-c", "ab", "a b", "Äb", "ac"):
+        create(editor, project, name)
+    made = [protein(editor, world, name=f"P{n}", sequence=f"MKV{n}") for n in "ACD"]
+    route = prefix(project) + "/folder-contents"
+    folders_alone = contents(viewer, project, kind="folder", sort=sort)
+    hrid_order = [r["id"] for r in sorted(made, key=lambda r: str(r["hrid"]))]
+    # Sorted by when they changed, the records come newest first.
+    if sort == "updated":
+        hrid_order.reverse()
+    assert contents(viewer, project, kind="record", sort=sort) == hrid_order
+    assert contents(viewer, project, sort=sort) == [*folders_alone, *hrid_order]
+    paged, cursor = [], None
+    while True:
+        query: dict[str, Any] = {"cursor": cursor} if cursor else {}
+        page = response(viewer.get(route, limit=1, sort=sort, **query))
+        paged += [item["id"] for item in page["items"]]
+        if not (cursor := page["next_cursor"]):
+            break
+    assert paged == [*folders_alone, *hrid_order]
+    # As the list sorted before: folders and records by one label each.
+    old = {
+        "position": ("item_kind", "item_position", "item_label", "item_id"),
+        "name": ("item_kind", "item_label", "item_id"),
+        "updated": ("item_kind", "-item_updated", "item_label", "item_id"),
+    }[sort]
+    stale = pagination._sign_values(old, [1, *(["prt-000001"] * (len(old) - 2)), made[0]["id"]])
+    refused = problem(viewer.get(route, sort=sort, cursor=stale), 422, "validation_failed")
+    assert refused["errors"] == [
+        {"parameter": "cursor", "detail": "Not a cursor from this list, sorted so."}
+    ]
 
 
 def test_contents_sort_page_and_filter_without_creating_entity_rows(world: World) -> None:

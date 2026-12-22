@@ -1226,8 +1226,7 @@ def test_the_database_refuses_an_import_writing_a_requests_service_fields(
     assert row["action"] == "update"
     done = applied(api, made)
     assert done["state"] == "failed", done
-    assert done["error"].startswith("The database refused it, so nothing was imported: "), done
-    assert f"{asked.hrid} is a request, and the service writes its fields" in done["error"]
+    assert done["error"] == "The database refused it, so nothing was imported."
     assert Entity.objects.get(pk=asked.pk).revision == 1
 
 

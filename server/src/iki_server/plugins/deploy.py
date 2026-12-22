@@ -239,7 +239,7 @@ def migrate_deployment(
         raise
     # A standby release already migrated the source before this finalization.
     # Run after plugin sync and outside its transaction. Each batch commits alone.
-    marker = ("iki_entities", "0064_retire_notebook_search_marker")
+    marker = ("iki_entities", "0065_retire_notebook_search_marker")
     _check_notebook_search(rebuild=marker not in applied or marker in applied_before_finalize)
     return report
 

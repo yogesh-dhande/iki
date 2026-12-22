@@ -4,7 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0063_recorded_names")]
+    dependencies = [("iki_entities", "0064_hrid_byte_order")]
 
     operations = [
         migrations.AlterField(
