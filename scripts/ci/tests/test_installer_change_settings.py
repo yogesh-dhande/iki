@@ -584,7 +584,7 @@ def test_a_rotated_password_whose_old_one_is_dead_is_taken_up(lab: Lab) -> None:
     assert receipt["change"]["recorded_in_iki"] is True
     (told,) = lab.told
     assert told["result"] == "changed" and told["operator"].startswith("priya")
-    assert {"setting": "database.app_login", "before": None, "after": None} in told["changes"]
+    assert {"setting": "database.app_login", "before": "set", "after": "set"} in told["changes"]
     assert "Iki wasn't answering when the switch began" in lab.output
     assert "The app role's login: replaced" in lab.output
     assert len(lab.points.taken) == 1
@@ -1015,8 +1015,14 @@ def test_email_is_turned_on_once_a_test_message_went_through(lab: Lab) -> None:
     assert {"setting": "email.server", "before": None, "after": f"smtp+tls://{SMTP}:587"} in (
         told["changes"]
     )
-    assert {"setting": "email.login", "before": None, "after": None} in told["changes"]
+    # A login where there was none, and networks where there were none: absent is null.
+    assert {"setting": "email.login", "before": None, "after": "set"} in told["changes"]
+    assert {"setting": "email.networks", "before": None, "after": "192.0.2.96/29"} in (
+        told["changes"]
+    )
     assert "The mail server: off → smtp+tls://smtp.institute.example.org:587" in lab.output
+    assert "The mail server's login: set" in lab.output
+    assert "The mail server's networks: none → 192.0.2.96/29" in lab.output
     # Nothing asked the database for a lock: its settings stayed.
     assert not lab.host.ran("logs", change_settings.HOLD)
 
@@ -1049,7 +1055,7 @@ def test_a_new_email_password_is_only_said_to_be_replaced(lab: Lab) -> None:
     assert lab.change(*lab.email(SECRET + "mail-new")) == 0
     lab.settled()
     (told,) = lab.told
-    assert told["changes"] == [{"setting": "email.login", "before": None, "after": None}]
+    assert told["changes"] == [{"setting": "email.login", "before": "set", "after": "set"}]
     assert "The mail server's login: replaced" in lab.output
     assert lab.mail.sent == [TO]
 
@@ -1130,8 +1136,46 @@ def test_a_relay_inside_the_network_takes_mail_unencrypted_and_says_so(lab: Lab)
     assert change_settings.UNENCRYPTED in lab.output
     receipt = json.loads(Path(lab.state().changes[-1]["receipt"]["path"]).read_text())
     assert receipt["change"]["email_unencrypted"] == change_settings.UNENCRYPTED
-    told = {c["setting"] for c in lab.told[0]["changes"]}
-    assert told == {"email.server", "email.login", "email.ca", "email.networks"}
+    told = {c["setting"]: c for c in lab.told[0]["changes"]}
+    assert told.keys() == {"email.server", "email.login", "email.ca", "email.networks"}
+    assert told["email.login"] == {"setting": "email.login", "before": "set", "after": None}
+    assert "The mail server's login: removed" in lab.output
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "word"),
+    [("", "mail-new", "set"), ("mail-old", "mail-new", "replaced"), ("mail-old", "", "removed")],
+)
+def test_a_mail_login_is_told_only_as_there_or_not(
+    lab: Lab, before: str, after: str, word: str
+) -> None:
+    """Whatever the login does, the output, the receipt, the record and the audit event say
+    whether there is one, and never what it is."""
+    relay = {"host": "relay.institute.example.org", "scheme": "smtp"}
+    plain = ["--email-allow-plaintext", "--email-network", "192.0.2.80/29"]
+
+    def options(password: str) -> list[str]:
+        if password:
+            return lab.email(SECRET + password, "--email-from", SENDER)
+        return lab.email("", "--email-from", SENDER, *plain, **relay)
+
+    lab.mail.password = SECRET + before if before else ""
+    assert lab.change(*options(before)) == 0
+    lab.settled()
+    lab.told.clear()
+    lab.mail.password = SECRET + after if after else ""
+    assert lab.change(*options(after)) == 0
+    lab.settled()
+    (told,) = lab.told
+    (entry,) = [c for c in told["changes"] if c["setting"] == "email.login"]
+    assert entry["before"] == ("set" if before else None)
+    assert entry["after"] == ("set" if after else None)
+    assert f"The mail server's login: {word}" in lab.output
+    state = lab.state()
+    receipt = Path(state.changes[-1]["receipt"]["path"]).read_text()
+    record = lab.paths.state.read_text()
+    for shown in (lab.output, receipt, record, json.dumps(lab.told)):
+        assert SECRET not in shown and "iki-mailer" not in shown
 
 
 def test_the_mail_servers_ca_is_kept_like_the_stores(lab: Lab) -> None:

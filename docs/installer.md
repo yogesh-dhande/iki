@@ -927,7 +927,8 @@ sudo python3 -IB install.py change-settings \
 
 Iki changes only once the mail server has accepted the test message. To test
 the settings Iki uses now, run `change-settings --check --email-test-to` with
-an address. A new password is recorded only as replaced.
+an address. A login is recorded only as set, replaced or removed, never
+what it is.
 
 To send through an internal relay without encryption, give an `smtp://` URL
 without a login, `--email-allow-plaintext` and the relay's networks with

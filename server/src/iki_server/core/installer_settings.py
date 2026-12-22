@@ -9,7 +9,7 @@ with only detail that is safe to show: never an address, a login or a server's o
 
 Once Iki runs on the new settings, ``iki-server record_settings_change`` puts the change in
 the audit log: who made it, what changed from what to what, and how the installer knew it
-was the same database. Passwords and keys are only ever ``replaced``.
+was the same database. A login or key is recorded only as there or not: ``"set"`` or null.
 """
 
 from __future__ import annotations
@@ -363,7 +363,6 @@ def check(
 
 # --- The record ---------------------------------------------------------------------------------
 
-Short = Annotated[str, StringConstraints(max_length=2000)]
 Setting = Literal[
     "database.address",
     "database.name",
@@ -385,7 +384,7 @@ Setting = Literal[
     "email.ca",
     "email.networks",
 ]
-#: Whose values are never told, only that they were replaced.
+#: Whose values are never told: each side is ``SET`` when there is one, and null when not.
 SECRET_SETTINGS = {
     "database.app_login",
     "database.migrator_login",
@@ -393,6 +392,9 @@ SECRET_SETTINGS = {
     "files.credentials",
     "email.login",
 }
+SET = "set"
+#: A value; an absent one is null, never empty.
+Value = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 
 class _Strict(BaseModel):
@@ -401,13 +403,16 @@ class _Strict(BaseModel):
 
 class SettingChange(_Strict):
     setting: Setting
-    before: Short | None = None
-    after: Short | None = None
+    before: Value | None = None
+    after: Value | None = None
 
     @model_validator(mode="after")
     def _no_secret(self) -> SettingChange:
-        if self.setting in SECRET_SETTINGS and (self.before or self.after):
-            raise ValueError("a login's values are never recorded")
+        if self.setting in SECRET_SETTINGS:
+            if {self.before, self.after} - {None, SET}:
+                raise ValueError(f'a login\'s values are never recorded, only "{SET}" or null')
+            if self.before is None and self.after is None:
+                raise ValueError(f'a login that changed is "{SET}" on at least one side')
         return self
 
 

@@ -147,7 +147,10 @@ each change, and the audit events `deployment.settings_changed` and
 `deployment.settings_change_rolled_back` say who changed which setting and
 when, host names and networks before and after, certificates and CAs by
 fingerprint, how the database was recognized, and how long Iki didn't
-answer. For a login they say only that it was replaced.
+answer. A login or key is recorded only as there or not: `"set"` or null on
+each side, never a hash or length of it. So a new login reads null → `"set"`,
+a replaced one `"set"` → `"set"`, and a removed one `"set"` → null, and the
+installer says set, replaced or removed. Any setting that is absent is null.
 
 ### Email
 
@@ -162,7 +165,7 @@ change, `--no-email`.
   `smtp+ssl://` (TLS from the start) or `smtp://`, with a login or without
   one. A relay that trusts Iki's address needs no login. The record, the
   receipt and the audit event keep the URL without its login, and say only
-  that the login was replaced.
+  whether there is one: set, replaced or removed.
 - **A test message before anything changes.** `check_settings --email-to`
   runs in the check pod, under the email network policy the new settings
   produce. It sends one message through Iki's own mail settings and TLS

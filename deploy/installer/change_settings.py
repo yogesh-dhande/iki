@@ -64,6 +64,8 @@ EMAIL_SECRET, EMAIL_CA = install.EMAIL_SECRET, install.EMAIL_CA
 HOLD = "iki-settings-hold"
 OLD = " Iki still uses its old settings."
 UNENCRYPTED = "Email goes to the relay unencrypted, inside the networks given for it."
+#: A login's or key's whole record: whether there is one. Its value is never told.
+SET = "set"
 
 #: Each setting in words, for messages.
 WORDS = {
@@ -233,8 +235,9 @@ def fingerprint(payload: bytes | None) -> str | None:
     return f"sha256:{install.sha256_bytes(payload)}" if payload else None
 
 
-def listed(networks: list[str] | tuple[str, ...]) -> str:
-    return ", ".join(networks)
+def listed(networks: list[str] | tuple[str, ...]) -> str | None:
+    """Networks as one value, and none as null, like every setting that is absent."""
+    return ", ".join(networks) or None
 
 
 # --- Whether Iki answers ------------------------------------------------------------------------
@@ -599,7 +602,7 @@ class ChangeSettings(install.ClusterTools):
             candidate.change("database.name", old.database, new.database)
         for what in URI_SECRETS:
             if login(uris[what]) != login(self.current.uris[what]):
-                candidate.change(f"database.{what}_login")
+                candidate.change(f"database.{what}_login", SET, SET)
         ca = self.current.data[DATABASE_CA]["ca.crt"]
         if args.database_ca_file:
             given_ca = install.read_public_file(args.database_ca_file, "database CA")
@@ -635,7 +638,7 @@ class ChangeSettings(install.ClusterTools):
                 install.read_object_credentials(args.object_credentials_file)
             )
             if data != self.current.data[OBJECT_CREDENTIALS]:
-                candidate.change("files.credentials")
+                candidate.change("files.credentials", SET, SET)
                 candidate.data[OBJECT_CREDENTIALS] = data
         if args.object_ca_file:
             ca = install.read_public_file(args.object_ca_file, "object store CA")
@@ -703,10 +706,9 @@ class ChangeSettings(install.ClusterTools):
             if payload != before:
                 candidate.data[EMAIL_SECRET] = {"url": payload}
                 old_login = login(before.decode()) if before else ("", "")
-                if (found.login and login(payload.decode()) != old_login) or (
-                    not found.login and old_login[0]
-                ):
-                    candidate.change("email.login")
+                had, has = bool(old_login[0]), bool(found.login)
+                if (has and login(payload.decode()) != old_login) or had != has:
+                    candidate.change("email.login", SET if had else None, SET if has else None)
         if sender != settings.email_from:
             candidate.change("email.from", settings.email_from, sender)
         if sorted(networks) != sorted(settings.email_networks):
@@ -1427,7 +1429,10 @@ def describe(change: dict[str, Any]) -> str:
     """One change in words, without what is secret."""
     words = WORDS[change["setting"]]
     words = words[0].upper() + words[1:]
-    if change["before"] is None and change["after"] is None:
+    if SET in (change["before"], change["after"]):
+        # A login or key: whether there is one, never what it is.
+        if change["before"] != change["after"]:
+            return f"{words}: {'set' if change['after'] else 'removed'}"
         return f"{words}: replaced"
     none = "off" if change["setting"] == "email.server" else "none"
     return f"{words}: {change['before'] or none} → {change['after'] or none}"
