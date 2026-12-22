@@ -155,7 +155,7 @@ def _listed(picked: list[Entity]) -> str:
     return f"{shown}{more}"
 
 
-@task()
+@task(long=True)
 def write_export(export_id: str) -> str:
     """Writes the export's bundle and keeps it in the file store."""
     made = BundleExport.objects.select_related("project", "requested_by", "agent").get(pk=export_id)

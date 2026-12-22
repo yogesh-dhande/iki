@@ -22,8 +22,8 @@ expect the audit trail to show who changed their own email choices.
 ## Decision
 
 **Tasks run on Django's Tasks framework, stored in Postgres.** Code declares
-work with `iki_server.tasks.task()` (Django's `@task`, plus `max_attempts`)
-and calls `.enqueue()`. Our backend writes a row to `iki_task`, and
+work with `iki_server.tasks.task()` (Django's `@task`, plus `max_attempts`
+and `long`) and calls `.enqueue()`. Our backend writes a row to `iki_task`, and
 `iki-server tasks` runs it. There's no Redis, RabbitMQ or Celery: Postgres
 is already backed up, monitored and qualified.
 
@@ -34,8 +34,30 @@ is already backed up, monitored and qualified.
   `LISTEN`, and also poll every few seconds, so a missed notification only
   delays a task.
 - **Claims never collide.** Runners claim rows with `FOR UPDATE SKIP LOCKED`,
-  so any number of runners share the queue, and the highest priority goes
-  first.
+  so any number of runners share the queue. The highest priority goes first,
+  then what was due first.
+- **Long tasks leave room for short ones.** A task that can run for more
+  than about a minute is declared `long`. At most half of a runner's threads,
+  rounded down but at least one, take long tasks. The others never do, so
+  emails, webhooks and file checks start while large exports and imports run.
+  Any thread takes a short task.
+  - The length is settled when the task is enqueued, from its declaration.
+    Nothing that enqueues it has to say. When the length depends on the input,
+    the declaration is a rule on a size the server knows. A file of 1 GiB or
+    more is long to check or scan. So is an import whose creates file is
+    16 MiB or more.
+  - Runners apply it as they claim, so a long task that waits holds no thread
+    and no lease. `iki_task.long_running` keeps it, and a partial index of the
+    short tasks that are ready keeps that claim an index scan, however many
+    long ones wait. Filtering by the tasks' names instead read every waiting
+    long task: 16 ms with 100,000 of them, against 0.05 ms.
+  - Priority and due time still order what each thread may take. A long task
+    at the head of the queue starts as soon as one of the threads that take
+    long tasks is free, however much short work keeps arriving.
+  - By default a runner has four threads, so two long tasks at once share its
+    512 MiB in Kubernetes. Before this, four could.
+  - A runner with one thread runs everything, in order. A long task there
+    holds up what's behind it.
 - **At least once.** Each attempt holds a 60-second lease, renewed every 15
   seconds and checked with a fencing token. When a runner dies, the lease
   runs out and another runner retries the attempt. Its late result is

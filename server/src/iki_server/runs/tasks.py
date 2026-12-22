@@ -1,10 +1,16 @@
 """The runs' background tasks."""
 
 from iki_server.runs import imports
+from iki_server.runs.models import RunImport
 from iki_server.tasks import task
 
 
-@task(max_attempts=imports.MAX_FAILURES + 1)
+def large_import(import_id: str) -> bool:
+    """Its file's size is the stored file's own."""
+    return RunImport.objects.filter(pk=import_id, size__gte=imports.LARGE_FILE).exists()
+
+
+@task(max_attempts=imports.MAX_FAILURES + 1, long=large_import)
 def import_creates(import_id: str) -> str:
     """Works on a bulk import (ADR 0056) for a while; enqueues itself again until it ends.
     Safe to run twice: only one task works on an import at a time."""
