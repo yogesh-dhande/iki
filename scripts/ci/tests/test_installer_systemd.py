@@ -86,6 +86,15 @@ def test_preflight_only_reads_and_the_group_releases_on_interruption(
     with lock.open("w") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
         replace_sleep(monkeypatch, lambda _: fcntl.flock(other, fcntl.LOCK_UN))
+        discover = preflight.daily_lock
+
+        def slow_discovery(root: Path) -> Path | None:
+            # A child that closes its output before it exits, as apt-config can on a busy host:
+            # subprocess then polls for its exit with time.sleep.
+            subprocess.run(["/bin/sh", "-c", "exec >&-; sleep 0.05"], check=True, timeout=5)
+            return discover(root)
+
+        monkeypatch.setattr(preflight, "daily_lock", slow_discovery)
         with pytest.raises(KeyboardInterrupt), systemd.changes(host, install.run_command, out) as c:
             assert c.receipt["status"] == "coordinated"
             assert "Waiting" in out.getvalue()
