@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
+from this_thread import replace_sleep
 
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 PUBLISH_RETRY = Path(__file__).resolve().parents[1] / "retry-sigstore.py"
@@ -196,9 +197,9 @@ REKOR_OUTAGE = (
 def test_publish_retries_only_transient_errors(
     monkeypatch: pytest.MonkeyPatch, error: str, attempts: int
 ) -> None:
-    delays: list[int] = []
+    delays: list[float] = []
     calls: list[str] = []
-    monkeypatch.setattr("time.sleep", delays.append)
+    replace_sleep(monkeypatch, delays.append)
     retry = runpy.run_path(str(PUBLISH_RETRY))["retry"]
 
     def fail() -> subprocess.CompletedProcess[str]:
@@ -231,7 +232,7 @@ def test_publish_reuses_a_verified_signature_on_retry_and_rerun(
         ]
     )
     called: list[tuple[str, ...]] = []
-    delays: list[int] = []
+    delays: list[float] = []
 
     def fake_cosign(command: tuple[str, ...], **options: Any) -> subprocess.CompletedProcess[str]:
         assert options["check"] is False
@@ -240,7 +241,7 @@ def test_publish_reuses_a_verified_signature_on_retry_and_rerun(
         return subprocess.CompletedProcess(command, code, stdout=output, stderr=error)
 
     monkeypatch.setattr(subprocess, "run", fake_cosign)
-    monkeypatch.setattr("time.sleep", delays.append)
+    replace_sleep(monkeypatch, delays.append)
     module = runpy.run_path(str(PUBLISH_RETRY))
     sign_if_needed: Callable[[str, str], subprocess.CompletedProcess[str]] = module[
         "sign_if_needed"
