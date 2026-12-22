@@ -28,6 +28,14 @@ version. It's cel's only time backend, for plugins' rules' dates and times (ADR 
 runs in iki-wasm, a WebAssembly module with no imports: it reaches no files, network or \
 host. worker/deny.toml ignores it too. Remove both once cel moves to jiff or time."""
 
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-21T00:00:00Z
+reason = """Pillow 13.0.0: ImageMath's integer divide and modulo can crash on a signed \
+32-bit image holding INT32_MIN with a -1 operand. No fixed version yet. Iki and its plugins \
+never call ImageMath: they use Pillow to read and write previews, inspection PDFs and \
+molecule drawings. Remove this once Pillow publishes a fix and the lockfiles take it."""
+
 # --- License corrections -----------------------------------------------------
 # deps.dev reports these with missing or non-SPDX license data; the values
 # below are taken from each project's LICENSE file.
