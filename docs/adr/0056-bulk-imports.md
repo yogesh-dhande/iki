@@ -38,8 +38,14 @@ phases:
    line is checked as an item of `creates` is: against the action as
    launched, then against its type's fields and rules as the launcher, with
    the same code as a create (`entities.prepare`). A line's problems point at
-   `#/creates_file/<line>`. Checked lines are staged with COPY in
-   `iki_import_line`, and each chunk commits with how far it got (the byte
+   `#/creates_file/<line>`. As the runner checks the JSON, it keeps the
+   original lines and collects all the reference IDs for one lookup across
+   the chunk. It decodes up to 512 lines or 512 KiB at a time for field
+   checks, rules and COPY into `iki_import_line`. A larger line forms a batch
+   of its own. This bounds how many expanded notebook bodies and staging
+   rows are in memory together. A problem in a later batch rolls back the
+   chunk's earlier copies. Problems keep their order by stage and line.
+   Each chunk commits with how far it got (the byte
    offset and line count). A task works for 30 seconds, then enqueues the next,
    so a long import doesn't hold a runner while it's checked. An import interrupted for any reason
    (its runner's pod evicted, the database restarted) goes on from its last
@@ -119,8 +125,9 @@ counts and pages with Show more. An attempt shows how far its import has got.
   Foreign keys are checked after each statement, not all at commit, so their
   checks don't queue in memory.
 - `make check-scale` imports 10 million proteins, interrupted halfway, and
-  checks every one was written once. CI runs it nightly and on demand. It
-  takes too long for every push.
+  checks every one was written once. It also runs a 100 MiB notebook
+  import in a task container capped at 512 MiB with swap off and records
+  its peak memory usage. CI runs both checks nightly and on demand.
 - Checking is one task at a time per import, about 28,000 lines a second. If
   imports need to go faster, the file's byte ranges could be checked by
   several runners at once, since each chunk is already independent.

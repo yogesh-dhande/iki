@@ -3,6 +3,7 @@ where it was when it's interrupted halfway. ``make check-scale`` runs it;
 ``IKI_SCALE_RECORDS`` sets how many (10,000,000 by default)."""
 
 import hashlib
+import json
 import os
 import re
 import time
@@ -15,18 +16,20 @@ import requests
 from django.db import connection
 from org_world import World
 from test_api_entities import api_as
+from test_bundle_notebooks import lab
 from test_run_imports import IMPORT, stored
 from test_run_results import output
 from test_runs import launch, world
 from test_workers import WorkerClient, keep_connection, worker
 
+from iki_server.entities import notebooks
 from iki_server.entities.models import Entity
 from iki_server.runs import imports
-from iki_server.runs.models import Job, JobState, RunEffect, RunImport
+from iki_server.runs.models import ActionRun, Job, JobState, RunEffect, RunImport
 
 pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
 
-__all__ = ["keep_connection", "world"]  # the fixtures, used here too
+__all__ = ["keep_connection", "lab", "world"]  # the fixtures, used here too
 
 RECORDS = int(os.environ.get("IKI_SCALE_RECORDS", "10000000"))
 # Every file waits for a scan (ADR 0216), and one larger than the deployment scans is held.
@@ -202,3 +205,73 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
     finally:
         stopped.set()
         monitor.join()
+
+
+def _notebook_file(path: Path, size: int) -> int:
+    """A full upload of entries with many short blocks per line."""
+    from test_notebook_entries import prose, section
+
+    count = 0
+    with path.open("wb") as out:
+        while True:
+            title = f"Purification batch {count + 1}"
+            body = [
+                section(title),
+                *(
+                    prose(
+                        f"Fraction {n} was collected on ice in sodium phosphate buffer. "
+                        "We measured absorbance in triplicate before combining the fractions."
+                    )
+                    for n in range(1, 9)
+                ),
+            ]
+            create = {
+                "type": notebooks.ENTRY,
+                "values": {"title": title, "body": body},
+                "origin": {"source": "Lab workbook", "id": str(count + 1)},
+            }
+            line = json.dumps(create).encode()
+            remaining = size - out.tell()
+            if len(line) + 1 > remaining:
+                out.seek(-1, os.SEEK_END)
+                out.write(b" " * remaining + b"\n")
+                return count
+            out.write(line + b"\n")
+            count += 1
+
+
+def test_checking_a_full_upload_fits_the_task_container(
+    lab: World, tmp_path: Path, settings: Any, s3: Any
+) -> None:
+    from capped_tasks import capped_tasks
+    from test_run_imports import importing
+    from test_run_results import done
+
+    # The import action can also create notebook entries on this deployment.
+    size = settings.IKI_FILES_SCAN_MAX_BYTES = 100 * 1024**2
+    path = tmp_path / "entries.ndjson"
+    count = _notebook_file(path, size)
+    assert path.stat().st_size == size
+    response = importing(lab, stored(lab))
+    assert response.status_code == 201, response.content
+    run = ActionRun.objects.get(pk=response.json()["id"])
+    run.spec.setdefault("creates", []).append(
+        {"type": notebooks.ENTRY, "cardinality": "many", "derived_from": []}
+    )
+    run.save(update_fields=["spec"])
+    pod = worker(lab)
+    job = pod.lease().json()
+    creates = upload(pod, job, path)
+    assert done(pod, job, output(creates_file=creates))["run_status"] == "running"
+    with capped_tasks(tmp_path) as runner:
+        container = runner.get_wrapped_container()
+        deadline = time.monotonic() + 1800
+        while Job.objects.get(run=run).state == JobState.COMMITTING:
+            container.reload()
+            state = container.attrs["State"]
+            assert state["Running"], (state["OOMKilled"], state["ExitCode"])
+            assert time.monotonic() < deadline, "The capped import did not finish"
+            time.sleep(1)
+        assert Job.objects.get(run=run).state == JobState.SUCCEEDED
+        assert RunImport.objects.get(run=run).created == count
+        assert RunEffect.objects.filter(run=run).count() == count
