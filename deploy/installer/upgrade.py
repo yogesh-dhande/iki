@@ -47,7 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, cast
 
-from . import backup, install, preflight
+from . import backup, install, preflight, systemd
 
 InstallError = install.InstallError
 NAMESPACE = install.NAMESPACE
@@ -1094,13 +1094,18 @@ class Upgrade(install.ClusterTools):
         arch = install.architecture()
         binary = installer.fetch(pins["binaries"][arch]["url"], pins["binaries"][arch]["sha256"])
         images = installer.fetch(pins["images"][arch]["url"], pins["images"][arch]["sha256"])
-        if not self.k3s_saved.exists():
-            self.run("systemctl", "stop", "k3s.service", timeout=900)
-            partial = self.k3s_saved.with_name("k3s-datastore.partial")
-            shutil.rmtree(partial, ignore_errors=True)
-            shutil.copytree(self.k3s_datastore, partial, symlinks=True)
-            partial.replace(self.k3s_saved)
-        self.place_k3s(installer, pins, binary, images)
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            self.record.setdefault("automatic_updates", []).append(
+                {"k3s": "upgrade", **control.receipt}
+            )
+            if not self.k3s_saved.exists():
+                control("stop", "k3s.service", timeout=900)
+                partial = self.k3s_saved.with_name("k3s-datastore.partial")
+                shutil.rmtree(partial, ignore_errors=True)
+                shutil.copytree(self.k3s_datastore, partial, symlinks=True)
+                partial.replace(self.k3s_saved)
+            self.place_k3s(installer, pins, binary, images, control)
+        self.wait_for_k3s(pins)
         self.say(f"  k3s {pins['version']} is running; its previous datastore is in "
                  f"{self.k3s_saved} until the upgrade finishes.")  # fmt: skip
 
@@ -1110,6 +1115,7 @@ class Upgrade(install.ClusterTools):
         pins: dict[str, Any],
         binary: Path,
         images: Path,
+        control: systemd.Controller,
     ) -> None:
         arch = install.architecture()
         directory = self.data / "k3s" / "agent" / "images"
@@ -1121,7 +1127,10 @@ class Upgrade(install.ClusterTools):
             if other.name != name:
                 other.unlink()
         installer.owned_file(self.paths.k3s, binary.read_bytes(), 0o755)
-        self.run("systemctl", "restart", "k3s.service", timeout=900)
+        control("restart", "k3s.service", timeout=900)
+
+    def wait_for_k3s(self, pins: dict[str, Any]) -> None:
+        arch = install.architecture()
 
         def ready() -> bool:
             node = self.get("node", install.NODE) or {}
@@ -1149,15 +1158,20 @@ class Upgrade(install.ClusterTools):
         arch = install.architecture()
         binary = installer.fetch(pins["binaries"][arch]["url"], pins["binaries"][arch]["sha256"])
         images = installer.fetch(pins["images"][arch]["url"], pins["images"][arch]["sha256"])
-        if self.k3s_saved.exists():
-            self.run("systemctl", "stop", "k3s.service", timeout=900)
-            failed = self.k3s_datastore.with_name("db.upgrade-failed")
-            shutil.rmtree(failed, ignore_errors=True)
-            if self.k3s_datastore.exists():
-                self.k3s_datastore.replace(failed)
-            shutil.copytree(self.k3s_saved, self.k3s_datastore, symlinks=True)
-            shutil.rmtree(failed, ignore_errors=True)
-        self.place_k3s(installer, pins, binary, images)
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            self.record.setdefault("automatic_updates", []).append(
+                {"k3s": "rollback", **control.receipt}
+            )
+            if self.k3s_saved.exists():
+                control("stop", "k3s.service", timeout=900)
+                failed = self.k3s_datastore.with_name("db.upgrade-failed")
+                shutil.rmtree(failed, ignore_errors=True)
+                if self.k3s_datastore.exists():
+                    self.k3s_datastore.replace(failed)
+                shutil.copytree(self.k3s_saved, self.k3s_datastore, symlinks=True)
+                shutil.rmtree(failed, ignore_errors=True)
+            self.place_k3s(installer, pins, binary, images, control)
+        self.wait_for_k3s(pins)
 
     # -- 5. Iki --
 

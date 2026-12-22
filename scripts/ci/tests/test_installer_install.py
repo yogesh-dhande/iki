@@ -717,6 +717,7 @@ def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
     for name in (
         "install.py",
         "preflight.py",
+        "systemd.py",
         "backup.py",
         "backup_pod.py",
         "upgrade.py",

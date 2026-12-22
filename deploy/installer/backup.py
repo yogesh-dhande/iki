@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import install, preflight
+from . import install, preflight, systemd
 
 InstallError = install.InstallError
 
@@ -847,13 +847,18 @@ class Backups(install.ClusterTools):
             [mount_file, *(self.at(f"/etc/systemd/system/{u}") for u in UNITS)],
             [self.etc, self.copy],
         )
+        self.install_restic()
         mount = None
+        changed = False
         try:
-            self.install_restic()
-            self.install_package()
-            mount = self.prepare_target(configuration, credentials, args.backup_ca_file)
-            self.check_target(configuration)
-            self.install_units(configuration, mount)
+            with systemd.changes(self.paths, self.run, self.out) as control:
+                changed = True
+                self.install_package()
+                mount = self.prepare_target(
+                    configuration, credentials, args.backup_ca_file, control
+                )
+                self.check_target(configuration)
+                self.install_units(configuration, mount, control)
             fresh = not (same and self.key_file.exists())
             if fresh:
                 install.write_private(self.key_file, install.token(64) + b"\n", 0o400)
@@ -878,6 +883,7 @@ class Backups(install.ClusterTools):
                 "configuration": asdict(configuration),
                 "repository_id": repository_id,
                 "configured_at": install.stamp(),
+                "automatic_updates": control.receipt,
                 "kit_issued_at": issued,
                 "mount": mount,
                 "package": {p.name: install.sha256_file(p) for p in self.copy_files()},
@@ -888,7 +894,8 @@ class Backups(install.ClusterTools):
             self.state.save(self.paths.state)
         except BaseException:
             self.state.backup = previous or None
-            self.undo(rollback, mount, previous.get("mount"))
+            if changed:
+                self.undo(rollback, mount, previous.get("mount"))
             raise
         if reissue:
             self.say(
@@ -902,16 +909,20 @@ class Backups(install.ClusterTools):
         return 0 if result["result"] == "passed" else 1
 
     def undo(self, rollback: Rollback, mount: str | None, previous: str | None) -> None:
-        if mount:
-            self.run("systemctl", "disable", "--now", mount, check=False)
-        rollback.restore()
-        self.run("systemctl", "daemon-reload", check=False)
-        if previous:
-            self.run("systemctl", "enable", "--now", previous, check=False, timeout=180)
-        if (self.state.backup or {}).get("configuration"):
-            self.run("systemctl", "restart", *TIMERS, check=False)
-        else:
-            self.run("systemctl", "disable", "--now", *TIMERS, AFTER_BOOT, check=False)
+        # Even if waiting for apt or stopping a mount fails, put the files and keys back.
+        with contextlib.ExitStack() as files:
+            files.callback(rollback.restore)
+            with systemd.changes(self.paths, self.run, self.out) as control:
+                if mount:
+                    control("disable", "--now", mount, check=False)
+                files.close()
+                control("daemon-reload", check=False)
+                if previous:
+                    control("enable", "--now", previous, check=False, timeout=180)
+                if (self.state.backup or {}).get("configuration"):
+                    control("restart", *TIMERS, check=False)
+                else:
+                    control("disable", "--now", *TIMERS, AFTER_BOOT, check=False)
 
     def check_credentials(
         self, args: argparse.Namespace, target: preflight.BackupTarget
@@ -965,7 +976,7 @@ class Backups(install.ClusterTools):
     def install_package(self) -> None:
         """Copy this verified package where the timers run it from."""
         names = (
-            "install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py",
+            "install.py", "preflight.py", "systemd.py", "backup.py", "backup_pod.py", "upgrade.py",
             "change_settings.py", "release.json", "dependencies.json", "iki-release-manifest.json",
         )  # fmt: skip
         if self.copy.exists():
@@ -990,6 +1001,7 @@ class Backups(install.ClusterTools):
         configuration: Configuration,
         credentials: dict[str, str] | None,
         ca_file: Path | None,
+        control: systemd.Controller,
     ) -> str | None:
         """Store the target's credentials privately and mount a share; returns the mount
         unit's name, if any."""
@@ -999,7 +1011,7 @@ class Backups(install.ClusterTools):
             (self.etc / stale).unlink(missing_ok=True)
         previous = (self.state.backup or {}).get("mount")
         if previous:
-            self.run("systemctl", "disable", "--now", previous, check=False)
+            control("disable", "--now", previous, check=False)
         if target.kind == "bucket":
             install.write_private(self.etc / "bucket.json", json.dumps(credentials).encode())
             if ca_file:
@@ -1021,9 +1033,9 @@ class Backups(install.ClusterTools):
         self.at(str(MOUNTPOINT)).mkdir(parents=True, exist_ok=True, mode=0o700)
         payload = mount_unit(target, secret_path).encode()
         install.write_private(self.at(f"/etc/systemd/system/{unit}"), payload, 0o644)
-        self.run("systemctl", "daemon-reload")
+        control("daemon-reload")
         try:
-            self.run("systemctl", "enable", "--now", unit, timeout=180)
+            control("enable", "--now", unit, timeout=180)
         except InstallError:
             raise InstallError(
                 f"Could not mount {target.location}. Check the address, that this machine may "
@@ -1137,7 +1149,9 @@ class Backups(install.ClusterTools):
             )
         return str(json.loads(found.stdout)["id"])
 
-    def install_units(self, configuration: Configuration, mount: str | None) -> None:
+    def install_units(
+        self, configuration: Configuration, mount: str | None, control: systemd.Controller
+    ) -> None:
         command = f"{self.copy / 'install.py'}"
         units = {
             "iki-backup.service": service_unit(
@@ -1156,9 +1170,9 @@ class Backups(install.ClusterTools):
         }
         for name, text in units.items():
             install.write_private(self.at(f"/etc/systemd/system/{name}"), text.encode(), 0o644)
-        self.run("systemctl", "daemon-reload")
-        self.run("systemctl", "enable", *TIMERS, AFTER_BOOT)
-        self.run("systemctl", "restart", *TIMERS)
+        control("daemon-reload")
+        control("enable", *TIMERS, AFTER_BOOT)
+        control("restart", *TIMERS)
 
     # -- a recovery point --
 

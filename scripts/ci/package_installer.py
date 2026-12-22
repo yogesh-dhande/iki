@@ -201,6 +201,7 @@ def package_installer(
         "iki-release-manifest.json": manifest_payload,
         "install.py": (source / "install.py").read_bytes(),
         "preflight.py": (source / "preflight.py").read_bytes(),
+        "systemd.py": (source / "systemd.py").read_bytes(),
         "backup.py": (source / "backup.py").read_bytes(),
         "backup_pod.py": (source / "backup_pod.py").read_bytes(),
         "upgrade.py": (source / "upgrade.py").read_bytes(),

@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -406,6 +407,60 @@ def run_readonly(*command: str) -> bytes:
     ).stdout
 
 
+#: Ubuntu 24.04 runs both daily units through this script. Its lock is an
+#: implementation detail, so check the installed code before relying on it.
+DAILY_SCRIPT = "usr/lib/apt/apt.systemd.daily"
+UPDATE_WAIT = 15 * 60
+
+
+def daily_lock(root: Path = Path("/")) -> Path | None:
+    """Discover apt's own exclusion protocol without running the job or taking its lock."""
+    try:
+        script = (root / DAILY_SCRIPT).read_text()
+        lines = [
+            line.strip()
+            for line in script.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        start = lines.index('if [ "$1" = "lock_is_held" ]; then')
+        if lines[start + 1 : start + 12] != [
+            "shift",
+            "else",
+            "eval $(apt-config shell StateDir Dir::State/d)",
+            "exec 3>${StateDir}/daily_lock",
+            "if ! flock -w 3600 3; then",
+            'echo "E: Could not acquire lock" >&2',
+            "exit 1",
+            "fi",
+            '"$0" lock_is_held "$@" 3>&-',
+            "exit $?",
+            "fi",
+        ]:
+            return None
+        # apt-config emits a shell assignment. Parse just its value, never execute it.
+        (assignment,) = shlex.split(
+            run_readonly("apt-config", "shell", "StateDir", "Dir::State/d").decode()
+        )
+        key, _, directory = assignment.partition("=")
+        if key != "StateDir" or not Path(directory).is_absolute():
+            return None
+        return root / directory.lstrip("/") / "daily_lock"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def updates_message(lock: Path | None) -> str:
+    if lock is None:
+        return (
+            "Automatic updates are not coordinated. The apt daily script or its lock could not be "
+            "verified on this machine. Run the installer when Ubuntu is not updating."
+        )
+    return (
+        f"Before changing services, Iki waits up to {UPDATE_WAIT // 60} minutes for Ubuntu's "
+        "automatic updates. Updates can continue between service changes."
+    )
+
+
 def tcp_ports(args: argparse.Namespace) -> tuple[int, ...]:
     """The TCP ports the installation listens on: Iki's and its files' on loopback, or
     HTTP and HTTPS on the network; and the cluster's own, which the firewall keeps local."""
@@ -525,6 +580,7 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     )
     if not supported:
         return checks
+    checks.append(Check("automatic_updates", True, updates_message(daily_lock())))
 
     try:
         get_affinity: Callable[[int], set[int]] | None = getattr(os, "sched_getaffinity", None)

@@ -107,6 +107,25 @@ failures. Exit status 0 means all performed checks passed, 1 means a check
 failed, and 2 means the invocation or package could not be read. Add `--json`
 to get the plan and check results as `schema_version` 1 JSON.
 
+### Automatic updates
+
+Ubuntu 24.04 with systemd on amd64 or arm64 is the supported Linux
+platform. This includes Ubuntu workstations and the Ubuntu guests on
+Windows and macOS. Leave automatic updates on. Preflight checks how the
+installed apt daily script takes its lock. Before changing services, Iki
+checks again and waits up to 15 minutes for the daily job. If the wait
+expires, let the job finish and rerun the same command. Keep the lock file
+in place. Schedule manual package changes separately.
+
+The install and upgrade receipts record coordination and the wait in
+seconds for each group of service changes. If the apt daily script is
+missing or its locking protocol differs, preflight and the record say
+“not coordinated”. In that case, run the installer between updates.
+
+If systemd loses a reply, Iki checks for a fresh, successful transition
+for up to 90 seconds. If it cannot confirm the result, check the named
+unit with `systemctl status` and `journalctl -u` before retrying.
+
 ## Install
 
 Prepare the first administrator's settings in a private file, as for any
@@ -539,7 +558,26 @@ file that didn't verify.
 iki-personal checks the installer archive it downloads in the same way,
 against Sigstore, before it uses anything in it.
 
-### Install
+#### Automatic updates
+
+Ubuntu 24.04 with systemd on amd64 or arm64 is the supported Linux
+platform. This includes Ubuntu workstations and the Ubuntu guests on
+Windows and macOS. Leave automatic updates on. Preflight checks how the
+installed apt daily script takes its lock. Before changing services, Iki
+checks again and waits up to 15 minutes for the daily job. If the wait
+expires, let the job finish and rerun the same command. Keep the lock file
+in place. Schedule manual package changes separately.
+
+The install and upgrade receipts record coordination and the wait in
+seconds for each group of service changes. If the apt daily script is
+missing or its locking protocol differs, preflight and the record say
+“not coordinated”. In that case, run the installer between updates.
+
+If systemd loses a reply, Iki checks for a fresh, successful transition
+for up to 90 seconds. If it cannot confirm the result, check the named
+unit with `systemctl status` and `journalctl -u` before retrying.
+
+## Install
 
 Check the laptop first. Nothing is changed or downloaded:
 

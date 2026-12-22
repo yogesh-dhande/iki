@@ -290,8 +290,8 @@ def package(tmp_path: Path) -> Path:
     directory.mkdir(exist_ok=True)
     (directory / "release.json").write_text(json.dumps(RELEASE))
     for name in (
-        "dependencies.json", "install.py", "preflight.py", "backup.py", "backup_pod.py",
-        "upgrade.py", "change_settings.py",
+        "dependencies.json", "install.py", "preflight.py", "systemd.py", "backup.py",
+        "backup_pod.py", "upgrade.py", "change_settings.py",
     ):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
@@ -403,6 +403,7 @@ def test_configure_keeps_the_key_private_and_writes_the_kit_once(
     assert recorded is not None and recorded.backup is not None
     assert recorded.backup["configuration"]["target"]["location"] == "/srv/iki-backup"
     assert recorded.backup["repository_id"] == "5d0a6c0"
+    assert recorded.backup["automatic_updates"] == {"status": "not coordinated"}
     assert set(recorded.backup["package"]) >= {"install.py", "backup.py", "backup_pod.py"}
     timer = subject.at("/etc/systemd/system/iki-backup.timer").read_text()
     assert "OnCalendar=*-*-* 00/4:00:00" in timer
@@ -435,7 +436,15 @@ def test_a_failed_change_of_target_leaves_the_working_backups_alone(
     before = install.State.load(subject.paths.state)
     key = subject.key_file.read_bytes()
     service = subject.at("/etc/systemd/system/iki-backup.service").read_bytes()
-    host.on("init")((1, ""))
+    lock = tmp_path / "daily_lock"
+    monkeypatch.setattr(preflight, "daily_lock", lambda root: lock)
+
+    def fail_init(command: tuple[str, ...], stdin: bytes | None) -> str:
+        with lock.open() as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        raise install.InstallError("Repository unavailable")
+
+    host.on("init")(fail_init)
     args = configure_options(tmp_path, "/mnt/usb-backup")
     with pytest.raises(install.InstallError):
         subject.configure(args)

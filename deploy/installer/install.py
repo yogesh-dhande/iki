@@ -51,7 +51,7 @@ if __name__ == "__main__" and not getattr(__spec__, "parent", None):
     __spec__ = ModuleSpec(f"{_package.name}.install", loader=None, origin=__file__)
     sys.modules[__spec__.name] = sys.modules[__name__]
 
-from . import preflight
+from . import preflight, systemd
 
 SCHEMA_VERSION = 1
 NAMESPACE = "iki"
@@ -2914,7 +2914,11 @@ class Installer(ClusterTools):
         k3s = self.dependencies["k3s"]
         checks = preflight.inspect_host(self.args, self.arch, k3s, now().date())
         if resuming:
-            checks = [check for check in checks if check.id in {"platform", "dns", "tls"}]
+            checks = [
+                check
+                for check in checks
+                if check.id in {"platform", "dns", "tls", "automatic_updates"}
+            ]
         failed = [check for check in checks if not check.passed]
         for check in checks:
             self.say(f"{'PASS' if check.passed else 'FAIL'} {check.id}: {check.detail}")
@@ -2959,20 +2963,21 @@ class Installer(ClusterTools):
 
     def firewall(self) -> dict[str, Any]:
         rules = self.settings.firewall.encode()
-        self.owned_file(self.paths.firewall, rules, 0o600)
-        self.owned_file(self.paths.firewall_unit, FIREWALL_UNIT.encode())
-        if self.settings.managed_guest:
-            self.owned_file(self.paths.host_guard, HOST_GUARD.encode(), 0o700)
-            self.owned_file(self.paths.host_guard_unit, HOST_GUARD_UNIT.encode())
-        self.run("systemctl", "daemon-reload")
-        self.run("systemctl", "enable", "--now", "iki-firewall.service")
-        self.run("systemctl", "restart", "iki-firewall.service")
-        detail = {"rules_sha256": sha256_bytes(rules)}
-        if self.settings.managed_guest:
-            # Before k3s starts: its pods never run without the laptop's addresses blocked.
-            self.run("systemctl", "enable", "--now", "iki-host-guard.service")
-            self.run("systemctl", "restart", "iki-host-guard.service")
-            detail["host_guard_sha256"] = sha256_bytes(HOST_GUARD.encode())
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            self.owned_file(self.paths.firewall, rules, 0o600)
+            self.owned_file(self.paths.firewall_unit, FIREWALL_UNIT.encode())
+            if self.settings.managed_guest:
+                self.owned_file(self.paths.host_guard, HOST_GUARD.encode(), 0o700)
+                self.owned_file(self.paths.host_guard_unit, HOST_GUARD_UNIT.encode())
+            control("daemon-reload")
+            control("enable", "--now", "iki-firewall.service")
+            control("restart", "iki-firewall.service")
+            detail = {"rules_sha256": sha256_bytes(rules), "automatic_updates": control.receipt}
+            if self.settings.managed_guest:
+                # Before k3s starts: its pods never run without the laptop's addresses blocked.
+                control("enable", "--now", "iki-host-guard.service")
+                control("restart", "iki-host-guard.service")
+                detail["host_guard_sha256"] = sha256_bytes(HOST_GUARD.encode())
         return detail
 
     def install_k3s(self) -> dict[str, Any]:
@@ -3007,10 +3012,11 @@ class Installer(ClusterTools):
             self.paths.k3s_etc / "config.yaml", json.dumps(config, indent=2).encode(), 0o600
         )
         payload = downloaded.read_bytes()
-        self.owned_file(self.paths.k3s, payload, 0o755)
-        self.owned_file(self.paths.k3s_unit, K3S_UNIT.encode())
-        self.run("systemctl", "daemon-reload")
-        self.run("systemctl", "enable", "--now", "k3s.service", timeout=900)
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            self.owned_file(self.paths.k3s, payload, 0o755)
+            self.owned_file(self.paths.k3s_unit, K3S_UNIT.encode())
+            control("daemon-reload")
+            control("enable", "--now", "k3s.service", timeout=900)
 
         def node_ready() -> bool:
             node = self.get("node", NODE)
@@ -3042,20 +3048,23 @@ class Installer(ClusterTools):
             "binary_sha256": binary["sha256"],
             "images_sha256": images["sha256"],
             "unit_sha256": sha256_bytes(K3S_UNIT.encode()),
+            "automatic_updates": control.receipt,
         }
 
     def listen_locally(self) -> dict[str, Any]:
         """Iki's port and its files' on the loopback addresses alone: other machines have
         nothing to connect to. From another computer, the owner uses an SSH tunnel."""
         units = loopback_units(self.settings, ipv6=Path("/proc/net/if_inet6").exists())
-        for name, text in units.items():
-            self.owned_file(self.paths.units / name, text.encode())
-        self.run("systemctl", "daemon-reload")
-        sockets = [name for name in units if name.endswith(".socket")]
-        self.run("systemctl", "enable", "--now", *sockets)
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            for name, text in units.items():
+                self.owned_file(self.paths.units / name, text.encode())
+            control("daemon-reload")
+            sockets = [name for name in units if name.endswith(".socket")]
+            control("enable", "--now", *sockets)
         return {
             "origin": self.settings.origin,
             "files": f"http://localhost:{self.settings.files_port}",
+            "automatic_updates": control.receipt,
             "units": {name: sha256_bytes(text.encode()) for name, text in sorted(units.items())},
         }
 
@@ -3872,6 +3881,7 @@ class Installer(ClusterTools):
             "target": recorded["configuration"]["target"]["location"],
             "repository_id": recorded["repository_id"],
             "kit_issued_at": recorded["kit_issued_at"],
+            "automatic_updates": recorded["automatic_updates"],
         }
 
     def write_receipt(self, checks: list[dict[str, Any]]) -> dict[str, str]:
@@ -4133,7 +4143,8 @@ class Restart(ClusterTools):
             raise InstallError("This machine has no completed Iki installation to restart.")
         with exclusive(self.paths.lock, out=self.out):
             print("Restarting k3s and Iki ...", file=self.out, flush=True)
-            self.run("systemctl", "restart", "k3s.service", timeout=900)
+            with systemd.changes(self.paths, self.run, self.out) as control:
+                control("restart", "k3s.service", timeout=900)
 
             def node_ready() -> bool:
                 node = self.get("node", NODE)
@@ -4236,12 +4247,12 @@ def stop(paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout) 
             "install.py stop powers off a laptop's managed guest. On this machine, restart Iki "
             "with install.py restart, or shut the machine down as usual."
         )
-    with exclusive(paths.lock, out=out):
-        state.event("stopped", operator=operator())
+    with exclusive(paths.lock, out=out), systemd.changes(paths, runner, out) as control:
+        state.event("stopped", operator=operator(), automatic_updates=control.receipt)
         state.save(paths.state)
         print("Stopping Iki and its guest ...", file=out, flush=True)
         # The lock is held until the guest is down: no backup starts in between.
-        runner("systemctl", "poweroff", "--no-block")
+        control("poweroff", "--no-block")
     return 0
 
 
