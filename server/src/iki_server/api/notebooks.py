@@ -25,7 +25,14 @@ from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, NamedOut, _created, _invalid, _searching
+from iki_server.api.entities import (
+    ChangeReasons,
+    CreatedOut,
+    NamedOut,
+    _created,
+    _invalid,
+    _searching,
+)
 from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -43,6 +50,7 @@ from iki_server.entities import (
     folders,
     notebook_amendments,
     notebook_capture,
+    notebook_corrections,
     notebook_files,
     notebook_references,
     notebook_search,
@@ -445,12 +453,20 @@ class NotebookCorrectionOut(Schema):
 
 
 class _NotebookDraftState(Schema):
+    can: ChangeReasons = Field(
+        default_factory=lambda: ChangeReasons.model_validate({}),
+        description="The reasons this entry requires when saving or archiving it.",
+    )
     id: UUID
     revision: int = Field(
         description="The current entity revision. Its ETag is the write precondition."
     )
     edit: int = Field(description="The draft version. Send it as edit on autosave and checkpoint.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+    pending_reason: str = Field(
+        default_factory=str,
+        description="Your latest reason on a pending autosave, or empty. Each agent has its own.",
+    )
     needs_signing_checkpoint: bool = Field(
         description="Whether signing or locking the entry waits for a checkpoint of kind sign "
         "or submit, even with nothing pending: it pins the record blocks, working tables and "
@@ -488,7 +504,11 @@ class NotebookAutosaveIn(_Closed):
         description="The entire document, in order. Preserve the block IDs you received.",
     )
     reason: str = Field(
-        "", max_length=2000, description="Required after an entry's lock is lifted."
+        "",
+        max_length=2000,
+        description="Send a reason on each edit after an unlock or with a pending signature. "
+        "For regulated edits, a 422 notebook_reason_required means the document "
+        "changes protected content. Supply the reason and retry with the same edit number.",
     )
 
 
@@ -500,7 +520,10 @@ class NotebookCheckpointIn(_Closed):
         "and starting the corresponding signature.",
     )
     reason: str = Field(
-        "", max_length=2000, description="Required after an entry's lock is lifted."
+        "",
+        max_length=2000,
+        description="Required after an unlock or to lapse a pending signature. A regulated "
+        "checkpoint keeps the reasons on its autosaves when this is empty.",
     )
 
 
@@ -788,16 +811,24 @@ def _lift(entity: Entity, revision: Revision) -> dict[str, Any]:
 
 
 def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict[str, Any]:
+    from iki_server.entities import corrections
+
     # Resolve the revision and its editable document under the same row lock.
     locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     edit, body, pending = notebooks.draft(locked)
-    correction = notebooks.correction(locked, caller(request))
+    user = caller(request)
+    correction = notebooks.correction(locked, user)
+    flags = corrections.rules([locked])[locked.pk].flags()
+    # Regulated corrections depend on the proposed edit. Ask on the server's refusal.
+    flags.pop("correction_reason_required")
     response["ETag"] = f'"{locked.revision}"'
     response["Cache-Control"] = "private, no-store"
     return {
         "id": locked.pk,
         "revision": locked.revision,
         "edit": edit,
+        "can": flags,
+        "pending_reason": notebook_corrections.pending_reason(locked, user.pk) if pending else "",
         "body": _blocks(body),
         "pending": pending,
         "needs_signing_checkpoint": pending
@@ -825,13 +856,6 @@ def _change(
     except services.Stale as error:
         raise preconditions.stale_revision(error.current) from None
     except Invalid as error:
-        if "reason" in error.errors:
-            # Its lock was lifted (ADR 0120): the request's own reason, not a value's.
-            raise Problem(
-                422,
-                "Correcting this entry needs a reason.",
-                errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
-            ) from None
         raise _invalid(error) from None
     return _draft(request, entity, response)
 

@@ -339,10 +339,11 @@ class _Update:
     entity: UUID
     values: Mapping[str, Any]
     expected_revision: int | None
+    appends: tuple[str, ...]
 
 
 def _updates(check: Check, given: Mapping[str, Any]) -> list[_Update]:
-    declared = {u.input: set(u.fields) for u in check.action.updates}
+    declared = {u.input: u for u in check.action.updates}
     out: list[_Update] = []
     for name, items in given.items():
         if name not in declared:
@@ -368,7 +369,7 @@ def _updates(check: Check, given: Mapping[str, Any]) -> list[_Update]:
                     _pointer(*at, "reason"), "Only the operator’s launch reason may be recorded."
                 )
             for field_name in item["values"]:
-                if field_name not in declared[name]:
+                if field_name not in declared[name].writes:
                     check.error(
                         _pointer(*at, "values", field_name),
                         f"The action doesn't declare that it sets `{field_name}`.",
@@ -376,7 +377,9 @@ def _updates(check: Check, given: Mapping[str, Any]) -> list[_Update]:
             entity_type = Entity.objects.values_list("type", flat=True).get(pk=entity)
             _check_files(check, _pointer(*at), entity_type, item["values"])
             revision = check.inputs[name][entity] if item.get("require_unchanged") else None
-            out.append(_Update(_pointer(*at), entity, item["values"], revision))
+            out.append(
+                _Update(_pointer(*at), entity, item["values"], revision, declared[name].appends)
+            )
     return out
 
 
@@ -761,6 +764,7 @@ def _write_updates(check: Check, updates: list[_Update]) -> list[RunEffect]:
                     else update.expected_revision
                 ),
                 by_run=True,
+                appends=update.appends,
                 reason=check.run.change_reason,
                 hold_reason=holds.run_reason(check.run),
                 acting_in=check.run.project,

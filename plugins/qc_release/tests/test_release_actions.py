@@ -64,7 +64,6 @@ def inputs() -> dict[str, Any]:
         review_procedure=CORE,
         review_flow="regulated_qc",
         attempts=[],
-        sealed=False,
     )
     case["included"] = {"specification": [specification], "lot": [lot], "material": [material]}
     return {
@@ -713,8 +712,8 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     (assay,) = qc_actions.record_test(run)["creates"]
     assert assay["values"]["kind"] == "numeric"
     case["values"]["attempts"] = [
-        {"sequence": 1, "test": "Assay", "outcome": "pass"},
-        {"sequence": 2, "test": IDENTIFICATION["test"], "outcome": "pass"},
+        {"sequence": 1, "test": "Assay", "outcome": "pass", "purpose": "reportable"},
+        {"sequence": 2, "test": IDENTIFICATION["test"], "outcome": "pass", "purpose": "reportable"},
     ]
     tests = [
         record("test1", 1, **assay["values"] | {"sequence": 1}),

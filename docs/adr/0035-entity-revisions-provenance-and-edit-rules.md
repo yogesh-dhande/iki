@@ -23,7 +23,7 @@ never silently overwrite another's work.
 change: the entity, its number (1, 2, …, per entity), the kind (`created`,
 `edited`, `archived`, `restored`), the fields it changed, the user, how they
 made it (`via`: web, API, MCP or a run, from the request's audit context),
-when, and an optional reason. The table is append-only for every role,
+when, and a reason, optional except for the changes in [0392](0392-regulated-corrections-and-pending-signatures.md). The table is append-only for every role,
 enforced by triggers as for history (ADR 0025). The entity keeps its current
 revision number, so a reader knows which revision they saw.
 

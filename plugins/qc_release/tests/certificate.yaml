@@ -19,10 +19,9 @@ inputs:
         testing_on: 2024-12-31
         review_procedure: iki/core.result_review@1
         review_flow: regulated_qc
-        sealed: false
         attempts:
-          - { sequence: 1, test: NaCl assay, outcome: oos }
-          - { sequence: 2, test: NaCl assay, outcome: pass }
+          - { sequence: 1, test: NaCl assay, outcome: oos, purpose: reportable }
+          - { sequence: 2, test: NaCl assay, outcome: pass, purpose: reportable }
       included:
         lot:
           - type: iki/lots.GenericLot
@@ -51,6 +50,7 @@ inputs:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 1
+        purpose: reportable
         test: NaCl assay
         method: USP Sodium Chloride assay (2015)
         unit: "% NaCl, dried basis"
@@ -65,6 +65,7 @@ inputs:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 2
+        purpose: reportable
         test: NaCl assay
         method: USP Sodium Chloride assay (2015)
         unit: "% NaCl, dried basis"
@@ -146,10 +147,9 @@ inputs:
         testing_on: 2024-12-31
         review_procedure: iki/core.result_review@1
         review_flow: research
-        sealed: false
         attempts:
-          - { sequence: 1, test: Synthetic result, outcome: oos }
-          - { sequence: 2, test: Synthetic result, outcome: pass }
+          - { sequence: 1, test: Synthetic result, outcome: oos, purpose: reportable }
+          - { sequence: 2, test: Synthetic result, outcome: pass, purpose: reportable }
       included:
         lot:
           - type: iki/lots.GenericLot
@@ -167,6 +167,7 @@ inputs:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 2
+        purpose: reportable
         test: Synthetic result
         method: Synthetic method
         unit: arbitrary

@@ -30,6 +30,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { reasonFlags } from "./change-reasons";
 import {
   formatSize,
   inSentence,
@@ -617,7 +618,7 @@ function pickable({ entities, elsewhere, more }: PickerFound): Matches<Picked> {
       id: e.id,
       hrid: e.hrid,
       title: e.title,
-      ...(!e.locked && e.can.edit_reason_required ? { editReasonRequired: true } : {}),
+      ...(!e.locked ? reasonFlags(e) : {}),
       ...(named && e.owner_project ? { project: e.owner_project.name } : {}),
       ...(outside ? { elsewhere: true } : {}),
     };

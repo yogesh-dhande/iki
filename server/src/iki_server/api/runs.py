@@ -95,7 +95,7 @@ from iki_server.runs.models import (
     WorkflowRun,
 )
 from iki_server.runs.services import TIER_PERMISSIONS
-from iki_spec.model import Action, action_from_dict
+from iki_spec.model import Action, Updates, action_from_dict
 
 router = Router(tags=["runs"])
 
@@ -145,7 +145,20 @@ class CreatesOut(Schema):
 
 class UpdatesOut(Schema):
     input: str
-    fields: list[str]
+    fields: list[str] = Field(
+        description="Fields the run may replace or recompute. "
+        "Changing a saved regulated value requires a reason at launch."
+    )
+    appends: list[str] = Field(
+        description="Lists the run may only add to. Every saved item must stay unchanged and "
+        "in order. A pending signature or a reopened record still requires a reason."
+    )
+
+
+def updates_out(updates: Iterable[Updates]) -> list[dict[str, Any]]:
+    return [
+        {"input": u.input, "fields": list(u.fields), "appends": list(u.appends)} for u in updates
+    ]
 
 
 class ActionSecretOut(Schema):
@@ -290,7 +303,7 @@ def _action_out(action: Action) -> dict[str, Any]:
             }
             for c in action.creates
         ],
-        "updates": [{"input": u.input, "fields": list(u.fields)} for u in action.updates],
+        "updates": updates_out(action.updates),
         "metrics": [
             {"name": n, "label": m.label, "description": m.description}
             for n, m in action.metrics.items()

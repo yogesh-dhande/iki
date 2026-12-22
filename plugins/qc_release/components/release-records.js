@@ -77,7 +77,7 @@ function summary(item) {
 		return [v.test, `${seen} · ${out}${role} · ${v.method}`];
 	}
 	if (v.version) {
-		const state = v.superseded ? " · Followed by a later cycle" : v.sealed == null ? "" : v.sealed ? " · Certificate prepared" : " · Testing open";
+		const state = v.superseded ? " · Followed by a later cycle" : v.sealed ? " · Certificate prepared" : "sealed" in v ? " · Testing open" : "";
 		const cycle = v.cycle ? `${v.context ?? "Release"} cycle ${v.cycle} · ` : "";
 		return [item.title, `${cycle}Specification ${v.version} · ${v.testing_on}${state}`];
 	}
