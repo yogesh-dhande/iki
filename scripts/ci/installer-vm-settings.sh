@@ -379,6 +379,7 @@ email_step() {
 # Every email step's result; fails if one did.
 email_report() {
   if (( ${#email_results[@]} == 0 )); then return 0; fi
+  if [[ -s ../email-review.txt ]]; then cat ../email-review.txt; fi
   echo "Email steps:"
   printf '  %s\n' "${email_results[@]}"
   return "$email_failed"
@@ -447,7 +448,9 @@ email_on_again() {
   email_secrets 1 1
   last_change | grep -F '"setting": "email.ca"'
   if last_change | grep -F "$mail_password"; then echo "The login is in the audit log."; return 1; fi
-  show_receipt_and_message
+  # Kept for the end of the drill, whose console's last lines are all the drill prints.
+  { echo "--- the change"; cat ../change-email-on.log; show_receipt_and_message; } \
+    > ../email-review.txt
   settled
 }
 
