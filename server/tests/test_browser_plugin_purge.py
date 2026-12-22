@@ -140,6 +140,9 @@ def test_purging_signed_records_takes_a_ticked_box(
     page.keyboard.press("Enter")
     problem = page.get_by_role("alert", name="There’s a problem")
     expect(problem).to_contain_text(f"Type {PLUGIN} to confirm.")
+    # The page moves focus to its error summary once it has loaded. Typing before then can
+    # go astray: wait for it, as a person would be taken there.
+    expect(problem).to_be_focused()
 
     name.fill(PLUGIN)
     name.press("Enter")
@@ -155,7 +158,8 @@ def test_purging_signed_records_takes_a_ticked_box(
     shot(page, f"purge-refused-phone-{color_scheme}")
     page.set_viewport_size({"width": 1280, "height": 720})
 
-    # The summary's link goes to the box. Ticked, it stays ticked when the name is refused.
+    # The summary's link goes to the box. Ticked, it stays ticked when the name is refused,
+    # and that refusal lands on its summary too, though the address now ends in #id_acknowledge.
     page.keyboard.press("Tab")
     expect(problem.get_by_role("link", name=TICK_IT)).to_be_focused()
     page.keyboard.press("Enter")
@@ -165,6 +169,7 @@ def test_purging_signed_records_takes_a_ticked_box(
     name.fill("protein")
     name.press("Enter")
     expect(problem).to_contain_text(f"Type {PLUGIN} to confirm.")
+    expect(problem).to_be_focused()
     expect(box).to_be_checked()
     assert_clean(page)
     shot(page, f"purge-ticked-{color_scheme}")

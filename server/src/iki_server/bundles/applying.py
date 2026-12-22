@@ -171,7 +171,7 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
     return locked
 
 
-@task()
+@task(long=True)
 def apply_import(import_id: str, planned_at: str | None = None) -> str:
     made = BundleImport.objects.select_related("project__team", "applied_by", "upload").get(
         pk=import_id

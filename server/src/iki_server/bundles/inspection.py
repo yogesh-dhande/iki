@@ -480,7 +480,7 @@ def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:
             yield Pin(str(record), revision, entry_revision)
 
 
-@task(takes_context=True, max_attempts=ATTEMPTS)
+@task(takes_context=True, max_attempts=ATTEMPTS, long=True)
 def write(context: TaskContext[Any, Any], export_id: str) -> str:
     from iki_server.bundles import inspection_evidence
 

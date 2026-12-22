@@ -295,7 +295,8 @@ def _searched(by: User, wanted: search.Search) -> list[Pinned]:
     read in one snapshot, each page under a search's time limit."""
     found: list[Pinned] = []
     with snapshot():
-        records = search.queryset(by, wanted)
+        with search.time_limit():
+            records = search.queryset(by, wanted)
         cursor: str | None = None
         while True:
             with search.time_limit():
@@ -406,7 +407,7 @@ ATTEMPTS = 4
 RETRY_AFTER = timedelta(seconds=30)
 
 
-@task(takes_context=True, max_attempts=ATTEMPTS)
+@task(takes_context=True, max_attempts=ATTEMPTS, long=True)
 def write_record_export(context: TaskContext[Any, Any], export_id: str) -> str:
     """Writes an export's file and keeps it in the file store."""
     # A worker whose lease expired may still be running. Serialize only attempts

@@ -435,7 +435,7 @@ def _search(user: User, at: str, props: Mapping[str, Any]) -> list[str]:
     """Whether a panel's search works: its conditions and sort are the type's."""
     out = []
     try:
-        search.queryset(
+        search.validate(
             user,
             search.Search(
                 type=props["type"],

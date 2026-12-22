@@ -204,6 +204,7 @@ def package_installer(
         "backup.py": (source / "backup.py").read_bytes(),
         "backup_pod.py": (source / "backup_pod.py").read_bytes(),
         "upgrade.py": (source / "upgrade.py").read_bytes(),
+        "change_settings.py": (source / "change_settings.py").read_bytes(),
         "release.json": (json.dumps(info, indent=2) + "\n").encode(),
         # The stock image's plugin lock, which the install writes for upgrade preflight.
         "stock-plugins/reconcile.py": (stock / "reconcile.py").read_bytes(),

@@ -128,6 +128,8 @@ ACTIONS: dict[str, str] = {
     "deployment.upgraded": "Upgraded Iki on its machine from a verified recovery point",
     "deployment.upgrade_rolled_back": "Rolled a failed upgrade back to its verified recovery point",
     "deployment.upgrade_stopped": "Stopped an upgrade before it changed Iki",
+    "deployment.settings_changed": "Changed how Iki reaches its external services",
+    "deployment.settings_change_rolled_back": "Put Iki's earlier external service settings back",
     "plugin.installed": "Installed a plugin",
     "plugin.updated": "Updated a plugin",
     "plugin.preflight": "Checked a proposed plugin against existing records",

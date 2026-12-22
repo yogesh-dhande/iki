@@ -61,7 +61,7 @@ def search_errors(user: User, data: Mapping[str, Any]) -> list[str]:
             project = Project.objects.filter(pk=found.project).first()
             if project is None or not permissions.can(user, Action.PROJECT_READ, project):
                 raise search.SearchError([("#/project", "No such project, or you can’t see it.")])
-        search.queryset(user, found)
+        search.validate(user, found)
     except search.SearchError as error:
         return [_pointed(p, d) for p, d in error.errors]
     return []

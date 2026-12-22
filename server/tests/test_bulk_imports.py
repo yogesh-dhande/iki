@@ -186,6 +186,18 @@ def test_a_run_imports_its_creates_from_a_file(world: World) -> None:
     assert not _staged_tables()
 
 
+@pytest.mark.parametrize("long", [False, True])
+def test_importing_a_large_file_is_a_long_task(
+    world: World, monkeypatch: pytest.MonkeyPatch, long: bool
+) -> None:
+    given = lines(protein("MKTAYIAK", "One", ""))
+    monkeypatch.setattr(imports, "LARGE_FILE", len(given) + (0 if long else 1))
+    started(world, lambda file_id: given)
+    assert RunImport.objects.get().size == len(given)
+    task = TaskRecord.objects.get(task_path__endswith="import_creates")
+    assert task.long_running is long
+
+
 def test_a_worker_import_refuses_a_reserved_tube_barcode_atomically(world: World) -> None:
     type_name = "acme/protein.Tube"
     file_id = stored(world)
