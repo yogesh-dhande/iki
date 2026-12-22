@@ -683,6 +683,28 @@ def test_email_is_off_unless_configured_and_then_reaches_every_container() -> No
         assert variables["IKI_EMAIL_ALLOW_PLAINTEXT"]["value"] == "false", name
 
 
+def test_an_internal_mail_servers_ca_is_trusted_where_email_is_sent() -> None:
+    values = {"email": EMAIL["email"] | {"caSecret": {"name": "iki-email-ca", "key": "ca.crt"}}}
+    senders = list(pod_specs(manifests(values)))
+    assert senders
+    for name, spec in senders:
+        container = spec["containers"][0]
+        variables = {e["name"]: e.get("value") for e in container["env"]}
+        assert variables["IKI_EMAIL_CA_FILE"] == "/etc/iki/email-ca/ca.crt", name
+        assert {m["name"]: m for m in container["volumeMounts"]}["email-ca"]["readOnly"], name
+        volumes = {v["name"]: v for v in spec["volumes"]}
+        assert volumes["email-ca"]["secret"] == {
+            "secretName": "iki-email-ca",
+            "items": [{"key": "ca.crt", "path": "ca.crt"}],
+        }, name
+    # Without email, the CA isn't mounted; without a CA, the public ones are trusted.
+    off = {"email": {"caSecret": {"name": "iki-email-ca", "key": "ca.crt"}}}
+    for found in (manifests(off), manifests(EMAIL)):
+        for name, spec in pod_specs(found):
+            assert "email-ca" not in json.dumps(spec), name
+            assert "IKI_EMAIL_CA_FILE" not in json.dumps(spec), name
+
+
 def test_email_needs_a_from_address() -> None:
     error = render({"email": {"existingSecret": "iki-email"}}, ok=False)
     assert "from" in str(error)

@@ -241,7 +241,7 @@ def report(**changed: Any) -> dict[str, Any]:
         "changes": [
             {"setting": "database.address", "before": "pg.institute.example.org:5432",
              "after": "pg2.institute.example.org:5432"},
-            {"setting": "database.app_login", "before": None, "after": None},
+            {"setting": "database.app_login", "before": "set", "after": "set"},
         ],
         "same_database": "marker",
         "unavailable_seconds": 41,
@@ -271,10 +271,39 @@ def test_a_change_is_in_the_audit_log_with_who_made_it(monkeypatch: pytest.Monke
 
 
 @pytest.mark.django_db
+def test_turning_email_off_and_a_mail_login_set_replaced_or_removed_are_in_the_audit_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    off = [{"setting": "email.server", "before": "smtp+tls://smtp.institute.example.org:587",
+            "after": None}]  # fmt: skip
+    replaced = [
+        {"setting": "email.login", "before": "set", "after": "set"},
+        {"setting": "email.from", "before": "iki@kinase-lab.example.org",
+         "after": "Iki <iki@kinase-lab.example.org>"},
+    ]  # fmt: skip
+    # A relay inside the network: no login, and networks where there were none.
+    removed = [
+        {"setting": "email.login", "before": "set", "after": None},
+        {"setting": "email.networks", "before": None, "after": "192.0.2.96/29"},
+    ]
+    turned_on = [{"setting": "email.login", "before": None, "after": "set"}]
+    for changes in (off, replaced, removed, turned_on):
+        record(monkeypatch, report(changes=changes, same_database=None))
+    events = AuditEvent.objects.filter(action=installer_settings.CHANGED).order_by("id")
+    assert [e.data["changes"] for e in events] == [off, replaced, removed, turned_on]
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "changed",
     [
         {"changes": [{"setting": "database.app_login", "before": None, "after": "s3cret"}]},
+        {"changes": [{"setting": "email.login", "before": "s3cret", "after": None}]},
+        {"changes": [{"setting": "email.login", "before": "set", "after": "sha256:s3cret"}]},
+        # A login entry that says nothing about whether there is one.
+        {"changes": [{"setting": "email.login", "before": None, "after": None}]},
+        # None is null, never empty.
+        {"changes": [{"setting": "email.networks", "before": "", "after": "192.0.2.96/29"}]},
         {"changes": [{"setting": "database.password"}]},
         {"changes": []},
         {"result": "rolled_back"},

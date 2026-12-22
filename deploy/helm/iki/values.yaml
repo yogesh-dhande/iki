@@ -170,6 +170,11 @@ email:
   # smtp:// (no encryption) is refused unless this is true: only for a relay
   # inside your own network.
   allowPlaintext: false
+  # A Secret with the CA (PEM) that signs the mail server's certificate, if an
+  # internal CA does: Iki trusts it instead of the public CAs. Empty: public CAs.
+  caSecret:
+    name: ""
+    key: ca.crt
 
 serviceAccount:
   # Annotations on the service accounts of the pods that reach object storage

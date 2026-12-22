@@ -743,11 +743,9 @@ class Upgrade(install.ClusterTools):
 
     def preflight(self) -> None:
         self.prepare_preflight_role()
-        lock = install.stock_lock(
+        lock = self.create_stock_lock(
             self.package, self.release["server_image"], self.manifest["commit"]
         )
-        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
-            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
         request = {
             "source": self.observe_source(),
             "candidate_image_digest": self.release["server_image"].rsplit("@", 1)[1],

@@ -16,6 +16,7 @@ import io
 import json
 import re
 import ssl
+import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -46,7 +47,11 @@ SECRETS = (
     "iki-object-credentials",
     "iki-files-ca",
     "iki-tls",
+    install.EMAIL_SECRET,
 )
+SMTP = "smtp.institute.example.org"
+SENDER = "Iki <iki@kinase-lab.example.org>"
+TO = "priya@kinase-lab.example.org"
 #: Every secret a test uses starts with this, so that nothing the installer keeps or says can
 #: hold one unnoticed.
 SECRET = "do-not-show-"
@@ -70,6 +75,17 @@ class Server:
     #: What the probe finds, when it isn't a fine primary: ``replica``, ``pooler``.
     problem: str = ""
     problems: list[dict[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class Mail:
+    """The institute's mail server: its password, the senders it takes, what it sent."""
+
+    password: str
+    senders: set[str] = field(default_factory=lambda: {"iki@kinase-lab.example.org"})
+    #: A code for what stops a connection, such as ``email_timeout``.
+    answer: str = ""
+    sent: list[str] = field(default_factory=list)
 
 
 def uri(what: str, password: str, host: str = OLD) -> str:
@@ -128,6 +144,7 @@ class Lab:
         self.package = candidate_package(tmp_path, "v0.4.2")
         self.servers = {OLD: Server(SECRET + "old")}
         self.keys = {SECRET + "key-old"}
+        self.mail = Mail(SECRET + "mail-old")
         self.ca = authority("Kinase lab CA")
         self.points = Backups()
         self.host = Host()
@@ -224,7 +241,34 @@ class Lab:
             install.stock_lock_name(release["server_image"]),
             state.secret_name("iki-files-ca") in self.secrets,
             self.points.key_versions(), install.database_ports(state), state.secret_name,
+            state.secret_name(install.EMAIL_CA) in self.secrets,
         )  # fmt: skip
+
+    def email_on(self, *, ca: bool = False) -> None:
+        """The same installation, sending email through the institute's mail server."""
+        state = self.state()
+        state.settings |= {
+            "email_server": f"smtp+tls://{SMTP}:587",
+            "email_from": SENDER,
+            "email_networks": ["192.0.2.96/29"],
+        }
+        state.steps["email"] = {"completed_at": "2026-11-02T09:20:00Z"}
+        state.save(self.paths.state)
+        self.secrets[install.EMAIL_SECRET] = {"url": self.mail_url(self.mail.password).encode()}
+        if ca:
+            self.secrets[install.EMAIL_CA] = {"ca.crt": b"the institute's mail CA"}
+        self.values = [self.render_values(state)]
+
+    @staticmethod
+    def mail_url(password: str, *, host: str = SMTP, scheme: str = "smtp+tls") -> str:
+        login = f"iki-mailer:{password}@" if password else ""
+        port = {"smtp+tls": 587, "smtp+ssl": 465, "smtp": 25}[scheme]
+        return f"{scheme}://{login}{host}:{port}"
+
+    def email(self, password: str, *extra: str, **url: str) -> list[str]:
+        """The options for a new email URL file, and the test message's address."""
+        path = self.write(f"mail-{password or 'none'}.url", self.mail_url(password, **url))
+        return ["--email-url-file", str(path), "--email-test-to", TO, *extra]
 
     # -- what works --
 
@@ -409,6 +453,8 @@ class Lab:
             key = self.data(self.checked, "iki-object-credentials")["secret-access-key"]
             if key.decode() not in self.keys:
                 problems.append({"code": "store_login", "detail": ""})
+        if "--email-to" in command:
+            problems += self.send(command[command.index("--email-to") + 1])
         lock = marker = None
         if "--lock" in command:
             lock = int(command[command.index("--lock") + 1]) in server.locks
@@ -418,6 +464,20 @@ class Lab:
             "schema_version": 1, "problems": problems, "lock_seen": lock, "marker_found": marker,
             "identity": {"deployment_id": server.deployment, "system_identifier": server.system},
         })  # fmt: skip
+
+    def send(self, to: str) -> list[dict[str, str]]:
+        """The test message, through the mail server the check's own values name."""
+        email = self.checked["email"]
+        url = urlsplit(self.secrets[email["existingSecret"]]["url"].decode())
+        sender = email["from"].rpartition("<")[2].rstrip(">")
+        if self.mail.answer:
+            return [{"code": self.mail.answer, "detail": ""}]
+        if url.password and url.password != self.mail.password:
+            return [{"code": "email_login", "detail": "535"}]
+        if sender not in self.mail.senders:
+            return [{"code": "email_sender", "detail": "553"}]
+        self.mail.sent.append(to)
+        return []
 
     def tell(self, _: tuple[str, ...], stdin: bytes | None) -> Any:
         if not self.works():
@@ -524,7 +584,7 @@ def test_a_rotated_password_whose_old_one_is_dead_is_taken_up(lab: Lab) -> None:
     assert receipt["change"]["recorded_in_iki"] is True
     (told,) = lab.told
     assert told["result"] == "changed" and told["operator"].startswith("priya")
-    assert {"setting": "database.app_login", "before": None, "after": None} in told["changes"]
+    assert {"setting": "database.app_login", "before": "set", "after": "set"} in told["changes"]
     assert "Iki wasn't answering when the switch began" in lab.output
     assert "The app role's login: replaced" in lab.output
     assert len(lab.points.taken) == 1
@@ -606,6 +666,22 @@ def test_the_install_records_which_database_it_reached(
     monkeypatch.setattr(install.Installer, "exec_web", fails)
     subject.identify_database()
     assert subject.state.steps["database"]["identity"] is None
+
+
+def test_the_install_run_again_plans_the_mail_server_a_change_left(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.email_on(ca=True)
+    ca = lab.write("mail-ca.pem", "the institute's new mail CA")
+    assert lab.change("--email-ca-file", str(ca), "--email-test-to", TO) == 0
+    lab.settled()
+    assert lab.values[-1]["email"]["caSecret"]["name"] != install.EMAIL_CA
+    args = install.Settings(**lab.state().settings).arguments()
+    subject = install.Installer(args, package=lab.package, paths=lab.paths, runner=lab.host)
+    subject._state = lab.state()
+    monkeypatch.setattr(subject, "key_versions", dict)
+    # A rerun compares its plan with the release: the same mail server and CA.
+    assert subject.iki_values()["email"] == lab.values[-1]["email"]
 
 
 # --- What is refused ----------------------------------------------------------------------------
@@ -699,9 +775,13 @@ def test_every_code_the_server_reports_has_words() -> None:
     source = Path(change_settings.__file__).parents[2] / "server/src/iki_server/core"
     text = (source / "installer_settings.py").read_text()
     codes = set(re.findall(r'problem\("([a-z_]+)"', text))
+    codes |= set(re.findall(r'"(email_[a-z_]+)"', text))
     stores = {"dns", "refused", "timeout", "no_tls", "dates", "name", "chain", "unexpected"}
-    assert codes | {f"store_{word}" for word in stores} == set(change_settings.PROBLEMS)
-    settings = set(re.findall(r'"((?:database|files|https)\.[a-z_]+)"', text))
+    certificates = {"dates", "name", "chain", "unexpected"}
+    assert codes | {f"store_{word}" for word in stores} | {
+        f"email_{word}" for word in certificates
+    } == set(change_settings.PROBLEMS) | set(install.EMAIL_PROBLEMS)
+    settings = set(re.findall(r'"((?:database|files|https|email)\.[a-z_]+)"', text))
     assert settings == set(change_settings.WORDS)
 
 
@@ -912,3 +992,336 @@ def test_old_secrets_that_cant_be_removed_are_removed_by_the_next_run(lab: Lab) 
     assert lab.change() == 0
     lab.settled()
     assert len(lab.points.taken) == 1 and len(lab.told) == 1
+
+
+# --- Email --------------------------------------------------------------------------------------
+
+
+def test_email_is_turned_on_once_a_test_message_went_through(lab: Lab) -> None:
+    assert lab.change(*lab.email(lab.mail.password, "--email-from", SENDER,
+                                 "--email-network", "192.0.2.96/29")) == 0  # fmt: skip
+    lab.settled()
+    assert lab.mail.sent == [TO]
+    email = lab.values[-1]["email"]
+    assert email["from"] == SENDER and email["allowPlaintext"] is False
+    assert lab.secrets[email["existingSecret"]]["url"].decode().startswith("smtp+tls://iki-mailer")
+    assert lab.values[-1]["networkPolicy"]["egress"]["email"] == {
+        "ports": [587],
+        "to": [{"ipBlock": {"cidr": "192.0.2.96/29"}}],
+    }
+    settings = lab.state().settings
+    assert settings["email_server"] == f"smtp+tls://{SMTP}:587"
+    (told,) = lab.told
+    assert {"setting": "email.server", "before": None, "after": f"smtp+tls://{SMTP}:587"} in (
+        told["changes"]
+    )
+    # A login where there was none, and networks where there were none: absent is null.
+    assert {"setting": "email.login", "before": None, "after": "set"} in told["changes"]
+    assert {"setting": "email.networks", "before": None, "after": "192.0.2.96/29"} in (
+        told["changes"]
+    )
+    assert "The mail server: off → smtp+tls://smtp.institute.example.org:587" in lab.output
+    assert "The mail server's login: set" in lab.output
+    assert "The mail server's networks: none → 192.0.2.96/29" in lab.output
+    # Nothing asked the database for a lock: its settings stayed.
+    assert not lab.host.ran("logs", change_settings.HOLD)
+
+
+@pytest.mark.parametrize(
+    ("trouble", "message"),
+    [
+        ("password", "refused Iki's login"),
+        ("sender", "refused the sender Iki <iki@kinase-lab.example.org>"),
+        ("email_timeout", "there was no answer"),
+        ("email_chain", "--email-ca-file"),
+    ],
+)
+def test_a_mail_server_that_wouldnt_send_is_refused_before_iki_changes(
+    lab: Lab, trouble: str, message: str
+) -> None:
+    if trouble == "password":
+        lab.mail.password = SECRET + "mail-new"
+    elif trouble == "sender":
+        lab.mail.senders = {"noreply@institute.example.org"}
+    else:
+        lab.mail.answer = trouble
+    refused(lab, message, *lab.email(SECRET + "mail-old", "--email-from", SENDER))
+    assert not lab.mail.sent
+
+
+def test_a_new_email_password_is_only_said_to_be_replaced(lab: Lab) -> None:
+    lab.email_on()
+    lab.mail.password = SECRET + "mail-new"
+    assert lab.change(*lab.email(SECRET + "mail-new")) == 0
+    lab.settled()
+    (told,) = lab.told
+    assert told["changes"] == [{"setting": "email.login", "before": "set", "after": "set"}]
+    assert "The mail server's login: replaced" in lab.output
+    assert lab.mail.sent == [TO]
+
+
+def test_the_email_settings_in_use_can_be_checked_with_a_test_message(lab: Lab) -> None:
+    lab.email_on()
+    before = (lab.revision, dict(lab.secrets), lab.state())
+    assert lab.change("--check", "--email-test-to", TO) == 0
+    assert lab.mail.sent == [TO]
+    assert "The settings Iki uses work." in lab.output
+    assert (lab.revision, dict(lab.secrets), lab.state()) == before
+
+
+def test_other_changes_keep_the_mail_server_as_it_is(lab: Lab) -> None:
+    lab.email_on(ca=True)
+    email = lab.values[-1]["email"]
+    assert email["caSecret"]["name"] == install.EMAIL_CA
+    kept = {name: lab.secrets[name] for name in (install.EMAIL_SECRET, install.EMAIL_CA)}
+    lab.servers[OLD].password = SECRET + "new"
+    assert lab.change(*lab.passwords("new")) == 0
+    lab.settled()
+    lab.keys.add(SECRET + "key-new")
+    credentials = lab.write("new.json", lab.credentials("key-new"))
+    assert lab.change("--object-credentials-file", str(credentials)) == 0
+    lab.settled()
+    # The same mail server, from the same Secrets, and no test message nobody asked for.
+    assert lab.values[-1]["email"] == email
+    assert {name: lab.secrets[name] for name in kept} == kept
+    assert lab.mail.sent == []
+    assert not any(c["setting"].startswith("email.") for t in lab.told for c in t["changes"])
+
+
+def test_a_missing_stock_plugins_lock_is_made_before_the_check_pod_that_mounts_it(
+    lab: Lab,
+) -> None:
+    lab.email_on()
+    # The cluster has lost the lock: the check's pod, built from Iki's, couldn't start.
+    assert lab.change("--check", "--email-test-to", TO) == 0
+    created = [
+        json.loads(stdin or b"{}").get("kind")
+        for command, stdin in zip(lab.host.calls, lab.host.stdin, strict=True)
+        if "create" in command and "--dry-run=client" not in command
+    ]
+    assert created.index("ConfigMap") < created.index("Pod")
+    assert lab.mail.sent == [TO]
+
+
+def test_turning_email_off_removes_its_secrets_last(lab: Lab) -> None:
+    lab.email_on(ca=True)
+    assert lab.change("--no-email") == 0
+    lab.settled()
+    assert "email" not in lab.values[-1]
+    assert "email" not in lab.values[-1]["networkPolicy"]["egress"]
+    assert not {install.EMAIL_SECRET, install.EMAIL_CA} & set(lab.secrets)
+    assert lab.state().settings.get("email_server") is None
+    assert "email" not in lab.state().steps
+    (told,) = lab.told
+    assert told["changes"] == [
+        {"setting": "email.server", "before": f"smtp+tls://{SMTP}:587", "after": None}
+    ]
+    assert "The mail server: smtp+tls://smtp.institute.example.org:587 → off" in lab.output
+    # No test message: there is nothing left to send with.
+    assert not lab.mail.sent
+    assert lab.change("--no-email") == 0
+    assert "already uses these settings" in lab.output
+
+
+def test_a_relay_inside_the_network_takes_mail_unencrypted_and_says_so(lab: Lab) -> None:
+    lab.email_on(ca=True)
+    options = lab.email("", "--email-allow-plaintext", "--email-network", "192.0.2.80/29",
+                        host="relay.institute.example.org", scheme="smtp")  # fmt: skip
+    assert lab.change(*options) == 0
+    lab.settled()
+    email = lab.values[-1]["email"]
+    assert email["allowPlaintext"] is True and "caSecret" not in email
+    assert install.EMAIL_CA not in lab.secrets
+    assert lab.values[-1]["networkPolicy"]["egress"]["email"]["ports"] == [25]
+    assert change_settings.UNENCRYPTED in lab.output
+    receipt = json.loads(Path(lab.state().changes[-1]["receipt"]["path"]).read_text())
+    assert receipt["change"]["email_unencrypted"] == change_settings.UNENCRYPTED
+    told = {c["setting"]: c for c in lab.told[0]["changes"]}
+    assert told.keys() == {"email.server", "email.login", "email.ca", "email.networks"}
+    assert told["email.login"] == {"setting": "email.login", "before": "set", "after": None}
+    assert "The mail server's login: removed" in lab.output
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "word"),
+    [("", "mail-new", "set"), ("mail-old", "mail-new", "replaced"), ("mail-old", "", "removed")],
+)
+def test_a_mail_login_is_told_only_as_there_or_not(
+    lab: Lab, before: str, after: str, word: str
+) -> None:
+    """Whatever the login does, the output, the receipt, the record and the audit event say
+    whether there is one, and never what it is."""
+    relay = {"host": "relay.institute.example.org", "scheme": "smtp"}
+    plain = ["--email-allow-plaintext", "--email-network", "192.0.2.80/29"]
+
+    def options(password: str) -> list[str]:
+        if password:
+            return lab.email(SECRET + password, "--email-from", SENDER)
+        return lab.email("", "--email-from", SENDER, *plain, **relay)
+
+    lab.mail.password = SECRET + before if before else ""
+    assert lab.change(*options(before)) == 0
+    lab.settled()
+    lab.told.clear()
+    lab.mail.password = SECRET + after if after else ""
+    assert lab.change(*options(after)) == 0
+    lab.settled()
+    (told,) = lab.told
+    (entry,) = [c for c in told["changes"] if c["setting"] == "email.login"]
+    assert entry["before"] == ("set" if before else None)
+    assert entry["after"] == ("set" if after else None)
+    assert f"The mail server's login: {word}" in lab.output
+    state = lab.state()
+    receipt = Path(state.changes[-1]["receipt"]["path"]).read_text()
+    record = lab.paths.state.read_text()
+    for shown in (lab.output, receipt, record, json.dumps(lab.told)):
+        assert SECRET not in shown and "iki-mailer" not in shown
+
+
+def test_the_mail_servers_ca_is_kept_like_the_stores(lab: Lab) -> None:
+    lab.email_on()
+    ca = lab.write("mail-ca.pem", "the institute's new mail CA")
+    assert lab.change("--email-ca-file", str(ca), "--email-test-to", TO) == 0
+    lab.settled()
+    email = lab.values[-1]["email"]
+    assert lab.secrets[email["caSecret"]["name"]] == {"ca.crt": b"the institute's new mail CA"}
+    (told,) = lab.told
+    fingerprint = change_settings.fingerprint(b"the institute's new mail CA")
+    assert told["changes"] == [{"setting": "email.ca", "before": None, "after": fingerprint}]
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--email-from", SENDER], "--email-test-to"),
+        (["--email-test-to", "priya@kinase-lab.example.org, ada@kinase-lab.example.org"],
+         "one address"),
+        (["--email-from", "iki@kinase-lab.example.org, ada@x.org", "--email-test-to", TO],
+         "--email-from as one address"),
+        (["--email-from", "Iki\r\nBcc: x@y.org <iki@x.org>", "--email-test-to", TO],
+         "--email-from as one address"),
+        (["--no-email", "--email-test-to", TO], "--no-email alone"),
+        (["--email-allow-plaintext", "--email-test-to", TO], "smtp:// URL"),
+    ],
+)  # fmt: skip
+def test_email_options_that_dont_hold_are_refused(
+    capsys: pytest.CaptureFixture[str], options: list[str], message: str
+) -> None:
+    with pytest.raises(SystemExit):
+        install.parse_args(["change-settings", *options])
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("url", "extra", "message"),
+    [
+        ("smtp://iki-mailer:do-not-show-x@relay.institute.example.org:25",
+         ["--email-allow-plaintext"], "unencrypted"),
+        ("smtp://relay.institute.example.org:25", [], "--email-allow-plaintext"),
+        ("smtp+tls://smtp.institute.example.org:587", ["--email-allow-plaintext"],
+         "only with an smtp:// URL"),
+        ("smtps://smtp.institute.example.org", [], "must look like"),
+        ("smtp+tls://iki-mailer@smtp.institute.example.org:587", [], "user:password"),
+    ],
+)  # fmt: skip
+def test_a_mail_servers_url_that_would_leak_or_wouldnt_work_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    url: str,
+    extra: list[str],
+    message: str,
+) -> None:
+    path = private(tmp_path / "mail.url", url)
+    with pytest.raises(SystemExit):
+        install.parse_args(
+            ["change-settings", "--email-url-file", str(path), "--email-test-to", TO, *extra]
+        )
+    err = capsys.readouterr().err
+    assert message in err and "do-not-show" not in err
+
+
+def test_a_plain_relay_needs_the_networks_it_is_in(lab: Lab) -> None:
+    refused(lab, "Give --email-network",
+            *lab.email("", "--email-from", SENDER, "--email-allow-plaintext",
+                       host="relay.institute.example.org", scheme="smtp"))  # fmt: skip
+
+
+def test_an_interrupted_email_change_finishes_when_its_run_again(lab: Lab) -> None:
+    lab.email_on()
+    lab.mail.password = SECRET + "mail-new"
+    options = lab.email(SECRET + "mail-new", "--email-from", "iki-lab@kinase-lab.example.org")
+    lab.mail.senders.add("iki-lab@kinase-lab.example.org")
+    for _ in cuts(lab, lambda moment: lab.change(*options, cut=moment)):
+        lab.no_secret()
+        assert lab.change(*options) == 0
+        lab.settled()
+        assert lab.state().settings["email_from"] == "iki-lab@kinase-lab.example.org"
+    lab.settled()
+
+
+DRILL = Path(__file__).resolve().parents[1] / "installer-vm-settings.sh"
+
+
+@pytest.mark.parametrize(
+    ("count", "subject", "passes"),
+    [(2, "Test email from", True), (3, "Test email from", False), (2, "[Iki] Email", False)],
+)
+def test_the_drill_counts_its_own_messages_whatever_iki_notifies(
+    count: int, subject: str, passes: bool
+) -> None:
+    """Iki emails the owner its notifications, such as about its backups, at any time."""
+    helpers = drill_functions("ours", "received")
+    inbox = "\n".join([
+        "owner@example.org\t[Iki] Email settings check",
+        "owner@example.org\t[Kinase lab] Backups are on this machine's own disks",
+        "owner@example.org\tTest email from iki-tasks-5c8fd on Tue, 22 Dec 2026",
+    ])  # fmt: skip
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/bash", "-c", f"set -eu\nmail() {{ printf '%s\\n' \"$INBOX\"; }}\n{helpers}\n"
+         'received tls "$1" "$2"', "drill", str(count), subject],
+        env={"INBOX": inbox, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
+        timeout=30, check=False,
+    )  # fmt: skip
+    assert (ran.returncode == 0) is passes, ran.stdout + ran.stderr
+    assert "Iki's own notifications at the tls server: 1" in ran.stdout
+
+
+def drill_functions(*names: str) -> str:
+    script = DRILL.read_text()
+    return "\n".join(
+        re.search(rf"^{name}\(\) {{\n.*?^}}$", script, re.S | re.M).group(0)  # type: ignore[union-attr]
+        for name in names
+    )
+
+
+def test_each_email_step_of_the_drill_is_told_and_the_drill_goes_on() -> None:
+    """A failed step stops at its first failing command, the next steps still run, a step
+    after one it builds on is marked as a possible knock-on, and the drill fails at the end."""
+    program = "\n".join([
+        "set -euo pipefail",
+        "started=$SECONDS",
+        "step() { echo \"== $*\"; }",
+        "diagnose() { trap - ERR; echo diagnosed; }",
+        "trap diagnose ERR",
+        "email_results=()", "email_failed=0", "declare -A email_step_failed=()",
+        drill_functions("email_step", "email_report"),
+        "works() { echo works; }",
+        "breaks() { false; echo 'not reached'; }",
+        "email_step 1 '' 'Sends' works",
+        "email_step 2 '' 'Refuses' breaks",
+        "email_step 3 '2' 'Relays' breaks",
+        "email_step 4 '' 'Turns off' works",
+        "echo carried on",
+        "if ! email_report; then echo 'drill failed'; exit 1; fi",
+    ])  # fmt: skip
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/bash", "-c", program], env={"PATH": "/usr/bin:/bin"},
+        capture_output=True, text=True, timeout=30, check=False,
+    )  # fmt: skip
+    out = ran.stdout
+    assert ran.returncode == 1, out + ran.stderr
+    assert "not reached" not in out and "diagnosed" in out and "carried on" in out
+    assert "  1 passed: Sends\n" in out and "  4 passed: Turns off\n" in out
+    assert "  2 FAILED: Refuses\n" in out
+    assert "  3 FAILED, maybe a knock-on of step 2: Relays\n" in out
+    assert out.rstrip().endswith("drill failed")
