@@ -148,7 +148,8 @@ kubectl() { /usr/local/bin/k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "$
 # In the VM, run the guest's own daily script on both sides of the installer's lock.
 # Only these two extra invocations skip package work. The timers and their jobs keep
 # Ubuntu's settings. Observe the real flock on fd 3 and pause the first job there.
-probe=/run/iki-daily-drill
+# Keep the test executable beside the other root-only fixtures. /run can be noexec.
+probe=/root/drill/daily
 daily_job() {
   APT_CONFIG="$probe/apt.conf" PATH="$probe:$PATH" /usr/lib/apt/apt.systemd.daily install
 }
@@ -163,13 +164,13 @@ if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
   grep -F "waits up to 15 minutes" ../report.txt
   install -d -m 700 "$probe" "$probe/empty" /run/systemd/system/iki-firewall.service.d
   cat > "$probe/apt.conf" <<'CONF'
-Dir::Etc::Parts "/run/iki-daily-drill/empty";
+Dir::Etc::Parts "/root/drill/daily/empty";
 APT::Periodic::Enable "0";
 CONF
   cat > "$probe/flock" <<'SH'
 #!/bin/sh
 set -eu
-cd /run/iki-daily-drill
+cd /root/drill/daily
 if test -e release; then
   # The firewall is starting. A real nonblocking attempt must fail.
   if /usr/bin/flock -n 3; then exit 1; fi
@@ -183,14 +184,16 @@ else
 fi
 SH
   chmod 700 "$probe/flock"
+  test "$(PATH="$probe:$PATH" sh -c 'command -v flock')" = "$probe/flock"
   cat > /run/systemd/system/iki-firewall.service.d/drill.conf <<'CONF'
 [Service]
-ExecStartPre=/usr/bin/touch /run/iki-daily-drill/firewall
-ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until test -e /run/iki-daily-drill/blocked; do sleep 0.2; done'
+ExecStartPre=/usr/bin/touch /root/drill/daily/firewall
+ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until test -e /root/drill/daily/blocked; do sleep 0.2; done'
 CONF
   daily_job &
   daily=$!
-  timeout 930 bash -c 'until test -e "$1/holding"; do sleep 1; done' _ "$probe"
+  timeout 930 bash -c 'until test -e "$1/holding"; do kill -0 "$2" || exit 1; sleep 1; done' \
+    _ "$probe" "$daily" || { echo "The daily job did not acquire the lock."; exit 1; }
 fi
 
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
