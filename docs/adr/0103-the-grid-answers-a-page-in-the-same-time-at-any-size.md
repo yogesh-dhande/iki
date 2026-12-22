@@ -73,6 +73,19 @@ byte order (see the amendment) the planner finds that range in the
 prepared `LIKE $1` has none and walks the whole index (2 s at 10M
 records), so the search states the range as well.
 
+**Start an ID search with keys.** After a first large import, the
+planner can still expect four records. Joining the type's tables and
+project links before checking even one exact ID timed out at 20,000
+proteins. Read exact keys first. For a prefix ordered by HRID, seek
+to the range and cursor in `(hrid, id)` order, using the same 32,768
+key window as the name search below. Check the type and links of each
+candidate by key. Only a full window with too few visible hits continues
+from the reader's project links, beyond the last pair and inside the same
+range. A reader with 25 records can finish without walking millions of
+invisible IDs. A common sort column needs no inherited fields. Load the
+page by key and fetch its creators separately so the creator index
+cannot drive the search either.
+
 Start the text branch from the distinct matching keys, including when
 searching one project. A lateral lookup checks each key against the
 filtered records. Its one-row limit keeps PostgreSQL from reversing the

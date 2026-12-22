@@ -1268,6 +1268,10 @@ def _scoped_type(project: uuid.UUID | None, types: set[str]) -> bool:
     return project is not None and len(types) == 1
 
 
+def _few_links(links: QuerySet[ProjectLink]) -> bool:
+    return not links[_LINK_LIMIT:].exists()
+
+
 def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | None:
     """Probe for one link past the cap, including shares. Only the plan depends
     on this answer. Read the links again in the search statement, where the
@@ -1278,7 +1282,7 @@ def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | 
     links = ProjectLink.objects.filter(project__in=projects)
     if project is not None:
         links = links.filter(project_id=project)
-    if links[_LINK_LIMIT:].exists():
+    if not _few_links(links):
         return None
     # Reuse the scoped_type plan. _queryset already joins this readable
     # project's links and checks titles by key. Adding ANY here makes the
@@ -1385,6 +1389,7 @@ def _titles(
 
     direct = Q()
     parts: list[QuerySet[Any]] = []
+    inherited: dict[tuple[type[Model], str], list[str]] = {}
     if documents and any(notebooks.is_entry(name) for name in type_names):
         parts.append(notebook_search.matching(user, q, project=project).values("pk"))
     for name in sorted(type_names):
@@ -1397,7 +1402,11 @@ def _titles(
         own: dict[type[Model], Q] = {}
         for field in fields:
             part = form.part_of(field)
-            if not part.entry:
+            if part.entry:
+                continue
+            if not link_first and not scoped_type and looks_like_hrid(q):
+                inherited.setdefault((part.model, field), []).append(name)
+            else:
                 own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
         for model, text in own.items():
             titles = model._default_manager.filter(text, type=name).values("pk")
@@ -1418,6 +1427,13 @@ def _titles(
                 direct |= Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
             else:
                 parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
+    # An inherited field can supply titles for several types. Search it once,
+    # checking the type only on a hit. Joining Entity first can probe the title
+    # table for every record of the type after a large import (ADR 0103).
+    for (model, field), names in inherited.items():
+        kind = Entity.objects.filter(pk=OuterRef("pk")).values("type")[:1]
+        hits = model._default_manager.filter(**{f"{field}__containing": q})
+        parts.append(hits.alias(_kind=Subquery(kind)).filter(_kind__in=names).values("pk"))
     return direct, parts
 
 
@@ -1433,6 +1449,7 @@ class _Window:
     check: Q
     indexed: QuerySet[Any]
     bounds: tuple[str, str] | None = None
+    linked_first: bool = False
 
 
 @dataclass(frozen=True)
@@ -1449,6 +1466,12 @@ _HIT_BATCH = 128
 _NAME_WINDOW = 32_768
 
 
+def _batch_sql(ordered: QuerySet[Entity], *fields: str) -> tuple[str, tuple[Any, ...]]:
+    batch = Func(F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField())
+    sql, params = ordered.filter(batch).order_by().values(*fields).query.sql_with_params()
+    return sql, params
+
+
 def _window_sql(
     ordered: QuerySet[Entity],
     names: _Window,
@@ -1458,7 +1481,7 @@ def _window_sql(
     lookup: str,
     params: tuple[Any, ...],
 ) -> tuple[str, tuple[Any, ...]]:
-    """Check a bounded run of keys in order, then use the text indexes beyond it.
+    """Check a bounded run of keys in order, then use indexed hits beyond it.
 
     An unbounded ordered walk can rescan a million materialized hits for each
     non-match. Here the first part checks one key at a time. Only a full
@@ -1476,8 +1499,15 @@ def _window_sql(
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
     check, check_args = head.values("pk")[:1].query.sql_with_params()
     indexed, index_args = names.indexed.query.sql_with_params()
+    source = "iki_entity"
+    if names.linked_first:
+        # Start from readable links for a small scope. The range and cursor
+        # apply after each key lookup, including for a shared record.
+        source = f"""({indexed}) links(key) CROSS JOIN LATERAL (
+            SELECT hrid, id FROM iki_entity WHERE id = links.key LIMIT 1
+        ) linked"""  # noqa: S608
     sql = f"""WITH first_keys AS MATERIALIZED (
-        SELECT hrid, id FROM iki_entity {where}
+        SELECT hrid, id FROM {source} {where}
         ORDER BY hrid {direction}, id {direction} LIMIT %s
     ), early AS MATERIALIZED (
         SELECT w.hrid, w.id FROM first_keys w CROSS JOIN LATERAL ({check}) h
@@ -1496,6 +1526,7 @@ def _window_sql(
       AND (v.hrid, v.id) {past} (SELECT hrid, id FROM edge) {within}
     ORDER BY v.hrid {direction}, v.id {direction} LIMIT %s)"""  # noqa: S608
     return sql, (
+        *(index_args if names.linked_first else ()),
         *(names.bounds or ()),
         *(position or ()),
         _NAME_WINDOW,
@@ -1534,10 +1565,8 @@ def _text_page(
     # The normal access and filter query decides every result before the page cut.
     # Each OFFSET 0 keeps its lookup inside the batch. In particular, read
     # links by entity before checking the list of readable projects.
-    batch = Func(F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField())
-    visible = ordered.filter(batch).order_by().values(*fields)
     try:
-        lookup, params = visible.query.sql_with_params()
+        lookup, params = _batch_sql(ordered, *fields)
         if isinstance(hits.names, _Window):
             titles, title_params = _window_sql(
                 ordered, hits.names, count, descending, position, lookup, params
@@ -1659,9 +1688,11 @@ def result_page(
             # If the bounded range didn't fill a page, continue from the reader's
             # links. A reader with 25 records never needs to walk a million IDs.
             linked = ProjectLink.objects.filter(project_id__in=projects)
-            if search.project is not None:
+            if search.project in projects:
                 linked = linked.filter(project_id=search.project)
-            window = _Window(Q(), linked.values("entity_id").distinct(), (prefix, upper))
+            window = _Window(
+                Q(), linked.values("entity_id").distinct(), (prefix, upper), _few_links(linked)
+            )
     # Even one project may hold millions of rows. Start from text hits, including
     # notebook passages, and check the project on each key in _take.
     _, parts = _titles(user, text, _text_types(search), None, scoped_type=False)
@@ -1688,8 +1719,6 @@ def page(
     rest = found.exclude(named)
     if cursor:
         return _page(rest, search, cursor, limit, matches)
-    if isinstance(matches, _Matches):
-        named = _by_keys(ArraySubquery(Entity.objects.filter(named).values("pk")))
     first = list(found.filter(named).order_by("pk")[: limit - 1])
     if not first:
         return _page(found, search, cursor, limit, matches)
@@ -1711,7 +1740,7 @@ def _take(
     letting Postgres reverse that join can walk every HRID or hash every project
     link, even for a handful of hits. The lateral LIMIT keeps the lookup tied to
     one distinct key. Check access, filters and cursor before ordering and
-    cutting the page. IN removes overlap between branches.
+    cutting the page. The final key lookup removes overlap between branches.
     """
     if isinstance(matches, _TextHits):
         return _text_page(ordered, matches, count, len(order) == 2, order[-1][1], after, position)
@@ -1729,12 +1758,7 @@ def _take(
     visible = visible.annotate(past_cursor=after if after is not None else Value(True))
     try:
         if matches.window is not None:
-            batch = Func(
-                F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField()
-            )
-            lookup, params = (
-                ordered.filter(batch).order_by().values("hrid", "pk").query.sql_with_params()
-            )
+            lookup, params = _batch_sql(ordered, "hrid", "pk")
             id_sql, id_args = _window_sql(
                 ordered, matches.window, count, order[-1][1], position, lookup, params
             )
