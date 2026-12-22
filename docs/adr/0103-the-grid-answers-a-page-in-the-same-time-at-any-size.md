@@ -88,9 +88,22 @@ including shares, to skip keys without a readable project. The usual
 access and filter query decides which records in each batch qualify.
 Keep their order across batches and within each batch.
 
-Each query takes a page and one extra row in the same order. Combine
-the keys, removing duplicates, then take the page and extra row again.
-An entry matching both its name and a passage occupies only one place.
+Each query takes a page and one extra row in the same order. Collect
+both sets of keys in one UUID array. Fetch records by primary key with
+`= ANY`, then take the page and extra row in order. An entry matching
+both its name and a passage occupies only one place.
+
+With `IN (subquery)`, PostgreSQL could walk the HRID index and compare
+each preceding row with the combined keys. On the performance seed,
+the globulin search rescanned 104 keys for 21,068 rows. With autovacuum
+off, eleven samples from `ANALYZE` all gave 4,524,742 row visits and
+14,477 buffers. Vacuuming the project links reduced that to 13,071
+buffers but left the visits unchanged. Two further samples on the
+same rows and visibility map gave different plans. The first kept
+the nested loop. The second used a hash join with 198,551 visits and
+13,276 buffers. Vacuuming the entities then gave 178,465 visits and
+12,587 buffers. The array makes the final lookup independent of that
+join choice.
 
 Use the readable project IDs already resolved for the request in the
 visibility predicate. Looking them up again through the projects table

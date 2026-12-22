@@ -887,7 +887,14 @@ def test_first_name_past_a_full_window_follows_filtered_hits_once(
     def page(cursor: str | None) -> tuple[list[str], str | None]:
         with CaptureQueriesContext(connection) as calls:
             answer = response(reader.post("/entities/search", query | {"cursor": cursor}))
-        assert any("first_keys AS MATERIALIZED" in call["sql"] for call in calls.captured_queries)
+        (statement,) = (
+            call["sql"]
+            for call in calls.captured_queries
+            if "first_keys AS MATERIALIZED" in call["sql"]
+        )
+        # The final fetch must use the bounded page keys. IN (subquery)
+        # let a plan change rescan them for every preceding HRID.
+        assert '"iki_entity"."id" = ANY((ARRAY(' in statement.split("WITH first_keys")[0]
         return [row["id"] for row in answer["items"]], answer["next_cursor"]
 
     # The first cursor is inside [1, 2, 3]. The next window [3, 4, 5]

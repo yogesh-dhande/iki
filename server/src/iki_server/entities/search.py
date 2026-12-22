@@ -74,6 +74,7 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from django.contrib.postgres.expressions import ArraySubquery
+from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.search import SearchQuery, SearchVectorExact
 from django.core import signing
 from django.core.exceptions import EmptyResultSet
@@ -1272,10 +1273,14 @@ def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | 
         return Q()
     # One array for the statement. ANY lets the primary-key index look up the
     # linked rows once each, including records shared into several projects.
+    return _by_keys(ArraySubquery(links.values("entity_id")))
+
+
+def _by_keys(keys: ArraySubquery | RawSQL) -> Q:
     return Q(
         Func(
             F("pk"),
-            ArraySubquery(links.values("entity_id")),
+            keys,
             template="%(expressions)s)",
             arg_joiner=" = ANY(",
             output_field=BooleanField(),
@@ -1526,9 +1531,11 @@ def _text_page(
     # Grouping consecutive hits preserves their global order. The last
     # batch may supply only part of the page, so order its visible rows too.
     # Both branches take the page and look-ahead in the same order. The
-    # outer IN counts a record found by both its title and its body once.
+    # final lookup counts a record found by both its title and its body once.
+    # Build one array of at most two pages including look-ahead. IN (subquery)
+    # let PostgreSQL walk the HRID index and rescan both pages for each row.
     page_ids = RawSQL(  # noqa: S611 - compiled queries, fixed columns and directions
-        f"""({titles}) UNION ALL (SELECT checked.id FROM (
+        f"""ARRAY(({titles}) UNION ALL (SELECT checked.id FROM (
             SELECT number, array_agg(id) AS ids FROM (
                 SELECT (row_number() OVER (ORDER BY {sort}) - 1) / %s AS number, id
                 FROM ({documents} SELECT DISTINCT {columns} FROM matches{predicate}) hit({keys})
@@ -1541,11 +1548,11 @@ def _text_page(
             ) links WHERE project_id = ANY(%s::uuid[])
         ) batch
         CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({keys})
-        ORDER BY hits.number, {sort} LIMIT %s)""",  # noqa: S608
+        ORDER BY hits.number, {sort} LIMIT %s))""",  # noqa: S608
         (*title_params, _HIT_BATCH, *args, list(hits.projects), *params, count),
-        output_field=UUIDField(),
+        output_field=ArrayField(UUIDField()),
     )
-    return ordered.filter(pk__in=page_ids)[:count]
+    return ordered.filter(_by_keys(page_ids))[:count]
 
 
 _SALT = "iki.entities.search"
