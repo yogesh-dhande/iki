@@ -266,6 +266,50 @@ def test_publishing_and_checking_a_late_notebook_batch_reads_only_its_keys(
 
 
 @pytest.mark.django_db(transaction=True)
+def test_verification_reads_its_batch_with_stale_document_statistics(lab: World) -> None:
+    from test_bundle_notebooks import entry
+    from test_notebook_entries import prose
+
+    from iki_server.entities import notebook_search, notebooks
+
+    earlier = [entry(lab, [prose(f"Earlier {i}")]).pk for i in range(4)]
+    visits: list[int] = []
+
+    def explain(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        statement = str(sql).strip()
+        if statement.startswith("SELECT") and "iki_notebook_search_document" in statement:
+            visits.append(_work(statement, params))
+        return execute(sql, params, many, context)
+
+    with transaction.atomic(), connection.cursor() as cursor:
+        # Extra documents have no numbered edits. Verify must identify each of them.
+        cursor.execute(
+            """
+            WITH entries AS (
+                INSERT INTO iki_entity (id, type, hrid, owner_project_id, revision)
+                SELECT gen_random_uuid(), %s, 'NTE-' || (800000 + n), %s, 1
+                FROM generate_series(1, 55565) n RETURNING id
+            )
+            INSERT INTO iki_notebook_search_document (entity_id, sequence, revision, version)
+            SELECT id, 1, 1, %s FROM entries
+            """,
+            [notebooks.ENTRY, lab.project.pk, notebook_search.VERSION],
+        )
+        assert _sample("iki_notebook_search_document") == 4
+        cursor.execute(
+            "SELECT entity_id FROM iki_notebook_search_document WHERE NOT entity_id = ANY(%s) "
+            "LIMIT 200",
+            [earlier],
+        )
+        ids = [row[0] for row in cursor]
+        assert len(ids) == 200
+        with connection.execute_wrapper(explain):
+            assert notebook_search.differences(ids) == set(ids)
+        assert visits and sum(visits) < 10 * len(ids), visits
+        transaction.set_rollback(True)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_app_lookup_after_bundle_inserts(
     world: World, s3: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

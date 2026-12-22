@@ -147,6 +147,10 @@ body without a numbered source requires a repair from history. Deriving a
 revision would invent evidence. A standby release does this work on the
 publisher before the final replication barrier (ADR 0377).
 
+Verification uses a `LATERAL` lookup by document key. With four rows visible
+to `ANALYZE`, PostgreSQL 18.6 used 200 index lookups for a batch where
+`= ANY` read all 55,569 documents.
+
 The [operator command](../notebook-search.md) uses the same indexer for
 manual repairs. A plain run builds missing, behind or older projections.
 `--all` records progress through successful batches so it can resume.

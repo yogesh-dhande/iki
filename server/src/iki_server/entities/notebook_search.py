@@ -438,11 +438,19 @@ def differences(ids: Sequence[UUID]) -> set[UUID]:
     """Check one batch at one read-only snapshot, including missing and extra rows."""
     found = _latest(ids)
     expected = {(pk, seq, rev, VERSION) for pk, (seq, rev, _) in found.items()}
-    stored = set(
-        NotebookSearchDocument.objects.filter(pk__in=ids).values_list(
-            "entity_id", "sequence", "revision", "version"
+    # Keep the primary-key lookup local to each ID even with stale statistics (ADR 0363).
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT d.entity_id, d.sequence, d.revision, d.version
+            FROM unnest(%s::uuid[]) AS b(id)
+            CROSS JOIN LATERAL (
+                SELECT * FROM iki_notebook_search_document WHERE entity_id = b.id LIMIT 1
+            ) d
+            """,
+            [list(ids)],
         )
-    )
+        stored = set(cursor)
     changed = {row[0] for row in expected ^ stored}
     # An entry with just a title or draft has no numbered source. A committed body
     # without one cannot safely be repaired by inventing history.
