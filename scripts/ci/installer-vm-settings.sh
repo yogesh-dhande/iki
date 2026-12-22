@@ -283,11 +283,18 @@ for m in reversed(json.load(sys.stdin)["messages"]):
     print(",".join(t["Address"] for t in m["To"]), m["Subject"], sep="\t")'
 }
 
-# received SERVER COUNT SUBJECT: the server received COUNT messages, the last to the owner
-# with a subject that starts with SUBJECT.
+# ours SERVER: the drill's own messages there, the test messages and what Iki sends when
+# asked. Iki's notifications, such as about its backups, can come at any time.
+ours() {
+  mail "$1" | grep -E $'\t(\\[Iki\\] Email settings check|Test email from )' || true
+}
+
+# received SERVER COUNT SUBJECT: the server received COUNT of the drill's messages, the
+# last to the owner with a subject that starts with SUBJECT.
 received() {
   local found
-  found=$(mail "$1")
+  echo "Iki's own notifications at the $1 server: $(mail "$1" | grep -cvE $'\t(\\[Iki\\] Email settings check|Test email from )' || true)"
+  found=$(ours "$1")
   echo "$found"
   test "$(grep -c . <<< "$found")" = "$2"
   [[ "$(tail -n 1 <<< "$found")" == "owner@example.org"$'\t'"$3"* ]]
@@ -347,7 +354,7 @@ change_email() {
     > /root/drill/email-wrong.url)
   change_settings 1 email-wrong-login --email-url-file /root/drill/email-wrong.url "${check[@]}"
   grep -F "refused Iki's login" ../change-email-wrong-login.log
-  mail tls | wc -l | grep -qx 2
+  ours tls | wc -l | grep -qx 2
   email_secrets 1 1
   works
 

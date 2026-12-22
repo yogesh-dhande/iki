@@ -16,6 +16,7 @@ import io
 import json
 import re
 import ssl
+import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -1212,3 +1213,34 @@ def test_an_interrupted_email_change_finishes_when_its_run_again(lab: Lab) -> No
         lab.settled()
         assert lab.state().settings["email_from"] == "iki-lab@kinase-lab.example.org"
     lab.settled()
+
+
+DRILL = Path(__file__).resolve().parents[1] / "installer-vm-settings.sh"
+
+
+@pytest.mark.parametrize(
+    ("count", "subject", "passes"),
+    [(2, "Test email from", True), (3, "Test email from", False), (2, "[Iki] Email", False)],
+)
+def test_the_drill_counts_its_own_messages_whatever_iki_notifies(
+    count: int, subject: str, passes: bool
+) -> None:
+    """Iki emails the owner its notifications, such as about its backups, at any time."""
+    script = DRILL.read_text()
+    helpers = "\n".join(
+        re.search(rf"^{name}\(\) {{\n.*?^}}$", script, re.S | re.M).group(0)  # type: ignore[union-attr]
+        for name in ("ours", "received")
+    )
+    inbox = "\n".join([
+        "owner@example.org\t[Iki] Email settings check",
+        "owner@example.org\t[Kinase lab] Backups are on this machine's own disks",
+        "owner@example.org\tTest email from iki-tasks-5c8fd on Tue, 22 Dec 2026",
+    ])  # fmt: skip
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/bash", "-c", f"set -eu\nmail() {{ printf '%s\\n' \"$INBOX\"; }}\n{helpers}\n"
+         'received tls "$1" "$2"', "drill", str(count), subject],
+        env={"INBOX": inbox, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
+        timeout=30, check=False,
+    )  # fmt: skip
+    assert (ran.returncode == 0) is passes, ran.stdout + ran.stderr
+    assert "Iki's own notifications at the tls server: 1" in ran.stdout
