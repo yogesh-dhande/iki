@@ -841,3 +841,60 @@ def test_name_and_document_pages_split_a_tie_without_losing_a_hit(
             )
             assert [row["id"] for row in last["items"]] == expected[2:]
             assert last["next_cursor"] is None
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_first_name_past_a_full_window_follows_filtered_hits_once(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.test.utils import CaptureQueriesContext
+
+    from iki_server.entities.models import Entity
+
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 3)
+    # Title only, so a hit lost by the window can't be rescued by its body.
+    notes = [make(world, title=f"Bromelain {n}") for n in range(8)]
+    if descending:
+        notes.reverse()
+    anchor, *notes = notes
+    ids = [note["id"] for note in notes]
+    sign = "-" if descending else ""
+    # Check physical adjacency. Even a non-matching key occupies a window slot.
+    ordered = Entity.objects.order_by(sign + "hrid", sign + "pk")
+    keys = [str(key) for key in ordered.values_list("pk", flat=True)]
+    start = keys.index(anchor["id"]) + 1
+    assert keys[start : start + 7] == ids
+
+    reader = Api(world.browser("viewer"))
+    query: dict[str, Any] = {
+        "q": "Bromelain",
+        "limit": 2,
+        "sort": {"field": "hrid", "descending": descending},
+    }
+    # All seven remaining keys are visible name hits. Filter out 4 and 5.
+    query["where"] = {
+        "field": "hrid",
+        "op": "in",
+        "value": [anchor["hrid"], *(notes[i]["hrid"] for i in (0, 1, 2, 5, 6))],
+    }
+    # Start after a real hit so unrelated fixture keys ahead of these
+    # notes in either direction cannot change where the window ends.
+    opening = response(reader.post("/entities/search", query | {"limit": 1}))
+    assert [item["id"] for item in opening["items"]] == [anchor["id"]]
+    assert opening["next_cursor"]
+
+    def page(cursor: str | None) -> tuple[list[str], str | None]:
+        with CaptureQueriesContext(connection) as calls:
+            answer = response(reader.post("/entities/search", query | {"cursor": cursor}))
+        assert any("first_keys AS MATERIALIZED" in call["sql"] for call in calls.captured_queries)
+        return [row["id"] for row in answer["items"]], answer["next_cursor"]
+
+    # The first cursor is inside [1, 2, 3]. The next window [3, 4, 5]
+    # contributes only 3. Key 6 must start the tail and 7 is the look-ahead.
+    first, cursor = page(opening["next_cursor"])
+    assert first == ids[:2] and cursor
+    middle, cursor = page(cursor)
+    assert middle == [ids[2], ids[5]] and cursor
+    last, cursor = page(cursor)
+    assert last == ids[6:] and cursor is None
