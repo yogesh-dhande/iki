@@ -456,7 +456,9 @@ def derived(
 
 # --- Cursors -------------------------------------------------------------------------------------
 
-_SALT = "iki.graph.page"
+#: Since HRIDs sort by bytes (ADR 0103): a cursor from before names a place in the old
+#: order, so it's no cursor of this API's, and the walk's pages start again.
+_SALT = "iki.graph.page.hrid-bytes"
 
 
 def encode(q: Query, last: tuple[uuid.UUID, int, str]) -> str:

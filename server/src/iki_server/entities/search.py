@@ -1556,6 +1556,10 @@ def _text_page(
 
 
 _SALT = "iki.entities.search"
+#: Cursors of pages in an HRID order, since HRIDs sort by bytes (ADR 0103). One signed
+#: before then names a place in the old order, so it's no cursor of this API's, and a
+#: search starts again from its first page. Other orders' cursors are as they were.
+_HRID_SALT = "iki.entities.search.hrid-bytes"
 
 
 def _plain_page(
@@ -1614,8 +1618,10 @@ def result_page(
     prefix = text.upper()
     ids = Q(hrid__startswith=prefix)
     if search.sort == "hrid":
-        # LIKE uses the pattern index. Give the ordinary ordered index bounds
-        # too, so it can seek to either end. Only digits can follow the hyphen.
+        # In byte order (ADR 0103) the planner turns LIKE 'PRT-00%' into one range of
+        # the ordered indexes, but only for a literal: a generic plan of a prepared
+        # LIKE $1 has no range and walks the whole index. So the range is given too.
+        # Only digits can follow the hyphen: the last ID is the prefix padded with 9s.
         width = Entity._meta.get_field("hrid").max_length
         assert width is not None  # noqa: S101 - the HRID column has a fixed maximum length
         ids &= Q(hrid__gte=prefix, hrid__lte=prefix.ljust(width, "9"))
@@ -1901,13 +1907,20 @@ def _restore(col: Column, value: Any) -> Any:  # noqa: ANN401 - from a cursor
     return value
 
 
+def _signer(key: tuple[Any, ...]) -> signing.Signer:
+    """What signs the cursors of a search sorted so: ``key`` is its sort, its direction and,
+    sorted by several fields, the rest of them with theirs."""
+    sorts = [key[0], *(name for name, _ in (key[2] if len(key) > 2 else []))]
+    return signing.Signer(salt=_HRID_SALT if "hrid" in sorts else _SALT)
+
+
 def _encode(key: tuple[Any, ...], value: Any, pk: uuid.UUID) -> str:  # noqa: ANN401
-    return signing.Signer(salt=_SALT).sign_object([*key, value, str(pk)], compress=True)
+    return _signer(key).sign_object([*key, value, str(pk)], compress=True)
 
 
 def _decode(cursor: str, key: tuple[Any, ...]) -> tuple[Any, uuid.UUID]:
     try:
-        *sorted_by, value, pk = signing.Signer(salt=_SALT).unsign_object(cursor)
+        *sorted_by, value, pk = _signer(key).unsign_object(cursor)
         found = uuid.UUID(pk)
     except (signing.BadSignature, ValueError, TypeError) as error:
         raise SearchError([("#/cursor", "Not a cursor from this API.")]) from error

@@ -24,6 +24,9 @@ from iki_server.api.problems import Problem
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 _SALT = "iki.api.cursor"
+#: The cursors of lists sorted by HRID, since HRIDs sort by bytes (ADR 0103). One signed
+#: before then names a place in the old order, so the list starts again from its first page.
+_HRID_SALT = "iki.api.cursor.hrid-bytes"
 
 
 class PageParams(Schema):
@@ -164,13 +167,18 @@ def _name(field: str) -> str:
     return field.removeprefix("-")
 
 
+def _signer(by: tuple[str, ...]) -> signing.Signer:
+    hrid = any(_name(f) == "hrid" or _name(f).endswith("__hrid") for f in by)
+    return signing.Signer(salt=_HRID_SALT if hrid else _SALT)
+
+
 def _sign_values(by: tuple[str, ...], values: list[Any]) -> str:
-    return signing.Signer(salt=_SALT).sign_object([list(by), *values], compress=True)
+    return _signer(by).sign_object([list(by), *values], compress=True)
 
 
 def _values_of(cursor: str, by: tuple[str, ...]) -> list[Any]:
     try:
-        found = signing.Signer(salt=_SALT).unsign_object(cursor)
+        found = _signer(by).unsign_object(cursor)
     except (signing.BadSignature, ValueError):
         found = None
     order, values = (found[0], found[1:]) if isinstance(found, list) and found else (None, [])
