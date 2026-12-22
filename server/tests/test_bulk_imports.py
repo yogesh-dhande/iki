@@ -1321,3 +1321,73 @@ def test_lines_split_across_reads_and_chunks_arrive_whole(
     assert names == sequences
     imported = RunImport.objects.get(run_id=run["id"])
     assert (imported.lines, imported.offset) == (9, imported.size)
+
+
+def test_a_record_too_large_to_store_reports_its_file_line_only(world: World) -> None:
+    from structlog.testing import capture_logs
+
+    marker = "LAB-PRIVATE-SAMPLE"
+    run, _ = started(
+        world,
+        lambda f: lines(protein(KINASES[0], "First", f), b"", protein(KINASES[1], marker, f)),
+    )
+    # Exercise a real COPY with PostgreSQL's size error at a small threshold.
+    # Its second row is the third line of the file.
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            CREATE FUNCTION pg_temp.limit_parts() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF NEW.line = 3 THEN
+                RAISE EXCEPTION 'total size of jsonb object elements exceeds'
+                    ' the maximum of 268435455 bytes'
+                    USING ERRCODE = '54000', DETAIL = NEW.parts::text;
+              END IF;
+              RETURN NEW;
+            END $$
+        """)
+        cursor.execute("""
+            CREATE TRIGGER limit_parts BEFORE INSERT ON iki_import_line
+            FOR EACH ROW EXECUTE FUNCTION pg_temp.limit_parts()
+        """)
+    with capture_logs() as logs:
+        body = finished(world, run)
+    imported = RunImport.objects.get(run_id=run["id"])
+    task = TaskRecord.objects.get(task_path__endswith="import_creates")
+    assert marker not in str((logs, task.errors, body, imported.job.error, imported.errors))
+    assert body["status"] == "failed"
+    assert task.attempts == 1 and not task.errors
+    assert body["error"]["errors"] == [
+        {
+            "pointer": "#/creates_file/3",
+            "detail": "Line 3's record is too large to store (over 256 MiB once expanded).",
+        }
+    ]
+    assert not body["effects"] and not _staged_tables()
+
+
+def test_an_import_retry_keeps_database_errors_out_of_history(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.db import OperationalError
+    from structlog.testing import capture_logs
+
+    marker = "LAB-PRIVATE-RETRY"
+    run, _ = started(world, lambda f: lines(protein(KINASES[0], marker, f)))
+
+    def unavailable(*args: Any) -> None:
+        raise OperationalError(marker)
+
+    monkeypatch.setattr(imports, "_insert", unavailable)
+    task = TaskRecord.objects.get(task_path__endswith="import_creates")
+    with capture_logs() as logs:
+        for _ in range(imports.MAX_FAILURES):
+            TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())
+            run_tasks()
+    task.refresh_from_db()
+    body = seen(world, run)
+    assert body["status"] == "failed"
+    assert marker not in str(
+        (logs, task.errors, body, RunImport.objects.get(run_id=run["id"]).job.error)
+    )
+    assert task.errors and any(record["event"] == "task_will_retry" for record in logs)
+    assert "database" in body["error"]["message"]

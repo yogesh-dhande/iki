@@ -117,3 +117,20 @@ async def test_request_id_header_is_accepted_only_when_well_formed(
     response = await async_client.get("/nope", headers={REQUEST_ID_HEADER: incoming}, secure=True)
     assert (response[REQUEST_ID_HEADER] == incoming) is kept
     assert len(response[REQUEST_ID_HEADER]) <= 128
+
+
+def test_database_exceptions_report_only_safe_details(json_lines: JsonLines) -> None:
+    from django.db import IntegrityError
+
+    try:
+        try:
+            raise IntegrityError("LAB-PRIVATE-ROW")
+        except IntegrityError as error:
+            raise RuntimeError(f"Batch failed: {error}") from error
+    except RuntimeError:
+        structlog.get_logger("iki.test").exception("task_error")
+        logging.getLogger("iki.test").exception("task_error")
+    lines = json_lines.read()
+    assert len(lines) == 2
+    assert "LAB-PRIVATE-ROW" not in str(lines)
+    assert all("database" in str(line["exception"]) for line in lines)

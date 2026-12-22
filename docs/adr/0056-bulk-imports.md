@@ -89,6 +89,10 @@ after five in a row the run fails `import_failed`. The task runner's
 housekeeping gives a stalled import another step. Staged lines are deleted
 50,000 at a time once an import ends.
 
+An import's errors never copy record content into logs or history. When
+PostgreSQL identifies a row it cannot store, Iki reports the original file
+line and a fixed explanation. Plugin rule failures keep their rule labels.
+
 **Staging is one table, made by a migration.** The app's database role can't
 create tables, and shouldn't be able to. `iki_import_line` is keyed by
 import, round and line, without foreign keys, so millions of rows don't each
