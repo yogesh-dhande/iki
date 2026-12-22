@@ -714,6 +714,7 @@ def test_purged_results_take_their_captured_values_with_them(
 def test_a_hidden_notebook_hit_never_fills_a_page_or_counts(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     monkeypatch.setattr(search, "_HIT_BATCH", 2)
     private = Project.objects.create(team=world.team, name="Private notes")
     ProjectMembership.objects.create(
@@ -745,6 +746,7 @@ def test_a_hidden_notebook_hit_never_fills_a_page_or_counts(
 def test_text_pages_recheck_shares_and_still_apply_the_filter(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     private = Project.objects.create(team=world.team, name="Private notes")
     ProjectMembership.objects.create(
         project=private, user=world.users["editor"], role=ProjectRole.EDITOR
@@ -801,7 +803,9 @@ def test_name_and_document_pages_split_a_tie_without_losing_a_hit(
 
     from iki_server.entities.models import Entity
 
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 2)
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
     both = make(world, title="Lactase experiment", body=[prose("Lactase")])

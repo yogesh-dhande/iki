@@ -78,11 +78,7 @@ answer before taking the page avoids a range scan per matching key.
 Allow hash joins inside the search for notebook hits even in one project.
 Otherwise joining two lists of hits can compare every pair.
 
-For other text ordered by ID or HRID, keep the ordered name and HRID
-query. In one project and type it can check names as it reads the
-project's records and stop at a full page. Ranking all matching names
-first would read other projects' records even for a small project.
-
+**Page notebook hits separately in wide searches ordered by ID or HRID.**
 When the search includes notebooks, apply the cursor to the document
 hits too. A deep page used to compare 90,051 hits with 10,001 visible
 keys and reject 900 million pairs. Carry the HRID from the entry read
@@ -101,6 +97,110 @@ visibility predicate. Looking them up again through the projects table
 hid the link counts from the planner. In a project with ten million
 records it estimated 200,000 links and grouped all ten million before
 checking the one matching key.
+
+**Start a plain text search from links when there are at most 50,000.**
+Look for link 50,001 in the requested readable project or, without a
+project, across the reader's projects. Count shares too. The probe only
+chooses how to find candidates. The search reads the links again and
+applies the usual visibility, filters and text checks. A record linked
+twice appears once. Every sort and the count in search use this rule.
+
+Resolve the reader’s projects once when building a text search, including
+one inside a collection. Otherwise the database can scan every link for
+the probe and again for the page and count. A CSV download takes a new
+snapshot for each page, so it resolves access again at each cursor.
+Checking a search for later use validates the input without looking for
+matches or probing links.
+
+At most 50,000 links, look up the linked keys and check their titles.
+Above that, keep the existing search starting from indexed hits or the
+requested project and type. Starting from links everywhere would read
+millions of records to find one rare word. Starting from hits everywhere
+timed out on a word in every name for a reader with just 10,121 links.
+
+On ten million proteins the first page in record ID order took these
+times in milliseconds in the link-first trial, including the probe
+(about 5 ms at 50,000 links). These measurements used 64 MiB of
+PostgreSQL work memory. The same threshold held at 4 MiB.
+
+|   Links | Aldolase (10 hits) | Kinase (1%) | Globulin (10%) | Protein (all) |
+| ------: | -----------------: | ----------: | -------------: | ------------: |
+|   1,000 |                 45 |          47 |             63 |            81 |
+|  10,000 |                 84 |         105 |            124 |           135 |
+|  50,000 |                328 |         366 |            379 |           488 |
+| 100,000 |                681 |         719 |            753 |           991 |
+| 300,000 |              2,090 |       2,140 |          2,251 |         3,040 |
+
+At 50,000 links starting from names took 75 ms for aldolase, 763 ms
+for kinase and 2,837 ms for globulin. The fixed limit leaves half the
+one-second page budget even for the most common word in the trial.
+It needs no estimate of the number of matches.
+
+For one type in a given project, reuse the existing `scoped_type`
+query. It already joins the project's links and checks each title by
+key. Adding a second link check through an array made PostgreSQL
+estimate ten keys and one matching record. It joined the inherited
+tables for all 10,000 proteins before sorting, using 350,179 buffers.
+Starting at the project link index let it sort before those joins,
+using 82,744 buffers. Across types the array wins. Without it a walk
+in record ID order passed too many unrelated records.
+
+These are medians in milliseconds for the first 100 results for
+`protein` in ascending record ID order, in a project with 10,121
+links. The reader could also open the project with ten million rows.
+Each cell gives five interleaved runs at each of 4 and 64 MiB.
+
+| Types                     | Project join only | Join and array |
+| ------------------------- | ----------------: | -------------: |
+| Protein                   |         136 / 142 |      445 / 447 |
+| Protein and NotebookEntry |         872 / 873 |      298 / 362 |
+| All                       |     1,059 / 1,063 |      347 / 355 |
+
+**Bound the ordered name search across types.** Above the link limit,
+a plain word ordered by record ID across types including notebooks
+can match millions of names. A nested loop rescanned a materialized
+list of a million matches for each preceding notebook. Sorting every
+hit up front also timed out. A hashed lookup depended on both an
+accurate row estimate and enough memory to hold the full set.
+
+In the same SQL statement as the notebook search, read the first
+32,768 ordered (record ID, ID) keys past the cursor. Check each name
+and record ID by key, applying the usual visibility and filters.
+If a full window yields too few rows, take indexed name and record ID
+hits strictly beyond its last pair. Check those in batches and order
+the visible results. An empty or short window already reached the end.
+Ties use the same ID direction on both sides of the boundary.
+
+With 4,096 keys, globulin timed out. With 16,384, kinase still took
+2.7 to 4.5 seconds. At 32,768 all 60 wide requests in this order
+answered in 156 to 490 ms. The window depends only on the requested
+order and types once the link probe has ruled out a small scope.
+PostgreSQL work memory stays at the deployment setting.
+
+On the same ten million proteins and 12,001 notebook entries, the
+replay checked IDs, order and continuation. The last two columns
+count pages answered by neither earlier query that now returned,
+and pages answered by either earlier query that stopped returning.
+No page under the one-second budget crossed it.
+
+| Work memory | Scope                      | Requests | Before #777 | #777 | New | Gained | Lost |
+| ----------- | -------------------------- | -------: | ----------: | ---: | --: | -----: | ---: |
+| 4 MiB       | Wide, across types by HRID |       30 |          20 |   22 |  30 |      8 |    0 |
+| 4 MiB       | Small scopes               |      108 |          94 |   92 | 108 |     14 |    0 |
+| 4 MiB       | Other wide requests        |       76 |          60 |   60 |  60 |      0 |    0 |
+| 4 MiB       | Total                      |      214 |         174 |  174 | 198 |     22 |    0 |
+| 64 MiB      | Wide, across types by HRID |       30 |          20 |   22 |  30 |      8 |    0 |
+| 64 MiB      | Small scopes               |      108 |          92 |   92 | 108 |     16 |    0 |
+| 64 MiB      | Other wide requests        |       76 |          59 |   59 |  59 |      0 |    0 |
+| 64 MiB      | Total                      |      214 |         171 |  173 | 197 |     24 |    0 |
+
+A dynamic collection embedded in a wider search still has its own
+membership query. With three shared aldolase records, freezing the
+collection took 322 ms. After granting access to the large project,
+freezing took 4,129 ms and preserved the same three members. Reading
+the embedded collection then hit the 15-second limit on both versions
+of the link probe comparison. PostgreSQL sorted 10,021,801 links
+and checked the materialized matches during an ordered table walk.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it. When no type is

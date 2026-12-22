@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from api_client import Api
@@ -32,7 +33,7 @@ from iki_server.accounts import service_accounts
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import export, reading
 from iki_server.bundles.models import BundleImport, ImportedEvent
-from iki_server.entities import dashboards, hrids
+from iki_server.entities import dashboards, hrids, search
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import AppDraft, Entity, ProjectDashboard
 from iki_server.org.models import ProjectMembership, ProjectRole
@@ -520,7 +521,9 @@ def test_a_search_arrives_saying_what_it_cant_find_and_beside_one_of_its_name(
         created_by=editor,
     )
     api = Api(world.browser("admin"))
-    made = upload(api, world.project, path)
+    with patch.object(search, "matching", wraps=search.matching) as lookup:
+        made = upload(api, world.project, path)
+        lookup.assert_not_called()
     section = made["plan"]["sections"]["searches"]
     assert (section["add"], section["renamed"]) == (1, 1)
     assert section["unresolved"] == [

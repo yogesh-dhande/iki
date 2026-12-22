@@ -635,7 +635,9 @@ def test_notebook_search_at_a_labs_size(
         assert _ids(answer["items"])[0] == entry_id(position + 1)
 
     if entries == SMALL:
-        with subtests.test("work past a deep cursor"):
+        # Exercise the wide plan even on the small fixture.
+        with subtests.test("work past a deep cursor"), monkeypatch.context() as wide:
+            wide.setattr(search, "_LINK_LIMIT", 0)
             _check_deep_page(viewer, later, entries + 1 - position)
 
     name = f"{phrase}, counted"

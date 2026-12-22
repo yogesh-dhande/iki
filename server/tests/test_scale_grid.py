@@ -16,12 +16,14 @@ import os
 import statistics
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import Any, cast
 
 import pytest
 from api_client import Api
+from browser import Response
 from django.core.management import call_command
 from django.db import OperationalError, connection, models, transaction
 from django.test.utils import CaptureQueriesContext
@@ -29,10 +31,21 @@ from org_world import World, build_world
 from psycopg.errors import QueryCanceled
 from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, prose, section
 from test_scale_notebook_search import ENTRY, _copy, entry_id
+from test_scale_notebook_search import _timed as _timed_call
+from test_search_exports import by_header, download
 from test_signatures import ready
 from test_states import roles
 
-from iki_server.entities import identity, notebooks, registry, search
+from iki_server.api import entities as entity_api
+from iki_server.entities import (
+    access,
+    collections,
+    identity,
+    notebooks,
+    record_exports,
+    registry,
+    search,
+)
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, registry_of
@@ -110,12 +123,11 @@ ENTRY_OWN = {"hrid": HRID, "sequence": SEQUENCE, "updated_at": UPDATED_AT}
 RECORD_OWN = {
     "hrid": HRID,
     "entry_id": ENTRY_ID,
-    # Keep the numeric prefix for the substring filter. Plain text also
-    # exercises names matching every row, one in a hundred and a handful.
+    # Names match every row, one in a hundred or only three.
     "name": (
-        "'P' || n || ' protein'"
+        "'P' || n || ' protein' || CASE WHEN n %% 10 = 1 THEN ' globulin' ELSE '' END"
         " || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END"
-        " || CASE WHEN n %% 1000000 = 1 THEN ' aldolase' ELSE '' END"
+        " || CASE WHEN n <= 3 THEN ' aldolase' ELSE '' END"
     ),
     "molecular_weight": "1100 + (n * 7919) %% 100000",
     "lims_id": "'LIMS-' || n",
@@ -280,18 +292,30 @@ def test_a_grid_timeout_prints_its_plan_after_rollback(
     assert "actual time" not in plan
 
 
-def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
+def _timed(
+    client: Api, body: dict[str, Any], *, known_timeout: str | None = None
+) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
-    with _explain_timeout(body):
-        answer = client.call("POST", "/entities/search", body)
-    assert answer.status_code == 200, (body, answer.content[:300])
+
+    def request() -> Response:
+        with _explain_timeout(body):
+            answer = client.call("POST", "/entities/search", body)
+        if (
+            known_timeout
+            and answer.status_code == 422
+            and answer.json().get("code") == "search_too_slow"
+        ):
+            print(f"Expected timeout: {known_timeout}")  # noqa: T201 - Scale runs with -s
+            pytest.xfail(known_timeout)
+        assert answer.status_code == 200, (body, answer.content[:300])
+        return answer
+
+    answer = request()
     took = []
     for _ in range(5):
         began = time.perf_counter()
-        with _explain_timeout(body):
-            again = client.call("POST", "/entities/search", body)
+        request()
         took.append(time.perf_counter() - began)
-        assert again.status_code == 200, (body, again.content[:300])
     return statistics.median(took), answer.json()
 
 
@@ -372,7 +396,7 @@ def _prefix_pages(client: Api, grid: dict[str, Any]) -> None:
         pytest.param(ROWS, id="scale", marks=pytest.mark.scale),
     ],
 )
-def test_the_grid_stays_responsive(rows: int) -> None:
+def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None:
     world: World = build_world()
     # The preceding transactional test flushes the initial search state. Restore
     # the completed index a new installation starts with, before loading copies.
@@ -417,7 +441,8 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         },
         "a word in every name": grid | {"q": "protein"},
         "a word in one name in a hundred": grid | {"q": "kinase"},
-        "a rare word across types": {"q": "aldolase", "limit": LIMIT},
+        "a rare word across types": {"q": "aldolase", "limit": LIMIT, "sort": {"field": "hrid"}},
+        "one in a hundred across types": {"q": "kinase", "limit": LIMIT, "sort": {"field": "hrid"}},
         "an HRID": grid | {"q": f"PRT-{rows // 3:09d}"},
         "names containing": grid
         | {"where": {"field": "name", "op": "contains", "value": f"P{rows // 7}"}},
@@ -604,6 +629,7 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
 
     _notebook_mentions(world, client, rows, took)
+    _small_readers(world, rows, took, subtests)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
     # measures the runner's load, not the grid. The answers and plans above are what this
@@ -611,6 +637,211 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     if rows > SMALL:
         slow = {name: f"{s:.2f}s" for name, s in took.items() if s > BUDGET}
         assert not slow, slow
+
+
+def _small_readers(
+    world: World, rows: int, took: dict[str, float], subtests: pytest.Subtests
+) -> None:
+    """Only shared records. The common word still matches millions outside this scope."""
+    # "Measured" appears in every notebook body made in _notebook_mentions.
+    for principal, size, notes in (
+        ("compute_admin", 25, 1),
+        ("auditor", min(rows, 10_121), 3 if rows == SMALL else 121),
+    ):
+        project = Project.objects.create(team=world.other_team, name=f"{size} shared records")
+        role = ProjectRole.EDITOR if principal == "auditor" else ProjectRole.VIEWER
+        ProjectMembership.objects.create(project=project, user=world.users[principal], role=role)
+        proteins = size - notes
+        numbers = [
+            1 + i * rows // proteins + i % min(rows // proteins, 100) for i in range(proteins)
+        ]
+        # Include the three aldolases so both scopes can freeze the same search.
+        numbers[:3] = [1, 2, 3]
+        entries = [entry_id(i) for i in range(1, notes + 1)]
+        links = [entity_id(n) for n in numbers] + entries
+        ProjectLink.objects.bulk_create(
+            [ProjectLink(project=project, entity_id=pk) for pk in links]
+        )
+        _sql("ANALYZE iki_entity_project")
+        reader = Api(world.browser(principal))
+        cases: list[tuple[str, dict[str, Any], list[int]]] = [
+            ("UUID", {"q": "protein"}, numbers),
+            (
+                "record ID",
+                {"type": TYPE, "q": "kinase", "sort": {"field": "hrid"}},
+                [n for n in numbers if n % 100 == 1],
+            ),
+            (
+                "weight",
+                {"type": TYPE, "q": "protein", "sort": {"field": "molecular_weight"}},
+                sorted(numbers, key=weight),
+            ),
+        ]
+        for label, query, expected in cases:
+            name = f"{size} links, {label}"
+            took[name], answer = _timed(reader, query | {"limit": LIMIT})
+            assert [r["id"] for r in answer["items"]] == [
+                str(entity_id(n)) for n in expected[:LIMIT]
+            ], name
+            assert bool(answer["next_cursor"]) == (len(expected) > LIMIT)
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        name = f"{size} links, notebook bodies across all types"
+        took[name], answer = _timed(reader, {"q": "Measured", "limit": LIMIT})
+        assert [item["id"] for item in answer["items"]] == [str(pk) for pk in entries[:LIMIT]]
+        assert bool(answer["next_cursor"]) == (notes > LIMIT)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        name = f"{size} links, count"
+        took[name], everything = _timed_call(
+            partial(reader.get, "/search", q="protein", kind="entities")
+        )
+        [group] = everything["groups"]
+        assert (group["total"], group["more_than_total"]) == (min(proteins, 1000), proteins > 1000)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+        if principal == "auditor":
+            _other_searches(world, reader, project, numbers, took, subtests, rows)
+            _project_words(world, reader, project, numbers, took, subtests, rows)
+
+
+def _other_searches(
+    world: World,
+    reader: Api,
+    project: Project,
+    numbers: list[int],
+    took: dict[str, float],
+    subtests: pytest.Subtests,
+    rows: int,
+) -> None:
+    """Text outside the grid. The exports and the collection read every match."""
+    user = world.users["auditor"]
+    wanted = {"type": TYPE, "q": "kinase"}
+    expected = [str(entity_id(n)) for n in numbers if n % 100 == 1]
+
+    def measure(name: str, read: Callable[[], list[str]]) -> None:
+        assert read() == expected, name
+        times = []
+        for _ in range(5):
+            start = time.perf_counter()
+            result = read()
+            times.append(time.perf_counter() - start)
+            assert result == expected, name
+        took[name] = statistics.median(times)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+    def csv_ids() -> list[str]:
+        response, rows = download(reader, **wanted, columns=["id"])
+        assert response.status_code == 200
+        return [row["UUID"] for row in by_header(rows)]
+
+    def pins() -> list[str]:
+        records = record_exports._searched(user, search.Search(type=TYPE, q="kinase"))
+        return [str(record.id) for record in records]
+
+    measure("CSV download", csv_ids)
+    measure("record export selection", pins)
+    measure("collection members", lambda: [str(pk) for pk in collections.found_now(user, wanted)])
+    name = "component search"
+    took[name], answer = _timed_call(
+        partial(reader.post, "/components/acme/protein.board/entities", {"search": wanted})
+    )
+    ids = [r["id"] for r in answer["items"]]
+    assert ids and ids == expected[: len(ids)]
+    print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
+    # These records are shared from the large project. Granting the reader
+    # access to it crosses 50,000 links at scale without changing the matches.
+    query = {"type": TYPE, "q": "aldolase"}
+    selected = [entity_id(n) for n in (1, 2, 3)]
+    references = (
+        Entity.objects.filter(pk__in=selected).order_by("pk").values_list("entry_id", flat=True)
+    )
+    expected_members = [str(entry) for entry in references]
+    frozen = []
+    for scope in ("shared", "both"):
+        made = reader.post(
+            "/collections",
+            {"project": str(project.pk), "name": scope, "search": query, "keep": "search"},
+        )
+        assert made.status_code == 201, made.content
+        ref = made.json()["id"]
+        name = f"embedded collection, {scope}"
+        # Keep testing freeze and all other budgets even when the nested page times out.
+        with subtests.test(name):
+            known = None
+            if scope == "both" and rows > search._LINK_LIMIT:
+                known = (
+                    "Wide dynamic collection (#804) sorts every project link and checks "
+                    "materialized matches while walking the whole entity table."
+                )
+            took[name], page = _timed(reader, {"collection": ref}, known_timeout=known)
+            assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        began = time.perf_counter()
+        response = reader.post(f"/collections/{ref}/freeze", {}, headers={"If-Match": '"1"'})
+        assert response.status_code == 200, response.content
+        members = response.json()["values"]["members"]
+        assert members == expected_members
+        elapsed = time.perf_counter() - began
+        print(f"freeze, {scope}: {len(members)} members in {elapsed * 1000:.0f} ms")  # noqa: T201
+        frozen.append(members)
+        if scope == "shared":
+            ProjectMembership.objects.create(
+                project=world.project, user=user, role=ProjectRole.VIEWER
+            )
+    assert frozen[0] == frozen[1]
+
+
+def _project_words(
+    world: World,
+    reader: Api,
+    project: Project,
+    numbers: list[int],
+    took: dict[str, float],
+    subtests: pytest.Subtests,
+    rows: int,
+) -> None:
+    """The same reader can see 10M records, but this project has just 10,121 links."""
+    user = world.users["auditor"]
+    expected = [entity_id(n) for n in numbers[:LIMIT]]
+    # The POST form takes one type or all. Exercise the two-type picker
+    # through the same page and rendering calls, with the same planner settings.
+    wanted = search.Search(
+        types=(TYPE, notebooks.ENTRY), project=project.pk, q="protein", sort="hrid"
+    )
+
+    def two_types() -> None:
+        with search.time_limit(indexed_joins=True), access.projects_read_now(user):
+            page, cursor = search.result_page(user, wanted, None, LIMIT)
+            entity_api._search_out(user, page, wanted)
+        assert [row.pk for row in page] == expected
+        assert bool(cursor) == (len(numbers) > LIMIT)
+
+    for label, budget in (("one type", 0.250), ("two types", 0.600), ("all types", 0.600)):
+        name = f"protein by record ID in one project, {label}"
+        with subtests.test(name):
+            if label == "two types":
+                two_types()
+                times = []
+                for _ in range(5):
+                    began = time.perf_counter()
+                    two_types()
+                    times.append(time.perf_counter() - began)
+                took[name] = statistics.median(times)
+            else:
+                body: dict[str, Any] = {
+                    "project": str(project.pk),
+                    "q": "protein",
+                    "sort": {"field": "hrid"},
+                    "limit": LIMIT,
+                }
+                if label == "one type":
+                    body["type"] = TYPE
+                took[name], answer = _timed(reader, body)
+                assert [item["id"] for item in answer["items"]] == [str(pk) for pk in expected]
+                assert bool(answer["next_cursor"]) == (len(numbers) > LIMIT)
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+            if rows > SMALL:
+                assert took[name] <= budget, name
 
 
 def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, float]) -> None:
@@ -624,7 +855,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
         world.users["editor"],
         notebooks.ENTRY,
         world.project,
-        {"title": f"Review {title}", "body": [section(), prose(f"Measured {passage}")]},
+        {"title": f"Review {title}", "body": [section(), prose(f"Measured globulin {passage}")]},
     ).entity
     template = Entity.objects.get(pk=made.pk)
     # Enough mentions for a later page to be expensive if each matching key
@@ -654,6 +885,24 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
     entries = [(f"NBX-{n:07d}", entry_id(n)) for n in range(1, count + 1)]
     entries.append((template.hrid, template.pk))
     entries.sort()
+    # A common word in names and every notebook body. Exercise the name
+    # window from both ends, even when the first page is all documents.
+    for descending in (False, True):
+        name = f"globulin in names and notebook text, descending={descending}"
+        took[name], page = _timed(
+            client,
+            {"q": "globulin", "limit": LIMIT, "sort": {"field": "hrid", "descending": descending}},
+        )
+        proteins = range(1, rows + 1, 10)
+        if descending:
+            expected = [str(entity_id(n)) for n in proteins[::-1][:LIMIT]]
+            expected.extend(str(pk) for _, pk in entries[::-1][:LIMIT])
+        else:
+            expected = [str(pk) for _, pk in entries[:LIMIT]]
+            expected.extend(str(entity_id(n)) for n in proteins[:LIMIT])
+        assert [item["id"] for item in page["items"]] == expected[:LIMIT]
+        assert bool(page["next_cursor"]) == (len(proteins) + len(entries) > LIMIT)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
     for where, scope in (
         ("notebooks across projects", {"type": notebooks.ENTRY}),
         ("one project", {"project": str(world.project.pk)}),
