@@ -904,55 +904,65 @@ def _index_scans(plan: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-@pytest.mark.parametrize("descending", [False, True])
-@pytest.mark.parametrize(
-    ("type_name", "index"),
-    [("acme/protein.Protein", "iki_entity_hrid_sorted"), (None, "iki_entity_hrid_id")],
-)
-def test_an_hrid_prefix_is_one_range_of_the_ordinary_index(
-    world: World, type_name: str | None, index: str, descending: bool
-) -> None:
-    """In byte order an HRID prefix is one range (ADR 0103), so the IDs' ordinary index seeks
-    to it and reads only what starts with it, in either direction, with or without a type."""
-    api = api_as(world)
-    for residue in "ACDEFGHIKLMN":
-        made(api, world.project, {"sequence": f"MKV{residue}"}, "acme/protein.Protein")
-    numbers = sorted(
-        Entity.objects.filter(type="acme/protein.Protein", entry__isnull=True).values_list(
-            "hrid", flat=True
+def _load_ids(world: World, first: int) -> None:
+    # A mix of imported HRIDs. Every tenth record of each half is a protein.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO iki_entity (id, type, hrid, owner_project_id, revision)
+            SELECT gen_random_uuid(),
+                   CASE WHEN n %% 10 = 0 THEN %s ELSE 'acme/protein.Batch' END,
+                   'PRT-' || (800000 + 2 * n + %s), %s, 1
+            FROM generate_series(0, 9999) n
+            """,
+            [PROTEIN, first, world.project.pk],
         )
-    )
-    # Twelve numbers in a row: the last one's ten hold some of them, not all.
-    prefix = numbers[-1][:-1]
-    expected = [h for h in numbers if h.startswith(prefix)]
-    assert 0 < len(expected) < len(numbers)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_hrid_prefix_is_one_range_of_the_ordinary_index(
+    world: World, subtests: pytest.Subtests
+) -> None:
+    """The typed and all-type indexes each bound both ends of a prefix (ADR 0103)."""
+    from test_import_plans import _sample
+
+    _load_ids(world, 0)
+    committed = Entity.objects.count()
+    with transaction.atomic():
+        _load_ids(world, 1)
+        # Include two real entries whose records share their IDs.
+        _numbered(world, ["PRT-8051000", "PRT-8057000"])
+        # Another session can see the new pages but only the first half of the rows.
+        assert _sample("iki_entity") == committed
+        for stale in (True, False):
+            if not stale:
+                with connection.cursor() as cursor:
+                    cursor.execute("ANALYZE iki_entity")
+            for typed in (True, False):
+                for descending in (False, True):
+                    with subtests.test(stale=stale, typed=typed, descending=descending):
+                        _prefix_range(typed, descending)
+
+
+def _prefix_range(typed: bool, descending: bool) -> None:
     sign = "-" if descending else ""
-    found = Entity.objects.filter(hrid__startswith=prefix)
-    if type_name is not None:
-        found = found.filter(type=type_name)
+    found = Entity.objects.filter(hrid__startswith="PRT-805")
+    if typed:
+        found = found.filter(type=PROTEIN)
     found = found.order_by(f"{sign}hrid", f"{sign}pk")
     with connection.cursor() as cursor:
-        # Tables this small would be scanned. The trigram index, which can also answer a
-        # prefix, is set aside: rolled back with the test's transaction.
-        cursor.execute("SET LOCAL enable_seqscan = off")
-        cursor.execute("DROP INDEX iki_entity_hrid_trgm")
-        # With one type here, the IDs' index and the type's tie: the other is set aside too.
-        if type_name is not None:
-            cursor.execute("DROP INDEX iki_entity_hrid_id")
         sql, params = found.query.sql_with_params()
         cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}", params)
         plan = cursor.fetchone()[0][0]["Plan"]
     (scan,) = _index_scans(plan)
-    assert scan["Index Name"] == index, plan
+    assert scan["Index Name"] == ("iki_entity_hrid_sorted" if typed else "iki_entity_hrid_id"), plan
     bounds = scan["Index Cond"]
-    upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
-    assert f">= '{prefix}'" in bounds and f"< '{upper}'" in bounds, bounds
-    # It reads what starts with the prefix (each entry and its record), and nothing else.
-    assert scan["Actual Rows"] == found.count(), scan
+    assert ">= 'PRT-805'" in bounds and "< 'PRT-806'" in bounds, bounds
+    expected = [f"PRT-{n}" for n in range(805000, 806000) if not typed or n % 20 in (0, 1)]
+    expected.extend(["PRT-8051000", "PRT-8057000"])
+    assert scan["Actual Rows"] == len(expected) + 2, scan
     assert not scan.get("Rows Removed by Filter") and not scan.get("Rows Removed by Index Recheck")
-    assert [e.hrid for e in found if e.entry_id is None] == (
-        expected[::-1] if descending else expected
-    )
+    assert [e.hrid for e in found if e.entry_id is None] == sorted(expected, reverse=descending)
 
 
 def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:

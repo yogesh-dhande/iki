@@ -1049,6 +1049,7 @@ def _queryset(
     search: Search,
     *,
     validating: bool = False,
+    by_key: bool = False,
     templated: Callable[[Any], bool] | None = None,
 ) -> QuerySet[Entity]:
     if search.type is not None and search.type not in registry.types():
@@ -1063,21 +1064,33 @@ def _queryset(
     # (ADR 0176): a template's working editions are its staff's alone, as everywhere.
     # A page with only common filters has everything it needs on Entity. Its
     # concrete field values are read for the returned IDs when the page is rendered.
-    typed = form is not None and (search.where is not None or search.sort is not None)
-    found = access.visible_of(user, form.model if form is not None and typed else Entity)
+    typed = form is not None and (
+        search.where is not None
+        or (search.sort is not None and search.sort not in _INDEXED_BUILT_IN)
+        or bool(search.then)
+    )
+    found = access.visible_of(
+        user,
+        form.model if form is not None and typed else Entity,
+        by_key=by_key,
+        project=search.project,
+    )
+    types = Q()
     if search.type is not None and search.exact_type:
-        found = found.filter(type=search.type)
+        types = Q(type=search.type)
     elif form is not None and not typed:
-        found = found.filter(type__in=sorted(subtypes(form.entity_type.qualified_name)))
+        types = Q(type__in=sorted(subtypes(form.entity_type.qualified_name)))
     any_of: set[str] = set()
     for name in search.types:
         any_of |= {name} if search.exact_type else subtypes(name)
     if search.types and "iki/core.Entity" not in search.types:
-        found = found.filter(type__in=sorted(any_of))
+        types = Q(type__in=sorted(any_of))
+    if types:
+        # For a key lookup, test type on the row. Even a correlated equality on
+        # the primary key can otherwise scan the whole type for each hit.
+        found = found.filter(Case(When(types, then=True), default=False) if by_key else types)
 
-    if search.project is not None:
-        found = found.filter(links__project_id=search.project)
-    elif access.resolved_projects(user) is None:
+    if search.project is None and access.resolved_projects(user) is None:
         # Otherwise visible_of already uses the project IDs directly.
         found = found.filter(_in_projects_named(user))
     if search.archived is not None:
@@ -1114,7 +1127,8 @@ def _queryset(
             errors += _sort_problems(form, name, f"#/then/{index}")
     if errors:
         raise SearchError(errors)
-    return found.select_related("created_by")
+    # A join to the creator can drive a stale plan from the whole created_by index.
+    return found.prefetch_related("created_by") if by_key else found.select_related("created_by")
 
 
 def _sort_problems(form: Shape | None, name: str, pointer: str) -> list[tuple[str, str]]:
@@ -1411,12 +1425,14 @@ def _titles(
 class _Matches:
     ids: Q
     titles: QuerySet[Any] | None
+    window: _Window | None
 
 
 @dataclass(frozen=True)
 class _Window:
     check: Q
     indexed: QuerySet[Any]
+    bounds: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -1450,7 +1466,13 @@ def _window_sql(
     OFFSET 0 keeps each visibility lookup within one batch of indexed hits.
     """
     direction, reverse, past = ("DESC", "ASC", "<") if descending else ("ASC", "DESC", ">")
-    where = f"WHERE (hrid, id) {past} (%s, %s)" if position else ""
+    conditions = []
+    if names.bounds:
+        conditions.append("hrid BETWEEN %s AND %s")
+    if position:
+        conditions.append(f"(hrid, id) {past} (%s, %s)")
+    where = "WHERE " + " AND ".join(conditions) if conditions else ""
+    within = "AND v.hrid BETWEEN %s AND %s" if names.bounds else ""
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
     check, check_args = head.values("pk")[:1].query.sql_with_params()
     indexed, index_args = names.indexed.query.sql_with_params()
@@ -1471,9 +1493,10 @@ def _window_sql(
     ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v(hrid, id)
     WHERE (SELECT count(*) FROM early) < %s
       AND (SELECT count(*) FROM first_keys) = %s
-      AND (v.hrid, v.id) {past} (SELECT hrid, id FROM edge)
+      AND (v.hrid, v.id) {past} (SELECT hrid, id FROM edge) {within}
     ORDER BY v.hrid {direction}, v.id {direction} LIMIT %s)"""  # noqa: S608
     return sql, (
+        *(names.bounds or ()),
         *(position or ()),
         _NAME_WINDOW,
         *check_args,
@@ -1483,6 +1506,7 @@ def _window_sql(
         *params,
         count,
         _NAME_WINDOW,
+        *(names.bounds or ()),
         count,
     )
 
@@ -1614,8 +1638,13 @@ def result_page(
                 return _plain_page(user, search, cursor, limit, text, types)
         return page(queryset(user, search), search, cursor, limit)
 
-    candidates = queryset(user, replace(search, q=None))
+    projects = access.resolved_projects(user)
+    if projects is None:
+        with access.projects_read_now(user):
+            return result_page(user, search, cursor, limit)
+    candidates = _queryset(user, replace(search, q=None), by_key=True)
     prefix = text.upper()
+    window = None
     ids = Q(hrid__startswith=prefix)
     if search.sort == "hrid":
         # In byte order (ADR 0103) the planner turns LIKE 'PRT-00%' into one range of
@@ -1624,11 +1653,19 @@ def result_page(
         # Only digits can follow the hyphen: the last ID is the prefix padded with 9s.
         width = Entity._meta.get_field("hrid").max_length
         assert width is not None  # noqa: S101 - the HRID column has a fixed maximum length
-        ids &= Q(hrid__gte=prefix, hrid__lte=prefix.ljust(width, "9"))
+        upper = prefix.ljust(width, "9")
+        ids &= Q(hrid__gte=prefix, hrid__lte=upper)
+        if not search.then:
+            # If the bounded range didn't fill a page, continue from the reader's
+            # links. A reader with 25 records never needs to walk a million IDs.
+            linked = ProjectLink.objects.filter(project_id__in=projects)
+            if search.project is not None:
+                linked = linked.filter(project_id=search.project)
+            window = _Window(Q(), linked.values("entity_id").distinct(), (prefix, upper))
     # Even one project may hold millions of rows. Start from text hits, including
     # notebook passages, and check the project on each key in _take.
     _, parts = _titles(user, text, _text_types(search), None, scoped_type=False)
-    matches = _Matches(ids, _union(parts) if parts else None)
+    matches = _Matches(ids, _union(parts) if parts else None, window)
     return page(candidates, search, cursor, limit, matches=matches)
 
 
@@ -1651,6 +1688,8 @@ def page(
     rest = found.exclude(named)
     if cursor:
         return _page(rest, search, cursor, limit, matches)
+    if isinstance(matches, _Matches):
+        named = _by_keys(ArraySubquery(Entity.objects.filter(named).values("pk")))
     first = list(found.filter(named).order_by("pk")[: limit - 1])
     if not first:
         return _page(found, search, cursor, limit, matches)
@@ -1680,7 +1719,7 @@ def _take(
     if matches is None:
         return remaining[:count]
     ids = remaining.filter(matches.ids)[:count]
-    if matches.titles is None:
+    if matches.titles is None and matches.window is None:
         return ids
     # The last column in order is always the entity's primary key.
     visible = ordered.filter(pk=RawSQL("hit.id", (), output_field=UUIDField())).order_by()
@@ -1689,11 +1728,24 @@ def _take(
     # the HRID range once per hit instead of looking each one up by key.
     visible = visible.annotate(past_cursor=after if after is not None else Value(True))
     try:
+        if matches.window is not None:
+            batch = Func(
+                F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField()
+            )
+            lookup, params = (
+                ordered.filter(batch).order_by().values("hrid", "pk").query.sql_with_params()
+            )
+            id_sql, id_args = _window_sql(
+                ordered, matches.window, count, order[-1][1], position, lookup, params
+            )
+        else:
+            id_sql, id_args = ids.values("pk").query.sql_with_params()
+        if matches.titles is None:
+            return ordered.filter(_by_keys(RawSQL(f"ARRAY({id_sql})", id_args)))[:count]  # noqa: S611
         hit_sql, hit_args = matches.titles.query.sql_with_params()
         row_sql, row_args = visible.values(
             *(field for field, _ in order), "past_cursor"
         ).query.sql_with_params()
-        id_sql, id_args = ids.values("pk").query.sql_with_params()
     except EmptyResultSet:
         return ids
     # Only generated column numbers and directions enter the SQL. Django
@@ -1703,17 +1755,17 @@ def _take(
         f"v.k{i} DESC NULLS LAST" if down else f"v.k{i} ASC" for i, (_, down) in enumerate(order)
     )
     keys = RawSQL(  # noqa: S611 - query fragments above
-        f"""({id_sql}) UNION ALL (
+        f"""ARRAY(({id_sql}) UNION ALL (
             SELECT v.k{len(order) - 1}
             FROM (SELECT DISTINCT id FROM ({hit_sql}) titles(id)) hit
             CROSS JOIN LATERAL ({row_sql} LIMIT 1) v({columns}, past_cursor)
             WHERE v.past_cursor
             ORDER BY {sort} LIMIT %s
-        )""",  # noqa: S608 - generated identifiers and compiled queries
+        ))""",  # noqa: S608 - generated identifiers and compiled queries
         (*id_args, *hit_args, *row_args, count),
-        output_field=UUIDField(),
+        output_field=ArrayField(UUIDField()),
     )
-    return ordered.filter(pk__in=keys)[:count]
+    return ordered.filter(_by_keys(keys))[:count]
 
 
 def _page(
@@ -1744,7 +1796,12 @@ def _page(
         return got, _encode(key, None, last.pk) if last is not None else None
     assert col is not None  # noqa: S101 - not by ID
     expression: Any = _sort_expression(col)
-    if col.field is None and search.type is not None and not search.exact_type:
+    if (
+        col.field is None
+        and search.type is not None
+        and not search.exact_type
+        and found.model is not Entity
+    ):
         # Every entity's own columns (when it changed) are indexed after its type. The type's
         # table holds only it and its subtypes, but saying so lets that index serve.
         names = sorted(subtypes(search.type))

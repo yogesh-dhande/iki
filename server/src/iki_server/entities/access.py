@@ -41,6 +41,7 @@ from contextvars import ContextVar
 from typing import Any, cast
 from uuid import UUID
 
+from django.contrib.postgres.expressions import ArraySubquery
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from iki_server.entities import registry
@@ -215,7 +216,13 @@ def held_entries(project: Project) -> QuerySet[Entity]:
     )
 
 
-def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: ANN401 - User or AnonymousUser
+def visible_of[E: Entity](
+    user: Any,  # noqa: ANN401 - User or AnonymousUser
+    model: type[E],
+    *,
+    by_key: bool = False,
+    project: UUID | None = None,
+) -> QuerySet[E]:
     """The entities of a type's model (its subtypes' included) the user can read. A purged
     entity's tombstone isn't one (ADR 0092): see :func:`tombstones`."""
     from iki_server.entities import notebook_templates
@@ -225,11 +232,26 @@ def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: AN
     # can make it group millions of links before checking a single matching record.
     ids = resolved_projects(user)
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
-    links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
+    links = ProjectLink.objects.filter(entity=OuterRef("pk"))
+    rows = model._default_manager.all()
+    if by_key:
+        # A page driven by candidate IDs must check the key's own links. With stale
+        # statistics a join can walk every link in the project per candidate (ADR 0103).
+        assert ids is not None  # noqa: S101 - projects_read_now wraps the search
+        linked = rows.alias(_linked=ArraySubquery(links.values("project_id")))
+        if project is not None and project in ids:
+            rows = linked.filter(_linked__overlap=[project])
+        else:
+            if project is not None:
+                linked = linked.filter(_linked__overlap=[project])
+            rows = linked.filter(_linked__overlap=list(ids))
+    else:
+        rows = rows.filter(Exists(links.filter(project__in=projects)))
+        if project is not None:
+            rows = rows.filter(links__project_id=project)
     return cast(
         "QuerySet[E]",
-        model._default_manager.filter(
-            Exists(links),
+        rows.filter(
             _views_they_read(model, projects),
             notebook_templates.readable(user, model),
             purged_at__isnull=True,
