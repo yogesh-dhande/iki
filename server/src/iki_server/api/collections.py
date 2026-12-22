@@ -14,13 +14,14 @@ from ninja import Field, Router, Schema, Status
 
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import Condition, CreatedOut, EntityOut, _one, _searching
+from iki_server.api.entities import CreatedOut, EntityOut, _one, _searching
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.entities import collections, resolve, services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
+from iki_server.searches.schema import Condition
 
 router = Router(tags=["collections"])
 

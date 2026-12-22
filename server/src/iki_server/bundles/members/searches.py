@@ -18,10 +18,11 @@ from collections.abc import Iterator
 from typing import Any
 
 from django.db import IntegrityError, transaction
+from pydantic import ValidationError
 
 from iki_server.bundles import members, reading
 from iki_server.bundles.members import _setup
-from iki_server.entities import search
+from iki_server.searches import schema, services
 from iki_server.searches.models import SavedSearch
 
 NAME = "searches"
@@ -43,6 +44,11 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
             "created_at": _setup.stamp(saved.created_at),
             "updated_at": _setup.stamp(saved.updated_at),
         }
+
+
+def _query(line: dict[str, Any]) -> dict[str, Any]:
+    query = schema.QueryIn.model_validate(schema.for_input(line["query"]))
+    return schema.for_storage(query)
 
 
 def _same(saved: SavedSearch, line: dict[str, Any]) -> bool:
@@ -68,12 +74,15 @@ def _plan(context: members.Planning) -> dict[str, Any]:
     for line in lines:
         section["searches"] += 1
         label = f"the saved search “{line['name']}”"
-        q = line["query"].get("q")
-        if q is not None and (not isinstance(q, str) or len(q) > search.MAX_TEXT):
-            context.problems.append(
-                f"The search term in {label} must be text of at most {search.MAX_TEXT} characters. "
-                "Export it again from Iki."
-            )
+        try:
+            line["query"] = _query(line)
+        except ValidationError as error:
+            for issue in error.errors():
+                field = ".".join(map(str, issue["loc"]))
+                context.problems.append(
+                    f"The field “{field}” in {label} is invalid. {issue['msg']}. "
+                    "Export it again from Iki."
+                )
             continue
         here = ids.get(line["id"])
         if here is not None and here.project_id == project.pk:
@@ -113,9 +122,8 @@ def _plan(context: members.Planning) -> dict[str, Any]:
 def _unfound(context: members.Planning, line: dict[str, Any]) -> list[str]:
     """What the search names that isn't here, as running it here would say."""
     try:
-        query = search.stored({**line["query"], "project": str(context.made.project_id)})
-        search.validate(context.made.requested_by, query)
-    except search.SearchError as error:
+        services.clean(context.made.requested_by, context.made.project, line["query"])
+    except services.Refused as error:
         return [detail for _, detail in error.errors]
     return []
 
@@ -136,7 +144,7 @@ def _apply(context: members.Applying) -> dict[str, int]:
                 id=decision["id"],
                 project=context.made.project,
                 name=decision["name"],
-                query=line["query"],
+                query=_query(line),
                 shared=line["shared"],
                 created_by=owner,
                 created_at=line["created_at"],

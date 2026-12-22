@@ -486,7 +486,7 @@ def test_a_trigger_that_cant_run_here_arrives_paused_saying_why(
     assert triggers.tick(timezone.now() + dt.timedelta(days=2)) == 0
 
 
-def test_invalid_saved_search_text_is_a_problem_in_the_plan(world: World, tmp_path: Path) -> None:
+def test_the_plan_lists_each_invalid_field_in_a_saved_search(world: World, tmp_path: Path) -> None:
     editor = world.users["editor"]
     here = SavedSearch.objects.create(
         project=world.project, name="Lab A", query={"q": "primers"}, created_by=editor
@@ -497,7 +497,10 @@ def test_invalid_saved_search_text_is_a_problem_in_the_plan(world: World, tmp_pa
         # Even a search the destination already has by ID needs valid text.
         SavedSearch.objects.filter(pk=here.pk).update(query={"q": False})
         SavedSearch.objects.create(
-            project=world.project, name="Lab B", query={"q": "é" * 201}, created_by=editor
+            project=world.project,
+            name="Lab B",
+            query={"q": "é" * 201, "then": [{"field": "hrid"}] * 4},
+            created_by=editor,
         )
         return {}
 
@@ -505,17 +508,26 @@ def test_invalid_saved_search_text_is_a_problem_in_the_plan(world: World, tmp_pa
     made = upload(Api(world.browser("admin")), world.project, path)
     assert made["state"] == "planned", made
     assert not made["plan"]["applicable"]
-    assert sorted(made["plan"]["problems"]) == [
-        f"The search term in the saved search “{name}” must be text of at most 200 characters. "
-        "Export it again from Iki."
-        for name in ("Lab A", "Lab B")
-    ]
+    problems = made["plan"]["problems"]
+    assert len(problems) == 3
+    for name, field in (("Lab A", "q"), ("Lab B", "q"), ("Lab B", "then")):
+        assert any(f"“{field}” in the saved search “{name}”" in reason for reason in problems)
 
 
 def test_a_saved_search_can_omit_text_or_use_all_200_characters(
     world: World, tmp_path: Path
 ) -> None:
-    queries = {"Absent": {}, "Null": {"q": None}, "Empty": {"q": ""}, "Full": {"q": "é" * 200}}
+    queries = {
+        "Absent": {},
+        "Null": {"q": None},
+        "Empty": {"q": ""},
+        "Full": {"q": "é" * 200},
+        "Sorted": {
+            "sort": "created_at",
+            "descending": True,
+            "then": [{"field": "hrid", "descending": False}],
+        },
+    }
 
     def saved() -> dict[str, Any]:
         plasmid(world)
