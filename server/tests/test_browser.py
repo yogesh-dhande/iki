@@ -3038,6 +3038,7 @@ def test_an_org_admin_releases_a_legal_hold_saying_why(
     release.click()
     summary = page.get_by_role("alert").filter(has_text="There’s a problem")
     expect(summary).to_contain_text("Say why the legal hold is being released.")
+    expect(summary).to_be_focused()  # the page has loaded, and nothing typed goes astray
     expect(reason).to_have_attribute("aria-invalid", "true")
     assert holds.is_held(world.project)
     checked(page)
