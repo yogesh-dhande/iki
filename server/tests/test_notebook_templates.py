@@ -450,6 +450,39 @@ def test_editions_are_numbered_listed_to_who_may_read_them_and_name_the_current_
     )
 
 
+def test_regulated_template_drafts_can_be_rewritten_until_a_signature_is_pending(
+    world: World,
+) -> None:
+    from test_bundle_entry_history import signed as sign_record
+
+    ready(world, second_factor_provider())
+    choose(world, "author_signed")
+    choose_template(world, "regulated_qc")
+    roles(world, editor=(MANAGER, APPROVER), admin=(APPROVER,))
+    author = Api(world.browser("editor"))
+    draft = response(
+        author.post(
+            "/notebook-templates",
+            {"project": str(world.project.pk), "title": "Assay form", "entry_kind": "experiment"},
+        ),
+        201,
+    )
+    template = draft["id"]
+    ref = f"/notebook-templates/{template}"
+    entity = f"/entities/{template}"
+    can = response(author.get(entity))["can"]
+    assert not can.get("correction_reason_required") and can["archive_reason_required"]
+    assert draft["body"]
+    for body in ([prompt("Analyst")], [prompt("Operator")], []):
+        draft = response(author.patch(ref, {"body": body}, headers=seen(draft["revision"])))
+    assert draft["body"] == []
+    sign_record(Entity.objects.get(pk=template), world.users["admin"])
+    assert response(author.get(entity))["can"]["edit_reason_required"]
+    refused = author.patch(ref, {"body": [prompt()]}, headers=seen(draft["revision"]))
+    assert refused.status_code == 422 and b"pending signature" in refused.content
+    assert response(author.get(ref))["revision"] == draft["revision"]
+
+
 def test_regulated_template_requires_independent_approval_and_supports_signed_returns(
     world: World,
 ) -> None:

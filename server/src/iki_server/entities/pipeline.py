@@ -70,13 +70,13 @@ from iki_server.files import drafts
 from iki_server.files.models import FileUse
 from iki_server.notifications import declared
 from iki_server.org.calendar import Evaluation
+from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_spec.model import Field, names_people, stored_in_list_table
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.entities.services import Rows
-    from iki_server.org.models import Project
     from iki_server.runs.calculations import Calculation
 
 __all__ = [
@@ -164,6 +164,8 @@ class Plan:
     group: str = ""
     #: A notebook draft checkpoint requested by an editor (ADR 0335).
     notebook_checkpoint: str = ""
+    #: A signing checkpoint of the unchanged document only pins its references.
+    notebook_pin_only: bool = False
     #: The registry entry revision its holds name (ADR 0127).
     entry_revision: int | None = None
     #: A request's sides it writes as (ADR 0132), or None for a type with none.
@@ -368,7 +370,13 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
 
 
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
-    from iki_server.entities import notebook_search, notebook_templates, notebooks, protocols
+    from iki_server.entities import (
+        corrections,
+        notebook_search,
+        notebook_templates,
+        notebooks,
+        protocols,
+    )
     from iki_server.reviews import assignments, pins
 
     entity = plan.entity
@@ -377,6 +385,23 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
     revision: Revision | None = None
     was = {} if plan.new or not plan.values else {n: plan.stored.get(n) for n in plan.values}
     if plan.values or plan.kind != RevisionKind.EDITED or plan.notebook_checkpoint:
+        if not plan.new and not plan.reason.strip():
+            previous = was
+            if notebooks.BODY in was and notebooks.is_entry(plan.type_name):
+                from iki_server.entities import notebook_corrections
+                from iki_server.entities.values import to_json
+
+                field = notebooks.body_field()
+                if plan.notebook_pin_only or not notebook_corrections.replaced(
+                    to_json(field, was[notebooks.BODY] or []),
+                    to_json(field, plan.values[notebooks.BODY]),
+                ):
+                    previous = {k: v for k, v in was.items() if k != notebooks.BODY}
+            if protocols.STEPS in previous and notebooks.is_entry(plan.type_name):
+                # The step writers check each affected outcome under this same lock.
+                # A pending step has instructions but no outcome to correct.
+                previous = {k: v for k, v in previous.items() if k != protocols.STEPS}
+            corrections.check([entity], plan.kind, {entity.pk: previous}, plan.values)
         notebooks.validate_plan(plan)
         notebook_templates.validate_plan(plan)
         protocols.validate_plan(plan)
@@ -547,15 +572,27 @@ def commit_alike(
     # What the records referring to others through the sets they're in (ADR 0320) referred
     # to, before.
     watched = standing.watched_fields(records[0].type) & set(values)
+    current = services.current_values_of(list(records)) if watched or not reason.strip() else {}
+    if not reason.strip():
+        from iki_server.entities import corrections
+
+        corrections.check(
+            records,
+            RevisionKind.EDITED,
+            {r.pk: {n: current[r.pk].get(n) for n in changed[r.pk]} for r in records},
+            values,
+        )
     was = (
-        {
-            k: {n: v for n, v in row.items() if n in watched}
-            for k, row in services.current_values_of(list(records)).items()
-        }
+        {k: {n: v for n, v in row.items() if n in watched} for k, row in current.items()}
         if watched
         else {}
     )
     touched = _write_each(form, ids, values)
+    projects = dict(
+        Project.objects.filter(
+            pk__in={r.owner_project_id for r in records if r.owner_project_id}
+        ).values_list("pk", "name")
+    )
     revisions = Revision.objects.bulk_create(
         [
             Revision(
@@ -564,6 +601,9 @@ def commit_alike(
                 kind=RevisionKind.EDITED,
                 changed_fields=sorted(changed[r.pk]),
                 user=user,
+                user_name=user.name if user else "",
+                user_email=user.email if user else "",
+                project_name=projects[r.owner_project_id] if r.owner_project_id else "",
                 via=current_via() if user is not None else "system",
                 client=current_oauth_client() if user is not None else "",
                 agent=current_agent() if user is not None else None,
@@ -661,6 +701,8 @@ def curate_each(
                 kind=RevisionKind.CURATED,
                 changed_fields=names,
                 user=user,
+                user_name=user.name,
+                user_email=user.email,
                 via=via,
                 client=client,
                 agent=agent,
@@ -879,6 +921,11 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         kind=plan.kind,
         changed_fields=changed,
         user=plan.user,
+        user_name=plan.user.name if plan.user else "",
+        user_email=plan.user.email if plan.user else "",
+        project_name=place.name
+        if (place := plan.through or plan.project or entity.owner_project)
+        else "",
         via=plan.via or current_via(),
         client=current_oauth_client(),
         agent=current_agent(),

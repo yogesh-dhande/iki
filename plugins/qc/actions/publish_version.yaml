@@ -21,7 +21,7 @@ params:
       policy, such as "Importing the approved history from the paper specification file".
       The run keeps it.
 effects:
-  updates: { schedule: { fields: [versions] } }
+  updates: { schedule: { appends: [versions] } }
 runs_on: { tier: backend, environment: qc-tools }
 command: [python, ./scripts/qc.py, publish_version]
 timeout: 1m

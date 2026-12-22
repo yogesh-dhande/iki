@@ -76,6 +76,10 @@ that keeps the entered unit.
 - The server sets it from the value given, at create, at an edit, in a bulk import, on a
   registry fact and on a list option. It's never given on its own; given so, it's refused
   with a message to give the quantity as `{"value": …, "unit": …}`.
+- When adding to a list, a client or action may return each saved row as read,
+  including the canonical number and its entered-unit cell. Iki checks the complete
+  row against the stored cells under lock, once per copy. A new or changed row
+  supplies the unit with its quantity.
 - Entering the same concentration in another unit is a change: once someone enters
   `2500 nmol/L` where it said `2.5 umol/L`, the record says `2500 nmol/L`.
 - A row's quantity with `units` gets its cell the same way, in the rows a type declares

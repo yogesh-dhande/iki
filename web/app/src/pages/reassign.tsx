@@ -13,14 +13,55 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { problemOf, useApiMutation } from "../api";
-import { inSentence, recordSearch, type Entity, type EntityType } from "../entities";
+import {
+  keepsItems,
+  reasonFlags,
+  recordsNeeding,
+  recordsReasonText,
+  type RecordChange,
+} from "../change-reasons";
+import { inSentence, recordSearch, type Entity, type EntityType, type FieldDef } from "../entities";
 import { PersonPicker } from "../entity-inputs";
 import type { Picked } from "../entity-values";
+import { useReasonFocus } from "../forms";
 import { assignMany, type Assigned } from "../people";
 import { Button, ConfirmDialog, ProblemAlert, SelectField, TextField, useMessages } from "../ui";
 
 type Op = "set" | "add" | "remove";
 type Stale = StaleRecord[];
+
+/** What reassigning changes on each record that can change, to say which need a reason (ADR
+ * 0392): naming one more person in a list only adds to it. */
+function* reassigned(
+  records: readonly Entity[],
+  field: FieldDef,
+  op: Op,
+  person: string | null,
+): Generator<RecordChange> {
+  for (const entity of records) {
+    if (entity.archived || entity.locked || !entity.can.edit) continue;
+    const record = { hrid: entity.hrid, ...reasonFlags(entity) };
+    const saved = entity.values[field.name];
+    if (field.type !== "list") {
+      if ((saved ?? null) !== person) yield { record, fields: [field.name] };
+      continue;
+    }
+    const named = Array.isArray(saved) ? (saved as unknown[]) : [];
+    const others = named.filter((id) => id !== person);
+    const next =
+      op === "remove"
+        ? others
+        : op === "set"
+          ? person === null
+            ? []
+            : [person]
+          : person === null || others.length < named.length
+            ? named
+            : [...named, person];
+    if (!keepsItems(named, next)) yield { record, fields: [field.name] };
+    else if (next.length > named.length) yield { record, fields: [], appends: [field.name] };
+  }
+}
 
 export function ReassignDialog({
   type,
@@ -51,6 +92,9 @@ export function ReassignDialog({
   const [person, setPerson] = useState<Picked | null>(null);
   const [op, setOp] = useState<Op>("set");
   const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const reasonBox = useRef<HTMLDivElement>(null);
+  const askReason = useReasonFocus(reasonBox, undefined);
   const [done, setDone] = useState<Assigned | null>(null);
   const { say } = useMessages();
   const field = fields.find((f) => f.name === name);
@@ -78,6 +122,9 @@ export function ReassignDialog({
     note.current.focus();
   });
   if (!field) return null;
+  const needing = recordsNeeding(
+    reassigned(reviewed, field, many ? op : "set", person?.id ?? null),
+  );
   const records = `${String(reviewed.length)} ${inSentence(reviewed.length === 1 ? type.label : type.label_plural)}`;
   const linkTo = (s: { id: string; hrid: string }) => {
     const found = reviewed.find((e) => e.id === s.id);
@@ -161,6 +208,11 @@ export function ReassignDialog({
         onClose(false);
       }}
       onConfirm={() => {
+        if (needing.size && !reason.trim()) {
+          setMissing(true);
+          askReason();
+          return;
+        }
         assign.mutate(undefined, {
           onSuccess: (result) => {
             say(
@@ -272,15 +324,25 @@ export function ReassignDialog({
             : `Leave it empty to name nobody.${field.role_label ? ` Someone with the ${field.role_label} role.` : ""}`
         }
       />
-      <TextField
-        label="Reason"
-        value={reason}
-        onChange={setReason}
-        maxLength={2000}
-        optional
-        multiline
-        help="Why, for the record. It’s kept in each one’s history."
-      />
+      <div ref={reasonBox}>
+        <TextField
+          label="Reason"
+          value={reason}
+          onChange={(value) => {
+            setReason(value);
+            setMissing(false);
+          }}
+          error={missing && needing.size ? "Give a reason for these changes." : undefined}
+          maxLength={2000}
+          optional={!needing.size}
+          multiline
+          help={
+            needing.size
+              ? `${recordsReasonText(needing, "This")} Your reason is kept in each one’s history.`
+              : "Why, for the record. It’s kept in each one’s history."
+          }
+        />
+      </div>
     </ConfirmDialog>
   );
 }

@@ -1,5 +1,5 @@
 {% extends "web/admin_base.html" %}
-{% load tz %}
+{% load tz recorded %}
 {% block title %}Audit log{% endblock %}
 {% block content %}
 <p class="muted">Every change, sign-in and setup step, newest first. Nothing here can be changed or deleted, by anyone. Projects kept whole for a matter are under <a href="{% url 'org:legal_holds' %}">Legal holds</a>.</p>
@@ -34,10 +34,10 @@
       <span class="row-title">{{ label }}{% if event.target_label %}: {{ event.target_label }}{% endif %}{% if event.action in revision_actions %}, revision {{ event.data.revision }}{% endif %}</span>
       <span class="row-meta">
         <time datetime="{{ event.occurred_at|date:'c' }}">{{ event.occurred_at|date:"j M Y, H:i:s T" }}</time>
-        · {{ event.actor_label|default:"System" }}{% if agent %}, through {{ agent.name }}{% endif %}
+        · {% actor event %}{% if agent %}, through {{ agent.name }}{% endif %}
         · {{ event.get_via_display }}
-        {% if event.project %}· {{ event.project.name }}{% endif %}
-        {% if event.team %}· {{ event.team.name }}{% endif %}
+        {% if event.project_name or event.project %}· {% recorded event.project_name event.project.name %}{% endif %}
+        {% if event.team_name or event.team %}· {% recorded event.team_name event.team.name %}{% endif %}
       </span>
       <details class="event-details">
         <summary>Details</summary>
@@ -57,6 +57,13 @@
         {% endif %}
         <dl class="summary">
           <dt>Action</dt><dd><code>{{ event.action }}</code></dd>
+          {% if event.actor %}
+          {% if event.actor.name and event.actor.name != event.actor_name %}<dt>Current name</dt><dd>{{ event.actor.name }}</dd>{% endif %}
+          {% if event.actor.email != event.actor_label %}<dt>Current email</dt><dd>{{ event.actor.email }}</dd>{% endif %}
+          <dt>Person ID</dt><dd><code>{{ event.actor_id }}</code></dd>
+          {% endif %}
+          {% if event.project and event.project.name != event.project_name %}<dt>Current project</dt><dd>{{ event.project.name }}</dd>{% endif %}
+          {% if event.team and event.team.name != event.team_name %}<dt>Current team</dt><dd>{{ event.team.name }}</dd>{% endif %}
           {% if zone != "UTC" %}<dt>In UTC</dt><dd>{{ event.occurred_at|utc|date:"j M Y, H:i:s" }} UTC</dd>{% endif %}
           {% for fact in details.facts %}<dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd>{% endfor %}
           {% if agent %}

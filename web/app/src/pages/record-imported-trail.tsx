@@ -14,17 +14,20 @@ import { useId } from "react";
 
 import { problemOf } from "../api";
 import { importedHistoryQuery, type ImportedEvent } from "../audit-trail";
-import { apiRef, type Entity } from "../entities";
+import { apiRef, recordedName, type Entity } from "../entities";
 import { Button, buttonClass, ProblemAlert } from "../ui";
 import { UtcTime, VIA } from "./revision-text";
 
 const AND = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** Who acted, as the source recorded them, and who that is here. */
+/** Who acted, by the name the source recorded, and who the import matched them to here,
+ * by today's name. */
 export function importedActorText(event: ImportedEvent): string {
-  const there = event.actor_label || "someone the source didn’t record";
+  const there = event.recorded_actor_name ?? event.actor_label;
   const here = event.actor?.name;
-  return here && here !== event.actor_label ? `By ${there}, who is ${here} here` : `By ${there}`;
+  if (!there)
+    return here ? `By ${recordedName(null, here)}` : "By someone the source didn’t record";
+  return here && here !== there ? `By ${there}, who is ${here} here (current name)` : `By ${there}`;
 }
 
 export function ImportedHistory({
@@ -75,6 +78,7 @@ export function ImportedHistory({
                 {importedActorText(event)}
                 {event.agent ? `, through ${event.agent.name}` : ""} ·{" "}
                 <UtcTime value={event.occurred_at} /> · {VIA[event.via] ?? event.via}
+                {event.recorded_project_name ? ` · in ${event.recorded_project_name}` : ""}
                 {several ? ` · at ${event.deployment}` : ""}
               </p>
               {event.bundle_import && event.import_project_slug ? (

@@ -629,7 +629,7 @@ def list_comment_audit(
             {
                 **comments.event_out(event),
                 "actor_id": event.actor_id,
-                "actor_name": event.actor.name if event.actor else "",
+                "actor_name": event.actor_name,
                 "actor_email": event.actor_label,
                 "agent": agent_out(event.agent),
             }

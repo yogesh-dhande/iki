@@ -839,6 +839,40 @@ export function personName(user: { name: string; email: string } | null | undefi
   return user.name === "" ? user.email : user.name;
 }
 
+/** A name as it was recorded when something happened, then today's, marked current, if
+ * it has changed since: “Ana Ruiz (current name: Ana Ruiz-Lopez)”. With nothing recorded,
+ * today's alone, saying so: “Ana Ruiz-Lopez (current name)”. */
+export function recordedName(
+  recorded: string | null | undefined,
+  current: string | null | undefined,
+  unknown = personName(null),
+): string {
+  if (recorded)
+    return current && current !== recorded ? `${recorded} (current name: ${current})` : recorded;
+  return current ? `${current} (current name)` : unknown;
+}
+
+/** Who made a revision, by the name recorded with it: its user is who they are today. */
+export function revisionAuthor(
+  revision: Pick<Revision, "user" | "recorded_user_name" | "recorded_user_email">,
+): string {
+  return recordedName(
+    revision.recorded_user_name ?? revision.recorded_user_email,
+    revision.user ? personName(revision.user) : null,
+  );
+}
+
+/** The project a revision was made in, by the name recorded with it, then today's if it's
+ * one of ``known`` and was renamed since. Null where no name is told. */
+export function revisionProject(
+  revision: Pick<Revision, "project_id" | "recorded_project_name">,
+  known: readonly { id: string; name: string }[],
+): string | null {
+  const { project_id: id, recorded_project_name: recorded } = revision;
+  if (!recorded) return null;
+  return recordedName(recorded, id ? known.find((p) => p.id === id)?.name : null);
+}
+
 /** A label inside a sentence: "Protein structures" → "protein structures"; "DNA" stays. */
 export function inSentence(label: string): string {
   const second = label.charAt(1);

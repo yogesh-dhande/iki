@@ -21,7 +21,7 @@ import {
 } from "react-aria-components";
 
 import { fieldErrors, iki, problemOf, useApiMutation, type Project } from "../api";
-import { formatDate, personName, type EntityType } from "../entities";
+import { formatDate, revisionAuthor, type EntityType } from "../entities";
 import { FOLDERS, pathText } from "../folders";
 import {
   entryPickerQuery,
@@ -460,7 +460,7 @@ export function StartFromDialog({
                     {r.number === chosen.revision ? " (current)" : ""} ·{" "}
                     {REVISION_KIND[r.kind] ?? r.kind}
                     {r.created_at ? ` ${formatDate(r.created_at.slice(0, 10))}` : ""}
-                    {r.user ? ` by ${personName(r.user)}` : ""}
+                    {r.user ? ` by ${revisionAuthor(r)}` : ""}
                   </option>
                 ))
               ) : (

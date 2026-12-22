@@ -27,11 +27,13 @@ from iki_server.api.runs import (
     GrantRestrictionOut,
     InputOut,
     ParamOut,
+    UpdatesOut,
     invalid_problem,
     outside_problem,
     pin_access,
     pin_chains,
     pin_out,
+    updates_out,
 )
 from iki_server.api.schemas import (
     AgentOut,
@@ -120,6 +122,7 @@ class WorkflowOut(Schema):
     label: str
     description: str | None
     inputs: list[InputOut]
+    updates: list[UpdatesOut]
     params: list[ParamOut]
     params_schema: dict[str, Any] = Field(description="The params as JSON Schema (2020-12).")
     steps: list[WorkflowStepOut] = Field(description="In the order they start.")
@@ -159,6 +162,7 @@ def _workflow_out(of: Workflow) -> dict[str, Any]:
         ],
         "label": of.label,
         "description": of.description,
+        "updates": updates_out(workflows.updated_inputs(of, actions)),
         "inputs": [
             {
                 "name": i.name,

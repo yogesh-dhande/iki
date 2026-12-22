@@ -23,8 +23,8 @@ from test_core_facility import (
 from test_plugin_migrations import database, iki, made, migrate, orm, sync
 from test_signatures import begin
 
-from iki_server.entities import services
-from iki_server.entities.models import Entity, ProjectLink
+from iki_server.entities import services, states
+from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import Invalid
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
@@ -70,10 +70,15 @@ def exercise_services() -> None:
     _analysis(world, asking)
 
 
-def _edit(world: World, who: str, entity: Entity, values: dict[str, object]) -> None:
+def _edit(
+    world: World, who: str, entity: Entity, values: dict[str, object], *, reason: str = ""
+) -> None:
     entity.refresh_from_db()
-    services.update(world.users[who], entity, values, expected_revision=entity.revision)
+    services.update(
+        world.users[who], entity, values, expected_revision=entity.revision, reason=reason
+    )
     entity.refresh_from_db()
+    assert Revision.objects.get(entity=entity, number=entity.revision).reason == reason
 
 
 def _production(world: World, asking: Project) -> None:
@@ -240,10 +245,26 @@ def _analysis(world: World, asking: Project) -> None:
     _sign(world, "editor", result, "submitted")
 
     # The request now asks for something else: the submitted purity no longer answers it.
-    _edit(world, REQUESTER, request, {"analyses": ["endotoxin"]})
+    with pytest.raises(states.CorrectionReason, match="saved value"):
+        _edit(world, REQUESTER, request, {"analyses": ["endotoxin"]})
+    _edit(
+        world,
+        REQUESTER,
+        request,
+        {"analyses": ["endotoxin"]},
+        reason="The release plan calls for endotoxin testing instead of SEC.",
+    )
     with pytest.raises(Refused, match="Measure one of the analyses the request asks for"):
         begin(world, "admin", str(result.pk), "reviewed", field="review")
-    _edit(world, REQUESTER, request, {"analyses": ["sec_purity", "endotoxin"]})
+    _edit(
+        world,
+        REQUESTER,
+        request,
+        {"analyses": ["sec_purity", "endotoxin"]},
+        reason="The amended plan retains the SEC result alongside endotoxin testing.",
+    )
+    with pytest.raises(states.CorrectionReason, match="saved value"):
+        _edit(world, REQUESTER, request, {"analyses": ["endotoxin", "sec_purity"]})
     _sign(world, "admin", result, "reviewed")
     _sign(world, "viewer", result, "released")
     assert ProjectLink.objects.get(entity=result, project=asking).via_request_id == request.pk

@@ -2135,6 +2135,10 @@ its quantity, never on its own, and a type can't declare one of its name. A
 list's items, a computed quantity and one with `display_unit` have no
 `units`.
 
+When extending a list of rows, you can return each saved row as read,
+including its canonical numbers and entered-unit cells. For a new or
+changed row, give the unit with its quantity and omit the generated cell.
+
 Where a number's units are of different kinds, such as a planned amount in
 uL or mg, the number is a `float` and its unit an enum with
 `format: ucum`, whose values are UCUM codes (`uL`, `ug/mL`, `{vial}`)
@@ -2537,9 +2541,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0011_people_across_providers`, iki_amounts `0006_project_calendar`, iki_audit `0008_event_time`, iki_bundles `0016_archive_cleanup`, iki_core `0013_retire_replica_observations`, iki_entities `0062_revision_time`, iki_files `0018_collection_worker_names`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0006_grant_restriction`, iki_org `0011_project_enabled_extension_notifications`, iki_plugins `0010_append_only`, iki_reviews `0004_review_imports`, iki_runs `0074_backfill_launch_authority`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0006_deferred_attribution_02_data`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0011_people_across_providers`, iki_amounts `0006_project_calendar`, iki_audit `0009_recorded_names`, iki_bundles `0017_recorded_names`, iki_core `0013_retire_replica_observations`, iki_entities `0063_recorded_names`, iki_files `0018_collection_worker_names`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0006_grant_restriction`, iki_org `0011_project_enabled_extension_notifications`, iki_plugins `0010_append_only`, iki_reviews `0004_review_imports`, iki_runs `0074_backfill_launch_authority`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0006_deferred_attribution_02_data`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -2700,6 +2704,18 @@ on it. The validator checks that:
 - inputs, created types and updated fields exist, and the fields aren't
   removed or `immutable`; updates reach inherited fields and fields this
   plugin adds to the type
+- each input under `effects.updates` declares the fields it may replace or
+  recompute in `fields` and the lists it only adds to in `appends`. Give at
+  least one of the two. For example, `plate: { fields: [preview], appends: [assignments] }`
+  lets a run reset a preview and add assignments. Only `type: list` fields
+  qualify (`appends-not-list`), and the same field cannot appear in both
+  (`updates-overlap`). Return the full list, preserving each saved item
+  unchanged and in order. Iki checks against the current list when it
+  commits the output and refuses the whole output if an item is lost,
+  changed or reordered. Use `require_unchanged: true` when the result
+  depends on the revision read. Regulated replacements need a reason at
+  launch for a saved value. An addition still needs one if the record was
+  reopened or a pending signature would lapse (ADR 0392).
 - every `derived_from` and `updates` names an input
 - an input `derived_from` another names an input of one entity, not itself, that isn't
   made from another (`derived-from-input`), and `effects.holds` holds only an input
@@ -4935,6 +4951,15 @@ collections.ndjson # a whole project's instrument collection rules: each with it
 
 [`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
+
+A revision's `user` and an audit event's `actor` point to a person by ID.
+The revision's `user_name` and `user_email`, the event's `actor_name` and
+`actor_label`, and each one's `project_name` give the labels at the time
+of the change. Absent or empty labels are unknown. In inspection packs,
+`current` on a person's line marks the name and email as current.
+`inspection.ndjson` ties each audit line to its person and agent by
+`actor_id` and `agent_id`, with the channel in `via`. The pack includes
+the agents its evidence names in `agents.ndjson`.
 
 A person's line says how the source knew them
 ([ADR 0382](../docs/adr/0382-people-move-by-what-their-identity-provider-vouched-for.md)):

@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
+import { recordsNeeding, recordsReasonText, updatedRecords } from "../change-reasons";
 import { inSentence, typesQuery, type EntityType } from "../entities";
 import { FieldInput } from "../entity-inputs";
 import {
@@ -16,6 +17,7 @@ import {
   encode,
   initialDraft,
   isBlank,
+  pickedIn,
   type Draft,
   type Schemaed,
   NO_RULES,
@@ -366,6 +368,11 @@ function WorkflowForm({
       workflow.params.map((p) => [`params/${p.name}`, initialDraft(p, params)]),
     ),
   }));
+  // The records its steps change whose changes need the starter's reason (ADR 0392), as for a
+  // run: Iki checks them all before the first step starts.
+  const needing = recordsNeeding(
+    updatedRecords(workflow.updates, (input) => pickedIn([drafts[`inputs/${input}`] ?? null])),
+  );
   const [reason, setReason] = useState("");
   const [agreed, setAgreed] = useState(false);
   const sending = useSending(project.id, workflow.apis);
@@ -415,6 +422,9 @@ function WorkflowForm({
       const encoded = encode(param, draft, params);
       if (encoded.ok) values[param.name] = encoded.value;
       else errors[key] = encoded.error;
+    }
+    if (needing.size && !reason.trim()) {
+      errors["reason"] = "Give a reason for this workflow’s changes.";
     }
     if (workflow.apis.length && !agreed) {
       errors["consent"] = "Agree to send this data, or don’t start the workflow.";
@@ -498,9 +508,13 @@ function WorkflowForm({
         onChange={setReason}
         error={form.errors["reason"]}
         maxLength={2000}
-        optional
+        optional={!needing.size}
         multiline
-        help="Why, for the record. It’s kept with the workflow and each of its runs."
+        help={
+          needing.size
+            ? `${recordsReasonText(needing, "This workflow")} Your reason is kept on each revision its runs make.`
+            : "Why, for the record. It’s kept with the workflow and each of its runs."
+        }
       />
       <SendsOutside
         projectName={project.name}

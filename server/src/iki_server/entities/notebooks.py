@@ -12,12 +12,12 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, Q, QuerySet
+from django.db.models import F, QuerySet
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.audit import log
-from iki_server.entities import access, registry
+from iki_server.entities import access, corrections, notebook_corrections, registry
 from iki_server.entities.models import Entity, NotebookEdit, Revision, RevisionKind
 from iki_server.entities.values import (
     Invalid,
@@ -226,16 +226,8 @@ def correction(entity: Entity, user: User) -> dict[str, Any] | None:
     if lifted is None:
         # No revision says what lifted it, so no round to have given a reason in.
         return {"lifted": None, "reason": ""}
-    agent = log.current_agent_info()
-    given = (
-        NotebookEdit.objects.filter(entity=entity, user=user, base_revision__gte=lifted.number)
-        .filter(Q(agent__key=agent.key()) if agent else Q(agent__isnull=True))
-        .exclude(reason="")
-        .order_by("-sequence")
-        .values_list("reason", flat=True)
-        .first()
-    )
-    return {"lifted": lifted, "reason": given or ""}
+    edits = NotebookEdit.objects.filter(entity=entity, base_revision__gte=lifted.number)
+    return {"lifted": lifted, "reason": notebook_corrections.own_reason(edits, user.pk)}
 
 
 def _match(edit: NotebookEdit | None, expected: int) -> None:
@@ -257,8 +249,6 @@ def autosave(
     )
 
     locked = _locked(user, entity, revision)
-    if locked.has_been_locked and not reason.strip():
-        raise Invalid({"reason": ["Give a reason for editing this entry after lifting its lock."]})
     previous = latest(locked)
     _match(previous, edit)
     before = (
@@ -304,7 +294,17 @@ def autosave(
         access.project_files(project).filter(pk__in=new_files).values_list("pk", flat=True)
     ):
         raise Invalid({BODY: ["Choose a file in this entry's project."]})
-    if not same_document(before, after):
+    changed = not same_document(before, after)
+    if not reason.strip() and (changed or locked.has_been_locked):
+        notebook_corrections.check(
+            locked,
+            corrections.rules([locked])[locked.pk],
+            to_json(field, values.get(BODY) or []),
+            before,
+            after,
+            author=user.pk,
+        )
+    if changed:
         try:
             with drafts.editing_notebook(user, new_files, previous_files - file_ids - replaced):
                 saved = _edit(
@@ -325,7 +325,8 @@ def autosave(
             actor=user,
             target=locked,
             project=project,
-            data={"edit": saved.sequence, "blocks": saved.changes, "reason": reason.strip()},
+            # The edit keeps its reason. The numbered revision publishes it once.
+            data={"edit": saved.sequence, "blocks": saved.changes},
         )
 
 
@@ -343,12 +344,19 @@ def checkpoint(
     if pending or (
         kind in notebook_references.SIGNING_CHECKPOINTS and notebook_references.has_blocks(body)
     ):
+        given = notebook_corrections.checkpoint_reason(locked, reason) if pending else reason
+        if not reason.strip():
+            rule = corrections.rules([locked])[locked.pk]
+            recorded = _current(locked) if pending else body
+            notebook_corrections.check(
+                locked, rule, recorded, recorded, body, explained=bool(given)
+            )
         services.update(
             user,
             locked,
             {BODY: body},
             expected_revision=revision,
-            reason=reason,
+            reason=given,
             _notebook_checkpoint=kind,
             _notebook_draft=previous if pending else None,
         )

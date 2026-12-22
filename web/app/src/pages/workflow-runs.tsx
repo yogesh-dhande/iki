@@ -6,10 +6,11 @@
 import { unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { AgentRows, GrantRestrictionNote, Through, underAgent } from "../agent";
-import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
+import { fieldErrors, iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
+import { useReasonFocus } from "../forms";
 import { usePageTitle } from "../layout";
 import {
   finished,
@@ -302,6 +303,11 @@ function RerunWorkflow({ run }: { run: WorkflowRun }) {
       }),
     ),
   );
+  // Whether its changes need a reason, Iki says as it checks the records again (ADR 0392).
+  const problem = rerun.error ? problemOf(rerun.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const reasonBox = useRef<HTMLDivElement>(null);
+  useReasonFocus(reasonBox, refused);
   if (!run.can.rerun) return null;
   const kept = run.steps.filter((s) => s.state === "succeeded").map((s) => s.label);
   const close = () => {
@@ -326,7 +332,7 @@ function RerunWorkflow({ run }: { run: WorkflowRun }) {
         cancelLabel="Keep it"
         confirmVariant="primary"
         busy={rerun.isPending}
-        problem={rerun.error ? problemOf(rerun.error) : undefined}
+        problem={refused ? undefined : problem}
         onCancel={close}
         onConfirm={() => {
           rerun.mutate(undefined, {
@@ -347,15 +353,18 @@ function RerunWorkflow({ run }: { run: WorkflowRun }) {
             : "No step succeeded, so every step runs again."}{" "}
           Steps that need approval ask again.
         </p>
-        <TextField
-          label="Reason"
-          value={reason}
-          onChange={setReason}
-          maxLength={2000}
-          optional
-          multiline
-          help="Why, for the record. It’s kept with the new workflow run and its runs."
-        />
+        <div ref={reasonBox}>
+          <TextField
+            label="Reason"
+            value={reason}
+            onChange={setReason}
+            error={refused}
+            maxLength={2000}
+            optional={!refused}
+            multiline
+            help="Why, for the record. It’s kept with the new workflow run and its runs."
+          />
+        </div>
       </ConfirmDialog>
     </div>
   );

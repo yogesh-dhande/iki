@@ -2,14 +2,14 @@
  * A record's folder changes (ADR 0337), on its Audit trail after its revisions: each time
  * it was added to a folder, moved, or taken out of one, and each time a folder holding it
  * was renamed or moved, with who did it, how, when (in UTC), in which project, and the
- * paths as they were then. They're apart from its revisions because filing changes
+ * names and paths as they were then. They're apart from its revisions because filing changes
  * nothing in the record: no revision, and no signature touched.
  */
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { problemOf } from "../api";
-import { apiRef, type Entity } from "../entities";
+import { apiRef, recordedName, type Entity } from "../entities";
 import { organizationEventsQuery, pathText, type OrganizationEvent } from "../folders";
 import { Button, ProblemAlert } from "../ui";
 import { FolderIcon } from "./folder-dialogs";
@@ -44,7 +44,9 @@ export function FolderChanges({ entity, person }: { entity: Entity; person: stri
               <p className="trail-meta">
                 By {event.actor_name || event.actor_email || "someone no longer recorded"} ·{" "}
                 <UtcTime value={event.occurred_at} /> · {VIA[event.via] ?? event.via}
-                {several ? ` · ${event.project.name}` : ""}
+                {several
+                  ? ` · in ${recordedName(event.recorded_project_name, event.project.name)}`
+                  : ""}
               </p>
             </div>
           </li>

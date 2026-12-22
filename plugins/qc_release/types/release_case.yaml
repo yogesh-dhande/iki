@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCase
 label: Lot release case
-schema_version: 7
+schema_version: 8
 hrid: { prefix: QRC }
 description: One cycle of a lot's tests against the specification in force on its testing date, in one specification context.
 # Pinned to its project's choice when it's opened: its investigations and certificate are
@@ -72,7 +72,15 @@ fields:
   version: { type: string, max_length: 100, computed: true, immutable: true }
   testing_on: { type: date, computed: true, immutable: true }
   attempts:
-    type: json
+    type: list
+    max_items: 250
+    items:
+      type: row
+      fields:
+        sequence: { type: int, min: 1, required: true }
+        test: { type: string, max_length: 120, required: true }
+        outcome: { type: enum, values: [pass, oos], required: true }
+        purpose: { type: enum, values: [reportable, investigational], required: true }
     computed: true
     description: The sequence, test and outcome of every attempt. Certificate preparation checks this list for completeness.
   sealed:
@@ -99,7 +107,7 @@ rules:
       record.material != null && record.schedule != null && record.schedule_revision != null &&
       record.specification != null && record.specification_revision != null &&
       record.version != null && record.testing_on != null &&
-      record.attempts != null && record.sealed != null && record.cycle != null &&
+      record.cycle != null &&
       record.context != null
     message: Open the lot release case with the effective specification action.
 display: { title: "{{ lot_number or hrid }} · {{ context }} cycle {{ cycle }} · {{ testing_on }}" }

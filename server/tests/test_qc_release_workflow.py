@@ -263,6 +263,7 @@ def exercise_qc() -> None:
         commit(run, run_output(actions.open_release(document)))
     assert any("already has that cycle" in issue["detail"] for issue in duplicate.value.errors)
     pinned = services.current_values_of([case])[case.pk]
+    assert pinned.get("sealed") is None
     assert pinned["specification"] == version.pk
     assert pinned["specification_revision"] == version.revision
     assert pinned["lot_revision"] == lot.revision
@@ -283,6 +284,8 @@ def exercise_qc() -> None:
         }
 
     inputs = {"case": [case.pk]}
+    action = Api(world.browser("editor")).get(f"/actions/{PREFIX}record_test").json()
+    assert action["updates"] == [{"input": "case", "fields": [], "appends": ["attempts"]}]
     first, document = start("record_test", inputs, **params(assay, 98.7))
     pending, stale = start("record_test", inputs, **params(assay, 98.7))
     commit(first, run_output(actions.record_test(document)))
@@ -385,6 +388,28 @@ def exercise_qc() -> None:
     moisture = made(execute("record_test", inputs, **params(drying, 0.54)), "ReleaseTest")
     dried = services.current_values_of([moisture])[moisture.pk]
     assert (dried["value"], dried["reported"], dried["outcome"]) == (0.54, "0.5", "pass")
+    # The manifest's promise also binds a worker that returns a different history.
+    attempts = services.current_values_of([case])[case.pk]["attempts"]
+    assert [row["sequence"] for row in attempts] == [1, 2, 3, 4]
+    altered, _ = start("record_test", inputs, **params(drying, 0.54))
+    for invalid_list in (
+        attempts[1:],
+        list(reversed(attempts)),
+        [{**attempts[0], "outcome": "pass"}, *attempts[1:]],
+    ):
+        with pytest.raises(results.InvalidOutput) as invalid:
+            commit(
+                altered,
+                run_output(
+                    {
+                        "updates": {
+                            "case": [{"entity": str(case.pk), "values": {"attempts": invalid_list}}]
+                        }
+                    }
+                ),
+            )
+        assert any("may only add items" in issue["detail"] for issue in invalid.value.errors)
+        assert services.current_values_of([case])[case.pk]["attempts"] == attempts
     evidence = {**inputs, "investigations": [investigation.pk]}
     every = {**evidence, "tests": [moisture.pk, repeat.pk, retest.pk, original.pk]}
     # The lot was renamed after its testing opened: its certificate states the lot's number
@@ -399,16 +424,28 @@ def exercise_qc() -> None:
         ("Synthetic NaCl lot", "Renamed after testing", why)
     ]
     assert str(reconciled[0]["by"]) == str(editor.pk)
+    lot.refresh_from_db()
+    services.update(
+        editor, lot, {"lot_number": "Confirmed release lot"}, expected_revision=lot.revision
+    )
+    execute(
+        "reconcile_lot_number", inputs, reason="Quality confirmed the final release identifier."
+    )
     _, omission = start("prepare_certificate", {**evidence, "tests": [repeat.pk, moisture.pk]})
     with pytest.raises(ValueError, match="every attempt"):
         actions.prepare_certificate(omission)
     certificate = made(execute("prepare_certificate", every), "ReleaseCertificate")
+    with pytest.raises(Invalid, match="saved value"):
+        start("prepare_certificate", every)
     report = services.current_values_of([certificate])[certificate.pk]["report"]
     assert [test["value"] for test in report["tests"]] == [98.7, 98.6, 99.8, 0.54]
     assert report["investigations"][0]["plan"] == plan
     assert report["lot"]["revision"] == pinned["lot_revision"]
     assert report["lot"]["lot_number"] == pinned["lot_number"]
-    assert [row["lot_number"] for row in report["lot"]["renumbered"]] == ["Renamed after testing"]
+    assert [row["lot_number"] for row in report["lot"]["renumbered"]] == [
+        "Renamed after testing",
+        "Confirmed release lot",
+    ]
     assert report["investigations"][0]["revision"] == investigation.revision
     # What the certificate states: the issuer, and each criterion's final result.
     coa = services.current_values_of([certificate])[certificate.pk]["coa"]
@@ -427,7 +464,7 @@ def exercise_qc() -> None:
     assert "intended_use" not in coa
     lot.refresh_from_db()
     assert (coa["lot"]["lot_number"], coa["lot"]["revision"]) == (
-        "Renamed after testing",
+        "Confirmed release lot",
         lot.revision,
     )
     assert coa["specification"]["context"] == "Release"
@@ -591,6 +628,13 @@ def exercise_qc() -> None:
     cycles = services.current_values_of([case, retest])
     assert (cycles[retest.pk]["cycle"], cycles[retest.pk]["previous"]) == (2, case.pk)
     assert cycles[case.pk]["superseded"] is True
+    with pytest.raises(Invalid, match="saved value"):
+        start(
+            "open_release",
+            {**opening, "previous": [case.pk]},
+            testing_on=today.isoformat(),
+            reason="Test the lot again.",
+        )
     assert cycles[case.pk]["sealed"] is True
     with pytest.raises(ValueError, match="later release cycle follows"):
         execute("record_test", inputs, **params(drying, 0.2))

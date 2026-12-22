@@ -7,6 +7,12 @@ investigation. Lot QA releases the lot on the issued certificate of analysis its
 its signature names at its signed revision. The lot's Certificates of analysis field keeps
 supporting documents, such as a supplier's certificate.
 
+Each test adds a row to the case's list of attempts, with its sequence number, test,
+outcome and purpose. The certificate checks every row against its result. Recording
+another attempt, adding a lot number reconciliation and preparing the certificate for the
+first time are ordinary data entry under Regulated QC. Each reconciliation still records
+why the lot number changed. Preparing the certificate seals the case.
+
 ## Set up a project
 
 Install `iki/qc_release` and its dependencies. A release case's investigations and

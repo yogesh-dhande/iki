@@ -83,6 +83,8 @@ export const OMISSIONS: Record<string, string> = {
   amendments_withheld: "Links to amendments you couldn’t read when it was written are left out.",
   comment_threads_unavailable: "It was asked for before comments were frozen into exports.",
   comment_events_limit: "It holds only the first 2,000 comment events.",
+  evidence_unavailable:
+    "Some history or signatures from when you asked for it are missing. They were deleted, or your access changed, before it was written.",
   files_held: "Original files the scan policy holds are listed by checksum, without their bytes.",
   external_files: "Originals registered at an outside location are listed there, by checksum.",
   image_previews_omitted: "Some images couldn’t be shown in the PDF. Their originals are listed.",

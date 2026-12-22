@@ -1115,15 +1115,28 @@ class HoldCan(Schema):
     lift_why_not: str | None = Field(description="Why you may not lift its hold.")
 
 
-class EntityCan(BaseModel):
-    edit: bool = Field(
-        description="Change it, archive or restore it: false for everyone when its plugin is "
-        "detached, or while a state locks it."
-    )
+class ChangeReasons(BaseModel):
     edit_reason_required: bool | None = Field(
         None,
         exclude_if=lambda value: value is None,
-        description="Present and true when a value edit needs a reason after an unlock.",
+        description="A value edit needs a reason after an unlock or to lapse a pending signature.",
+    )
+    correction_reason_required: bool | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="Changing or clearing a saved non-empty value needs a reason.",
+    )
+    archive_reason_required: bool | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="Archiving or restoring the record needs a reason.",
+    )
+
+
+class EntityCan(ChangeReasons):
+    edit: bool = Field(
+        description="Change it, archive or restore it: false for everyone when its plugin is "
+        "detached, or while a state locks it."
     )
     correct: bool = Field(
         False,
@@ -1704,9 +1717,9 @@ class EntityPatch(Schema):
     reason: str = Field(
         "",
         max_length=2000,
-        description="Why the values changed. Required for an edit that returns a state "
-        "field to its declared `on_edit` destination or clears a true Boolean with "
-        "`reason_on_clear`.",
+        description="Why the record changed. See can.edit_reason_required, "
+        "can.correction_reason_required and can.archive_reason_required. Also required "
+        "for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.",
     )
     hold_reason: str | None = Field(
         None,
@@ -1811,7 +1824,22 @@ class RevisionOut(Schema):
         "and for a registrar's change, to every holder: for others they're empty.",
     )
     changed_fields: list[str]
-    user: UserOut | None = Field(description="Who, or for a run, who launched it.")
+    user: UserOut | None = Field(description="The person’s stable ID and current profile.")
+    recorded_user_name: str | None = Field(
+        None, description="Their name at the change, if recorded."
+    )
+    recorded_user_email: str | None = Field(
+        None, description="Their email at the change, if recorded."
+    )
+    project_id: UUID | None = Field(
+        None,
+        exclude_if=lambda value: value is None,
+        description="The record’s project or the project that made the entry change. "
+        "Only present when you can read that project.",
+    )
+    recorded_project_name: str | None = Field(
+        None, description="The project name at the change, if recorded."
+    )
     via: str = Field(description="How: web, api, mcp, run, …")
     client: str = Field(
         description="The OAuth app it came through, such as an AI agent's MCP client, if any."
@@ -2573,6 +2601,9 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     frozen = {t for t in {e.type for e in entities} if services.frozen(shape(t)) is not None}
     named, stale, take = _people_of(user, entities, values)
     readers = {p.pk for p in access.readable_projects(user).filter(pk__in=projects)}
+    from iki_server.entities import corrections
+
+    reasons = corrections.rules(entities)
     signing = _Signing(user, entities)
     signed_history = signed_entries.for_records(entities)
     belongs = _projects_of(user, entities)
@@ -2680,9 +2711,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 ),
                 "can": {
                     "edit": editable_record and not entity.locked,
-                    "edit_reason_required": True
-                    if entity.has_been_locked and not entity.locked_by
-                    else None,
+                    **reasons[entity.pk].flags(),
                     "correct": editable_record
                     and _can_correct(entity, values[entity.pk], transitions),
                     "edit_amount": edit_amount,
@@ -3821,8 +3850,23 @@ def _invalid(error: Invalid) -> Problem:
     """A 422 for invalid values: each field's problems, and each broken rule's (ADR 0127)
     on its own, naming the rule and whether a reason would save it anyway."""
     from iki_server.amounts.services import Wrong
+    from iki_server.entities import notebook_corrections
     from iki_server.storage.services import Wrong as Unplaced
 
+    if isinstance(error, notebook_corrections.ReasonRequired):
+        return Problem(
+            422,
+            "Give a reason for this notebook change.",
+            code="notebook_reason_required",
+            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
+            extensions={"causes": error.causes},
+        )
+    if isinstance(error, states.CorrectionReason):
+        return Problem(
+            422,
+            "Correcting this record needs a reason.",
+            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
+        )
     if isinstance(error, Wrong | Unplaced):
         # Where in the request (ADR 0139, ADR 0180): its amount, an aliquot's values, a move.
         return Problem(
@@ -4040,12 +4084,6 @@ def patch_entity(
                 )
             if payload.archived is True:
                 services.set_archived(me, locked, True, reason=payload.reason)
-    except states.CorrectionReason as error:
-        raise Problem(
-            422,
-            "Correcting this record needs a reason.",
-            errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
-        ) from None
     except services.ClearReasonRequired as error:
         raise Problem(
             422,
@@ -4342,10 +4380,18 @@ def list_revisions(
     states = revision_states(result["items"], {entity.type: names})
     held = _holds_opened(me, entity, result["items"])
     submitted = _submissions(me, result["items"])
+    readable = readable_owners(me, [entity])
     result["items"] = [
         {
             **_revision(
-                r, made, imports, names=names, states=states, submitted=submitted.get(r.pk)
+                r,
+                made,
+                imports,
+                names=names,
+                entity=entity,
+                projects=readable,
+                states=states,
+                submitted=submitted.get(r.pk),
             ),
             "holds": held.get(r.number, []),
         }
@@ -4404,6 +4450,7 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
     imports = _imports_of(me, revisions)
     by_type = {t: FieldNames.for_type(t) for t in {e.type for e in entities}}
     states = revision_states(revisions, by_type)
+    readable = readable_owners(me, entities)
     out = []
     for r in revisions:
         fields = shape(r.entity.type).fields()
@@ -4415,6 +4462,8 @@ def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> di
                     made,
                     imports,
                     names=by_type[r.entity.type],
+                    entity=r.entity,
+                    projects=readable,
                     states=states,
                     submitted=submitted.get(r.pk),
                 ),
@@ -4519,6 +4568,8 @@ def get_revision(
             _runs_of(me, [revision]),
             _imports_of(me, [revision]),
             names=FieldNames.for_type(entity.type),
+            entity=entity,
+            projects=readable_owners(me, [entity]),
             submitted=_submissions(me, [revision]).get(revision.pk),
         ),
         "holds": _holds_opened(me, entity, [revision]).get(revision.number, []),
@@ -4667,6 +4718,24 @@ def _runs_of(me: User, revisions: Iterable[Revision]) -> dict[tuple[Any, int], d
     return out
 
 
+def readable_owners(me: User, records: Iterable[Entity]) -> set[UUID]:
+    owners = {r.owner_project_id for r in records if r.owner_project_id is not None}
+    return set(access.readable_projects(me).filter(pk__in=owners).values_list("pk", flat=True))
+
+
+def revision_project_id(
+    revision: Revision, record: Entity | None, projects: set[Any]
+) -> UUID | None:
+    """A linked record can be read without its owner project. An entry's change
+    belongs to the project that made it, even when seen through another record."""
+    project_id = (
+        record.owner_project_id
+        if record is not None and revision.entity_id == record.pk
+        else revision.project_id
+    )
+    return project_id if project_id in projects else None
+
+
 def _imports_of(me: User, revisions: Iterable[Revision]) -> dict[UUID, dict[str, Any]]:
     """Where the revisions came from. Only an import's reviewers can follow its link."""
     from iki_server.bundles.models import BundleImport
@@ -4696,8 +4765,8 @@ def _revision(
     imports: dict[UUID, dict[str, Any]],
     *,
     names: FieldNames,
+    projects: set[Any],
     entity: Entity | None = None,
-    projects: set[Any] | None = None,
     states: dict[Any, dict[str, Any]] | None = None,
     submitted: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -4705,8 +4774,9 @@ def _revision(
     ``projects``, says who made it and when only if :func:`services.discloses` it. A page's
     revisions pass their ``states``, from :func:`revision_states`, found for all at once."""
     of_entry = entity is not None and revision.entity_id != entity.pk
-    if of_entry and not services.discloses(revision, projects or set()):
+    if of_entry and not services.discloses(revision, projects):
         return undisclosed(revision, names)
+    project_id = revision_project_id(revision, entity, projects)
     return {
         **(imports[revision.bundle_import_id] if revision.bundle_import_id else {}),
         "number": revision.number,
@@ -4714,6 +4784,10 @@ def _revision(
         "entry": of_entry,
         "changed_fields": names.changed(revision),
         "user": revision.user,
+        "recorded_user_name": revision.user_name or None,
+        "recorded_user_email": revision.user_email or None,
+        "project_id": project_id,
+        "recorded_project_name": (revision.project_name or None) if project_id else None,
         "via": revision.via,
         "client": revision.client,
         "agent": agent_out(revision.agent),

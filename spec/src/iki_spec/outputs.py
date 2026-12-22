@@ -226,7 +226,7 @@ def entry_refs_in_updates(
     """What's wrong with each ``{"$entry": …}`` an output's ``updates`` give a ref field the
     action declares it updates, as :func:`check_entry_refs` says."""
     typed = {name: i.type for name, i in action.inputs.items()}
-    sets = {u.input: set(u.fields) for u in action.updates}
+    sets = {u.input: set(u.writes) for u in action.updates}
     out: list[Problem] = []
 
     def report(at: str, detail: str) -> None:
@@ -359,7 +359,7 @@ def created_refs_in_updates(
     what to do instead. Elsewhere, as in a JSON field, it is kept as written (ADR 0064); an
     input or a field the action doesn't declare is refused for that."""
     typed = {name: i.type for name, i in action.inputs.items()}
-    sets = {u.input: set(u.fields) for u in action.updates}
+    sets = {u.input: set(u.writes) for u in action.updates}
     out: list[Problem] = []
     for name, items in updates.items():
         type_name = typed.get(name)

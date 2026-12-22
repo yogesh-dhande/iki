@@ -128,7 +128,7 @@ def _visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> Que
 
 
 def _filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]]:
-    events = AuditEvent.objects.select_related("project", "team", "agent")
+    events = AuditEvent.objects.select_related("project", "team", "agent", "actor")
     changes = activity.revisions()
     if not form.is_valid():
         return events.none(), changes.none()
@@ -145,7 +145,9 @@ def _filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision
         changes = (
             changes.filter(user_id=actor_id)
             if actor_id
-            else changes.filter(user__email__iexact=actor)
+            else changes.filter(
+                Q(user_email__iexact=actor) | Q(user_email="", user__email__iexact=actor)
+            )
         )
         events = (
             events.filter(actor_id=actor_id)
@@ -161,7 +163,10 @@ def _filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision
         events = events.filter(target_id=target)
         changes = changes.filter(entity_id=pk) if (pk := _uuid(target)) else changes.none()
     if data["person"]:
-        changes = changes.filter(user__email__icontains=data["person"])
+        changes = changes.filter(
+            Q(user_email__icontains=data["person"])
+            | Q(user_email="", user__email__icontains=data["person"])
+        )
         events = events.filter(
             Q(actor_label__icontains=data["person"]) | Q(target_label__icontains=data["person"])
         )
@@ -218,7 +223,10 @@ def audit_log(request: HttpRequest) -> HttpResponse:
     events, changes = (
         _filtered(form)
         if request.GET
-        else (AuditEvent.objects.select_related("project", "team", "agent"), activity.revisions())
+        else (
+            AuditEvent.objects.select_related("project", "team", "agent", "actor"),
+            activity.revisions(),
+        )
     )
     page = list(
         activity.history(
@@ -310,6 +318,11 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
             "Agent software",
             "Agent model",
             "Details",
+            "Actor name",
+            "Current actor name",
+            "Current actor email",
+            "Current project",
+            "Current team",
             "Recorded through (UTC)",
         ]
         for row in activity.history(events.exclude(pk=event.pk), changes):
@@ -324,9 +337,9 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
                 row.target_id,
                 row.target_label,
                 row.project_id,
-                row.project.name if row.project else "",
+                row.project_name,
                 row.team_id,
-                row.team.name if row.team else "",
+                row.team_name,
                 row.request_id,
                 row.client_ip,
                 row.oauth_client,
@@ -337,6 +350,11 @@ def export(request: HttpRequest) -> HttpResponse | StreamingHttpResponse:
                 row.agent.software if row.agent else "",
                 row.agent.model if row.agent else "",
                 json.dumps(row.data, ensure_ascii=False, sort_keys=True),
+                row.actor_name,
+                row.actor.name if row.actor else "",
+                row.actor.email if row.actor else "",
+                row.project.name if row.project else "",
+                row.team.name if row.team else "",
                 recorded_through,
             ]
 
