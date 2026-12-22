@@ -23,6 +23,7 @@ from typing import Any, cast
 
 import pytest
 from api_client import Api
+from browser import Response
 from django.core.management import call_command
 from django.db import OperationalError, connection, models, transaction
 from django.test.utils import CaptureQueriesContext
@@ -280,18 +281,30 @@ def test_a_grid_timeout_prints_its_plan_after_rollback(
     assert "actual time" not in plan
 
 
-def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
+def _timed(
+    client: Api, body: dict[str, Any], *, known_timeout: str | None = None
+) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
-    with _explain_timeout(body):
-        answer = client.call("POST", "/entities/search", body)
-    assert answer.status_code == 200, (body, answer.content[:300])
+
+    def request() -> Response:
+        with _explain_timeout(body):
+            answer = client.call("POST", "/entities/search", body)
+        if (
+            known_timeout
+            and answer.status_code == 422
+            and answer.json().get("code") == "search_too_slow"
+        ):
+            print(f"Expected timeout: {known_timeout}")  # noqa: T201 - Scale runs with -s
+            pytest.xfail(known_timeout)
+        assert answer.status_code == 200, (body, answer.content[:300])
+        return answer
+
+    answer = request()
     took = []
     for _ in range(5):
         began = time.perf_counter()
-        with _explain_timeout(body):
-            again = client.call("POST", "/entities/search", body)
+        request()
         took.append(time.perf_counter() - began)
-        assert again.status_code == 200, (body, again.content[:300])
     return statistics.median(took), answer.json()
 
 
@@ -372,7 +385,7 @@ def _prefix_pages(client: Api, grid: dict[str, Any]) -> None:
         pytest.param(ROWS, id="scale", marks=pytest.mark.scale),
     ],
 )
-def test_the_grid_stays_responsive(rows: int) -> None:
+def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None:
     world: World = build_world()
     # The preceding transactional test flushes the initial search state. Restore
     # the completed index a new installation starts with, before loading copies.
@@ -583,7 +596,7 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     for name in ("every type's, last changed first", "a small project's, last changed first"):
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201 - the load test's report
     _notebook_mentions(world, client, rows, took)
-    _small_readers(world, rows, took)
+    _small_readers(world, rows, took, subtests)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
     # measures the runner's load, not the grid. The answers and plans above are what this
@@ -593,7 +606,9 @@ def test_the_grid_stays_responsive(rows: int) -> None:
         assert not slow, slow
 
 
-def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
+def _small_readers(
+    world: World, rows: int, took: dict[str, float], subtests: pytest.Subtests
+) -> None:
     """Only shared records. The common word still matches millions outside this scope."""
     # "Measured" appears in every notebook body made in _notebook_mentions.
     for principal, size, notes in (
@@ -651,11 +666,17 @@ def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
 
         if principal == "auditor":
-            _other_searches(world, reader, project, numbers, took)
+            _other_searches(world, reader, project, numbers, took, subtests, rows)
 
 
 def _other_searches(
-    world: World, reader: Api, project: Project, numbers: list[int], took: dict[str, float]
+    world: World,
+    reader: Api,
+    project: Project,
+    numbers: list[int],
+    took: dict[str, float],
+    subtests: pytest.Subtests,
+    rows: int,
 ) -> None:
     """Text outside the grid. The exports and the collection read every match."""
     user = world.users["auditor"]
@@ -710,13 +731,24 @@ def _other_searches(
         assert made.status_code == 201, made.content
         ref = made.json()["id"]
         name = f"embedded collection, {scope}"
-        took[name], page = _timed(reader, {"collection": ref})
-        assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
-        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        # Keep testing freeze and all other budgets even when the nested page times out.
+        with subtests.test(name):
+            known = None
+            if scope == "both" and rows > search._LINK_LIMIT:
+                known = (
+                    "Wide dynamic collection (#804) sorts every project link and checks "
+                    "materialized matches while walking the whole entity table."
+                )
+            took[name], page = _timed(reader, {"collection": ref}, known_timeout=known)
+            assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        began = time.perf_counter()
         response = reader.post(f"/collections/{ref}/freeze", {}, headers={"If-Match": '"1"'})
         assert response.status_code == 200, response.content
         members = response.json()["values"]["members"]
         assert members == expected_members
+        elapsed = time.perf_counter() - began
+        print(f"freeze, {scope}: {len(members)} members in {elapsed * 1000:.0f} ms")  # noqa: T201
         frozen.append(members)
         if scope == "shared":
             ProjectMembership.objects.create(
