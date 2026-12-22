@@ -780,3 +780,49 @@ def test_text_pages_recheck_shares_and_still_apply_the_filter(
     denied = response(viewer.post("/entities/search", query))
     assert [row["id"] for row in denied["items"]] == [notes[2]["id"]]
     assert denied["next_cursor"] is None
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_name_and_document_pages_split_a_tie_without_losing_a_hit(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_search import made
+
+    from iki_server.entities.models import Entity
+
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    both = make(world, title="Lactase experiment", body=[prose("Lactase")])
+    body = make(world, title="Results", body=[prose("Lactase")])
+    title = make(world, title="Lactase follow-up", body=[prose("Results")])
+    protein = made(
+        editor, world.project, {"name": "Lactase", "sequence": "MKVLA"}, "acme/protein.Protein"
+    )
+    # Notebook HRIDs are unique. Give the registry record the middle
+    # entry's HRID to force a tie across sources at the page boundary.
+    Entity.objects.filter(pk=protein["id"]).update(hrid=body["hrid"])
+    for project in (None, world.project.pk):
+        query: dict[str, Any] = {"q": "Lactase", "limit": 2}
+        if project:
+            query["project"] = str(project)
+        for field in ("hrid", "created_at"):
+            query["sort"] = {"field": field, "descending": descending}
+            # The unpaged predicate is the original search over all sources.
+            records = search.queryset(
+                world.users["viewer"], search.Search(q="Lactase", project=project)
+            )
+            sign = "-" if descending else ""
+            order = [sign + "hrid", sign + "pk"] if field == "hrid" else [sign + "pk"]
+            expected = [str(pk) for pk in records.order_by(*order).values_list("pk", flat=True)]
+            assert set(expected) == {row["id"] for row in (both, body, title, protein)}
+            if field == "hrid":
+                assert set(expected[1:3]) == {body["id"], protein["id"]}
+            first = response(viewer.post("/entities/search", query))
+            assert [row["id"] for row in first["items"]] == expected[:2]
+            assert first["next_cursor"]
+            last = response(
+                viewer.post("/entities/search", query | {"cursor": first["next_cursor"]})
+            )
+            assert [row["id"] for row in last["items"]] == expected[2:]
+            assert last["next_cursor"] is None

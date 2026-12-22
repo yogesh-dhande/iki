@@ -110,7 +110,13 @@ ENTRY_OWN = {"hrid": HRID, "sequence": SEQUENCE, "updated_at": UPDATED_AT}
 RECORD_OWN = {
     "hrid": HRID,
     "entry_id": ENTRY_ID,
-    "name": "'P' || n",
+    # Keep the numeric prefix for the substring filter. Plain text also
+    # exercises names matching every row, one in a hundred and a handful.
+    "name": (
+        "'P' || n || ' protein'"
+        " || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END"
+        " || CASE WHEN n %% 1000000 = 1 THEN ' aldolase' ELSE '' END"
+    ),
     "molecular_weight": "1100 + (n * 7919) %% 100000",
     "lims_id": "'LIMS-' || n",
     "temperature_optimum": "20 + (n * 104729) %% 6000 / 100.0",
@@ -409,6 +415,9 @@ def test_the_grid_stays_responsive(rows: int) -> None:
                 ]
             }
         },
+        "a word in every name": grid | {"q": "protein"},
+        "a word in one name in a hundred": grid | {"q": "kinase"},
+        "a rare word across types": {"q": "aldolase", "limit": LIMIT},
         "an HRID": grid | {"q": f"PRT-{rows // 3:09d}"},
         "names containing": grid
         | {"where": {"field": "name", "op": "contains", "value": f"P{rows // 7}"}},
@@ -576,6 +585,24 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     assert sorted(e["hrid"] for e in answer["items"]) == sorted(theirs)
     for name in ("every type's, last changed first", "a small project's, last changed first"):
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201 - the load test's report
+    # The reader can also see the large project. A common word should
+    # still be checked on just the selected project's records.
+    ProjectMembership.objects.create(
+        project=sparse, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    word = grid | {"project": str(sparse.pk), "q": "protein", "sort": {"field": "hrid"}}
+    for offset in (0, LIMIT * 3):
+        request = word.copy()
+        if offset:
+            n = 1 + (offset - 1) * rows // len(selected_ids)
+            request["cursor"] = search._encode(("hrid", False), f"PRT-{n:09d}", entity_id(n))
+        name = f"common word in a small project, after {offset}"
+        took[name], answer = _timed(client, request)
+        expected = selected_ids[offset : offset + LIMIT]
+        assert [row["id"] for row in answer["items"]] == [str(pk) for pk in expected]
+        assert bool(answer["next_cursor"]) == (offset + LIMIT < len(selected_ids))
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
     _notebook_mentions(world, client, rows, took)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it

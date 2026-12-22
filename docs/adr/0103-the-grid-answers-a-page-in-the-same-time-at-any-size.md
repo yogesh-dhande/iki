@@ -78,19 +78,23 @@ answer before taking the page avoids a range scan per matching key.
 Allow hash joins inside the search for notebook hits even in one project.
 Otherwise joining two lists of hits can compare every pair.
 
-For other text ordered by ID or HRID, apply the cursor inside each of
-the ID, title and notebook queries. Carry the HRID from the entry read
-when checking notebook access. A deep page used to compare 90,051 hits
-with 10,001 visible keys past the cursor and reject 900 million pairs.
+For other text ordered by ID or HRID, keep the ordered name and HRID
+query. In one project and type it can check names as it reads the
+project's records and stop at a full page. Ranking all matching names
+first would read other projects' records even for a small project.
 
-Order the distinct hits and number them in batches of 128. First read
-each batch's project links, including shares, to discard keys without
-a readable project. Check the remaining keys against the same visibility
-and conditions as the unpaged query. Each lookup gets at most a batch
-of keys. A page can cross any number of batches. Keep their order and
-the requested order within each, then take the page and one extra row.
-This bounds the work of joining hits to visible records even if the
-planner misjudges how many hits there are.
+When the search includes notebooks, apply the cursor to the document
+hits too. A deep page used to compare 90,051 hits with 10,001 visible
+keys and reject 900 million pairs. Carry the HRID from the entry read
+when checking notebook access. Order the distinct document hits past
+the cursor and number them in batches of 128. Check project links,
+including shares, to skip keys without a readable project. The usual
+access and filter query decides which records in each batch qualify.
+Keep their order across batches and within each batch.
+
+Each query takes a page and one extra row in the same order. Combine
+the keys, removing duplicates, then take the page and extra row again.
+An entry matching both its name and a passage occupies only one place.
 
 Use the readable project IDs already resolved for the request in the
 visibility predicate. Looking them up again through the projects table
