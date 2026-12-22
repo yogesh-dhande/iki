@@ -294,4 +294,8 @@ dba iki_rollback "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded -$' ../audit-2.txt
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/trust.crt ../session.json
 python3 -IB install.py status
+if ! email_report; then
+  echo "An email step failed: see its result above."
+  exit 1
+fi
 step "Installer drill passed"

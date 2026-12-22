@@ -336,60 +336,132 @@ print(m["Text"])'
   echo "---"
 }
 
-change_email() {
-  local check=(--email-test-to owner@example.org) subject='[Iki] Email settings check'
-  known_secrets+=("$mail_password")
-  step "The install sent its test message through the mail server, and Iki sends through it"
-  received tls 1 "$subject"
+# count SERVER: how many of the drill's own messages the server has received.
+count() { ours "$1" | grep -c . || true; }
+
+# The email steps are independent: each starts from what the one before should have left,
+# and tells a failure apart from a knock-on of one before it.
+email_results=()
+email_failed=0
+declare -A email_step_failed=()
+
+# email_step NUMBER DEPENDS NAME FUNCTION: FUNCTION's commands stop it at the first that
+# fails, as the drill's do; its result is recorded, and the drill goes on.
+email_step() {
+  local number=$1 depends=$2 name=$3 rc knock=() before
+  shift 3
+  step "$name"
+  trap - ERR
+  set +e
+  (set -e; "$@")
+  rc=$?
+  set -e
+  if (( rc == 0 )); then
+    trap diagnose ERR
+    email_results+=("$number passed: $name")
+    return 0
+  fi
+  diagnose
+  trap diagnose ERR
+  email_failed=1
+  email_step_failed[$number]=1
+  for before in $depends; do
+    if [[ -n ${email_step_failed[$before]:-} ]]; then knock+=("$before"); fi
+  done
+  if (( ${#knock[@]} )); then
+    email_results+=("$number FAILED, maybe a knock-on of step ${knock[*]}: $name")
+  else
+    email_results+=("$number FAILED: $name")
+  fi
+  echo "Email step $number failed (exit $rc). The drill goes on to the next."
+}
+
+# Every email step's result; fails if one did.
+email_report() {
+  if (( ${#email_results[@]} == 0 )); then return 0; fi
+  echo "Email steps:"
+  printf '  %s\n' "${email_results[@]}"
+  return "$email_failed"
+}
+
+email_check=(--email-test-to owner@example.org)
+email_subject='[Iki] Email settings check'
+
+email_installed() {
+  received tls 1 "$email_subject"
   email_secrets 1 1
   iki_sends
   received tls 2 "Test email from"
   settled
+}
 
-  step "A wrong mail password is refused before Iki changes"
-  local wrong
-  wrong=$(openssl rand -hex 16)
-  known_secrets+=("$wrong")
-  (umask 077; printf 'smtp+tls://iki-drill:%s@%s:%s' "$wrong" "$db_host" "$mail_tls_port" \
-    > /root/drill/email-wrong.url)
-  change_settings 1 email-wrong-login --email-url-file /root/drill/email-wrong.url "${check[@]}"
+email_wrong_login() {
+  local before
+  before=$(count tls)
+  (umask 077; printf 'smtp+tls://iki-drill:%s@%s:%s' "$wrong_mail_password" "$db_host" \
+    "$mail_tls_port" > /root/drill/email-wrong.url)
+  change_settings 1 email-wrong-login --email-url-file /root/drill/email-wrong.url \
+    "${email_check[@]}"
   grep -F "refused Iki's login" ../change-email-wrong-login.log
-  ours tls | wc -l | grep -qx 2
+  test "$(count tls)" = "$before"
   email_secrets 1 1
   works
+}
 
-  step "Email moves to a relay inside the network, without a login or encryption"
+email_plain() {
+  local before
+  before=$(count plain)
   printf 'smtp://%s:%s' "$db_host" "$mail_plain_port" > /root/drill/email-plain.url
   chmod 600 /root/drill/email-plain.url
   change_settings 0 email-plain --email-url-file /root/drill/email-plain.url \
-    --email-allow-plaintext --email-network "$db_host/32" "${check[@]}"
+    --email-allow-plaintext --email-network "$db_host/32" "${email_check[@]}"
   grep -F "Email goes to the relay unencrypted" ../change-email-plain.log
-  received plain 1 "$subject"
+  received plain "$((before + 1))" "$email_subject"
   email_secrets 1 0
   iki_sends
-  received plain 2 "Test email from"
+  received plain "$((before + 2))" "Test email from"
   settled
+}
 
-  step "Email is turned off: its Secrets go last, and notifications stay in Iki"
+email_off() {
+  local tls plain
+  tls=$(count tls)
+  plain=$(count plain)
   change_settings 0 email-off --no-email
   last_change | grep -F '"setting": "email.server"' | grep -F '"after": null'
   email_secrets 0 0
   test -z "$(kubectl -n iki get deploy iki-web iki-tasks -o json | grep -F IKI_EMAIL_URL)"
   iki_sends
-  received tls 2 "Test email from"
-  received plain 2 "Test email from"
+  test "$(count tls)" = "$tls"
+  test "$(count plain)" = "$plain"
   settled
+}
 
-  step "Email is on again through the mail server, with its CA and login"
+email_on_again() {
+  local before
+  before=$(count tls)
   change_settings 0 email-on --email-url-file /root/drill/email.url \
     --email-from "Iki drill <iki@example.org>" --email-ca-file "$drill_dir/mail-ca.crt" \
-    --email-network "$db_host/32" "${check[@]}"
-  received tls 3 "$subject"
+    --email-network "$db_host/32" "${email_check[@]}"
+  received tls "$((before + 1))" "$email_subject"
   email_secrets 1 1
   last_change | grep -F '"setting": "email.ca"'
   if last_change | grep -F "$mail_password"; then echo "The login is in the audit log."; return 1; fi
   show_receipt_and_message
   settled
+}
+
+change_email() {
+  wrong_mail_password=$(openssl rand -hex 16)
+  known_secrets+=("$mail_password" "$wrong_mail_password")
+  email_step 1 "" "The install sent its test message through the mail server, and Iki sends through it" \
+    email_installed
+  email_step 2 "" "A wrong mail password is refused before Iki changes" email_wrong_login
+  email_step 3 "2" "Email moves to a relay inside the network, without a login or encryption" \
+    email_plain
+  email_step 4 "3" "Email is turned off: its Secrets go last, and notifications stay in Iki" email_off
+  email_step 5 "3 4" "Email is on again through the mail server, with its CA and login" \
+    email_on_again
 }
 
 # The DBA's copy, run by the new server itself, which has its own major's tools.

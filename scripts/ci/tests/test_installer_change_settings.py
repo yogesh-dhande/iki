@@ -1226,11 +1226,7 @@ def test_the_drill_counts_its_own_messages_whatever_iki_notifies(
     count: int, subject: str, passes: bool
 ) -> None:
     """Iki emails the owner its notifications, such as about its backups, at any time."""
-    script = DRILL.read_text()
-    helpers = "\n".join(
-        re.search(rf"^{name}\(\) {{\n.*?^}}$", script, re.S | re.M).group(0)  # type: ignore[union-attr]
-        for name in ("ours", "received")
-    )
+    helpers = drill_functions("ours", "received")
     inbox = "\n".join([
         "owner@example.org\t[Iki] Email settings check",
         "owner@example.org\t[Kinase lab] Backups are on this machine's own disks",
@@ -1244,3 +1240,44 @@ def test_the_drill_counts_its_own_messages_whatever_iki_notifies(
     )  # fmt: skip
     assert (ran.returncode == 0) is passes, ran.stdout + ran.stderr
     assert "Iki's own notifications at the tls server: 1" in ran.stdout
+
+
+def drill_functions(*names: str) -> str:
+    script = DRILL.read_text()
+    return "\n".join(
+        re.search(rf"^{name}\(\) {{\n.*?^}}$", script, re.S | re.M).group(0)  # type: ignore[union-attr]
+        for name in names
+    )
+
+
+def test_each_email_step_of_the_drill_is_told_and_the_drill_goes_on() -> None:
+    """A failed step stops at its first failing command, the next steps still run, a step
+    after one it builds on is marked as a possible knock-on, and the drill fails at the end."""
+    program = "\n".join([
+        "set -euo pipefail",
+        "started=$SECONDS",
+        "step() { echo \"== $*\"; }",
+        "diagnose() { trap - ERR; echo diagnosed; }",
+        "trap diagnose ERR",
+        "email_results=()", "email_failed=0", "declare -A email_step_failed=()",
+        drill_functions("email_step", "email_report"),
+        "works() { echo works; }",
+        "breaks() { false; echo 'not reached'; }",
+        "email_step 1 '' 'Sends' works",
+        "email_step 2 '' 'Refuses' breaks",
+        "email_step 3 '2' 'Relays' breaks",
+        "email_step 4 '' 'Turns off' works",
+        "echo carried on",
+        "if ! email_report; then echo 'drill failed'; exit 1; fi",
+    ])  # fmt: skip
+    ran = subprocess.run(  # noqa: S603 - fixed argv
+        ["/bin/bash", "-c", program], env={"PATH": "/usr/bin:/bin"},
+        capture_output=True, text=True, timeout=30, check=False,
+    )  # fmt: skip
+    out = ran.stdout
+    assert ran.returncode == 1, out + ran.stderr
+    assert "not reached" not in out and "diagnosed" in out and "carried on" in out
+    assert "  1 passed: Sends\n" in out and "  4 passed: Turns off\n" in out
+    assert "  2 FAILED: Refuses\n" in out
+    assert "  3 FAILED, maybe a knock-on of step 2: Relays\n" in out
+    assert out.rstrip().endswith("drill failed")
