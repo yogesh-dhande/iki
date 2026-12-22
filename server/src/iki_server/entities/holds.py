@@ -409,50 +409,38 @@ def run_reason(run: Any) -> str:  # noqa: ANN401 - an ActionRun
     return f"Recorded by {run.hrid}, a run of {run.action}: its results are kept as they are."
 
 
-#: Records a bulk import's check holds at a time.
-IMPORT_CHUNK = 500
-
-
-def hold_imported(run: Any) -> int:  # noqa: ANN401 - an ActionRun
+def hold_imported(
+    run: Any,  # noqa: ANN401 - an ActionRun
+    batches: Iterable[tuple[str, list[Entity]]],
+) -> int:
     """Holds the records a bulk import (ADR 0056) created that break rules that hold, as
     each line was checked to: by the run, with its reason. One notification for all of
     them, to each rule's reviewers. Returns how many it held."""
     from iki_server.entities import checking, services
     from iki_server.notifications import services as notifications
-    from iki_server.runs.models import EffectKind, RunEffect
 
-    created = RunEffect.objects.filter(run=run, kind=EffectKind.CREATED).values("entity_id")
-    entities = Entity.objects.filter(pk__in=created).select_related("owner_project")
-    types = [t for t in entities.values_list("type", flat=True).distinct() if _holding(t)]
-    if not types:
-        return 0
     reason = run_reason(run)
     count = 0
     roles: set[str] = set()
-    for type_name in sorted(types):
-        ids = list(entities.filter(type=type_name).values_list("pk", flat=True))
-        for start in range(0, len(ids), IMPORT_CHUNK):
-            chunk = list(entities.filter(pk__in=ids[start : start + IMPORT_CHUNK]))
-            values = services.current_values_of(chunk)
-            savings = [
-                checking.Saving(
-                    values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid, project=e.owner_project
+    for type_name, chunk in batches:
+        values = services.current_values_of(chunk)
+        savings = [
+            checking.Saving(values.get(e.pk, {}).get, id=e.pk, hrid=e.hrid, project=e.owner_project)
+            for e in chunk
+        ]
+        for entity, found in zip(chunk, checking.broken(type_name, savings), strict=True):
+            held = [b for b in found if b.held]
+            if held:
+                hold(
+                    entity,
+                    held,
+                    user=run.requested_by,
+                    reason=reason,
+                    revision=entity.revision,
+                    tell=False,
                 )
-                for e in chunk
-            ]
-            for entity, found in zip(chunk, checking.broken(type_name, savings), strict=True):
-                held = [b for b in found if b.held]
-                if held:
-                    hold(
-                        entity,
-                        held,
-                        user=run.requested_by,
-                        reason=reason,
-                        revision=entity.revision,
-                        tell=False,
-                    )
-                    roles.update(r for b in held for r in b.rule.hold)
-                    count += 1
+                roles.update(r for b in held for r in b.rule.hold)
+                count += 1
     if count:
         notifications.notify(
             list(reviewers(run.project, roles)),
@@ -466,7 +454,7 @@ def hold_imported(run: Any) -> int:  # noqa: ANN401 - an ActionRun
     return count
 
 
-def _holding(type_name: str) -> bool:
+def checks_imported(type_name: str) -> bool:
     from iki_server.entities import checking, registry
 
     return type_name in registry.types() and any(r.hold for r in checking.checks_of(type_name))

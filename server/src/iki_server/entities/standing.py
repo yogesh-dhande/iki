@@ -55,7 +55,6 @@ __all__ = [
     "changed",
     "deployed",
     "digest_of",
-    "imported",
     "lapses_of",
     "noticed",
     "noticed_alike",
@@ -234,21 +233,6 @@ def deployed() -> int:
 
 #: How many records a recheck reads at once.
 _CHUNK = 200
-
-
-def imported(run: Any) -> None:  # noqa: ANN401 - an ActionRun
-    """:func:`noticed_alike`, for the records a bulk import (ADR 0056) created."""
-    from iki_server.runs.models import EffectKind, RunEffect
-
-    created = RunEffect.objects.filter(run=run, kind=EffectKind.CREATED).values("entity_id")
-    entities = Entity.objects.filter(pk__in=created, registry_id__isnull=True)
-    for type_name in entities.values_list("type", flat=True).distinct():
-        if not referrers.watching(type_name):
-            continue
-        ids = list(entities.filter(type=type_name).values_list("pk", flat=True))
-        for start in range(0, len(ids), 500):
-            chunk = list(Entity.objects.filter(pk__in=ids[start : start + 500]))
-            noticed_alike(type_name, chunk, {})
 
 
 @cache

@@ -1,0 +1,279 @@
+"""Bulk imports when PostgreSQL sees new pages but only old rows (ADR 0056)."""
+
+import contextlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from django.db import connection, transaction
+from org_world import World
+from test_bulk_imports import lines, protein, started
+from test_bundle_notebooks import lab
+from test_runs import world
+from test_scale_import import sequence
+from test_workers import keep_connection
+
+from iki_server.entities import referrers, standing
+from iki_server.entities.models import Entity
+from iki_server.runs import imports
+from iki_server.runs.models import EntityMaking, JobState, RunImport
+
+__all__ = ["keep_connection", "lab", "world"]
+
+
+def _visits(plan: dict[str, Any]) -> int:
+    rows = (
+        plan["Actual Rows"]
+        + plan.get("Rows Removed by Filter", 0)
+        + plan.get("Rows Removed by Join Filter", 0)
+    )
+    return int(rows * plan["Actual Loops"]) + sum(_visits(child) for child in plan.get("Plans", []))
+
+
+def _four_records(world: World) -> None:
+    for i in range(Entity.objects.count(), 4):
+        Entity.objects.create(
+            type="acme/protein.Batch", hrid=f"BCH-80000{i}", owner_project=world.project
+        )
+    assert Entity.objects.count() == 4
+
+
+def _sample(table: str) -> int:
+    # A different session can see the new pages but only committed records.
+    with contextlib.closing(connection.copy()) as other, other.cursor() as cursor:
+        cursor.execute("ANALYZE " + other.ops.quote_name(table))
+        cursor.execute(
+            "SELECT reltuples FROM pg_class WHERE oid = %s::regclass", [other.ops.quote_name(table)]
+        )
+        return int(cursor.fetchone()[0])
+
+
+_EXPLAIN = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "
+
+
+def _measured(cursor: Any) -> int:
+    (plan,) = cursor.fetchone()
+    if isinstance(plan, str):
+        plan = json.loads(plan)
+    return _visits(plan[0]["Plan"])
+
+
+def _work(sql: str, params: Any) -> int:
+    with connection.cursor() as cursor:
+        cursor.execute(_EXPLAIN + sql, params)
+        return _measured(cursor)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_rechecking_a_file_when_autoanalyze_sees_only_four_records(
+    world: World, s3: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities.values import shape
+
+    count = 2000
+
+    software = [{"name": "Fold", "version": "2"}]
+
+    def rows(file: str) -> bytes:
+        items: list[dict[str, Any]] = []
+        for i in range(count):
+            item = protein(sequence(i), f"P{i}", file, ec_number="2.7.10.2")
+            item["origin"]["made"] = {"kind": "experimental", "method": "X-RAY DIFFRACTION"}
+            # The second occurrence compares its facts with the entry just made.
+            items.extend((item, protein(sequence(i), f"P{i} again", file, ec_number="2.7.10.2")))
+        return lines(*items)
+
+    _four_records(world)
+    run, _ = started(world, rows, software)
+    imported = RunImport.objects.get(run_id=run["id"])
+    assert Entity.objects.count() == 4
+    seen: list[str] = []
+
+    def notice(name: str, records: list[Entity], was: Any) -> None:
+        seen.extend(str(e.pk) for e in records)
+
+    monkeypatch.setattr(referrers, "watching", lambda name: name == "acme/protein.Protein")
+    monkeypatch.setattr(standing, "noticed_alike", notice)
+    visits: list[int] = []
+    work: dict[str, int] = {}
+
+    def explain(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        statement = str(sql)
+        if statement.startswith("EXPLAIN"):
+            return execute(sql, params, many, context)
+        step = ""
+        if "JOIN iki_entity e ON e.id = r.entry_id" in statement:
+            assert _sample("iki_entity") == 4
+            step = "entry HRID"
+        elif "o.made->>'kind'" in statement:
+            _sample("iki_external_origin")
+            _sample("iki_entity_making")
+            step = "source"
+        elif statement.startswith("INSERT INTO iki_import_fills"):
+            for part in shape("acme/protein.Protein").parts:
+                if part.entry:
+                    _sample(part.model._meta.db_table)
+            step = "fills"
+        if step:
+            # EXPLAIN ANALYZE performs the actual insert exactly once.
+            result = execute(_EXPLAIN + statement, params, many, context)
+            work[step] = _measured(context["cursor"])
+            return result
+        if statement.startswith("INSERT INTO iki_run_effect") and "guards" not in work:
+            assert _sample("iki_entity") == 4
+            work["guards"] = 0
+        if "guards" in work and statement.startswith("SELECT") and 'FROM "iki_entity"' in statement:
+            visits.append(_work(statement, params))
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(explain):
+        assert imports._advance(imported.pk)
+    imported.refresh_from_db()
+    assert imported.job.state == JobState.SUCCEEDED
+    assert visits
+    work["guards"] = sum(visits)
+    assert EntityMaking.objects.filter(run=imported.run, origin__isnull=False).count() == count
+    assert work.keys() == {"entry HRID", "source", "fills", "guards"}
+    # Count intermediate nodes too. A pairwise join needs millions of
+    # visits here, even if the planner keeps the inner scan in memory.
+    assert max(work.values()) < count * 24, work
+    assert len(seen) == len(set(seen)) == count
+    assert sum(visits) < 10 * count, visits
+
+
+@pytest.mark.django_db
+def test_checks_cover_inline_and_file_creations_once_and_leave_reuse_alone(
+    world: World, s3: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_api_entities import api_as, create
+    from test_bulk_imports import KINASES, finished
+
+    from iki_server.entities import holds
+    from iki_server.runs.models import ActionRun, EffectKind
+
+    name = "acme/protein.Protein"
+    create(api_as(world, "editor"), world.project, {"sequence": KINASES[2]}, name)
+    run, _ = started(
+        world,
+        lambda file: lines(
+            protein(KINASES[0], "Inline again", file),
+            protein(KINASES[1], "New", file),
+            protein(KINASES[1], "New again", file),
+            protein(KINASES[2], "Reused", file),
+        ),
+        creates=[{"type": name, "values": {"sequence": KINASES[0]}}],
+    )
+    seen: list[str] = []
+    original = holds.hold_imported
+
+    def check(action: ActionRun, batches: Any) -> int:
+        chunks = list(batches)
+        for kind, records in chunks:
+            assert kind == name
+            seen.extend(str(e.pk) for e in records)
+        return original(action, chunks)
+
+    monkeypatch.setattr(holds, "checks_imported", lambda kind: kind == name)
+    monkeypatch.setattr(holds, "hold_imported", check)
+    assert finished(world, run)["status"] == "succeeded"
+    effects = ActionRun.objects.get(pk=run["id"]).effects
+    assert effects.filter(kind=EffectKind.REUSED).count() == 1
+    assert len(seen) == 2
+    assert set(seen) == {str(e.entity_id) for e in effects.filter(kind=EffectKind.CREATED)}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_history_membership_after_inserting_notebooks(lab: World, s3: Any) -> None:
+    from test_bundle_notebooks import entry
+    from test_imported_notebooks import uploaded
+    from test_notebook_entries import prose
+
+    from iki_plugin_iki__core.models import NotebookEntry_History
+
+    for i in range(4):
+        entry(lab, [prose(f"Earlier {i}")])
+    count = 500
+    run = uploaded(lab, "person", extra=count - 2)
+    table = NotebookEntry_History._meta.db_table
+    work: list[int] = []
+
+    def explain(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        if (
+            table in str(sql)
+            and "iki_import_resolved" in str(sql)
+            and str(sql).startswith("SELECT")
+        ):
+            assert _sample(table) == 4
+            work.append(_work(str(sql), params))
+        return execute(sql, params, many, context)
+
+    imp = RunImport.objects.get(run=run)
+    with connection.execute_wrapper(explain):
+        assert imports._advance(imp.pk)
+    imp.refresh_from_db()
+    assert imp.job.state == JobState.SUCCEEDED
+    assert work and sum(work) < 20 * count, work
+
+
+@pytest.mark.django_db(transaction=True)
+def test_app_lookup_after_bundle_inserts(
+    world: World, s3: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_run_imports import stored
+
+    from iki_server.bundles import applying, reading
+    from iki_server.bundles.models import BundleImport, EntityPlan, ImportEntity
+    from iki_server.entities import services
+    from iki_server.entities.dashboards import APP
+    from iki_server.files.models import Upload
+
+    user = world.users["editor"]
+    upload = Upload.objects.get(file_id=stored(world))
+    made = BundleImport.objects.create(
+        project=world.project,
+        requested_by=user,
+        applied_by=user,
+        upload=upload,
+        size=0,
+        sha256=upload.sha256,
+        via="web",
+    )
+    writer = applying._Writer(made, reading.Bundle(tmp_path, "", 0, {}, None), tmp_path)
+    count = 2000
+    rows = [
+        Entity(type=APP, hrid=f"APP-{i:07d}", owner_project=world.project) for i in range(count)
+    ]
+    _four_records(world)
+    planned = [
+        ImportEntity(
+            bundle_import=made,
+            entity_id=e.pk,
+            hrid=e.hrid,
+            hrid_here="",
+            type=e.type,
+            action=EntityPlan.NEW,
+            revisions=1,
+        )
+        for e in rows
+    ]
+    ImportEntity.objects.bulk_create(planned)
+
+    def values(apps: list[Entity]) -> dict[Any, Any]:
+        assert len(apps) == count
+        return {a.pk: {} for a in apps}
+
+    monkeypatch.setattr(services, "current_values_of", values)
+    visits: list[int] = []
+
+    def explain(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        if 'FROM "iki_entity"' in str(sql) and str(sql).startswith("SELECT"):
+            visits.append(_work(str(sql), params))
+        return execute(sql, params, many, context)
+
+    with transaction.atomic():
+        Entity.objects.bulk_create(rows)
+        assert _sample("iki_entity") == 4
+        with connection.execute_wrapper(explain):
+            writer._rename_in_apps()
+        assert visits and sum(visits) < 20 * count, visits
