@@ -180,6 +180,68 @@ def test_an_id_search_can_continue_after_the_cursor_record_disappears(
     assert {row["type"]: row["count"] for row in counts["types"]}[kind] == 5
 
 
+@pytest.mark.parametrize("descending", [False, True])
+def test_text_hits_page_through_tied_hrids_and_changes_in_access(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The window ends within a tied pair, and so does the first page.
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 1)
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    editor, reader = api_as(world), api_as(world, "viewer")
+    other = Project.objects.create(team=world.team, name="Other screens")
+    ProjectMembership.objects.create(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    grant = ProjectMembership.objects.create(
+        project=other, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    kind = "acme/protein.Protein"
+    for residue in "ACDE":
+        values = {"sequence": f"MKVL{residue}", "name": f"PRT screen {residue}"}
+        # The same registry entry has a record in each project. Each record
+        # matches both its HRID and its title.
+        first = made(editor, world.project, values, kind)
+        second = made(editor, other, values, kind)
+        assert first["hrid"] == second["hrid"] and first["id"] != second["id"]
+
+    query: dict[str, Any] = {
+        "q": "PRT",
+        "sort": {"field": "hrid", "descending": descending},
+    }
+    user = world.users["viewer"]
+
+    def reference() -> list[str]:
+        sign = "-" if descending else ""
+        found = search.queryset(user, search.Search(q="PRT"))
+        return [
+            str(k) for k in found.order_by(sign + "hrid", sign + "pk").values_list("pk", flat=True)
+        ]
+
+    def walk(cursor: str | None = None) -> list[str]:
+        seen: list[str] = []
+        while True:
+            result = reader.post("/entities/search", query | {"cursor": cursor, "limit": 3})
+            assert result.status_code == 200, result.content
+            data = result.json()
+            seen.extend(row["id"] for row in data["items"])
+            assert len(set(seen)) == len(seen)
+            cursor = data["next_cursor"]
+            if cursor is None:
+                return seen
+
+    expected = reference()
+    assert len(expected) == 8
+    assert walk() == expected
+    page = reader.post("/entities/search", query | {"limit": 3}).json()
+    assert [row["id"] for row in page["items"]] == expected[:3]
+    grant.delete()
+    current = reference()
+    assert len(current) == 4
+    assert walk(page["next_cursor"]) == [key for key in expected[3:] if key in current]
+    assert walk() == current
+
+
 def test_an_id_search_rejects_a_cursor_with_a_null_record_id(world: World) -> None:
     cursor = signing.Signer(salt=search._SALT).sign_object(["hrid", False, "PRT-1", None])
     body = {"q": "PRT-", "sort": {"field": "hrid"}, "cursor": cursor}
@@ -677,6 +739,18 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
         scoped = search.queryset(user, search.Search(q="s", project=shared.pk))
         assert "ANY(ARRAY(" in str(scoped.query)
         assert scoped.count() == 1
+        # Even a reader of more than the cap gets a link-first page when
+        # searching just this project. One type already has the project join.
+        for kind in (None, "acme/protein.Protein"):
+            request = search.Search(type=kind, project=shared.pk, q="s", sort="hrid")
+            with CaptureQueriesContext(connection) as calls:
+                items, cursor = search.result_page(user, request, None, 10)
+            assert [str(row.pk) for row in items] == [lab["src"]["id"]]
+            assert cursor is None
+            sql = [call["sql"] for call in calls.captured_queries]
+            assert sum("LIMIT 1 OFFSET 3" in query for query in sql) == 1
+            assert not any("first_keys" in query for query in sql)
+            assert any("ANY(ARRAY(" in query for query in sql) is (kind is None)
         monkeypatch.setattr(search, "_LINK_LIMIT", 4)
         assert search.queryset(user, wanted).count() == 1
         duplicate.delete()

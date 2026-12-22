@@ -30,7 +30,6 @@ from typing import Any
 import pytest
 from api_client import Api, seen
 from browser import Response
-from django.core import signing
 from django.core.management import call_command
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
@@ -390,15 +389,43 @@ def _ids(items: list[dict[str, Any]]) -> list[uuid.UUID]:
     return [uuid.UUID(item["id"]) for item in items]
 
 
-def _explain(client: Api, body: dict[str, Any]) -> None:
-    """Prints how the notebook match ran, as the search runs it (ADR 0103's settings)."""
+def _page_statement(client: Api, body: dict[str, Any]) -> str:
     with CaptureQueriesContext(connection) as ran:
         answer = client.call("POST", "/entities/search", body)
     assert answer.status_code == 200, answer.content[:300]
-    statement = next(q["sql"] for q in ran.captured_queries if "value_hits" in q["sql"])
+    return next(q["sql"] for q in ran.captured_queries if "value_hits" in q["sql"])
+
+
+def _explain(client: Api, body: dict[str, Any]) -> None:
+    """Prints how the notebook match ran, as the search runs it (ADR 0103's settings)."""
+    statement = _page_statement(client, body)
     with search.time_limit(), connection.cursor() as cursor:
         cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) {statement}")
         print("\n".join(row[0] for row in cursor.fetchall()))  # noqa: T201 - the report
+
+
+def _check_deep_page(client: Api, body: dict[str, Any], remaining: int) -> None:
+    """Only hits past the cursor get a lookup, even if the planner expects very few."""
+    statement = _page_statement(client, body)
+    with search.time_limit(), connection.cursor() as cursor:
+        cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {statement}")
+        plan = cursor.fetchone()[0][0]["Plan"]
+
+    def nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        yield node
+        for child in node.get("Plans", []):
+            yield from nodes(child)
+
+    # row_number assigns the distinct hits to batches before the visibility
+    # lookup. Only the keys after the cursor should reach that step, even
+    # if the planner estimates one match. Earlier hits used to join to all
+    # the remaining records and reject their product.
+    ranked = [
+        node["Actual Rows"] * node["Actual Loops"]
+        for node in nodes(plan)
+        if node["Node Type"] == "WindowAgg"
+    ]
+    assert ranked == [remaining], ranked
 
 
 class Writer(threading.Thread):
@@ -458,7 +485,9 @@ def _checkpoints(world: World, entries: Iterator[uuid.UUID], tries: int) -> floa
         pytest.param(ENTRIES, id="scale", marks=pytest.mark.scale),
     ],
 )
-def test_notebook_search_at_a_labs_size(entries: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_notebook_search_at_a_labs_size(
+    entries: int, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
+) -> None:
     world: World = build_world()
     roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
     ready(world)
@@ -567,72 +596,105 @@ def test_notebook_search_at_a_labs_size(entries: int, monkeypatch: pytest.Monkey
         ),
         "values only unreadable samples hold": ({"q": "QC-HOLD"}, set()),
     }
+    # Each measurement is independent except for walking consecutive pages.
+    # Report every failure even when an earlier search times out.
     for name, (query, expected) in selective.items():
-        took[name], answer = _timed(partial(viewer.call, "POST", "/entities/search", body | query))
-        found = set(_ids(answer["items"]))
-        assert found <= expected and len(found) == min(len(expected), LIMIT), name
+        with subtests.test(name):
+            took[name], answer = _timed(
+                partial(viewer.call, "POST", "/entities/search", body | query)
+            )
+            found = set(_ids(answer["items"]))
+            assert found <= expected and len(found) == min(len(expected), LIMIT), name
+            # A small fixture on a shared CI runner measures the runner's load.
+            if entries > SMALL:
+                assert took[name] <= BUDGET, name
 
     common = body | {"q": "buffer exchange into PBS"}
-    took["a phrase in every entry"], first = _timed(
-        lambda: viewer.call("POST", "/entities/search", common)
-    )
-    assert len(first["items"]) == LIMIT
-    cursor = first["next_cursor"]
-    for page in range(2, min(10, entries // LIMIT) + 1):
-        took_page, answer = _timed(
-            partial(viewer.call, "POST", "/entities/search", common | {"cursor": cursor})
+    phrase = "a phrase in every entry"
+    cursor = None
+    for page in range(1, min(10, entries // LIMIT) + 1):
+        name = phrase if page == 1 else f"{phrase}, page {page}"
+        request = common if page == 1 else common | {"cursor": cursor}
+        cursor = None
+        with subtests.test(name):
+            took[name], answer = _timed(partial(viewer.call, "POST", "/entities/search", request))
+            assert len(answer["items"]) == LIMIT
+            if page * LIMIT < entries:
+                assert answer["next_cursor"]
+            cursor = answer["next_cursor"]
+        if not cursor:
+            break
+
+    # A synthetic cursor makes this independent of the first ten pages.
+    position = entries * 9 // 10
+    deep = search._encode((None, False), None, entry_id(position))
+    later = common | {"cursor": deep}
+    name = f"{phrase}, 90% of the way in"
+    with subtests.test(name):
+        took[name], answer = _timed(partial(viewer.call, "POST", "/entities/search", later))
+        assert _ids(answer["items"])[0] == entry_id(position + 1)
+
+    if entries == SMALL:
+        # Exercise the wide plan even on the small fixture.
+        with subtests.test("work past a deep cursor"), monkeypatch.context() as wide:
+            wide.setattr(search, "_LINK_LIMIT", 0)
+            _check_deep_page(viewer, later, entries + 1 - position)
+
+    name = f"{phrase}, counted"
+    with subtests.test(name):
+        took[name], everything = _timed(
+            lambda: viewer.get("/search", q="buffer exchange into PBS", kind="entities")
         )
-        took[f"a phrase in every entry, page {page}"] = took_page
-        assert len(answer["items"]) == LIMIT
-        cursor = answer["next_cursor"]
-    # In ID order: the copy 90% of the way through is 90% of the way in.
-    *key, value, _ = signing.Signer(salt=search._SALT).unsign_object(first["next_cursor"])
-    assert value is None, "pages by ID"
-    deep = search._encode(tuple(key), None, entry_id(entries * 9 // 10))
-    took["a phrase in every entry, 90% of the way in"], answer = _timed(
-        lambda: viewer.call("POST", "/entities/search", common | {"cursor": deep})
-    )
-    assert answer["items"]
-    took["a phrase in every entry, counted"], everything = _timed(
-        lambda: viewer.get("/search", q="buffer exchange into PBS", kind="entities")
-    )
-    [group] = everything["groups"]
-    total = entries + 1
-    assert (group["total"], group["more_than_total"]) == (min(total, 1000), total > 1000)
-    took["a phrase in every entry, one project's list"], listed = _timed(
-        lambda: viewer.get(f"/projects/{project}/notebook/entries", q="buffer exchange into PBS")
-    )
-    assert listed["items"]
+        [group] = everything["groups"]
+        total = entries + 1
+        assert (group["total"], group["more_than_total"]) == (min(total, 1000), total > 1000)
+
+    name = f"{phrase}, one project's list"
+    with subtests.test(name):
+        took[name], listed = _timed(
+            lambda: viewer.get(
+                f"/projects/{project}/notebook/entries", q="buffer exchange into PBS"
+            )
+        )
+        assert listed["items"]
 
     # Two letters have no trigram to look up: a project's search reads its sections, and a
     # search of every project reads whole values, titles and IDs.
-    took["two letters, in one project"], answer = _timed(
-        partial(viewer.call, "POST", "/entities/search", body | {"q": "pH", "project": project})
-    )
-    theirs = sum(1 for n in range(1, entries + 1) if n % PROJECTS == sparse % PROJECTS)
-    assert len(answer["items"]) == min(theirs, LIMIT)
-    took["two letters, in every project"], answer = _timed(
-        partial(viewer.call, "POST", "/entities/search", body | {"q": "pH"})
-    )
-    assert answer["items"] == []
+    name = "two letters, in one project"
+    with subtests.test(name):
+        took[name], answer = _timed(
+            partial(viewer.call, "POST", "/entities/search", body | {"q": "pH", "project": project})
+        )
+        theirs = sum(1 for n in range(1, entries + 1) if n % PROJECTS == sparse % PROJECTS)
+        assert len(answer["items"]) == min(theirs, LIMIT)
+
+    name = "two letters, in every project"
+    with subtests.test(name):
+        took[name], answer = _timed(
+            partial(viewer.call, "POST", "/entities/search", body | {"q": "pH"})
+        )
+        assert answer["items"] == []
 
     # Someone in one project of the hundred: the other projects' matches are left out.
     member = Api(world.browser("team_member"))
     elsewhere = sparse if sparse % PROJECTS != 7 else sparse + 1
-    took["another project's reference, for someone in one project"], answer = _timed(
-        lambda: member.call("POST", "/entities/search", body | {"q": reference(elsewhere)})
-    )
-    assert answer["items"] == []
-    took["a phrase in every entry, for someone in one project"], answer = _timed(
-        lambda: member.call("POST", "/entities/search", common)
-    )
-    mine = {entry_id(n) for n in range(7, entries + 1, PROJECTS)}
-    assert set(_ids(answer["items"])) <= mine and answer["items"]
+    name = "another project's reference, for someone in one project"
+    with subtests.test(name):
+        took[name], answer = _timed(
+            lambda: member.call("POST", "/entities/search", body | {"q": reference(elsewhere)})
+        )
+        assert answer["items"] == []
 
-    print("Plan: one entry's reference")  # noqa: T201 - the report
-    _explain(viewer, body | {"q": reference(sparse)})
-    print("Plan: a phrase in every entry")  # noqa: T201 - the report
-    _explain(viewer, common)
+    name = f"{phrase}, for someone in one project"
+    with subtests.test(name):
+        took[name], answer = _timed(lambda: member.call("POST", "/entities/search", common))
+        mine = {entry_id(n) for n in range(7, entries + 1, PROJECTS)}
+        assert set(_ids(answer["items"])) <= mine and answer["items"]
+
+    with subtests.test("plan for one entry's reference"):
+        _explain(viewer, body | {"q": reference(sparse)})
+    with subtests.test("plan for a phrase in every entry"):
+        _explain(viewer, common)
 
     # Time indexing inside each real checkpoint. A checkpoint without its search
     # document is rejected before commit.
@@ -646,14 +708,10 @@ def test_notebook_search_at_a_labs_size(entries: int, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(notebook_search, "index", timed_index)
     pool = cycle(entry_id(n) for n in range(1, entries + 1) if n % PROJECTS < 3)
-    took["a checkpoint"] = _checkpoints(world, pool, 7)
-    assert len(indexing) == 7
-    took["indexing within a checkpoint"] = statistics.median(indexing)
+    with subtests.test("a checkpoint"):
+        took["a checkpoint"] = _checkpoints(world, pool, 7)
+        assert len(indexing) == 7
+        took["indexing within a checkpoint"] = statistics.median(indexing)
 
     for name, seconds in took.items():
         print(f"{name}: {seconds * 1000:.0f} ms")  # noqa: T201 - the load test's report
-    # The budget is a selective page's at scale. At a few hundred entries a page's time is
-    # the request's own work, and on a shared CI runner it measures the runner's load.
-    if entries > SMALL:
-        slow = {name: f"{took[name]:.2f}s" for name in selective if took[name] > BUDGET}
-        assert not slow, slow

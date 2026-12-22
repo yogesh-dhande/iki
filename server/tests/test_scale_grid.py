@@ -36,7 +36,16 @@ from test_search_exports import by_header, download
 from test_signatures import ready
 from test_states import roles
 
-from iki_server.entities import collections, identity, notebooks, record_exports, registry, search
+from iki_server.api import entities as entity_api
+from iki_server.entities import (
+    access,
+    collections,
+    identity,
+    notebooks,
+    record_exports,
+    registry,
+    search,
+)
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, registry_of
@@ -114,8 +123,10 @@ ENTRY_OWN = {"hrid": HRID, "sequence": SEQUENCE, "updated_at": UPDATED_AT}
 RECORD_OWN = {
     "hrid": HRID,
     "entry_id": ENTRY_ID,
+    # Names match every row, one in a hundred or only three.
     "name": (
-        "'P' || n || ' protein' || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END"
+        "'P' || n || ' protein' || CASE WHEN n %% 10 = 1 THEN ' globulin' ELSE '' END"
+        " || CASE WHEN n %% 100 = 1 THEN ' kinase' ELSE '' END"
         " || CASE WHEN n <= 3 THEN ' aldolase' ELSE '' END"
     ),
     "molecular_weight": "1100 + (n * 7919) %% 100000",
@@ -323,7 +334,7 @@ def _plans_of(client: Api, body: dict[str, Any], fragment: str) -> list[dict[str
         connection.cursor() as cursor,
     ):
         for statement in statements:
-            cursor.execute(f"EXPLAIN (FORMAT JSON) {statement}")
+            cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {statement}")
             plans.append(cursor.fetchone()[0][0]["Plan"])
             # And as it ran, for the load test's report.
             cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS) {statement}")
@@ -428,6 +439,10 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
                 ]
             }
         },
+        "a word in every name": grid | {"q": "protein"},
+        "a word in one name in a hundred": grid | {"q": "kinase"},
+        "a rare word across types": {"q": "aldolase", "limit": LIMIT, "sort": {"field": "hrid"}},
+        "one in a hundred across types": {"q": "kinase", "limit": LIMIT, "sort": {"field": "hrid"}},
         "an HRID": grid | {"q": f"PRT-{rows // 3:09d}"},
         "names containing": grid
         | {"where": {"field": "name", "op": "contains", "value": f"P{rows // 7}"}},
@@ -595,6 +610,24 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     assert sorted(e["hrid"] for e in answer["items"]) == sorted(theirs)
     for name in ("every type's, last changed first", "a small project's, last changed first"):
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201 - the load test's report
+    # The reader can also see the large project. A common word should
+    # still be checked on just the selected project's records.
+    ProjectMembership.objects.create(
+        project=sparse, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    word = grid | {"project": str(sparse.pk), "q": "protein", "sort": {"field": "hrid"}}
+    for offset in (0, LIMIT * 3):
+        request = word.copy()
+        if offset:
+            n = 1 + (offset - 1) * rows // len(selected_ids)
+            request["cursor"] = search._encode(("hrid", False), f"PRT-{n:09d}", entity_id(n))
+        name = f"common word in a small project, after {offset}"
+        took[name], answer = _timed(client, request)
+        expected = selected_ids[offset : offset + LIMIT]
+        assert [row["id"] for row in answer["items"]] == [str(pk) for pk in expected]
+        assert bool(answer["next_cursor"]) == (offset + LIMIT < len(selected_ids))
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
@@ -667,6 +700,7 @@ def _small_readers(
 
         if principal == "auditor":
             _other_searches(world, reader, project, numbers, took, subtests, rows)
+            _project_words(world, reader, project, numbers, took, subtests, rows)
 
 
 def _other_searches(
@@ -757,6 +791,59 @@ def _other_searches(
     assert frozen[0] == frozen[1]
 
 
+def _project_words(
+    world: World,
+    reader: Api,
+    project: Project,
+    numbers: list[int],
+    took: dict[str, float],
+    subtests: pytest.Subtests,
+    rows: int,
+) -> None:
+    """The same reader can see 10M records, but this project has just 10,121 links."""
+    user = world.users["auditor"]
+    expected = [entity_id(n) for n in numbers[:LIMIT]]
+    # The POST form takes one type or all. Exercise the two-type picker
+    # through the same page and rendering calls, with the same planner settings.
+    wanted = search.Search(
+        types=(TYPE, notebooks.ENTRY), project=project.pk, q="protein", sort="hrid"
+    )
+
+    def two_types() -> None:
+        with search.time_limit(indexed_joins=True), access.projects_read_now(user):
+            page, cursor = search.result_page(user, wanted, None, LIMIT)
+            entity_api._search_out(user, page, wanted)
+        assert [row.pk for row in page] == expected
+        assert bool(cursor) == (len(numbers) > LIMIT)
+
+    for label, budget in (("one type", 0.250), ("two types", 0.600), ("all types", 0.600)):
+        name = f"protein by record ID in one project, {label}"
+        with subtests.test(name):
+            if label == "two types":
+                two_types()
+                times = []
+                for _ in range(5):
+                    began = time.perf_counter()
+                    two_types()
+                    times.append(time.perf_counter() - began)
+                took[name] = statistics.median(times)
+            else:
+                body: dict[str, Any] = {
+                    "project": str(project.pk),
+                    "q": "protein",
+                    "sort": {"field": "hrid"},
+                    "limit": LIMIT,
+                }
+                if label == "one type":
+                    body["type"] = TYPE
+                took[name], answer = _timed(reader, body)
+                assert [item["id"] for item in answer["items"]] == [str(pk) for pk in expected]
+                assert bool(answer["next_cursor"]) == (len(numbers) > LIMIT)
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+            if rows > SMALL:
+                assert took[name] <= budget, name
+
+
 def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, float]) -> None:
     """A lab mentions the same record in many notebook titles or passages."""
     roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
@@ -768,7 +855,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
         world.users["editor"],
         notebooks.ENTRY,
         world.project,
-        {"title": f"Review {title}", "body": [section(), prose(f"Measured {passage}")]},
+        {"title": f"Review {title}", "body": [section(), prose(f"Measured globulin {passage}")]},
     ).entity
     template = Entity.objects.get(pk=made.pk)
     # Enough mentions for a later page to be expensive if each matching key
@@ -798,6 +885,35 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
     entries = [(f"NBX-{n:07d}", entry_id(n)) for n in range(1, count + 1)]
     entries.append((template.hrid, template.pk))
     entries.sort()
+    # A common word in names and every notebook body. Exercise the name
+    # window from both ends, even when the first page is all documents.
+    for descending in (False, True):
+        name = f"globulin in names and notebook text, descending={descending}"
+        mixed = {
+            "q": "globulin",
+            "limit": LIMIT,
+            "sort": {"field": "hrid", "descending": descending},
+        }
+        took[name], page = _timed(client, mixed)
+        if rows > search._LINK_LIMIT:
+            (plan,) = _plans_of(client, mixed, "first_keys AS MATERIALIZED")
+            (window,) = (n for n in _nodes(plan) if n.get("Subplan Name") == "CTE first_keys")
+            # Check what fed the limit too. Sorting a full table and then
+            # returning only the window would meet a bound on output alone.
+            assert 0 < window["Actual Rows"] * window["Actual Loops"] <= 32_768
+            for node in _nodes(window):
+                read = node["Actual Rows"] + node.get("Rows Removed by Filter", 0)
+                assert read * node["Actual Loops"] <= 32_768, node
+        proteins = range(1, rows + 1, 10)
+        if descending:
+            expected = [str(entity_id(n)) for n in proteins[::-1][:LIMIT]]
+            expected.extend(str(pk) for _, pk in entries[::-1][:LIMIT])
+        else:
+            expected = [str(pk) for _, pk in entries[:LIMIT]]
+            expected.extend(str(entity_id(n)) for n in proteins[:LIMIT])
+        assert [item["id"] for item in page["items"]] == expected[:LIMIT]
+        assert bool(page["next_cursor"]) == (len(proteins) + len(entries) > LIMIT)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
     for where, scope in (
         ("notebooks across projects", {"type": notebooks.ENTRY}),
         ("one project", {"project": str(world.project.pk)}),

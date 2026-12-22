@@ -214,7 +214,7 @@ def _create(person: User, project: Project, record_type: str, **fields: object) 
     return cast("Entity", services.create(person, record_type, project, fields).entity)
 
 
-def _body(sections: int) -> list[dict[str, object]]:
+def _body(sections: int, *, assay: str = "Assay") -> list[dict[str, object]]:
     blocks: list[dict[str, object]] = []
     for index in range(sections):
         blocks.extend(
@@ -222,7 +222,7 @@ def _body(sections: int) -> list[dict[str, object]]:
                 {
                     "kind": "section",
                     "date": "2026-01-05",
-                    "heading": f"Assay development batch {index + 1}",
+                    "heading": f"{assay} development batch {index + 1}",
                 },
                 {
                     "kind": "prose",
@@ -263,7 +263,13 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
     _copy(NotebookSearchDocument, "entity_id", notes.pk, cohort.rows, {"entity_id": target})
     _copy(NotebookSearchPassage, "document_id", notes.pk, cohort.rows, {"document_id": target})
 
-    entry = _create(person, project, notebooks.ENTRY, title="Assay development log", body=_body(2))
+    entry = _create(
+        person,
+        project,
+        notebooks.ENTRY,
+        title="Assay development log",
+        body=_body(2, assay="Globulin"),
+    )
     if cohort == PILOT:
         return
     # A long current notebook and ordinary, individually attributable historical revisions.
@@ -279,7 +285,7 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
     services.update(
         person,
         entry,
-        {"body": _body(100)},
+        {"body": _body(100, assay="Globulin")},
         expected_revision=entry.revision,
         reason="Collected the assay notes for the handover.",
     )
@@ -298,12 +304,18 @@ def _write_cohort(cohort: Cohort, project: Project, service: Project, person: Us
         concentration={"value": 1.25, "unit": "mg/mL"},
         prepared_on="2026-01-05",
     )
+    # Across the whole deployment about 1% of tube names contain kinase.
+    # Globulin occurs in both tube names and the three development logs.
+    name = _numbered(label) + sql.SQL(
+        " || CASE WHEN n %% 100 = 0 THEN ' kinase' ELSE '' END"
+        " || CASE WHEN n %% 10 = 0 THEN ' globulin' ELSE '' END"
+    )
     _record_copies(
         tube,
         cohort,
         1,
         cohort.rows,
-        {"name": _numbered(label), "barcode": _numbered(f"PERF-{cohort.key}-")},
+        {"name": name, "barcode": _numbered(f"PERF-{cohort.key}-")},
     )
     _notebooks(cohort, project, person)
 

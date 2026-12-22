@@ -13,6 +13,7 @@ from django.http import StreamingHttpResponse
 from org_world import World
 from test_notebook_entries import (
     checkpoint,
+    choose,
     draft_path,
     make,
     prose,
@@ -708,3 +709,199 @@ def test_purged_results_take_their_captured_values_with_them(
     assert not NotebookSearchValue.objects.filter(record_id=result["id"]).exists()
     assert value_matches(reader, world, "Calibrant K9") == [[], [], [], []]
     assert only_match(reader, world, "Plate reader run")
+
+
+def test_a_hidden_notebook_hit_never_fills_a_page_or_counts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    private = Project.objects.create(team=world.team, name="Private notes")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectMembership.objects.create(
+        project=private, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    choose(world, "author_signed", private)
+    viewer = Api(world.browser("viewer"))
+    for index in range(3):
+        make(world, project=private, title=f"Dilution {index}", body=[prose("Dilution")])
+    visible = [
+        make(world, title=f"Dilution visible {index}", body=[prose("Dilution")])["id"]
+        for index in range(3)
+    ]
+    make(world, project=private, title="Dilution after", body=[prose("Dilution")])
+    query = {"q": "Dilution", "type": notebooks.ENTRY, "limit": 2}
+    first = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in first["items"]] == visible[:2]
+    assert first["next_cursor"]
+    last = response(viewer.post("/entities/search", query | {"cursor": first["next_cursor"]}))
+    assert [row["id"] for row in last["items"]] == visible[2:]
+    assert last["next_cursor"] is None
+    (group,) = response(viewer.get("/search", q="Dilution", kind="entities"))["groups"]
+    assert group["total"] == 3
+
+
+def test_text_pages_recheck_shares_and_still_apply_the_filter(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    private = Project.objects.create(team=world.team, name="Private notes")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectMembership.objects.create(
+        project=private, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    choose(world, "author_signed", private)
+    notes = [
+        make(world, project=private, title=f"Inositol {index}", body=[prose("Inositol")])
+        for index in range(4)
+    ]
+    viewer = Api(world.browser("viewer"))
+    for i in (0, 1, 3):
+        ProjectLink.objects.create(entity_id=notes[i]["id"], project=world.project)
+    # All four match the text. A link can keep a key in consideration, but
+    # the normal access and filter query must still exclude the fourth note.
+    query = {
+        "q": "Inositol",
+        "type": notebooks.ENTRY,
+        "where": {"field": "hrid", "op": "in", "value": [n["hrid"] for n in notes[:3]]},
+        "limit": 1,
+    }
+    first = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in first["items"]] == [notes[0]["id"]]
+    assert first["next_cursor"]
+    next_page = query | {"cursor": first["next_cursor"]}
+    before = response(viewer.post("/entities/search", next_page))
+    assert [row["id"] for row in before["items"]] == [notes[1]["id"]]
+    assert before["next_cursor"] is None
+
+    ProjectLink.objects.filter(entity_id=notes[1]["id"], project=world.project).delete()
+    ProjectLink.objects.create(entity_id=notes[2]["id"], project=world.project)
+    after = response(viewer.post("/entities/search", next_page))
+    assert [row["id"] for row in after["items"]] == [notes[2]["id"]]
+    assert after["next_cursor"] is None
+
+    # Even a shared title hit passing the filter still needs the normal
+    # visibility check. Withhold it there, leaving the project link intact.
+    visible = access.visible_of
+    monkeypatch.setattr(
+        access, "visible_of", lambda user, model: visible(user, model).exclude(pk=notes[0]["id"])
+    )
+    denied = response(viewer.post("/entities/search", query))
+    assert [row["id"] for row in denied["items"]] == [notes[2]["id"]]
+    assert denied["next_cursor"] is None
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_name_and_document_pages_split_a_tie_without_losing_a_hit(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_search import made
+
+    from iki_server.entities.models import Entity
+
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 2)
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    both = make(world, title="Lactase experiment", body=[prose("Lactase")])
+    body = make(world, title="Results", body=[prose("Lactase")])
+    title = make(world, title="Lactase follow-up", body=[prose("Results")])
+    protein = made(
+        editor, world.project, {"name": "Lactase", "sequence": "MKVLA"}, "acme/protein.Protein"
+    )
+    # Notebook HRIDs are unique. Give the registry record the middle
+    # entry's HRID to force a tie across sources at the page boundary.
+    Entity.objects.filter(pk=protein["id"]).update(hrid=body["hrid"])
+    for project in (None, world.project.pk):
+        query: dict[str, Any] = {"q": "Lactase", "limit": 2}
+        if project:
+            query["project"] = str(project)
+        for field in ("hrid", "created_at"):
+            query["sort"] = {"field": field, "descending": descending}
+            # The unpaged predicate is the original search over all sources.
+            records = search.queryset(
+                world.users["viewer"], search.Search(q="Lactase", project=project)
+            )
+            sign = "-" if descending else ""
+            order = [sign + "hrid", sign + "pk"] if field == "hrid" else [sign + "pk"]
+            expected = [str(pk) for pk in records.order_by(*order).values_list("pk", flat=True)]
+            assert set(expected) == {row["id"] for row in (both, body, title, protein)}
+            if field == "hrid":
+                assert set(expected[1:3]) == {body["id"], protein["id"]}
+            first = response(viewer.post("/entities/search", query))
+            assert [row["id"] for row in first["items"]] == expected[:2]
+            assert first["next_cursor"]
+            last = response(
+                viewer.post("/entities/search", query | {"cursor": first["next_cursor"]})
+            )
+            assert [row["id"] for row in last["items"]] == expected[2:]
+            assert last["next_cursor"] is None
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_first_name_past_a_full_window_follows_filtered_hits_once(
+    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.test.utils import CaptureQueriesContext
+
+    from iki_server.entities.models import Entity
+
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 3)
+    # Title only, so a hit lost by the window can't be rescued by its body.
+    notes = [make(world, title=f"Bromelain {n}") for n in range(8)]
+    if descending:
+        notes.reverse()
+    anchor, *notes = notes
+    ids = [note["id"] for note in notes]
+    sign = "-" if descending else ""
+    # Check physical adjacency. Even a non-matching key occupies a window slot.
+    ordered = Entity.objects.order_by(sign + "hrid", sign + "pk")
+    keys = [str(key) for key in ordered.values_list("pk", flat=True)]
+    start = keys.index(anchor["id"]) + 1
+    assert keys[start : start + 7] == ids
+
+    reader = Api(world.browser("viewer"))
+    query: dict[str, Any] = {
+        "q": "Bromelain",
+        "limit": 2,
+        "sort": {"field": "hrid", "descending": descending},
+    }
+    # All seven remaining keys are visible name hits. Filter out 4 and 5.
+    query["where"] = {
+        "field": "hrid",
+        "op": "in",
+        "value": [anchor["hrid"], *(notes[i]["hrid"] for i in (0, 1, 2, 5, 6))],
+    }
+    # Start after a real hit so unrelated fixture keys ahead of these
+    # notes in either direction cannot change where the window ends.
+    opening = response(reader.post("/entities/search", query | {"limit": 1}))
+    assert [item["id"] for item in opening["items"]] == [anchor["id"]]
+    assert opening["next_cursor"]
+
+    def page(cursor: str | None) -> tuple[list[str], str | None]:
+        with CaptureQueriesContext(connection) as calls:
+            answer = response(reader.post("/entities/search", query | {"cursor": cursor}))
+        (statement,) = (
+            call["sql"]
+            for call in calls.captured_queries
+            if "first_keys AS MATERIALIZED" in call["sql"]
+        )
+        # The final fetch must use the bounded page keys. IN (subquery)
+        # let a plan change rescan them for every preceding HRID.
+        assert '"iki_entity"."id" = ANY((ARRAY(' in statement.split("WITH first_keys")[0]
+        return [row["id"] for row in answer["items"]], answer["next_cursor"]
+
+    # The first cursor is inside [1, 2, 3]. The next window [3, 4, 5]
+    # contributes only 3. Key 6 must start the tail and 7 is the look-ahead.
+    first, cursor = page(opening["next_cursor"])
+    assert first == ids[:2] and cursor
+    middle, cursor = page(cursor)
+    assert middle == [ids[2], ids[5]] and cursor
+    last, cursor = page(cursor)
+    assert last == ids[6:] and cursor is None
