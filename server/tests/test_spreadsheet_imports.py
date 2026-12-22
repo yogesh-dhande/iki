@@ -1279,3 +1279,35 @@ def test_reserved_vendor_code_is_a_field_problem_before_a_tube_is_imported(world
     done = committed(world, checked, skip_problems=True, reason="Import the valid supplier row")
     assert done["state"] == "imported"
     assert list(records(world, TUBE, "barcode")) == ["Vendor-43"]
+
+
+def test_a_preview_retry_keeps_database_errors_out_of_history(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.db import OperationalError
+    from django.utils import timezone
+    from structlog.testing import capture_logs
+
+    from iki_server.spreadsheets import services as sheets
+    from iki_server.tasks.models import TaskRecord
+
+    marker = "LAB-PRIVATE-PREVIEW"
+    imported = started(world, xlsx(("Samples", MANIFEST)))
+    asked = api_as(world).post(
+        f"/spreadsheet-imports/{imported['id']}/preview", headers=seen(imported)
+    )
+    assert asked.status_code == 202, asked.content
+
+    def unavailable(*args: Any) -> None:
+        raise OperationalError(marker)
+
+    monkeypatch.setattr(sheets, "_advance", unavailable)
+    task = TaskRecord.objects.get(task_path__endswith="preview_import")
+    with capture_logs() as logs:
+        for _ in range(sheets.MAX_FAILURES):
+            TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())
+            run_tasks()
+    task.refresh_from_db()
+    made = SpreadsheetImport.objects.get(pk=imported["id"])
+    assert made.state == "mapping" and "database" in made.error
+    assert task.errors and marker not in str((made.error, task.errors, logs))

@@ -8,11 +8,14 @@ joined with traces.
 
 import logging
 import logging.config
+import sys
 from typing import IO, Any
 
 import structlog
 from opentelemetry import trace
 from structlog.typing import EventDict, Processor, WrappedLogger
+
+from iki_server.observability.errors import reportable
 
 
 def add_trace_context(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
@@ -30,6 +33,17 @@ def drop_color_message(_logger: WrappedLogger, _method: str, event_dict: EventDi
     return event_dict
 
 
+def safe_exception(_logger: WrappedLogger, _method: str, event: EventDict) -> EventDict:
+    """Handle both logger.exception() and the standard library's exception tuple."""
+    info = event.get("exc_info")
+    if not info:
+        return event
+    error = info[1] if isinstance(info, tuple) else sys.exception() if info is True else info
+    if isinstance(error, BaseException) and (safe := reportable(error)) is not error:
+        event["exc_info"] = safe
+    return event
+
+
 def _shared_processors() -> list[Processor]:
     return [
         structlog.contextvars.merge_contextvars,
@@ -39,6 +53,7 @@ def _shared_processors() -> list[Processor]:
         add_trace_context,
         structlog.stdlib.ExtraAdder(),
         drop_color_message,
+        safe_exception,
     ]
 
 

@@ -34,6 +34,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -46,8 +47,9 @@ from functools import partial
 from itertools import batched
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
+import psycopg
 import structlog
-from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db import DatabaseError, DataError, IntegrityError, connection, transaction
 from django.db.models import Q
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
@@ -56,6 +58,7 @@ from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
+from iki_server.core import standby_drain
 from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
@@ -90,6 +93,7 @@ from iki_server.entities.values import (
 )
 from iki_server.files import scan_state, storage
 from iki_server.files.models import File
+from iki_server.observability.errors import reportable
 from iki_server.org.calendar import DateRule, Evaluation, reads_today
 from iki_server.org.models import registry_of
 from iki_server.reviews import pins
@@ -310,9 +314,12 @@ def step(import_id: str) -> str:
     try:
         done = _advance(uuid.UUID(import_id))
     except Exception as error:
-        if _failed(uuid.UUID(import_id), error):
+        if standby_drain.refusal(error):
+            raise
+        safe = reportable(error)
+        if _failed(uuid.UUID(import_id), safe):
             return "gave up"
-        raise Retry(f"The import failed for now: {error}") from error
+        raise Retry(f"The import failed for now: {safe}") from safe
     if done == "scanning":
         # Normal queue backoff. Housekeeping also resumes an import whose task ran
         # out of attempts while waiting, without counting the wait as an import failure.
@@ -363,9 +370,9 @@ def recover() -> int:
     return moved
 
 
-def _failed(import_id: uuid.UUID, error: Exception) -> bool:
+def _failed(import_id: uuid.UUID, error: BaseException) -> bool:
     """Counts a step that failed unexpectedly. True if the import gave up."""
-    logger.exception("import_step_failed", import_id=str(import_id))
+    logger.error("import_step_failed", import_id=str(import_id), exc_info=error)
     with transaction.atomic():
         imported = RunImport.objects.select_for_update().filter(pk=import_id).first()
         if imported is None or imported.phase == ImportPhase.ENDED:
@@ -553,6 +560,9 @@ class _Line:
     item: dict[str, Any]
 
 
+# A permanent COPY error must roll back the chunk before the caller records
+# the failed job and its line number in the enclosing transaction.
+@transaction.atomic
 def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
     """Reads, checks and stages up to a chunk of lines, then saves how far it got."""
     document = RunOutput.objects.filter(job_id=imported.job_id).values_list("document", flat=True)[
@@ -937,9 +947,12 @@ def _copy(imported: RunImport, rows: list[tuple[Any, ...]]) -> None:
             "COPY iki_import_line (bulk_import_id, round, line, entity_id, type,"
             " identity_hash, parts, changed, origin, parents, made_with, date_rules) FROM STDIN"
         )
-        with cursor.copy(statement) as copy:
-            for row in rows:
-                copy.write_row((imported.pk, imported.round, *row))
+        try:
+            with cursor.copy(statement) as copy:
+                for row in rows:
+                    copy.write_row((imported.pk, imported.round, *row))
+        except (DatabaseError, psycopg.Error) as error:
+            raise _record_problem(error, rows) from None
 
 
 _ENCODE = json.JSONEncoder(separators=(",", ":")).encode
@@ -1073,9 +1086,7 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
                 reused + staged_reused,
                 registered + staged_registered,
             )
-    except (IntegrityError, DatabaseError) as error:
-        if not isinstance(error, IntegrityError) and "violates" not in str(error):
-            raise
+    except (DatabaseError, psycopg.Error) as error:
         rule, is_rule = (
             constraints.clash(error) if isinstance(error, IntegrityError) else (None, False)
         )
@@ -1087,11 +1098,10 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
                 f"Its records break “{label}”: two of its lines, or a line and a record the "
                 "project has."
             )
-        else:
-            detail = _first_line(error)
-        raise results.InvalidOutput(
-            [{"pointer": results.pointer("creates_file"), "detail": detail}]
-        ) from error
+            raise results.InvalidOutput(
+                [{"pointer": results.pointer("creates_file"), "detail": detail}]
+            ) from None
+        raise _record_problem(error) from None
     imported.created, imported.reused, imported.registered = counts
     data = {
         "run": {"id": str(run.pk), "hrid": run.hrid, "action": run.action},
@@ -1419,8 +1429,36 @@ def _claims(
     return claims
 
 
-def _first_line(error: Exception) -> str:
-    return f"The database refused it: {str(error).splitlines()[0][:500]}"
+def _record_problem(
+    error: DatabaseError | psycopg.Error, rows: Sequence[tuple[Any, ...]] = ()
+) -> results.InvalidOutput:
+    """Only data errors are final. Keep connection failures on the usual retry path."""
+    driver = error.__cause__ if isinstance(error, DatabaseError) else error
+    diag = driver.diag if isinstance(driver, psycopg.Error) else None
+    too_large = isinstance(driver, psycopg.errors.ProgramLimitExceeded) and (
+        driver.diag.message_primary or ""
+    ).startswith("total size of jsonb object elements exceeds")
+    if not too_large and not isinstance(
+        error, DataError | IntegrityError | psycopg.DataError | psycopg.IntegrityError
+    ):
+        raise error
+
+    # COPY counts rows within its own batch. Blank lines and earlier chunks
+    # make that different from the line the person can find in their file.
+    pointer = results.pointer("creates_file")
+    label = "A record"
+    if rows and diag:
+        match = re.search(r"(?m)^COPY iki_import_line, line ([0-9]{1,9})\b", diag.context or "")
+        if match and 1 <= (position := int(match[1])) <= len(rows):
+            line = rows[position - 1][0]
+            pointer = results.pointer("creates_file", line)
+            label = f"Line {line}'s record"
+    detail = (
+        f"{label} is too large to store (over 256 MiB once expanded)."
+        if too_large
+        else f"{label} could not be saved in the database."
+    )
+    return results.InvalidOutput([{"pointer": pointer, "detail": detail}])
 
 
 def _check_request_results(imported: RunImport, project: Project, types: Sequence[str]) -> None:
