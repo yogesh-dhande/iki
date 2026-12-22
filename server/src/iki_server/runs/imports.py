@@ -143,8 +143,9 @@ CHUNK_BYTES = 32 * 1024 * 1024
 #: Only this much of a chunk is expanded into Python objects at once.
 BATCH_BYTES = 512 * 1024
 BATCH_LINES = 512
-#: The longest line: one create, such as a chromosome's sequence.
-MAX_LINE = 256 * 1024 * 1024
+#: Bytes in one create or spreadsheet row, excluding the newline (ADR 0056).
+MAX_LINE_MIB = 32
+MAX_LINE = MAX_LINE_MIB * 1024 * 1024
 #: The most lines one file may hold.
 MAX_LINES = 100_000_000
 #: How long one task works before it hands on to the next, so others get a turn.
@@ -504,16 +505,22 @@ def _progress(imported: RunImport, fraction: float, message: str) -> None:
 # --- Checking ----------------------------------------------------------------------------------
 
 
+class LineTooLongError(ValueError):
+    def __init__(self, number: int) -> None:
+        self.number = number
+        super().__init__(
+            f"Line {number} is over the {MAX_LINE_MIB} MiB limit for one line. "
+            "Attach large data to the run as a file instead."
+        )
+
+
 class Reader:
-    """A stored file's lines from ``offset``, each with the bytes it took (its newline too):
-    a creates file's, or a spreadsheet's rows to preview (ADR 0178)."""
+    """Read a creates file or a spreadsheet's rows from a saved byte offset (ADR 0178)."""
 
     def __init__(self, storage_uri: str, version: str, size: int, offset: int) -> None:
         self.offset = offset
-        #: Whole lines read but not yet given, then the start of the next one.
-        self._ready: deque[bytes] = deque()
-        self._pending: list[bytes] = []
-        self._held = 0
+        # The last piece of a block may continue in the next block.
+        self._pieces: deque[bytes] = deque()
         self._size = size
         self._body = (
             None if offset >= self._size else storage.open_object(storage_uri, version, offset)
@@ -523,34 +530,40 @@ class Reader:
     def of(cls, file: File, offset: int) -> Reader:
         return cls(file.blob.storage_uri, file.blob.object_version, file.blob.size, offset)
 
-    def lines(self) -> Generator[bytes | None]:
-        """Each line (without its newline); None for one that's over :data:`MAX_LINE`,
-        which ends reading. :attr:`offset` is where the next line starts. Stopping early
-        and asking again goes on from there."""
+    def lines(self, *, after: int = 0) -> Generator[tuple[int, bytes]]:
+        """Numbered lines after the last committed line, without newlines.
+
+        Keep unread pieces across chunks. Check each piece before assembling
+        the line, including a final line without a newline.
+        """
+        pending: list[bytes] = []
+        size = 0
+        number = after + 1
         while True:
-            while self._ready:
-                line = self._ready.popleft()
-                self.offset += len(line) + 1
-                yield line
-            block = self._body.read(READ_BLOCK) if self._body is not None else b""
-            if not block:
-                if self._held:
-                    line = b"".join(self._pending)
-                    self._pending, self._held = [], 0
-                    self.offset += len(line)
-                    yield line
-                return
-            if b"\n" not in block:
-                self._pending.append(block)
-                self._held += len(block)
-                if self._held > MAX_LINE:
-                    yield None
+            if not self._pieces:
+                block = self._body.read(READ_BLOCK) if self._body is not None else b""
+                if not block:
+                    if size:
+                        self.offset += size
+                        yield number, b"".join(pending)
                     return
+                self._pieces.extend(block.split(b"\n"))
+            piece = self._pieces.popleft()
+            size += len(piece)
+            if size > MAX_LINE:
+                raise LineTooLongError(number)
+            if not self._pieces:
+                if piece:
+                    pending.append(piece)
                 continue
-            pieces = b"".join((*self._pending, block)).split(b"\n")
-            rest = pieces.pop()
-            self._pending, self._held = ([rest], len(rest)) if rest else ([], 0)
-            self._ready.extend(pieces)
+            if pending:
+                pending.append(piece)
+                piece = b"".join(pending)
+                pending.clear()
+            self.offset += size + 1
+            size = 0
+            yield number, piece
+            number += 1
 
     def close(self) -> None:
         if self._body is not None:
@@ -620,36 +633,30 @@ def _read_chunk(
     """Check the file format and yield each valid create for reference lookup."""
     number = imported.lines
     size = 0
-    lines = reader.lines()
-    for raw in lines:
-        number += 1
-        if raw is None:
-            errors.append(
-                {
-                    "pointer": results.pointer("creates_file", number),
-                    "detail": f"The line is over {MAX_LINE // (1024 * 1024)} MiB.",
-                }
-            )
-            reader.offset = imported.size  # Nothing after it can be read as lines.
-            break
-        size += len(raw)
-        if raw.strip():
-            item = _parse(raw, number, errors, action)
-            if item is not None:
-                pending.append((number, raw))
-                yield item
-        if number > MAX_LINES:
-            errors.append(
-                {
-                    "pointer": results.pointer("creates_file", number),
-                    "detail": f"A creates file holds at most {MAX_LINES:,} lines: split the run.",
-                }
-            )
-            reader.offset = imported.size
-            break
-        if len(pending) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
-            break
-    lines.close()
+    try:
+        for number, raw in reader.lines(after=imported.lines):
+            size += len(raw)
+            if raw.strip():
+                item = _parse(raw, number, errors, action)
+                if item is not None:
+                    pending.append((number, raw))
+                    yield item
+            if number > MAX_LINES:
+                errors.append(
+                    {
+                        "pointer": results.pointer("creates_file", number),
+                        "detail": f"A creates file holds at most {MAX_LINES:,} lines:"
+                        " split the run.",
+                    }
+                )
+                reader.offset = imported.size
+                break
+            if len(pending) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
+                break
+    except LineTooLongError as error:
+        number = error.number
+        errors.append({"pointer": results.pointer("creates_file", number), "detail": str(error)})
+        reader.offset = imported.size
     imported.lines = number
 
 

@@ -31,6 +31,16 @@ The DNA plugin's import switches to one past a thousand records (or a
 megabyte of them), reading its file a line at a time, so it imports up to 10
 million records in one run.
 
+**Each line holds at most 32 MiB**, measured in bytes before parsing and
+excluding the newline. The same reader checks a spreadsheet's intermediate
+rows during preview and when writing its creates file. An oversized line
+stops the whole import and identifies the line, including at end of file.
+
+This limit assumes the task container's default 1 GiB memory limit. Two
+imports with a maximum-size line each, four short uploads and an invitation
+command together peaked at 833 MiB with swap off. The 512 MiB Scale check
+below covers many smaller lines. Attach large data to the run as a file.
+
 **The job stays `committing` while the task runner imports the file**, in two
 phases:
 

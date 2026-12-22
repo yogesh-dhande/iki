@@ -25,6 +25,7 @@ from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import shape
 from iki_server.files import scan_state
 from iki_server.files import services as files
+from iki_server.files import storage as file_storage
 from iki_server.files.models import Blob, Upload
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import imports
@@ -1412,6 +1413,52 @@ def test_a_line_is_plainly_a_create_only_when_the_schema_says_so() -> None:
     for case in cases:
         if imports._plainly_a_create(case):
             assert not schemas.check("run-output", case, part="create"), case
+
+
+def test_the_last_line_can_fill_the_limit_without_a_newline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+
+    assert imports.MAX_LINE == 32 * 1024**2
+    monkeypatch.setattr(imports, "MAX_LINE", 4)
+    monkeypatch.setattr(imports, "READ_BLOCK", 3)
+    # Four bytes of UTF-8 across two blocks.
+    data = "a\nµµ".encode()
+    monkeypatch.setattr(file_storage, "open_object", lambda *_: BytesIO(data))
+    with contextlib.closing(imports.Reader("rows", "", len(data), 0)) as reader:
+        assert list(reader.lines()) == [(1, b"a"), (2, "µµ".encode())]
+        assert reader.offset == len(data)
+
+
+@pytest.mark.parametrize("ending", [b"\n", b""])
+@pytest.mark.parametrize("block", [64, 512, 4096])
+def test_an_oversized_line_is_refused_before_parsing(
+    world: World, monkeypatch: pytest.MonkeyPatch, ending: bytes, block: int
+) -> None:
+    monkeypatch.setattr(imports, "MAX_LINE", 512)
+    monkeypatch.setattr(imports, "READ_BLOCK", block)
+    monkeypatch.setattr(imports, "CHUNK_LINES", 1)
+
+    def data(file_id: str) -> bytes:
+        # Accept exactly the limit. The blank line still counts after resuming.
+        first = json.dumps(protein(KINASES[0], "A", file_id)).encode().ljust(512)
+        assert len(first) == 512
+        # Invalid JSON would give a different problem if the parser saw it.
+        return first + b"\n\n" + b"!" * 513 + ending
+
+    run, _ = started(world, data)
+    body = finished(world, run)
+    assert body["status"] == "failed"
+    assert body["error"]["errors"] == [
+        {
+            "pointer": "#/creates_file/3",
+            "detail": "Line 3 is over the 32 MiB limit for one line. "
+            "Attach large data to the run as a file instead.",
+        }
+    ]
+    assert not Entity.objects.filter(type="acme/protein.Protein").exists()
+    assert not _staged_tables()
 
 
 def test_lines_split_across_reads_and_chunks_arrive_whole(
