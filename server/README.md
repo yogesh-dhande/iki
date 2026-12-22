@@ -692,8 +692,13 @@ Admins add organization-wide ones at Admin → Webhooks. The API is under
 - Events come from the audit log, or from entities' revisions, in the
   change's transaction: `/api/v1/webhook-events` lists them. Delivery is at
   least once; dedupe on `webhook-id`.
-- Entity events carry identifiers and the changed fields' names, not values.
-  Receivers read the values through the API with their own token.
+- `entity.*` webhooks never carry the text of a change's reason. To read
+  the reason and field values for a revision, use `data.entity.id` and
+  `data.revision.number` from the notification as `ref` and `number` in
+  `GET /api/v1/entities/{ref}/revisions/{number}`. Send the receiver's own
+  token. Iki checks its access to the record on each request.
+- Registry events `entry.updated` and `entry.superseded` include a registrar's
+  public reason for curating or superseding an entry.
 - Task runners send them, retrying failures over about a day. Each
   webhook's delivery log keeps 30 days, and a webhook failing for 5 days is
   turned off and its managers told.

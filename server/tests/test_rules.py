@@ -15,6 +15,7 @@ from psycopg import sql
 from test_api_entities import api_as, create, patch
 from test_runs import protein, world
 from test_states import ANALYST, QA, REVIEWER, put, roles, set_
+from test_webhooks import deliveries, make
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import breaches, checking, holds, registry
@@ -345,6 +346,7 @@ def test_a_refusing_rule_isnt_saved_by_a_reason(world: World) -> None:
 
 def test_a_held_record_stays_held_until_its_reviewed(world: World) -> None:
     roles(world, admin=(QA,), editor=(QA, ANALYST))
+    hook = make(world, "https://hooks.example.com/holds", ["entity.held", "entity.hold_reviewed"])
     saved = made(world, {"purity": 82.0}, hold_reason="As measured.")
     # Breaking it again adds to the same hold; editing it back doesn't clear it.
     assert change(world, saved["id"], {"purity": 81.0}, hold_reason="Retested.").status_code == 200
@@ -377,6 +379,12 @@ def test_a_held_record_stays_held_until_its_reviewed(world: World) -> None:
     reviewed = RuleHold.objects.get(pk=hold["id"])
     assert reviewed.reviewed_by == world.users["admin"]
     assert reviewed.review_reason == "Retest within specification."
+    sent = deliveries(hook)
+    assert [d.event for d in sent] == ["entity.held", "entity.held", "entity.hold_reviewed"]
+    for delivery in sent:
+        data = delivery.payload["data"]
+        assert "reason" not in data["hold"] and "review_reason" not in data["hold"]
+        assert "reason" not in data.get("occurrence", {})
     event = AuditEvent.objects.get(action="entity.hold_reviewed")
     assert event.data["revision"] == body["revision"]
     assert event.data["hold_last_revision"] == hold["last_revision"]
