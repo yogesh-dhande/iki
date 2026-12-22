@@ -344,8 +344,27 @@ answered prefix searches, beside the three ordered ones.
 - Positive: the order of HRIDs doesn't move with the operating system, and
   no index on them can silently go stale.
 - Positive: one index fewer to write. At 10M records the HRID indexes are
-  479 MB smaller (the pattern index's 474 MB), and a prefix page reads only
-  its range (below).
+  479 MB smaller (the pattern index's 474 MB), and inserting 50,000 entity
+  rows took 3,244 ms where it took 3,834 ms.
+- Positive: pages are as fast or faster, with the same answers. On a copy
+  of 10M records, before and after the change, through the API (median of
+  interleaved rounds, milliseconds):
+
+  | Page                                                  | Before      | After   |
+  | ----------------------------------------------------- | ----------- | ------- |
+  | An exact ID, every type                               | 294         | 293     |
+  | `PRT-003` by ID, the grid, either way                 | 116         | 116     |
+  | `PRT-0` by ID, every type, up and down                | 377/302     | 374/283 |
+  | `PRT-0` by ID, a reader of 400 records, up and down   | 634/521     | 358/266 |
+  | `PRT-003` by ID, a reader of 400 records, up and down | 2,269/2,176 | 361/269 |
+  | `PRT-999` (no IDs) by ID                              | 89          | 88      |
+  | By ID, the grid, first and 90% of the way in          | 88–89       | 88–89   |
+  | A word (kinase, globulin, aldolase) by ID             | 99–495      | 99–489  |
+  | Notebook text by ID, every type                       | 689         | 668     |
+
+  For the reader of 400 records the page's queries read 236,000 buffers,
+  where they read up to 1,165,000.
+
 - Negative: the migration rebuilds the column's four indexes while it holds
   the entity table's exclusive lock. On a copy of 10M records (20M entity
   rows) the change took 75.5 s, during which reads and writes of records
