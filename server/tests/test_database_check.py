@@ -24,9 +24,12 @@ PGBOUNCER_IMAGE = (
     "ghcr.io/cloudnative-pg/pgbouncer:1.26.2-trixie"
     "@sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28"
 )
-PRIMARY, REPLICA, COPY = 5432, 5433, 5434
-#: PgBouncer's port, by the mode it runs in; ``plain`` refuses the options Iki sends.
-POOLERS = {"session": 6432, "transaction": 6433, "statement": 6434, "one": 6435, "plain": 6436}
+#: The servers, which listen on ports picked free when they start.
+PRIMARY, REPLICA, COPY = "primary", "replica", "copy"
+#: PgBouncer, by the mode it runs in; ``plain`` refuses the options Iki sends.
+POOLERS = {
+    mode: f"{mode}-pooler" for mode in ("session", "transaction", "statement", "one", "plain")
+}
 
 SERVERS = """
 set -eu
@@ -39,31 +42,31 @@ printf %s "$PASSWORD" > /tls/password && chown postgres /tls/password
 run "$bin/initdb" -D /servers/primary -U dba --pwfile=/tls/password -A scram-sha-256 >/dev/null
 echo "host all all all scram-sha-256" >> /servers/primary/pg_hba.conf
 echo "host replication all all scram-sha-256" >> /servers/primary/pg_hba.conf
-run "$bin/pg_ctl" -w -D /servers/primary -o "-p 5432 -c listen_addresses=* $tls" start
+run "$bin/pg_ctl" -w -D /servers/primary -o "-p $PRIMARY -c listen_addresses=127.0.0.1 $tls" start
 export PGPASSWORD=$PASSWORD
-run "$bin/psql" -q -h 127.0.0.1 -U dba postgres -v ON_ERROR_STOP=1 \
+run "$bin/psql" -q -h 127.0.0.1 -p "$PRIMARY" -U dba postgres -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE iki_runtime LOGIN PASSWORD '$PASSWORD'" \
   -c "CREATE ROLE iki_rotated LOGIN PASSWORD '$PASSWORD'" -c "CREATE DATABASE iki_lab"
-from="host=127.0.0.1 user=dba password=$PASSWORD"
+from="host=127.0.0.1 port=$PRIMARY user=dba password=$PASSWORD"
 run "$bin/pg_basebackup" -d "$from" -D /servers/replica -c fast -R -X stream
 run "$bin/pg_basebackup" -d "$from" -D /servers/copy -c fast -X stream
-run "$bin/pg_ctl" -w -D /servers/replica -o "-p 5433 -c listen_addresses=* $tls" start
-run "$bin/pg_ctl" -w -D /servers/copy -o "-p 5434 -c listen_addresses=* $tls" start
+run "$bin/pg_ctl" -w -D /servers/replica -o "-p $REPLICA -c listen_addresses=127.0.0.1 $tls" start
+run "$bin/pg_ctl" -w -D /servers/copy -o "-p $COPY -c listen_addresses=127.0.0.1 $tls" start
 echo "The servers are ready"
 sleep infinity
 """
 
 POOLER = """
 set -eu
-for mode in session:6432 transaction:6433 statement:6434 one:6435 plain:6436; do
+for mode in $POOLERS; do
   name=${mode%:*} size=5 pool=${mode%:*} ignored=options
   if [ "$name" = one ]; then size=1 pool=transaction; fi
   if [ "$name" = plain ]; then pool=session ignored=extra_float_digits; fi
   cat > "/tmp/$name.ini" <<INI
 [databases]
-* = host=127.0.0.1 port=5432
+* = host=127.0.0.1 port=$PRIMARY
 [pgbouncer]
-listen_addr = *
+listen_addr = 127.0.0.1
 listen_port = ${mode#*:}
 unix_socket_dir =
 pool_mode = $pool
@@ -85,16 +88,16 @@ wait
 class Servers:
     ca: Path
     password: str
-    port: Callable[[int], int]
+    ports: dict[str, int]
 
-    def uri(self, port: int, role: str = "iki_runtime", password: str | None = None) -> str:
+    def uri(self, server: str, role: str = "iki_runtime", password: str | None = None) -> str:
         login = f"{role}:{password or self.password}"
-        return f"postgresql://{login}@localhost:{self.port(port)}/iki_lab"
+        return f"postgresql://{login}@localhost:{self.ports[server]}/iki_lab"
 
 
 @pytest.fixture(scope="module")
 def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
-    from testcontainers.core.container import DockerContainer
+    from host_containers import HostContainer, free_ports
 
     fixture = tmp_path_factory.mktemp("servers")
     password = secrets.token_hex(16)
@@ -108,34 +111,35 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     (fixture / "users.txt").write_text(f'"iki_runtime" "{password}"\n"iki_rotated" "{password}"\n')
     for path in (fixture, *fixture.iterdir()):
         path.chmod(0o755 if path.is_dir() else 0o644)
+    names = (PRIMARY, REPLICA, COPY, *POOLERS.values())
+    found = Servers(
+        fixture / "server.crt", password, dict(zip(names, free_ports(len(names)), strict=True))
+    )
     postgres = (
-        DockerContainer(POSTGRES_IMAGE)
+        HostContainer(POSTGRES_IMAGE)
         .with_env("PASSWORD", password)
+        .with_envs(**{name.upper(): str(found.ports[name]) for name in (PRIMARY, REPLICA, COPY)})
         .with_volume_mapping(str(fixture), "/fixture", "ro")
-        .with_exposed_ports(PRIMARY, REPLICA, COPY, *POOLERS.values())
         .with_kwargs(entrypoint=["bash", "-c", SERVERS])
     )
-    with postgres:
-        network = f"container:{postgres.get_wrapped_container().id}"
-        pooler = (
-            DockerContainer(PGBOUNCER_IMAGE)
-            .with_volume_mapping(str(fixture), "/fixture", "ro")
-            .with_kwargs(entrypoint=["sh", "-c", POOLER], network_mode=network)
-        )
-        with pooler:
-            found = Servers(
-                fixture / "server.crt", password, lambda port: int(postgres.get_exposed_port(port))
-            )
-            wait_until_ready(found)
-            yield found
+    pooler = (
+        HostContainer(PGBOUNCER_IMAGE)
+        .with_env("PRIMARY", str(found.ports[PRIMARY]))
+        .with_env("POOLERS", " ".join(f"{m}:{found.ports[n]}" for m, n in POOLERS.items()))
+        .with_volume_mapping(str(fixture), "/fixture", "ro")
+        .with_kwargs(entrypoint=["sh", "-c", POOLER])
+    )
+    with postgres, pooler:
+        wait_until_ready(found)
+        yield found
 
 
 def wait_until_ready(servers: Servers) -> None:
     deadline = time.monotonic() + 90
-    for port in (COPY, POOLERS["session"], POOLERS["transaction"], POOLERS["one"]):
+    for server in (COPY, POOLERS["session"], POOLERS["transaction"], POOLERS["one"]):
         while True:
             try:
-                database_check.connect(servers.uri(port), str(servers.ca)).close()
+                database_check.connect(servers.uri(server), str(servers.ca)).close()
                 break
             except psycopg.Error:
                 if time.monotonic() > deadline:
@@ -148,8 +152,8 @@ def probe(servers: Servers, monkeypatch: pytest.MonkeyPatch) -> Callable[..., st
     monkeypatch.setattr(database_check, "wait_for_policy", lambda _: None)
     monkeypatch.setenv("IKI_DB_SSLROOTCERT", str(servers.ca))
 
-    def run(port: int, **others: str) -> str:
-        monkeypatch.setenv("IKI_DATABASE_URL", servers.uri(port))
+    def run(server: str, **others: str) -> str:
+        monkeypatch.setenv("IKI_DATABASE_URL", servers.uri(server))
         for variable, uri in others.items():
             monkeypatch.setenv(variable, uri)
         return database_check.check("10.42.0.2")
@@ -158,7 +162,7 @@ def probe(servers: Servers, monkeypatch: pytest.MonkeyPatch) -> Callable[..., st
 
 
 @pytest.mark.parametrize(
-    ("port", "expected"),
+    ("server", "expected"),
     [
         pytest.param(PRIMARY, "ok", id="primary"),
         pytest.param(REPLICA, "replica", id="physical-replica"),
@@ -171,9 +175,9 @@ def probe(servers: Servers, monkeypatch: pytest.MonkeyPatch) -> Callable[..., st
     ],
 )
 def test_iki_needs_a_writable_server_and_its_own_sessions(
-    probe: Callable[..., str], port: int, expected: str
+    probe: Callable[..., str], server: str, expected: str
 ) -> None:
-    assert probe(port) == expected
+    assert probe(server) == expected
 
 
 def test_a_transaction_pooler_with_one_session_doesnt_hang_the_check(
@@ -222,10 +226,10 @@ def hold(servers: Servers) -> Iterator[Callable[..., tuple[str, int]]]:
         process.communicate()
 
 
-def free(servers: Servers, port: int, key: int) -> bool:
-    """Whether nobody holds the lock where this port leads."""
+def free(servers: Servers, server: str, key: int) -> bool:
+    """Whether nobody holds the lock on this server, or the one this pooler leads to."""
     with (
-        database_check.connect(servers.uri(port), str(servers.ca)) as connection,
+        database_check.connect(servers.uri(server), str(servers.ca)) as connection,
         connection.transaction(),
     ):
         return bool(database_check.one(connection, "SELECT pg_try_advisory_xact_lock(%s)", key))
@@ -241,8 +245,8 @@ def test_a_held_lock_shows_in_the_same_database_and_in_no_copy(
     assert not free(servers, POOLERS["session"], key)
     # The copy's system identifier is the same, as its storage was.
     identifiers = set()
-    for port in (PRIMARY, COPY):
-        with database_check.connect(servers.uri(port), str(servers.ca)) as connection:
+    for server in (PRIMARY, COPY):
+        with database_check.connect(servers.uri(server), str(servers.ca)) as connection:
             identifiers.add(
                 database_check.one(
                     connection, "SELECT system_identifier::text FROM pg_control_system()"

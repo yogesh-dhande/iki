@@ -160,6 +160,7 @@ match and checks their release digest on Linux x86-64. Developers on other
 hosts can use the matching copies produced by their local build.
 
 Start Docker for the test suite's pinned PostgreSQL and SeaweedFS containers.
+On a Mac, the tests need Docker Desktop 4.34 or later with host networking turned on in its settings.
 If you provide test services, set `IKI_TEST_DATABASE_URL` and/or
 `IKI_TEST_S3_URL`. The S3 service must accept the credentials in
 `server/tests/conftest.py`.
