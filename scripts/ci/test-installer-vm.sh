@@ -27,7 +27,11 @@
 # the restore test restores each point on the same major with the same roles; an upgrade
 # without a rollback database is refused; one made to fail after its migration restores its
 # point into the operator's empty database and moves Iki to it, leaving the failed one; and,
-# once the operator has emptied that one, the upgrade to the next release passes.
+# once the operator has emptied that one, the upgrade to the next release passes. Before the
+# upgrades, the institution changes its services under each (ADR 0393): on 17, passwords, a
+# connection pooler, and Iki's HTTPS certificate and its CA, with a change that fails and one
+# that is cut off; on 18, the S3 store's endpoint, key and CA, and a move of the database to
+# another server. Every later step runs on the changed settings.
 #
 # The server images are built here from this commit: the installed release, under a
 # revision of its own, and the next one. The guest's k3s pulls them by digest
@@ -38,6 +42,8 @@
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
 #                                  external-18, external-published and move (move isn't
 #                                  native, since it needs two machines)
+#   IKI_INSTALLER_DRILL_CPUS, _MEMORY  each guest's size (default 8 and 12G); 4 and 9G is
+#                                  about the smallest server the installer accepts
 #   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -57,13 +63,15 @@ elif [[ $# != 0 ]]; then
   exit 2
 fi
 work=$(mktemp -d)
+# shellcheck source=scripts/ci/installer-drill-services.sh
+. scripts/ci/installer-drill-services.sh
 mirror_pid=""
-database=""
+services=()
 exchange_port=""
 exchange_pid=""
 cleanup() {
   if [[ -n "$mirror_pid" ]]; then kill "$mirror_pid" 2>/dev/null || true; fi
-  if [[ -n "$database" ]]; then docker rm --force "$database" >/dev/null 2>&1 || true; fi
+  if (( ${#services[@]} )); then docker rm --force "${services[@]}" >/dev/null 2>&1 || true; fi
   if [[ -n "$exchange_pid" ]]; then kill "$exchange_pid" 2>/dev/null || true; fi
   if (( native )); then
     sudo rm -rf -- "$work"
@@ -133,7 +141,7 @@ declare -A postgres_images=(
   [18]=docker.io/library/postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
 )
 start_database() {
-  local major=$1 host bind db_port admin owner app check
+  local major=$1 host bind db_port admin owner app check container server
   if (( native )); then
     host=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
     bind=$host
@@ -143,61 +151,56 @@ start_database() {
     if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
     bind=127.0.0.1
   fi
-  db_port=$(python3 -IB - "$bind" <<'PYTHON'
-import socket
-import sys
-
-with socket.socket() as sock:
-    sock.bind((sys.argv[1], 0))
-    print(sock.getsockname()[1])
-PYTHON
-  )
-  rm -rf -- "$work/db" && mkdir -m 755 "$work/db"
-  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Iki drill database CA' \
-    -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign' \
-    -keyout "$work/db/ca.key" -out "$work/db-ca.crt" >/dev/null 2>&1
-  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$host" \
-    -keyout "$work/db/server.key" -out "$work/db/server.csr" >/dev/null 2>&1
-  printf '%s\n' "subjectAltName=IP:$host" 'extendedKeyUsage=serverAuth' > "$work/db/server.ext"
-  openssl x509 -req -in "$work/db/server.csr" -CA "$work/db-ca.crt" -CAkey "$work/db/ca.key" \
-    -CAcreateserial -days 2 -extfile "$work/db/server.ext" -out "$work/db/server.crt" >/dev/null 2>&1
-  chmod 644 "$work/db/server.key"
+  db_port=$(free_port)
+  service_certificate "$work/db" "$work/db-ca.crt"
   admin=$(openssl rand -hex 16) owner=$(openssl rand -hex 16)
   app=$(openssl rand -hex 16) check=$(openssl rand -hex 16)
   # The DBA's part: Iki's schema owner, its app role, a read-only role for upgrade checks,
   # Iki's database, and an empty one for an upgrade's rollback.
-  cat > "$work/db/roles.sql" <<SQL
-CREATE ROLE iki_owner LOGIN PASSWORD '$owner';
-CREATE ROLE iki_runtime LOGIN PASSWORD '$app';
-CREATE ROLE iki_check LOGIN PASSWORD '$check' IN ROLE pg_read_all_data;
-ALTER ROLE iki_check SET default_transaction_read_only = on;
-CREATE DATABASE iki_lab OWNER iki_owner;
-CREATE DATABASE iki_rollback OWNER iki_owner;
-SQL
+  database_roles "$owner" "$app" "$check" > "$work/db/roles.sql"
   printf '%s\n' "db_host=$host" "db_port=$db_port" "db_major=$major" "admin_password=$admin" \
     "owner_password=$owner" "app_password=$app" "check_password=$check" > "$work/db.env"
   if [[ ${2:-} == published ]]; then
     echo "published_image=${postgres_images[$major]}" >> "$work/db.env"
     return
   fi
-  database=iki-installer-drill-postgres-$major-$$
-  # Bind PostgreSQL itself to the advertised endpoint. Docker port publishing
-  # translates the destination before k3s checks the pod's egress policy.
-  docker run --detach --name "$database" --network host \
-    --env POSTGRES_PASSWORD="$admin" --volume "$work/db:/drill:ro" \
-    "${postgres_images[$major]}" bash -c 'install -d -o postgres /etc/drill-tls &&
-      install -o postgres -m 600 /drill/server.key /drill/server.crt /etc/drill-tls/ &&
-      cp /drill/roles.sql /docker-entrypoint-initdb.d/ &&
-      exec docker-entrypoint.sh postgres -c listen_addresses="$1" -p "$2" \
-        -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
-        -c ssl_key_file=/etc/drill-tls/server.key' postgres "$bind" "$db_port" >/dev/null
-  for _ in {1..60}; do
-    docker exec "$database" pg_isready -q -h "$bind" -p "$db_port" -d iki_lab 2>/dev/null && break
-    sleep 1
-  done
-  docker exec "$database" psql -qtAX -p "$db_port" -U postgres -c 'SHOW server_version' |
-    grep -E "^$major\." >/dev/null
+  container=iki-installer-drill-postgres-$major-$$
+  services+=("$container")
+  server=$(run_postgres "$container" "${postgres_images[$major]}" "$work/db" "$db_port" "$admin")
+  grep -qE "^$major\." <<< "$server"
   echo "PostgreSQL $major for the drill answers at $host:$db_port"
+  if [[ "$major" == 18 ]]; then start_new_services "$major" "$admin"; fi
+}
+
+database_roles() {
+  cat <<SQL
+CREATE ROLE iki_owner LOGIN PASSWORD '$1';
+CREATE ROLE iki_runtime LOGIN PASSWORD '$2';
+CREATE ROLE iki_check LOGIN PASSWORD '$3' IN ROLE pg_read_all_data;
+ALTER ROLE iki_check SET default_transaction_read_only = on;
+CREATE DATABASE iki_lab OWNER iki_owner;
+CREATE DATABASE iki_rollback OWNER iki_owner;
+SQL
+}
+
+# What the institution changes to: a second PostgreSQL server with other passwords and
+# another CA, and an S3 store with an endpoint, key and CA to change to.
+start_new_services() {
+  local owner app check port image
+  owner=$(openssl rand -hex 16) app=$(openssl rand -hex 16) check=$(openssl rand -hex 16)
+  port=$(free_port)
+  service_certificate "$work/db-new" "$work/db-new-ca.crt"
+  database_roles "$owner" "$app" "$check" > "$work/db-new/roles.sql"
+  printf '%s\n' "new_db_port=$port" "new_owner_password=$owner" "new_app_password=$app" \
+    "new_check_password=$check" >> "$work/db.env"
+  services+=("iki-installer-drill-postgres-new-$$" "iki-installer-drill-store-$$")
+  run_postgres "iki-installer-drill-postgres-new-$$" "${postgres_images[$1]}" \
+    "$work/db-new" "$port" "$2" >/dev/null
+  image=$(python3 -IB -c 'import json, sys
+print(json.load(open(sys.argv[1]))["seaweedfs"]["image"])' "$root/deploy/installer/dependencies.json")
+  run_store "iki-installer-drill-store-$$" "$image" "$work/store"
+  cat "$work/store/store.env" >> "$work/db.env"
+  echo "The drill's second PostgreSQL and its S3 store answer"
 }
 
 # Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
@@ -239,9 +242,16 @@ elif scenario.startswith("external-"):
         "next.tar.gz.sha256": Path(f"{next_name}.tar.gz.sha256"),
         "drill_faults.py": root_path / "deploy/installer/drill_faults.py",
         "guest.sh": root_path / "scripts/ci/installer-vm-external.sh",
+        "settings.sh": root_path / "scripts/ci/installer-vm-settings.sh",
         "db-ca.crt": Path("db-ca.crt"),
         "db.env": Path("db.env"),
     }
+    if scenario == "external-18":
+        files |= {
+            "db-new-ca.crt": Path("db-new-ca.crt"),
+            "store-first-ca.crt": Path("store/first-ca.crt"),
+            "store-second-ca.crt": Path("store/second-ca.crt"),
+        }
     if scenario == "external-published":
         for fixture in ("server.crt", "server.key", "roles.sql"):
             files[f"db/{fixture}"] = Path("db") / fixture
@@ -340,7 +350,7 @@ guest=(
     if [[ -e keep-disk ]]; then rm -f keep-disk; else rm -f guest.qcow2 &&
       qemu-img create -f qcow2 -F qcow2 -b "$1" guest.qcow2 64G >/dev/null; fi && shift &&
     exec "$@"' guest "$image"
-  timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp 8 -m 12G
+  timeout "${minutes}m" "$qemu" "${machine[@]}" "${accel[@]}" -smp "${IKI_INSTALLER_DRILL_CPUS:-8}" -m "${IKI_INSTALLER_DRILL_MEMORY:-12G}"
   "${disks[@]}" -object rng-random,filename=/dev/urandom,id=rng -device virtio-rng-pci,rng=rng
   -netdev user,id=guestnet -device virtio-net-pci,netdev=guestnet,romfile=
   -display none -monitor none -no-reboot
@@ -450,9 +460,9 @@ for scenario in $scenarios; do
     echo "IKI_INSTALLER_DRILL_SCENARIO $scenario FAILED"
     status=1
   fi
-  if [[ -n "$database" ]]; then
-    docker rm --force "$database" >/dev/null
-    database=""
+  if (( ${#services[@]} )); then
+    docker rm --force "${services[@]}" >/dev/null
+    services=()
   fi
 done
 exit "$status"

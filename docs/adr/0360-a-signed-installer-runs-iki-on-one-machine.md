@@ -230,7 +230,9 @@ external services, ACME and registry mirrors. It runs the full preflight
 before a new installation and refuses private inputs that other users can
 read. The record in `/var/lib/iki-installer` holds the installation's
 identity and a fingerprint of its choices and release. A rerun with another
-fingerprint is refused, because changing an installation is an upgrade. A
+fingerprint is refused. An upgrade changes the release, and
+`install.py change-settings` changes external services' settings
+([ADR 0393](0393-one-command-changes-external-services-settings.md)). A
 marker in the data directory identifies the installation, and the
 installer refuses k3s, firewall files or data it did not create. It also
 refuses to replace a file it wrote that was later changed.

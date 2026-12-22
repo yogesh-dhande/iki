@@ -598,6 +598,8 @@ SHARED_SERVER_MODULES = {
     "server/src/iki_server/bundles/applying.py",
     # The provisioner's command: it runs whichever fleets are configured.
     "server/src/iki_server/runs/management/commands/provision.py",
+    # The one-server installer's check of a new S3-compatible store; no cloud deploy runs it.
+    "server/src/iki_server/core/installer_settings.py",
 }
 
 

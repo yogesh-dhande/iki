@@ -155,7 +155,7 @@ def _listed(picked: list[Entity]) -> str:
     return f"{shown}{more}"
 
 
-@task()
+@task(long=True)
 def write_export(export_id: str) -> str:
     """Writes the export's bundle and keeps it in the file store."""
     made = BundleExport.objects.select_related("project", "requested_by", "agent").get(pk=export_id)
@@ -292,21 +292,12 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
 
 def _clean_inspections() -> None:
     """Release ended requests, including writers that exhausted their leases."""
-    from django.db.models import Exists, OuterRef, UUIDField
-    from django.db.models.fields.json import KeyTextTransform
-    from django.db.models.functions import Cast
-    from django.tasks import TaskResultStatus
-
     from iki_server.bundles.models import InspectionBatch
-    from iki_server.tasks.models import TaskRecord
+    from iki_server.tasks.maintenance import active_task
 
     pending = [ExportState.QUEUED, ExportState.WRITING]
-    active = TaskRecord.objects.filter(
-        pk=Cast(KeyTextTransform("task", OuterRef("inspection")), UUIDField()),
-        status__in=[TaskResultStatus.READY, TaskResultStatus.RUNNING],
-    )
     abandoned = BundleExport.objects.filter(inspection__has_key="task", state__in=pending).filter(
-        ~Exists(active)
+        ~active_task("inspection")
     )
     with transaction.atomic():
         for made in abandoned.select_for_update():

@@ -296,7 +296,7 @@ and the server refuses to start without them.
 | `IKI_CLAMD_TIMEOUT_SECONDS`           | `120`         | Timeout for connect and socket operations                                              |
 | `IKI_FILES_REGISTER_LOCATIONS`        | (none)        | Comma-separated `s3://bucket/prefix/` (`gs://` on Cloud Storage) locations to register |
 | `IKI_WEBHOOK_ALLOW_HTTP`              | `false`       | Development only: plain `http://` receivers; refused with HTTPS on                     |
-| `IKI_TASKS_CONCURRENCY`               | `4`           | `iki-server tasks`: tasks one runner runs at once                                      |
+| `IKI_TASKS_CONCURRENCY`               | `4`           | `iki-server tasks`: tasks one runner runs at once, at most half of them long ones      |
 | `IKI_TASKS_GRACE_SECONDS`             | `25`          | `iki-server tasks`: time running tasks get to finish after SIGTERM                     |
 | `IKI_TASKS_HEALTH_PORT`               | `8001`        | `iki-server tasks`: port for `/healthz/live` and `/healthz/ready` (`0`: off)           |
 | `IKI_COMPUTE_FILE`                    | unset         | Development and tests: a `compute.json` to use instead of the one the build wrote      |
@@ -553,6 +553,12 @@ the `iki-tasks` Deployment, and more replicas share the queue.
 - Each attempt holds a lease that the runner renews. When a runner dies, the
   lease runs out and another runner retries the attempt, so tasks must be
   idempotent.
+- A task that can run for more than about a minute is declared
+  `@task(long=True)`, or with a function of its arguments that says so from the
+  size of its input. At most half of a runner's threads, but at least one, take
+  long tasks, so the others stay free for short ones. A runner with one thread
+  runs everything, in order: give it two or more for short tasks to start while
+  a long one runs.
 - Failing tasks retry with exponential backoff, up to their `max_attempts`.
 - `iki-server maintain` deletes successful tasks after 7 days and failed
   ones after 30.

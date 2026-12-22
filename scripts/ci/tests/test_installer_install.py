@@ -714,7 +714,14 @@ def test_a_failed_first_migration_on_an_external_database_stops(
 
 
 def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
-    for name in ("install.py", "preflight.py", "backup.py", "backup_pod.py", "upgrade.py"):
+    for name in (
+        "install.py",
+        "preflight.py",
+        "backup.py",
+        "backup_pod.py",
+        "upgrade.py",
+        "change_settings.py",
+    ):
         (tmp_path / name).write_bytes((INSTALLER / name).read_bytes())
     for command, expected in (
         (["install", "--help"], "--bootstrap-config"),

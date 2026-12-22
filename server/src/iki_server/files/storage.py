@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
+from enum import StrEnum
 from functools import cache
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -91,20 +92,39 @@ def bucket() -> str:
     return str(settings.IKI_FILES_BUCKET)
 
 
-def _key(*parts: str) -> str:
+class Root(StrEnum):
+    """The prefixes Iki owns inside its part of a possibly shared bucket."""
+
+    UPLOADS = "uploads"
+    BLOBS = "blobs"
+    ARTIFACTS = "artifacts"
+    CHECKPOINTS = "checkpoints"
+    IMPORTS = "imports"
+    SPREADSHEETS = "spreadsheets"
+    BUNDLES = "bundles"
+    RECORD_EXPORTS = "record-exports"
+    RECOVERY_RECEIPTS = "recovery-receipts"
+
+
+def _key(root: Root, *parts: str) -> str:
     prefix = settings.IKI_FILES_PREFIX
-    return "/".join([prefix, *parts] if prefix else parts)
+    return "/".join([prefix, root, *parts] if prefix else [root, *parts])
+
+
+def multipart_prefixes() -> list[str]:
+    """Every root except staging, which already has its own shorter deadline."""
+    return [_key(root, "") for root in Root if root != Root.UPLOADS]
 
 
 def recovery_receipt_prefix() -> str:
-    return _key("recovery-receipts") + "/"
+    return _key(Root.RECOVERY_RECEIPTS) + "/"
 
 
 def recovery_receipt_key(
     kind: str, object_id: UUID, result: str, job_id: UUID | None = None
 ) -> str:
     job = (str(job_id),) if job_id is not None else ()
-    return _key("recovery-receipts", kind, *job, str(object_id), result)
+    return _key(Root.RECOVERY_RECEIPTS, kind, *job, str(object_id), result)
 
 
 @_backend
@@ -136,27 +156,27 @@ def recovery_receipts() -> Iterator[tuple[str, datetime]]:
 
 
 def staging_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
-    return _key("uploads", str(upload_id))
+    return _key(Root.UPLOADS, str(upload_id))
 
 
 def blob_key(sha256: str) -> str:
-    return _key("blobs", "sha256", sha256[:2], sha256)
+    return _key(Root.BLOBS, "sha256", sha256[:2], sha256)
 
 
 def artifact_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's artifact is kept (ADR 0068): its own key, never shared, so deleting it
     when its retention ends deletes nothing else."""
-    return _key("artifacts", str(upload_id))
+    return _key(Root.ARTIFACTS, str(upload_id))
 
 
 def checkpoint_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's checkpoint is kept (ADR 0069): its own key, deleted when the run ends."""
-    return _key("checkpoints", str(upload_id))
+    return _key(Root.CHECKPOINTS, str(upload_id))
 
 
 def imported_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a bundle uploaded to import is kept (ADR 0096), until it's applied or discarded."""
-    return _key("imports", f"{upload_id}.tar.gz")
+    return _key(Root.IMPORTS, f"{upload_id}.tar.gz")
 
 
 def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
@@ -171,17 +191,17 @@ def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
 def spreadsheet_key(import_id: Any, round_: int) -> str:  # noqa: ANN401 - a UUID
     """Where a spreadsheet import keeps its rows as it read them, to check (ADR 0178), until
     it's committed or discarded."""
-    return _key("spreadsheets", f"{import_id}.{round_}.ndjson")
+    return _key(Root.SPREADSHEETS, f"{import_id}.{round_}.ndjson")
 
 
 def bundle_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where an export's archive is kept until it expires (ADR 0096)."""
-    return _key("bundles", f"{export_id}.tar.gz")
+    return _key(Root.BUNDLES, f"{export_id}.tar.gz")
 
 
 def record_export_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where many records' file is kept until it expires (ADR 0229)."""
-    return _key("record-exports", str(export_id))
+    return _key(Root.RECORD_EXPORTS, str(export_id))
 
 
 def scheme() -> str:
@@ -194,6 +214,13 @@ def uri(key: str) -> str:
 
 
 CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
+
+
+def timed_out(error: Exception) -> bool:
+    """The store did not answer while connecting or transferring a part."""
+    return isinstance(
+        error, (TimeoutError, s3_errors.ReadTimeoutError, s3_errors.ConnectTimeoutError)
+    ) or (isinstance(error, StorageError) and error.code == "unreachable")
 
 
 def store_unavailable(error: Exception) -> bool:
@@ -362,8 +389,69 @@ def part_count(size: int, part_size: int) -> int:
 
 
 @_backend
-def start_multipart(key: str) -> str:
-    return client().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
+def start_multipart(key: str, *, media_type: str = "") -> str:
+    return client().create_multipart_upload(
+        Bucket=bucket(), Key=key, ContentType=media_type or "application/octet-stream"
+    )["UploadId"]
+
+
+@_backend
+def upload_part(key: str, multipart_id: str, number: int, body: bytes) -> str:
+    return client().upload_part(
+        Bucket=bucket(), Key=key, UploadId=multipart_id, PartNumber=number, Body=body
+    )["ETag"]
+
+
+class TooManyPartsError(Exception):
+    """The stream needs more parts than the store accepts."""
+
+
+def upload_stream(
+    key: str,
+    chunks: Iterable[bytes],
+    *,
+    started: Callable[[str], None] | None = None,
+    media_type: str = "",
+) -> tuple[str, int]:
+    """Publish only a complete stream. Keep one part and the store's receipts in memory."""
+    digest = hashlib.sha256()
+    size = 0
+    receipts: dict[int, str] = {}
+    upload = start_multipart(key, media_type=media_type)
+
+    def send(part: bytearray) -> None:
+        if len(receipts) >= MAX_PARTS:
+            raise TooManyPartsError
+        number = len(receipts) + 1
+        receipts[number] = upload_part(key, upload, number, bytes(part))
+        part.clear()
+
+    recorded = False
+    try:
+        if started is not None:
+            started(upload)
+            recorded = True
+        part = bytearray()
+        for chunk in chunks:
+            digest.update(chunk)
+            size += len(chunk)
+            remaining = memoryview(chunk)
+            while remaining:
+                take = min(READ_CHUNK - len(part), len(remaining))
+                part.extend(remaining[:take])
+                remaining = remaining[take:]
+                if len(part) == READ_CHUNK:
+                    send(part)
+        if part or not receipts:
+            send(part)
+        complete_multipart(key, upload, receipts)
+    except BaseException:
+        # A durable receipt transfers cleanup to the caller. It must record the
+        # write failure before trying the store again, even when abort fails.
+        if not recorded:
+            abort_multipart(key, upload)
+        raise
+    return digest.hexdigest(), size
 
 
 def upload_origin() -> str | None:

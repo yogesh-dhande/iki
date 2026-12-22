@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,9 @@ from iki_server.tasks.backend import GiveUp, Retry
 
 #: What the in-process tasks were called with, in order.
 CALLS: list[Any] = []
+
+#: Set to let the tasks that wait for it finish.
+RELEASE = threading.Event()
 
 
 @task()
@@ -54,6 +58,37 @@ def urgent(label: str) -> None:
 @task()
 def ordinary(label: str) -> None:
     CALLS.append(("ordinary", label))
+
+
+@task(long=True, max_attempts=2)
+def long_wait(label: str) -> None:
+    """Long work: it goes on until the test lets it finish."""
+    CALLS.append(("long_wait", label))
+    if not RELEASE.wait(30):
+        raise TimeoutError("the test never let it finish")
+
+
+def _past_ten(size: int) -> bool:
+    return size >= 10
+
+
+@task(long=_past_ten)
+def long_past_ten(size: int) -> None:
+    CALLS.append(("long_past_ten", size))
+
+
+@task(long=True, max_attempts=2)
+def long_flaky() -> None:
+    CALLS.append(("long_flaky",))
+    if CALLS.count(("long_flaky",)) == 1:
+        raise ConnectionError("the far end hung up")
+
+
+@task()
+def never_ending() -> None:
+    """Short work that brings more of it, until the test lets it stop."""
+    if not RELEASE.is_set():
+        never_ending.enqueue()
 
 
 @task()

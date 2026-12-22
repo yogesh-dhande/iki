@@ -15,7 +15,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Never, TypedDict, cast
 
@@ -222,6 +222,13 @@ def scan_summary(max_bytes: int, policy: str) -> str:
     return f"ClamAV scans files up to {max_bytes:,} bytes. {larger.capitalize()}."
 
 
+def add_certificate_options(parser: argparse._ActionsContainer) -> None:
+    """Iki's own certificate, at install and when it's renewed."""
+    parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
+    parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
+    parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
+
+
 def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     """The explicit choices that preflight checks and install applies."""
     parser.add_argument("--hostname", help="Iki's HTTPS DNS name")
@@ -262,9 +269,7 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--object-store", required=True, choices=["bundled", "external"])
     parser.add_argument("--object-hostname", help="HTTPS DNS name for bundled S3 storage")
     parser.add_argument("--tls", choices=["acme", "provided"], help="not with --loopback")
-    parser.add_argument("--certificate", type=Path, help="PEM leaf certificate and intermediates")
-    parser.add_argument("--private-key", type=Path, help="path to the unencrypted PEM private key")
-    parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
+    add_certificate_options(parser)
     scanning = parser.add_argument_group("file scanning")
     scanning.add_argument(
         "--scan-max-bytes",
@@ -428,34 +433,71 @@ def resolves_to(hostname: str, expected: set[IPAddress]) -> bool:
     return addresses == expected
 
 
-def check_certificate(args: argparse.Namespace, names: list[str]) -> bool:
-    certificate, key = str(args.certificate.absolute()), str(args.private_key.absolute())
-    trust = ["-CAfile", str(args.ca_file.absolute())] if args.ca_file else []
+#: How long before Iki's certificate expires the installer warns.
+CERTIFICATE_WARNING = timedelta(days=30)
+#: What openssl's verification codes say of the certificate, in the operator's words.
+CERTIFICATE_ERRORS = (
+    ({9}, "The certificate isn't valid yet. Check its dates and this machine's clock."),
+    ({10}, "The certificate, or one that signed it, has expired."),
+    ({62}, "The certificate isn't for {name}."),
+    (
+        {2, 18, 19, 20, 21, 27},
+        "The certificate's chain doesn't lead to a trusted CA. Include any intermediate "
+        "certificates after it in the file, and give an institutional CA with --ca-file.",
+    ),
+)
+
+
+def certificate_problem(
+    certificate: Path, private_key: Path, ca_file: Path | None, names: list[str]
+) -> str | None:
+    """Why this certificate can't serve ``names`` over HTTPS, or None: its chain, dates and
+    names, and that the key is its own."""
+    trust = ["-CAfile", str(ca_file.absolute())] if ca_file else []
+    leaf, key = str(certificate.absolute()), str(private_key.absolute())
     try:
-        if any(
-            not path.is_file()
-            for path in (args.certificate, args.private_key, args.ca_file)
-            if path is not None
-        ):
-            return False
+        if any(not path.is_file() for path in (certificate, private_key, ca_file) if path):
+            return "The certificate, its key or the CA file can't be read."
         for name in names:
-            run_readonly(
-                "openssl",
-                "verify",
-                *trust,
-                "-verify_hostname",
-                name,
-                "-purpose",
-                "sslserver",
-                "-untrusted",
-                certificate,
-                certificate,
-            )
-        return run_readonly("openssl", "x509", "-in", certificate, "-pubkey", "-noout") == (
+            found = subprocess.run(  # noqa: S603 - a fixed program, without a shell
+                ["openssl", "verify", *trust, "-verify_hostname", name, "-purpose", "sslserver",  # noqa: S607
+                 "-untrusted", leaf, leaf],
+                stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=10,
+            )  # fmt: skip
+            if found.returncode == 0:
+                continue
+            text = (found.stdout + found.stderr).decode(errors="replace")
+            codes = {int(code) for code in re.findall(r"error (\d+) at", text)}
+            for known, message in CERTIFICATE_ERRORS:
+                if codes & known:
+                    return message.format(name=name)
+            return f"The certificate can't serve {name} over HTTPS."
+        if run_readonly("openssl", "x509", "-in", leaf, "-pubkey", "-noout") != (
             run_readonly("openssl", "pkey", "-in", key, "-passin", "pass:", "-pubout")
-        )
+        ):
+            return "The private key isn't the certificate's."
     except (OSError, subprocess.SubprocessError):
-        return False
+        return "The certificate or its key can't be read. Give PEM files, and an unencrypted key."
+    return None
+
+
+def certificate_expiry(certificate: Path) -> datetime:
+    """When the certificate stops being valid."""
+    found = run_readonly(
+        "openssl", "x509", "-in", str(certificate.absolute()), "-noout", "-enddate"
+    )
+    text = found.decode().strip().removeprefix("notAfter=")
+    return datetime.strptime(text, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
+
+
+def expires_soon(expiry: datetime, now: datetime) -> str:
+    """A warning for a certificate about to expire, or nothing."""
+    if expiry - now > CERTIFICATE_WARNING:
+        return ""
+    return (
+        f"It expires on {expiry:%Y-%m-%d}: ask for its renewal now, and install the new one "
+        "with install.py change-settings."
+    )
 
 
 def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: date) -> list[Check]:
@@ -550,13 +592,11 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
             )
         )
     else:
-        checks.append(
-            Check(
-                "tls",
-                check_certificate(args, names),
-                "Use a trusted HTTPS certificate for the selected names and its matching key.",
-            )
-        )
+        problem = certificate_problem(args.certificate, args.private_key, args.ca_file, names)
+        detail = problem or "The HTTPS certificate is trusted, for these names, and has its key."
+        if problem is None:
+            detail += " " + expires_soon(certificate_expiry(args.certificate), datetime.now(UTC))
+        checks.append(Check("tls", problem is None, detail.strip()))
     if args.backup_target:
         checks += inspect_backup_target(parse_backup_target(args.backup_target), args.data_dir)
     return checks

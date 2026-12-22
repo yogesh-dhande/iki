@@ -14,6 +14,9 @@ backend stores it in ``iki_task`` and ``iki-server tasks`` runs it (see
 - **Retries.** ``iki_server.tasks.task(max_attempts=5)`` retries a failing task with
   exponential backoff (30 seconds, doubling, at most an hour). Raise
   :class:`Retry` to choose the delay, or :class:`GiveUp` to fail at once.
+- **Long tasks leave room for short ones.** ``task(long=...)`` says which can run for
+  more than about a minute. It's settled as a task is enqueued, whoever enqueues it, and
+  only some of a runner's threads take those.
 - **At least once.** An attempt whose runner dies is retried once its lease
   runs out, so a task may run more than once: tasks must be idempotent.
 """
@@ -21,6 +24,7 @@ backend stores it in ``iki_task`` and ``iki-server tasks`` runs it (see
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -49,9 +53,15 @@ else:  # Generic in the type stubs only.
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class IkiTask(_TaskBase):
-    """A Django task that may be attempted more than once."""
+    """A Django task that may be attempted more than once, and may be long."""
 
     max_attempts: int = 1
+    #: Whether it can run for more than about a minute, or a function of its arguments
+    #: that says so.
+    long: bool | Callable[..., bool] = False
+
+    def runs_long(self, args: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
+        return self.long(*args, **kwargs) if callable(self.long) else self.long
 
 
 class Retry(Exception):  # noqa: N818 - reads as an instruction: raise Retry(...)
@@ -84,6 +94,9 @@ class PostgresBackend(BaseTaskBackend):
         attempts = getattr(task, "max_attempts", 1)
         if not (isinstance(attempts, int) and 1 <= attempts <= MAX_ATTEMPTS):
             raise InvalidTask(f"max_attempts must be a whole number from 1 to {MAX_ATTEMPTS}.")
+        long = getattr(task, "long", False)
+        if not (isinstance(long, bool) or callable(long)):
+            raise InvalidTask("long must be true, false or a function of the task's arguments.")
 
     def enqueue(self, task: Task[Any, Any], args: Any, kwargs: Any) -> TaskResult[Any, Any]:  # noqa: ANN401
         self.validate_task(task)
@@ -94,6 +107,7 @@ class PostgresBackend(BaseTaskBackend):
             args=normalize_json(list(args)),
             kwargs=normalize_json(dict(kwargs)),
             max_attempts=getattr(task, "max_attempts", 1),
+            long_running=isinstance(task, IkiTask) and task.runs_long(args, kwargs),
         )
         if task.run_after is not None:
             record.run_after = task.run_after
