@@ -1,6 +1,6 @@
 # 0103. The grid answers a page in the same time at any size
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-22: HRIDs are in byte order, the C collation)
 - Date: 2026-11-16
 - Refines: [0005](0005-postgres-only-data-infrastructure.md)
 
@@ -220,8 +220,8 @@ so the index on the type and the time serves it. When no type is
 specified, the index on (hrid, id) orders records from every type in
 either direction. It replaces the partial index on hrid for records
 linked to entries. It serves the same equality lookups and breaks ties
-between records of a shared entry. The pattern index still serves prefix
-matching where the database collation differs from byte order.
+between records of a shared entry. In byte order (see the amendment) the
+same indexes serve a prefix too, as one range of each.
 
 **A sort no index serves is refused at once when it's too long for a
 page.** Before running one, the search asks Postgres for its estimate.

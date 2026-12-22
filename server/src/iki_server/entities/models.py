@@ -62,8 +62,11 @@ class Entity(models.Model):
     type = models.CharField(
         max_length=112, db_comment="The entity's type, such as iki/protein.Protein."
     )
+    #: In byte order (the C collation, ADR 0103): the same on every machine and through every
+    #: operating system update, with each prefix's IDs together.
     hrid = models.CharField(
         max_length=32,
+        db_collation="C",
         db_comment="Human-readable ID, such as PRT-000123. A record of an entry has the entry's.",
     )
     #: The project a record belongs to, which decides its changes. An entry has none.
@@ -137,11 +140,9 @@ class Entity(models.Model):
             # A type's entities by ID, as a page sorted by it reads them (ADR 0103). Records
             # share their entry's, so neither index of IDs below orders them all.
             models.Index(fields=["type", "hrid", "id"], name="iki_entity_hrid_sorted"),
-            models.Index(
-                fields=["hrid"], opclasses=["varchar_pattern_ops"], name="iki_entity_hrid_prefix"
-            ),
             GinIndex(fields=["hrid"], opclasses=["gin_trgm_ops"], name="iki_entity_hrid_trgm"),
-            # Also serves record lookups by HRID. Without a type, order ties by ID.
+            # Also serves record lookups by HRID and, in byte order, the IDs starting with what
+            # someone typed (PRT-00): one range of it. Without a type, order ties by ID.
             models.Index(fields=["hrid", "id"], name="iki_entity_hrid_id"),
             models.Index(
                 fields=["entry"], name="iki_entity_records", condition=Q(entry__isnull=False)

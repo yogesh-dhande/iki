@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from api_client import problem
+from django.core import signing
 from django.db import connection
 from django.utils import timezone
 from org_world import World
@@ -354,6 +355,12 @@ def test_walks_page_nearest_first_and_say_why(world: World) -> None:
     # A cursor is the walk's own.
     other = api_as(world).get(f"/entities/{b['hrid']}/downstream", cursor=down["next_cursor"])
     assert problem(other, 422, "validation_failed")["errors"][0]["parameter"] == "cursor"
+    # And of HRIDs' byte order (ADR 0103): one signed before then names a place in the old
+    # order, so the walk starts again.
+    place = signing.Signer(salt=queries._SALT).unsign_object(down["next_cursor"])
+    before = signing.Signer(salt="iki.graph.page").sign_object(place, compress=True)
+    stale = api_as(world).get(f"/entities/{a['hrid']}/downstream", cursor=before)
+    assert problem(stale, 422, "validation_failed")["errors"][0]["parameter"] == "cursor"
     # Upstream, as far as asked.
     up = get(world, f"/entities/{d['hrid']}/upstream", depth=2)
     assert [i["entity"]["hrid"] for i in up["items"]] == [c["hrid"], b["hrid"]]

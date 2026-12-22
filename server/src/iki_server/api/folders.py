@@ -4,7 +4,7 @@ import datetime as dt
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from django.db.models import DateTimeField, Exists, F, OuterRef, QuerySet, Value
+from django.db.models import CharField, DateTimeField, Exists, F, OuterRef, QuerySet, Value
 from django.db.models.functions import Lower
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
@@ -167,11 +167,13 @@ class PlacementChangeOut(Schema):
     records: list[UUID] = Field(description="The IDs of records whose placements changed.")
 
 
+#: Folders sort by their names as words; records by HRID, in its byte order (ADR 0103). Each
+#: has its own column, since one column of both would be in one order.
 _SORTS: dict[FolderSort, tuple[str, ...]] = {
-    "position": ("item_kind", "item_position", "item_label", "item_id"),
-    "name": ("item_kind", "item_label", "item_id"),
+    "position": ("item_kind", "item_position", "item_label", "item_hrid", "item_id"),
+    "name": ("item_kind", "item_label", "item_hrid", "item_id"),
     "newest": ("item_kind", "-item_id"),
-    "updated": ("item_kind", "-item_updated", "item_label", "item_id"),
+    "updated": ("item_kind", "-item_updated", "item_label", "item_hrid", "item_id"),
 }
 #: Folders carry no change time: one value for all keeps them in name order when sorted so.
 _NEVER = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
@@ -207,6 +209,7 @@ def list_folder_contents(
                 item_kind=Value(0),
                 item_position=F("position"),
                 item_label=Lower("name"),
+                item_hrid=Value("", output_field=CharField()),
                 item_updated=Value(_NEVER, output_field=DateTimeField()),
                 item_id=F("pk"),
             )
@@ -216,7 +219,8 @@ def list_folder_contents(
             records.annotate(
                 item_kind=Value(1),
                 item_position=Value(0),
-                item_label=Lower("hrid"),
+                item_label=Value("", output_field=CharField()),
+                item_hrid=F("hrid"),
                 item_updated=F("updated_at"),
                 item_id=F("pk"),
             )

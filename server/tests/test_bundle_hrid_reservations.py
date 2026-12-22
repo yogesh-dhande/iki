@@ -3,6 +3,7 @@
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from api_client import Api
@@ -10,12 +11,17 @@ from django.db import connection, transaction
 from django.db.utils import DataError
 from org_world import World
 from test_bundle_imports import applied, bundle_of, entities_of, protein, ran, upload, world
+from test_hrid_prefix_moves import building
 
 from iki_server.bundles import reading
 from iki_server.entities import hrids, registry, services
 from iki_server.entities.models import Entity
+from iki_server.plugins import deploy, sync
 from iki_server.runs import services as run_services
 from iki_server.runs.models import ActionRun
+
+PROTEIN = "acme/protein.Protein"
+SAMPLE = "acme/protein.Sample"
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
@@ -85,6 +91,83 @@ def test_the_next_run_number_belongs_to_the_run_keeping_it(world: World, tmp_pat
     imported = {r.imported["hrid"]: r.hrid for r in ActionRun.objects.exclude(imported={})}
     assert imported[later_hrid] == later_hrid
     assert imported[first_hrid] not in {first_hrid, later_hrid}
+
+
+def test_kept_hrids_take_their_place_in_byte_order(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An import keeps the HRIDs it can (ADR 0096), whatever their prefixes, and HRIDs are in
+    byte order (ADR 0103): each prefix's IDs stay together however types share prefixes, a
+    taken one is renumbered, numbering goes on past those kept, and a prefix a type takes
+    later starts past them too."""
+
+    def give(record: Any, hrid: str) -> None:
+        entity = Entity.objects.get(pk=record.pk)
+        Entity.objects.filter(pk__in=[entity.pk, entity.entry_id]).update(hrid=hrid)
+
+    def elsewhere() -> list[Entity]:
+        # A prefix no type has here, which in the database's order would sit inside PRT-'s.
+        foreign = protein(world, "MKFRGN")
+        give(foreign, "PRT0-000005")
+        # Another type's record numbered with Protein's prefix there.
+        shared = services.create(world.users["admin"], SAMPLE, world.project, {"label": "S"})
+        give(shared.entity, "PRT-000900")
+        # One whose HRID a record here has.
+        taken = protein(world, "MKCLSH")
+        give(taken, "PRT-000777")
+        return [foreign, shared.entity, taken]
+
+    path = bundle_of(world, tmp_path, elsewhere)
+    give(protein(world, "MKLOCA"), "PRT-000777")
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    done = applied(api, made)
+    assert done["state"] == "applied", done
+    kept = {e.hrid for e in Entity.objects.filter(hrid__in=["PRT0-000005", "PRT-000900"])}
+    assert kept == {"PRT0-000005", "PRT-000900"}
+    assert Entity.objects.filter(hrid="PRT-000777", entry__isnull=True).count() == 1
+    # Numbering goes on past every number kept with the prefix, whichever type kept it.
+    after = Entity.objects.get(pk=protein(world, "MKNEXT").pk).hrid
+    assert after.startswith("PRT-") and int(after.removeprefix("PRT-")) > 900
+
+    for descending in (False, True):
+        sort = {"field": "hrid", "descending": descending}
+        listed = _hrids(api, {"q": "PRT", "sort": sort})
+        assert listed == sorted(listed, reverse=descending)
+        assert {"PRT0-000005", "PRT-000900", "PRT-000777", after} <= set(listed)
+        # Protein's prefix is one block, the other type's record in it, the foreign one past.
+        block = _hrids(api, {"q": "PRT-", "sort": sort})
+        assert block == [h for h in listed if h.startswith("PRT-")]
+        assert "PRT-000900" in block
+        assert listed.index("PRT0-000005") == (0 if descending else len(listed) - 1)
+    assert _hrids(api, {"q": "prt0-", "sort": {"field": "hrid"}}) == ["PRT0-000005"]
+
+    # Moving Protein's prefix is refused, naming its first record in byte order.
+    deployed = registry.plugins()
+    building(monkeypatch, {PROTEIN: "PRX"})
+    first = min(
+        Entity.objects.filter(type=PROTEIN, hrid__startswith="PRT-").values_list("hrid", flat=True)
+    )
+    (refused,) = deploy.moved_prefixes(deployed)
+    assert f"such as {first}," in refused
+    # A type given the foreign prefix later numbers past what was kept with it.
+    with connection.cursor() as cursor:
+        name = hrids.sequence_name("PRT0")
+        cursor.execute(f"CREATE SEQUENCE {name} AS bigint MINVALUE 1")
+        sync._start_past_records(cursor, "PRT0", name)
+        cursor.execute("SELECT nextval(%s)", [name])
+        assert cursor.fetchone() == (6,)
+
+
+def _hrids(api: Api, body: dict[str, Any]) -> list[str]:
+    """The HRIDs a search finds, in order, across its pages."""
+    found: list[str] = []
+    cursor = None
+    while True:
+        page = api.post("/entities/search", body | {"limit": 2, "cursor": cursor}).json()
+        found += [row["hrid"] for row in page["items"]]
+        if not (cursor := page["next_cursor"]):
+            return found
 
 
 @pytest.fixture
