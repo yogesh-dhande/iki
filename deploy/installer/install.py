@@ -2056,6 +2056,15 @@ def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
 
 #: What ``iki-server check_settings`` found of the mail server, by its code: words for the
 #: install and change-settings alike. ``{detail}`` is the server's reply code, if any.
+#: The stages of a check that doesn't ask the database, such as the mail server's.
+SETTINGS_CHECK_MESSAGES = {
+    "chart": "Iki couldn't prepare its check of the settings, so they haven't been tested.",
+    "start": "Iki couldn't start its check of the settings, so they haven't been tested.",
+    "run": "Iki's check of the settings stopped before it finished, so they aren't confirmed.",
+    "cleanup": "Iki checked the settings, but couldn't remove its check from the cluster.",
+    "also": "Iki also couldn't remove its check from the cluster.",
+}
+
 EMAIL_PROBLEMS = {
     "email_off": "The check pod has no email settings. Check the installation.",
     "email_dns": "Iki can't find the mail server {server} from inside the cluster.",
@@ -2436,6 +2445,8 @@ class ClusterTools:
 
         stage = "start"
         problem = ""
+        # Without the database, the words name the check of the settings.
+        words = DATABASE_CHECK_MESSAGES if uris else SETTINGS_CHECK_MESSAGES
         try:
             self.remove_database_check()
             stage = "chart"
@@ -2482,15 +2493,15 @@ class ClusterTools:
             elif inspect is not None:
                 problem = inspect()
         except (InstallError, ValueError, KeyError, StopIteration, TypeError, OSError):
-            problem = DATABASE_CHECK_MESSAGES[stage]
+            problem = words[stage]
         finally:
             try:
                 self.remove_database_check()
             except InstallError:
                 if problem:
-                    problem += " " + DATABASE_CHECK_MESSAGES["also"]
+                    problem += " " + words["also"]
                 else:
-                    problem = DATABASE_CHECK_MESSAGES["cleanup"]
+                    problem = words["cleanup"]
         return problem
 
     def check_email(self, chart: Path, path: Path, settings: Settings, to: str) -> str:
@@ -3379,6 +3390,7 @@ class Installer(ClusterTools):
             detail["ca_sha256"] = sha256_bytes(ca)
         else:
             self.kubectl("-n", NAMESPACE, "delete", "secret", EMAIL_CA, "--ignore-not-found")
+        self.create_stock_lock()
         path = self.paths.state_dir / "email-check-values.json"
         write_private(path, json.dumps(self.iki_values(), indent=2).encode())
         problem = self.check_email(self.package / self.release["chart"], path, self.settings,
@@ -3387,6 +3399,12 @@ class Installer(ClusterTools):
         if problem:
             raise InstallError(f"{problem} Fix this and run the install again.")
         return detail
+
+    def create_stock_lock(self) -> None:
+        """The stock plugins' lock, which Iki's pods mount: a check pod built from them too."""
+        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
+        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
+            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
 
     def has_secret(self, name: str) -> Callable[[], bool]:
         return lambda: self.get("secret", "-n", NAMESPACE, name) is not None
@@ -3424,9 +3442,7 @@ class Installer(ClusterTools):
         chart = self.package / self.release["chart"]
         if sha256_file(chart) != self.release["chart_sha256"]:
             raise InstallError("The packaged chart does not match the release. Verify the archive.")
-        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
-        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
-            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
+        self.create_stock_lock()
         values = self.iki_values()
         path = self.paths.state_dir / "iki-values.json"
         write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())

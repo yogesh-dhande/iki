@@ -1745,10 +1745,13 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
 ) -> None:
     applied: list[dict[str, Any]] = []
     checked: list[dict[str, Any]] = []
+    order: list[str] = []
 
     def runner(*command: str, stdin: bytes | None = None, **_: Any) -> Any:
         if "apply" in command:
             applied.append(json.loads(stdin or b""))
+        elif "create" in command and json.loads(stdin or b"{}").get("kind") == "ConfigMap":
+            order.append("stock lock")
         elif "get" in command:
             return subprocess.CompletedProcess(command, 1, b"", b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
@@ -1764,11 +1767,15 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
     keys = [step.key for step in subject.steps()]
     assert keys.index("email") == keys.index("iki") - 1
     subject._state = install.State("id", "now", "f", {}, {})
-    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
+    monkeypatch.setattr(
+        install, "stock_lock", lambda *_: {"kind": "ConfigMap", "metadata": {"name": "lock"}}
+    )
     monkeypatch.setattr(subject, "key_versions", dict)
     monkeypatch.setattr(subject, "trusted_ca", lambda: None)
 
     def check_email(chart: Path, path: Path, chosen: install.Settings, to: str) -> str:
+        # The check's pod mounts the stock plugins' lock, as Iki's pods do.
+        order.append("check")
         checked.append(json.loads(path.read_text()))
         assert to == MAIL_TO
         return problem
@@ -1784,5 +1791,22 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
         assert "do-not-show" not in json.dumps(detail)
     assert [s["metadata"]["name"] for s in applied] == [install.EMAIL_SECRET, install.EMAIL_CA]
     assert checked[0]["email"]["existingSecret"] == install.EMAIL_SECRET
+    assert order == ["stock lock", "check"]
     # The check's values were only for the check.
     assert not (subject.paths.state_dir / "email-check-values.json").exists()
+
+
+def test_a_check_that_doesnt_ask_the_database_says_it_checked_the_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = installer(tmp_path)
+
+    def stuck() -> None:
+        raise install.InstallError("the cluster is busy")
+
+    monkeypatch.setattr(subject, "remove_database_check", stuck)
+    problem = subject.probe(tmp_path / "chart.tgz", tmp_path / "values.json", {})
+    assert problem == " ".join(
+        (install.SETTINGS_CHECK_MESSAGES["start"], install.SETTINGS_CHECK_MESSAGES["also"])
+    )
+    assert "database" not in problem
