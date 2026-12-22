@@ -61,8 +61,9 @@ backup = [check for check in report["checks"] if check["id"] == "backup"]
 assert backup and "survive losing it" in backup[0]["detail"], report["checks"]
 print("Bundled preflight, backup target and chart digest checked.")
 PY
+# apt-config also opens /dev/null for output while querying dpkg's architectures.
 if grep -E 'open(at|at2)?\(.*O_(WRONLY|RDWR|CREAT|TRUNC|TMPFILE)| (mkdir(at)?|rename(at2?)?|unlink(at)?|rmdir|creat|chmod|fchmodat|chown|fchownat)\(| bind\(.*, .*sa_family=AF_INET6?,' \
-  ../preflight.trace | grep -v '"/dev/null", O_RDWR'; then
+  ../preflight.trace | grep -Ev '"/dev/null", O_(RDWR|WRONLY)'; then
   exit 1
 fi
 
