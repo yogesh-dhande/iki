@@ -111,6 +111,17 @@ JSON
   uri iki_owner "$owner_password" > /root/drill/db-owner.uri
   uri iki_check "$check_password" > /root/drill/db-check.uri
 )
+# The institution's PostgreSQL 18 comes with its S3 store; with 17, Iki keeps its own files.
+cp /root/drill/ca.crt /root/drill/trust.crt
+objects=(--object-store bundled --object-hostname files.example.org)
+if [[ -n ${s3_first:-} ]]; then
+  (umask 077; printf '{"access_key_id": "%s", "secret_access_key": "%s"}' \
+    "$s3_access_first" "$s3_secret_first" > /root/drill/s3.json)
+  objects=(--object-store external --bucket drill-iki-files --object-endpoint "$s3_first"
+    --object-credentials-file /root/drill/s3.json --object-network "$db_host/32"
+    --object-ca-file "$drill_dir/store-first-ca.crt")
+  cat "$drill_dir"/store-*-ca.crt >> /root/drill/trust.crt
+fi
 install_iki() {
   timeout "${install_timeout:-0}" python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --data-dir /var/lib/iki-drill/iki --access personal --database external \
@@ -118,7 +129,7 @@ install_iki() {
   --database-migrator-uri-file /root/drill/db-owner.uri \
   --database-preflight-uri-file /root/drill/db-check.uri \
   --database-ca-file "$drill_dir/db-ca.crt" --database-network "$db_host/32" \
-  --object-store bundled --object-hostname files.example.org --tls provided \
+  "${objects[@]}" --tls provided \
   --certificate /root/drill/tls.crt --private-key /root/drill/tls.key --ca-file /root/drill/ca.crt \
   --bootstrap-config /root/drill/bootstrap.json --invitation-out /root/drill/enrolment.link \
   --backup-target /srv/iki-backup --recovery-kit-out /root/drill/kit.txt \
@@ -142,8 +153,8 @@ test -z "$(kubectl -n iki get pods -l installer.ikisci.org/job=database -o name)
 test "$(dba iki_lab "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'iki_audit_event'")" = iki_owner
 
 step "Sign in as the owner, write a record and add a file"
-timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/drill/enrolment.link ../session.json
-timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/ca.crt ../session.json
+timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/trust.crt /root/drill/enrolment.link ../session.json
+timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/trust.crt ../session.json
 
 step "Take a point; it restores on PostgreSQL $db_major with the institution's roles"
 systemctl start iki-backup.service
@@ -177,6 +188,9 @@ assert point["database"]["roles"] == {"owner": "iki_owner", "app": "iki_runtime"
 print("Point", point["id"], "holds PostgreSQL", sys.argv[1], "with", point["database"]["roles"])
 PY
 
+# shellcheck source=scripts/ci/installer-vm-settings.sh
+. "$drill_dir/settings.sh"
+
 image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["server_image"])' "$1/release.json"; }
 previous_image=$(image_of "$installed")
 next_image=$(image_of "$next")
@@ -184,7 +198,7 @@ web_image() {
   kubectl -n iki get deploy iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}'
 }
 secret_database() {
-  kubectl -n iki get secret "$1" -o jsonpath='{.data.uri}' | base64 -d | sed 's|.*/||; s|?.*||'
+  kubectl -n iki get secret "$(secret_name "$1")" -o jsonpath='{.data.uri}' | base64 -d | sed 's|.*/||; s|?.*||'
 }
 upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
   coalesce(data->>'database_restored', '-') FROM iki_audit_event
@@ -237,7 +251,7 @@ test "$(web_image)" = "$previous_image"
 for secret in iki-db-runtime iki-db-migrator iki-db-preflight; do
   test "$(secret_database "$secret")" = iki_rollback
 done
-timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/trust.crt ../session.json
 dba iki_rollback "$upgrades" | tee ../audit-1.txt
 grep -E '^deployment\.upgrade_rolled_back rolled_back true$' ../audit-1.txt
 # The failed attempt's database is left as the attempt left it, for its operator.
@@ -268,6 +282,6 @@ test "$(secret_database iki-db-migrator)" = iki_rollback
 test "$(dba iki_lab "SELECT count(*) FROM pg_class WHERE relname = 'iki_audit_event'")" = 0
 dba iki_rollback "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded -$' ../audit-2.txt
-timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json
+timeout 900 python3 -B ../installer_vm_check.py read /root/drill/trust.crt ../session.json
 python3 -IB install.py status
 step "Installer drill passed"

@@ -84,6 +84,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "backup.py": (INSTALLER / "backup.py").read_bytes(),
         "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
         "upgrade.py": (INSTALLER / "upgrade.py").read_bytes(),
+        "change_settings.py": (INSTALLER / "change_settings.py").read_bytes(),
         "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
         "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }
