@@ -284,7 +284,14 @@ if native == "1":
             shutil.copyfile(source, destination)
     sys.exit()
 with Path("user-data").open("w") as config:
-    config.write("#cloud-config\nusers: [default]\nwrite_files:\n")
+    config.write("#cloud-config\nusers: [default]\n")
+    # The image's own upgrades would restart systemd under the drill: a run once lost its
+    # systemctl call to systemd re-executing itself. The drill installs what it needs.
+    config.write(
+        "bootcmd:\n  - [systemctl, mask, --now, apt-daily.timer, apt-daily-upgrade.timer, "
+        "apt-daily.service, apt-daily-upgrade.service, unattended-upgrades.service]\n"
+    )
+    config.write("write_files:\n")
     for filename, source in files.items():
         content = base64.b64encode(source.read_bytes()).decode("ascii")
         config.write(

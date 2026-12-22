@@ -71,6 +71,30 @@ def test_native_drill_prepares_only_the_hosted_loopback_listener() -> None:
     assert script.count("sudo ss -K") == 1
 
 
+def test_the_drill_guest_doesnt_upgrade_itself_under_the_drill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ubuntu's daily upgrade once restarted systemd mid-drill, and the drill's own systemctl
+    call lost its connection: the guest's cloud-config masks it before it can start."""
+    script = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
+    writer = script.split('with Path("user-data").open("w") as config:\n', 1)[1]
+    writer = writer.split('\nPath("meta-data")', 1)[0]
+    source = tmp_path / "guest.sh"
+    source.write_text("echo drill\n")
+    monkeypatch.chdir(tmp_path)
+    code = 'with Path("user-data").open("w") as config:\n' + writer
+    exec(code, {"Path": Path, "base64": __import__("base64"),  # noqa: S102 - the drill's own
+                "files": {"guest.sh": source}, "command": "[bash, guest.sh]"})  # fmt: skip
+    config = yaml.safe_load((tmp_path / "user-data").read_text())
+    [mask] = config["bootcmd"]
+    assert mask[:3] == ["systemctl", "mask", "--now"]
+    assert {"apt-daily-upgrade.timer", "apt-daily.timer", "unattended-upgrades.service"} <= set(
+        mask
+    )
+    assert config["write_files"][0]["path"].endswith("/iki-installer-drill/guest.sh")
+    assert config["runcmd"] == [["bash", "guest.sh"]]
+
+
 @pytest.mark.parametrize(
     ("job_name", "platform"),
     [("server-image", "linux/amd64"), ("server-image-arm64", "linux/arm64")],
