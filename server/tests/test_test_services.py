@@ -1,12 +1,19 @@
-"""The test services and their external alternatives."""
+"""The test services and their external alternatives, and the containers tests start."""
 
+import ast
+import subprocess
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import host_containers
 import pytest
 from conftest import POSTGRES_IMAGE, SEAWEEDFS_IMAGE, _postgres_server, _seaweedfs_server
+from host_containers import HostContainer
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
@@ -14,13 +21,13 @@ from conftest import POSTGRES_IMAGE, SEAWEEDFS_IMAGE, _postgres_server, _seaweed
     [
         (
             _postgres_server,
-            "testcontainers.community.postgres.PostgresContainer",
+            "host_containers.HostContainer",
             POSTGRES_IMAGE,
             "IKI_TEST_DATABASE_URL",
         ),
         (
             lambda _: _seaweedfs_server(),
-            "testcontainers.core.container.DockerContainer",
+            "host_containers.HostContainer",
             SEAWEEDFS_IMAGE,
             "IKI_TEST_S3_URL",
         ),
@@ -59,10 +66,10 @@ def test_only_ordinary_tests_skip_syncing_their_throwaway_database(
     for option in ("scale", "performance"):
         monkeypatch.setattr(pytestconfig.option, option, run == f"--{option}")
     with (
-        patch("testcontainers.community.postgres.PostgresContainer") as postgres,
+        patch("host_containers.HostContainer") as postgres,
         _postgres_server(pytestconfig),
     ):
-        command = postgres.return_value.with_command.call_args.args[0]
+        command = postgres.call_args.kwargs["command"]
     assert ("fsync=off" in command) == (run == "ordinary")
     assert ("full_page_writes=off" in command) == (run == "ordinary")
     assert "synchronous_commit" not in command
@@ -83,3 +90,63 @@ def test_a_flush_leaves_the_rows_every_deployment_has() -> None:
     emit_post_migrate_signal(verbosity=0, interactive=False, db="default")
     assert UsageJournal.objects.filter(pk=1).exists()
     assert Client.objects.filter(client_id="iki-cli", first_party=True).exists()
+
+
+#: The one file that starts a container another way, and why. The Slurm cluster's
+#: configuration, which the dev cluster's copy shares, names its node by its hostname and its
+#: daemons by their fixed ports, so it keeps Docker's bridge. ``make check-slurm`` runs that
+#: file alone, in one process (``-p no:xdist``), with no browser beside it.
+OWN_NETWORK = {"server/tests/test_slurm_e2e.py"}
+
+
+def test_every_container_the_tests_start_is_on_the_hosts_network() -> None:
+    """A container on a bridge brings an interface when it starts and takes it away when it
+    stops, and the browser tests on other workers then lose the requests they have in flight
+    (net::ERR_NETWORK_CHANGED). The tests start containers through host_containers only."""
+    helper = Path(host_containers.__file__).resolve().relative_to(ROOT).as_posix()
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "*.py"],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.split("\0")  # fmt: skip
+    found = []
+    for name in filter(None, tracked):
+        path = ROOT / name
+        if "tests" not in path.parts or name in {helper, *OWN_NETWORK} or not path.is_file():
+            continue
+        text = path.read_text()
+        if "testcontainers" not in text and "docker" not in text:
+            continue
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                modules = [node.module or ""]
+            elif isinstance(node, ast.List | ast.Tuple):
+                words = [e.value for e in node.elts[:2] if isinstance(e, ast.Constant)]
+                if words in (["docker", "run"], ["docker", "create"], ["docker", "compose"]):
+                    found.append(f"{name}:{node.lineno}")
+                continue
+            else:
+                continue
+            # Waiting for a container's logs is all the tests may take from it.
+            if any(
+                module.split(".")[0] == "testcontainers"
+                and module != "testcontainers.core.wait_strategies"
+                for module in modules
+            ):
+                found.append(f"{name}:{node.lineno}")
+    assert not found, f"Start test containers with host_containers.HostContainer: {found}"
+
+
+def test_a_test_container_shares_the_hosts_network() -> None:
+    (port,) = host_containers.free_ports(1)
+    container = HostContainer(
+        POSTGRES_IMAGE,
+        command=f"-c listen_addresses=127.0.0.1 -c port={port}",
+        env={"POSTGRES_PASSWORD": "iki"},
+    )
+    with container:
+        settings = container.get_wrapped_container().attrs["HostConfig"]
+        assert settings["NetworkMode"] == "host"
+    with pytest.raises(ValueError, match="free_ports"):
+        HostContainer(POSTGRES_IMAGE).with_exposed_ports(5432).start()
