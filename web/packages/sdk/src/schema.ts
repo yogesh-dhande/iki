@@ -2445,13 +2445,16 @@ export interface paths {
          *     oldest first: the source deployment's audit events about it and its registry entry, as
          *     ``/entities/{ref}/imported-history`` lists them, each marked "Before it came here", with
          *     the deployment that recorded it in Source deployment, its ID there in Source event, the
-         *     actor's email address there in Email and who that is here in Who, and the details it
+         *     actor’s recorded name and email in Who and Email, and the details it
          *     recorded, as recorded, in After. Then what happened here: organization events in
          *     readable projects, with a blank revision number, and discussion events, each with the
          *     revision its thread is pinned to and, in After, the thread, anchor and message text of
          *     that version (ADR 0362). Source deployment and Source event are blank for what happened
          *     here. Imported revisions name the source deployment and, for readers with access,
          *     the bundle import ID.
+         *     The record’s other audit events follow, including signature decisions and date
+         *     checks. Person ID identifies the person here. Who, Email and Project are recorded
+         *     labels, blank when unknown. Current columns give today’s labels.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -2896,7 +2899,7 @@ export interface paths {
         };
         /**
          * A registry entry's revisions
-         * @description Newest first. Its registrars see each in full, without the project it came through.
+         * @description Newest first. Its registrars see who made each change. Only a project's readers see it named.
          *     A holder sees who and when for its own projects' and registrars' changes; for others,
          *     only what was set. ``person`` finds only those you're told they made.
          */
@@ -10662,6 +10665,24 @@ export interface components {
             /** Before */
             before?: unknown;
         };
+        /** ChangeReasons */
+        ChangeReasons: {
+            /**
+             * Archive Reason Required
+             * @description Archiving or restoring the record needs a reason.
+             */
+            archive_reason_required?: boolean | null;
+            /**
+             * Correction Reason Required
+             * @description Changing or clearing a saved non-empty value needs a reason.
+             */
+            correction_reason_required?: boolean | null;
+            /**
+             * Edit Reason Required
+             * @description A value edit needs a reason after an unlock or to lapse a pending signature.
+             */
+            edit_reason_required?: boolean | null;
+        };
         /** ChangedOut */
         ChangedOut: {
             /** Archived */
@@ -13393,11 +13414,21 @@ export interface components {
         /** EntityCan */
         EntityCan: {
             /**
+             * Archive Reason Required
+             * @description Archiving or restoring the record needs a reason.
+             */
+            archive_reason_required?: boolean | null;
+            /**
              * Correct
              * @description You may attempt a reasoned correction. Each locking field declares an `on_edit` destination you have permission to enter, and the first return's guards allow it. Later guards see each preceding return in the same save (ADR 0179).
              * @default false
              */
             correct: boolean;
+            /**
+             * Correction Reason Required
+             * @description Changing or clearing a saved non-empty value needs a reason.
+             */
+            correction_reason_required?: boolean | null;
             /**
              * Draw
              * @description Draw from its amount: Editor in its project, or in the project whose storage keeps it (ADR 0180). Transfers, splits and adjustments need `edit_amount`.
@@ -13421,7 +13452,7 @@ export interface components {
             edit_amount: boolean;
             /**
              * Edit Reason Required
-             * @description Present and true when a value edit needs a reason after an unlock.
+             * @description A value edit needs a reason after an unlock or to lapse a pending signature.
              */
             edit_reason_required?: boolean | null;
             /** @description For a type that can be held (ADR 0321): whether you may put it on hold with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/lift`. Null for a type that isn't held. */
@@ -13679,7 +13710,7 @@ export interface components {
             hold_reason?: string | null;
             /**
              * Reason
-             * @description Why the values changed. Required for an edit that returns a state field to its declared `on_edit` destination or clears a true Boolean with `reason_on_clear`.
+             * @description Why the record changed. See can.edit_reason_required, can.correction_reason_required and can.archive_reason_required. Also required for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.
              * @default
              */
             reason: string;
@@ -15287,7 +15318,7 @@ export interface components {
         FinishProtocolStepsIn: {
             /**
              * Reason
-             * @description Required only when amending a reopened entry.
+             * @description Required for a regulated correction, a reopened entry or a pending signature.
              * @default
              */
             reason: string;
@@ -17507,6 +17538,10 @@ export interface components {
              * @description When it happened there.
              */
             occurred_at: string;
+            /** Recorded Actor Name */
+            recorded_actor_name?: string | null;
+            /** Recorded Project Name */
+            recorded_project_name?: string | null;
             target: components["schemas"]["ImportedTarget"];
             /** Via */
             via: string;
@@ -19735,7 +19770,7 @@ export interface components {
             edit: number;
             /**
              * Reason
-             * @description Required after an entry's lock is lifted.
+             * @description Send a reason on each edit after an unlock or with a pending signature. For regulated edits, a 422 notebook_reason_required means the document changes protected content. Supply the reason and retry with the same edit number.
              * @default
              */
             reason: string;
@@ -19747,6 +19782,8 @@ export interface components {
              * @description Number of blocks in the saved draft.
              */
             block_count: number;
+            /** @description The reasons this entry requires when saving or archiving it. */
+            can?: components["schemas"]["ChangeReasons"];
             /**
              * Changes
              * @description Blocks whose saved content differs from the request, in document order.
@@ -19774,6 +19811,11 @@ export interface components {
              * @description Whether autosaves are waiting for a checkpoint.
              */
             pending: boolean;
+            /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
             /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
@@ -19943,7 +19985,7 @@ export interface components {
             kind: "checkpoint" | "idle" | "submit" | "sign";
             /**
              * Reason
-             * @description Required after an entry's lock is lifted.
+             * @description Required after an unlock or to lapse a pending signature. A regulated checkpoint keeps the reasons on its autosaves when this is empty.
              * @default
              */
             reason: string;
@@ -20043,6 +20085,8 @@ export interface components {
         NotebookDraftOut: {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            /** @description The reasons this entry requires when saving or archiving it. */
+            can?: components["schemas"]["ChangeReasons"];
             /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
             correction: components["schemas"]["NotebookCorrectionOut"] | null;
             /**
@@ -20065,6 +20109,11 @@ export interface components {
              * @description Whether autosaves are waiting for a checkpoint.
              */
             pending: boolean;
+            /**
+             * Pending Reason
+             * @description Your latest reason on a pending autosave, or empty. Each agent has its own.
+             */
+            pending_reason?: string;
             /**
              * Revision
              * @description The current entity revision. Its ETag is the write precondition.
@@ -20429,6 +20478,38 @@ export interface components {
              * @constant
              */
             selection: "current_effective";
+        };
+        NotebookReasonCause: {
+            /** @description Affected saved blocks, including removed ones. New blocks have no ID until saved. */
+            block_ids: string[];
+            /**
+             * @description Draft age applies at 24 hours since the value last changed.
+             * @enum {string}
+             */
+            cause: "recorded_content" | "other_author" | "draft_age" | "pending_signature" | "reopened";
+        };
+        /** @description `notebook_reason_required` (422): Give a reason and retry the same edit. Each cause names the blocks it affects. */
+        NotebookReasonRequiredProblem: {
+            causes: components["schemas"]["NotebookReasonCause"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "notebook_reason_required";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 422;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
         };
         /** NotebookRecordPin */
         NotebookRecordPin: {
@@ -22021,6 +22102,8 @@ export interface components {
              */
             occurred_at: string;
             project: components["schemas"]["ProjectRef"];
+            /** Recorded Project Name */
+            recorded_project_name?: string | null;
             /** Via */
             via: string;
         };
@@ -24813,7 +24896,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -24837,7 +24920,7 @@ export interface components {
         /** @description A 415 problem: one of these codes. */
         Problem415: components["schemas"]["Plain415Problem"];
         /** @description A 422 problem: one of these codes. */
-        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
+        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
         /** @description A 428 problem: one of these codes. */
         Problem428: components["schemas"]["Plain428Problem"];
         /** @description A 429 problem: one of these codes. */
@@ -25189,8 +25272,28 @@ export interface components {
             kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
+            /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
             /** @description The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record. */
             run?: components["schemas"]["RunRefOut"] | null;
             /**
@@ -25213,7 +25316,7 @@ export interface components {
             submitted?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Via
@@ -25838,6 +25941,8 @@ export interface components {
         };
         /** ProtocolRunOut */
         ProtocolRunOut: {
+            /** @description Reasons required for changes to the current entry. */
+            can?: components["schemas"]["ChangeReasons"];
             differences: components["schemas"]["ProtocolRunDifference"];
             /**
              * Id
@@ -25919,7 +26024,7 @@ export interface components {
             performed: string;
             /**
              * Reason
-             * @description Required for a deviation or skip.
+             * @description Required for a deviation, skip, regulated correction, reopened entry or pending signature.
              * @default
              */
             reason: string;
@@ -28311,8 +28416,28 @@ export interface components {
              * @description The records its lists of rows pinned at a revision (ADR 0189) that you can read, each as it was at that revision, as a record's own read has them.
              */
             pinned?: components["schemas"]["PinnedOut"][];
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
+            /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
             /**
              * Refs
              * @description The entities its values and changes refer to that you can read, by ID.
@@ -28347,7 +28472,7 @@ export interface components {
              * @description What it was called at this revision: its type's display title then, or its HRID.
              */
             title: string;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Values
@@ -28405,8 +28530,28 @@ export interface components {
             kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted" | "sent";
             /** Number */
             number: number;
+            /**
+             * Project Id
+             * @description The record’s project or the project that made the entry change. Only present when you can read that project.
+             */
+            project_id?: string | null;
             /** Reason */
             reason: string;
+            /**
+             * Recorded Project Name
+             * @description The project name at the change, if recorded.
+             */
+            recorded_project_name?: string | null;
+            /**
+             * Recorded User Email
+             * @description Their email at the change, if recorded.
+             */
+            recorded_user_email?: string | null;
+            /**
+             * Recorded User Name
+             * @description Their name at the change, if recorded.
+             */
+            recorded_user_name?: string | null;
             /** @description The run that made it, when `via` is `run` and you can read the run's project. For a registry entry's revision, the run that made it through a record. */
             run?: components["schemas"]["RunRefOut"] | null;
             /**
@@ -28429,7 +28574,7 @@ export interface components {
             submitted?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Who, or for a run, who launched it. */
+            /** @description The person’s stable ID and current profile. */
             user: components["schemas"]["UserOut"] | null;
             /**
              * Via
@@ -34054,7 +34199,15 @@ export interface components {
         };
         /** UpdatesOut */
         UpdatesOut: {
-            /** Fields */
+            /**
+             * Appends
+             * @description Lists the run may only add to. Every saved item must stay unchanged and in order. A pending signature or a reopened record still requires a reason.
+             */
+            appends: string[];
+            /**
+             * Fields
+             * @description Fields the run may replace or recompute. Changing a saved regulated value requires a reason at launch.
+             */
             fields: string[];
             /** Input */
             input: string;
@@ -35431,6 +35584,8 @@ export interface components {
             tiers: ("self_hosted" | "backend" | "container" | "vm")[];
             /** Unavailable Reason */
             unavailable_reason: string | null;
+            /** Updates */
+            updates: components["schemas"]["UpdatesOut"][];
         };
         /** WorkflowRunCan */
         WorkflowRunCan: {

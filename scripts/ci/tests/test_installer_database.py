@@ -39,8 +39,9 @@ def test_only_the_failure_category_leaves_the_pod(
     monkeypatch.setattr(psycopg, "connect", connect)
     assert database_check.check("10.42.0.2") == expected
     connect.assert_called_once_with(
-        URI, sslmode="verify-full", sslrootcert="/ca", connect_timeout=5, gssencmode="disable"
-    )
+        URI, sslmode="verify-full", sslrootcert="/ca", connect_timeout=5, gssencmode="disable",
+        options="-c jit=off", autocommit=True,
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { DateUsed } from "../calendar";
-import { apiRef, personName, recordSearch, type Entity, type Revision } from "../entities";
+import {
+  apiRef,
+  personName,
+  recordedName,
+  recordSearch,
+  revisionAuthor,
+  revisionProject,
+  type Entity,
+  type Revision,
+} from "../entities";
 import { authenticationSummary } from "../signature-authentication";
 import { RelativeTime } from "../ui";
 import { signaturesQuery } from "./entity-signatures";
@@ -20,7 +29,8 @@ function submittedText(value: unknown): string {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-/** Failing observations from this revision (ADR 0127) and their rule review. */
+/** Failing observations from this revision (ADR 0127) and their rule review. Holds name
+ * people as they're named now, which they say. */
 function HoldsOpened({ revision }: { revision: Revision }) {
   const holds = revision.holds ?? [];
   if (!holds.length) return null;
@@ -30,14 +40,14 @@ function HoldsOpened({ revision }: { revision: Revision }) {
         <li key={h.occurrence_id}>
           Rule review: {h.label}. {h.message}{" "}
           {h.held_by
-            ? `Saved anyway by ${personName(h.held_by)}`
+            ? `Saved anyway by ${recordedName(null, personName(h.held_by))}`
             : "Found by Iki’s check of its plugins’ rules"}
           {h.agent ? `, through ${h.agent}` : ""}: “{h.reason}”
           {h.entry_revision == null ? "" : ` Registry entry revision ${String(h.entry_revision)}.`}{" "}
           {h.reviewer && h.reviewed_at ? (
             <>
-              Reviewed by {personName(h.reviewer)} <RelativeTime value={h.reviewed_at} />: “
-              {h.review_reason}”
+              Reviewed by {recordedName(null, personName(h.reviewer))}{" "}
+              <RelativeTime value={h.reviewed_at} />: “{h.review_reason}”
             </>
           ) : (
             "Not reviewed yet."
@@ -97,8 +107,9 @@ function SignedWith({ entity, revision }: { entity: Entity; revision: Revision }
   );
 }
 
-/** What a revision did and who did it, as its title says: “Edited by Ada Lovelace”, or of an
- * entry's revision made through a project the reader can't read, only what it set. */
+/** What a revision did and who did it, as its title says: “Edited by Ada Lovelace”, by the
+ * name recorded with it, or of an entry's revision made through a project the reader can't
+ * read, only what it set. */
 export function revisionTitle(
   revision: Revision,
   labels: ReadonlyMap<string, string>,
@@ -111,7 +122,7 @@ export function revisionTitle(
     return changed.length ? `Set ${changed.join(", ")}` : (KIND[revision.kind] ?? revision.kind);
   }
   const what = entry ? (KIND[revision.kind] ?? revision.kind) : revisionWhat(revision);
-  return `${what} by ${personName(revision.user)}`;
+  return `${what} by ${revisionAuthor(revision)}`;
 }
 
 /** What the trail says of a revision under its title: when, how and which fields, why,
@@ -131,6 +142,12 @@ export function RevisionFacts({
   reasonId?: string;
 }) {
   const changed = revision.changed_fields.map((n) => labels.get(n) ?? n);
+  // The project it was made in, as it was named then: said where that's another project than
+  // the record's own, or its own under an earlier name.
+  const own = entity?.owner_project;
+  const project = revisionProject(revision, own ? [own] : []);
+  const same = !revision.project_id || revision.project_id === own?.id;
+  const elsewhere = same && project === own?.name ? null : project;
   return (
     <>
       <p className="trail-meta">
@@ -141,6 +158,7 @@ export function RevisionFacts({
         ) : (
           "Through a project you can’t read"
         )}
+        {elsewhere ? ` · in ${elsewhere}` : ""}
         {changed.length ? ` · ${changed.join(", ")}` : ""}
       </p>
       {revision.reason ? (

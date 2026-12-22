@@ -112,6 +112,9 @@ export function EntityHold({ entity }: { entity: Entity }) {
         {stopsText(hold.blocks)}
       </p>
       <p>{lifters.length ? `Lifted by ${either(lifters)}.` : "No role lifts it now."}</p>
+      {!entity.can.hold?.lift && entity.can.hold?.lift_why_not ? (
+        <p>You can’t lift it: {entity.can.hold.lift_why_not}</p>
+      ) : null}
       {entity.can.hold?.lift ? (
         <div className="actions">
           <Button

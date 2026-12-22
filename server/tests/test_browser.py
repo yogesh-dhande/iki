@@ -1078,6 +1078,35 @@ def test_plugin_preflight_shows_and_downloads_the_checked_revision(
     )
 
 
+@pytest.mark.parametrize("path", ["/projects/", "/admin/compute/workers/", "/admin/sign-in/"])
+def test_the_menu_opens_again_while_its_drawer_slides_away(open_as: Any, path: str) -> None:
+    page = open_as("org_admin", path, "light")
+    page.set_viewport_size({"width": 390, "height": 844})
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    menu.click()
+    drawer = page.get_by_role("dialog", name="Menu")
+    page.wait_for_function("() => document.activeElement?.closest('[role=dialog]') !== null")
+    # Fully open, then so slow to close that it still covers the button when that's pressed.
+    drawer.evaluate("e => Promise.all(e.getAnimations().map(a => a.finished))")
+    page.evaluate(
+        """() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(`.admin-side, .sidebar { transition-duration: 60s, 0s !important;
+            transition-delay: 0s, 60s !important }`);
+          document.adoptedStyleSheets.push(sheet);
+        }"""
+    )
+    box = menu.bounding_box()
+    assert box
+    panel = page.locator(".admin-side, .sidebar")
+    page.keyboard.press("Escape")
+    drawer.wait_for(state="hidden")
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    covering = panel.bounding_box()
+    assert covering and covering["x"] + covering["width"] > box["x"] + box["width"]
+    expect(drawer).to_be_visible()
+
+
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_the_admin_area_has_a_frame_of_its_own(
     open_as: Any, world: World, color_scheme: str, browser_name: str
@@ -2748,7 +2777,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     there = before.get_by_role("listitem")
     expect(there).to_have_count(1)
     expect(there).to_contain_text("Opened a comment thread")
-    expect(there).to_contain_text(f"By {admin.email}")
+    expect(there).to_contain_text(f"By {admin.name}")
     expect(there.get_by_role("link", name="Open the import")).to_have_attribute("href", import_page)
     # Each revision says which deployment it's from, linked to the import.
     newest = page.get_by_role("listitem").filter(has_text=f"by {mira[1]}").first
@@ -3186,7 +3215,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
         ],
         params=[],
         params_schema={"type": "object", "properties": {}},
-        updates=[{"input": "sequence", "fields": ["library_features"]}],
+        updates=[{"input": "sequence", "fields": ["library_features"], "appends": []}],
     )
 
     def declare_library(sequence: dict[str, Any]) -> None:
@@ -4568,7 +4597,14 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
 
     from iki_server.audit import log as audit
     from iki_server.audit.models import AuditEvent
+    from iki_server.entities import services as entities
 
+    editor = world.users["editor"]
+    record = entities.create(
+        editor, "acme/protein.Protein", world.project, {"sequence": "MKV", "name": "ABL1"}
+    ).entity
+    assert isinstance(record, Entity)
+    entities.update(editor, record, {"name": "ABL1 kinase"}, expected_revision=1)
     AuditEvent.objects.create(
         occurred_at=datetime(2026, 11, 21, 3, 10, tzinfo=UTC),  # 19:10 on the 20th there
         action="project.created",
@@ -4622,6 +4658,17 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
     quota.get_by_text("Details", exact=True).click()
     quota.get_by_role("row", name="Jobs running at once 1 2").wait_for()
     quota.get_by_role("row", name="Runs waiting 4 5").wait_for()
+    quota.get_by_text("Event ID", exact=True).wait_for()
+    # A record's revision beside the events: what was done to which record, by whom, and
+    # its ID as a revision's.
+    edit = page.get_by_role("list", name="Activity").locator(
+        "li", has_text=f"Edited a record: {record.hrid}, revision 2"
+    )
+    expect(edit).to_be_visible()
+    assert editor.email in edit.locator(".row-meta").inner_text()
+    edit.get_by_text("Details", exact=True).click()
+    edit.get_by_text("Revision ID", exact=True).wait_for()
+    assert edit.get_by_text("Event ID", exact=True).count() == 0
     assert_clean(page)
 
     page.get_by_text("Filter", exact=True).click()
@@ -4636,6 +4683,35 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
     page.get_by_role("navigation", name="Admin").get_by_role("link", name="Back to Iki").click()
     nav.wait_for()
     assert sidebar() == in_the_app
+
+
+def test_a_records_audit_trail_names_people_as_they_were_then(open_as: Any, world: World) -> None:
+    """Someone renamed since editing a record: its audit trail and a field's history name
+    them as they were when they made each revision, with today's name marked current."""
+    from iki_server.entities import services as entities
+
+    editor = world.users["editor"]
+    then = editor.name
+    record = entities.create(
+        editor, "acme/protein.Protein", world.project, {"sequence": "MKVL", "name": "ABL2"}
+    ).entity
+    assert isinstance(record, Entity)
+    entities.update(editor, record, {"name": "ABL2 kinase"}, expected_revision=1)
+    editor.name = "Editor Renamed"
+    editor.save(update_fields=["name"])
+    named = f"{then} (current name: Editor Renamed)"
+
+    page = open_as("viewer", f"/entities/{record.hrid}/audit/")
+    expect(page.get_by_text(f"Revision 2: Edited by {named}", exact=True)).to_be_visible()
+    # The record's first revision and its registry entry's, made with it.
+    expect(page.get_by_text(f"Revision 1: Created by {named}", exact=True)).to_have_count(2)
+    assert_clean(page)
+
+    page.goto(f"/entities/{record.hrid}/")
+    page.get_by_role("button", name="History of Name").click()
+    history = page.get_by_role("dialog", name="History of Name")
+    expect(history).to_contain_text(f"Who{named}")
+    assert_clean(page)
 
 
 def test_org_admins_who_arent_members_see_how_to_join(open_as: Any) -> None:

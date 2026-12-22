@@ -4,18 +4,14 @@
  * thing end to end, with axe and the production CSP.
  */
 
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Schemas } from "@ikisci/sdk";
 
 import { queryClient } from "./api";
-import { entity, PROTEIN } from "./entity-fixtures";
+import { entity, PROTEIN, renderApp } from "./entity-fixtures";
 import { useEventStream } from "./event-stream";
-import { createAppRouter } from "./router";
 import {
   answer,
   calls,
@@ -33,17 +29,6 @@ import {
   WEBHOOK_EVENTS,
   type Sent,
 } from "./test-server";
-
-async function renderApp(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  await screen.findByRole("heading", { level: 1 });
-  return { router, user: userEvent.setup() };
-}
 
 const PROJECT = project();
 const MEMBERS = `/api/v1/projects/${PROJECT.id}/members`;
@@ -1749,7 +1734,13 @@ describe("an import", () => {
     const made = onImport();
     answer(`DELETE /api/v1/imports/${made.id}`, respond(204));
     const { user } = await renderApp(PATH);
-    await user.click(await screen.findByRole("button", { name: "Discard import" }));
+    const discard = await screen.findByRole("button", { name: "Discard import" });
+    expect(
+      screen.getByText(
+        "Discards the plan and imports nothing. The uploaded bundle is removed under this project’s retention rules. The record of this import stays.",
+      ),
+    ).toBeVisible();
+    await user.click(discard);
     const dialog = screen.getByRole("alertdialog", { name: `Discard ${made.name}?` });
     expect(calls("DELETE")).toEqual([]);
     answer(`GET /api/v1/imports/${made.id}`, planned({ state: "discarded" }));

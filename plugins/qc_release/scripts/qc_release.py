@@ -367,7 +367,6 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
         "version": version["values"]["version"],
         "testing_on": testing_on.isoformat(),
         "attempts": [],
-        "sealed": False,
     }
     # Rewriting the versions takes and checks the schedule lock, so a competing append
     # cannot race a case whose selected version would no longer be in force. The latest
@@ -397,7 +396,7 @@ def check_case(case: dict[str, Any]) -> dict[str, Any]:
     flow_of(case)
     if case["values"].get("superseded"):
         raise ValueError("A later release cycle follows this case. Record tests in that cycle.")
-    if case["values"].get("sealed") is not False:
+    if case["values"].get("sealed"):
         raise ValueError("Use an open release case. This case is closed or incomplete.")
     specification = pinned(case, "specification")
     if (
@@ -424,7 +423,7 @@ def reconcile_lot_number(run: dict[str, Any]) -> dict[str, Any]:
     values = case["values"]
     if values.get("superseded"):
         raise ValueError("A later release cycle follows this case. Reconcile the lot number there.")
-    if values.get("sealed") is not False:
+    if values.get("sealed"):
         raise ValueError(
             "This case's certificate is prepared. A lot number corrected since is a new cycle's."
         )
@@ -698,7 +697,7 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
         "sequence": len(attempts) + 1,
         "test": name,
         "outcome": "oos" if is_outside else "pass",
-        **({"purpose": "investigational"} if investigational else {}),
+        "purpose": purpose["purpose"],
     }
     values = {
         **attempt,

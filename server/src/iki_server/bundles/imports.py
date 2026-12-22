@@ -48,14 +48,16 @@ from iki_server.bundles.models import (
 )
 from iki_server.core import standby_drain
 from iki_server.core.identity import deployment_id
-from iki_server.entities import access, identity, registry, requests, unique
+from iki_server.entities import access, identity, notebooks, registry, requests, unique
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.services import frozen
 from iki_server.entities.values import Shape, reference_ids, shape
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import Blob, File, Upload, UploadKind
+from iki_server.org import holds
 from iki_server.org.models import Project, registry_of
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
@@ -155,22 +157,16 @@ def state_of(made: BundleImport) -> tuple[str, str]:
 
 
 def discard(by: User, made: BundleImport) -> BundleImport:
-    """Drops an import that hasn't been applied, and deletes its archive."""
+    """Discard an unapplied plan. Its archive is removed after commit when eligible."""
     with transaction.atomic():
-        # Its upload too: whether the archive is deleted now depends on its state.
-        locked = (
-            BundleImport.objects.select_for_update(of=("self", "upload"))
-            .select_related("upload")
-            .get(pk=made.pk)
-        )
+        locked = BundleImport.objects.select_for_update().get(pk=made.pk)
         if locked.state in (ImportState.APPLYING, ImportState.APPLIED):
             raise Refused("It was applied: what it imported stays, as the record of it.")
         if locked.state == ImportState.DISCARDED:
             return locked
-        if locked.upload.state in ("pending", "checking", "scanning"):
-            files.cancel(locked.upload)
         locked.state = ImportState.DISCARDED
-        locked.save(update_fields=["state"])
+        locked.archive_pending_deletion = True
+        locked.save(update_fields=["state", "archive_pending_deletion"])
         ImportEntity.objects.filter(bundle_import=locked).delete()
         ImportPerson.objects.filter(bundle_import=locked).delete()
         audit.record(
@@ -180,16 +176,48 @@ def discard(by: User, made: BundleImport) -> BundleImport:
             project=locked.project,
             data={"import": str(locked.pk), "sha256": locked.sha256},
         )
-        transaction.on_commit(
-            lambda: storage.delete_for_good(storage.imported_key(locked.upload_id))
-        )
+        transaction.on_commit(lambda: _delete_archive(locked.pk))
     return locked
+
+
+def delete_discarded(*, cleanup: Cleanup | None = None) -> int:
+    """Revisit deferred discards after release of the last project hold."""
+    due = BundleImport.objects.filter(archive_pending_deletion=True).exclude(
+        project__in=holds.held_projects()
+    )
+    candidates = due.order_by("pk").values_list("project_id", "pk")[:100]
+    return (cleanup or Cleanup()).singles("discarded_archive", candidates, _delete_archive)
+
+
+@transaction.atomic
+def _delete_archive(pk: uuid.UUID) -> bool:
+    made = (
+        BundleImport.objects.select_related("project", "upload")
+        .select_for_update(skip_locked=True, of=("self", "upload"))
+        .filter(pk=pk, state=ImportState.DISCARDED, archive_pending_deletion=True)
+        .first()
+    )
+    if made is None:
+        return False
+    holds.lock_projects([made.project_id], shared=True)
+    if holds.is_held(made.project):
+        return False
+    # The standby drain must admit the write before we touch storage. A failed
+    # deletion rolls it back, and repeating a successful deletion is safe.
+    made.archive_pending_deletion = False
+    made.save(update_fields=["archive_pending_deletion"])
+    with storage.cleanup_window():
+        if made.upload.state in ("pending", "checking", "scanning"):
+            files.cancel(made.upload)
+        else:
+            storage.delete_for_good(storage.imported_key(made.upload_id))
+    return True
 
 
 # --- Planning -------------------------------------------------------------------------------
 
 
-@task()
+@task(long=True)
 def plan_import(import_id: str) -> str:
     """Reads the uploaded bundle and works out what importing it does."""
     made = BundleImport.objects.select_related("project", "requested_by", "upload").get(
@@ -383,6 +411,8 @@ class _Planner:
     #: Each file's SHA-256, by its ID, for identities that name a file.
     file_sha: dict[str, str] = field(default_factory=dict)
     ids: set[uuid.UUID] = field(default_factory=set)
+    #: Body revisions that need their numbered edits, collected on the entity pass.
+    notebook_bodies: dict[str, set[int]] = field(default_factory=dict)
     #: The bundle's registry entries, by their ID there, and what each is here.
     entries: dict[str, dict[str, Any]] = field(default_factory=dict)
     resolved: dict[str, _Entry] = field(default_factory=dict)
@@ -514,6 +544,7 @@ class _Planner:
                     bundle=self.bundle,
                     member=m,
                     problems=self.problems,
+                    notebook_bodies=self.notebook_bodies,
                     decisions=self.members.setdefault(m.name, {}),
                 )
             )
@@ -869,6 +900,18 @@ class _Planner:
         entity_id = uuid.UUID(line["id"])
         revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
         values = _current(line)
+        # A title or state change can repeat the body in history without editing it.
+        bodies = {
+            h["revision"]
+            for h in line["history"]
+            if h["table"] == notebooks.ENTRY and h["values"].get(notebooks.BODY)
+        }
+        if bodies:
+            self.notebook_bodies[line["id"]] = {min(bodies)} | {
+                r["number"]
+                for r in line["revisions"]
+                if r["number"] in bodies and notebooks.BODY in r["changed_fields"]
+            }
         entry = self.resolved.get(line.get("entry") or "")
         # How many revisions of its entry's history the bundle has (ADR 0378): none from
         # a bundle made before, or for an entry whose history didn't go.

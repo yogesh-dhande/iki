@@ -63,9 +63,11 @@ only the migrator writes). It records an audit event for each plugin a
 deploy installs, updates, detaches or reattaches, with the values before
 and after.
 
-**Detaching can be undone.** Setting the plugin back to `active`
-restores its write grants at the next deploy, and the audit log records
-it as reattached.
+**Detaching can be undone until the first purge tombstone.** Setting the
+plugin back to `active` restores its write grants at the next deploy.
+Reattaching a plugin cancels its scheduled purge. The audit log records
+both changes. Once the purge has started, the deploy refuses reattachment
+([ADR 0092](0092-purging-a-detached-plugin-under-legal-holds.md)).
 
 ## Consequences
 

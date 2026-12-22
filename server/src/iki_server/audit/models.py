@@ -10,7 +10,9 @@ so a SIEM keeps its own copy outside the database.
 from typing import ClassVar
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
+from django.db.models.functions import Now
 from django.utils import timezone
 
 from iki_server.core.ids import uuid7
@@ -73,7 +75,7 @@ class AuditEvent(models.Model):
     APPEND_ONLY = True
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
-    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+    occurred_at = models.DateTimeField(db_default=Now(), db_index=True)
     #: Dotted name, e.g. ``project.member_added``. See ``iki_server.audit.ACTIONS``.
     action = models.CharField(max_length=64, db_index=True)
     #: Who did it. Empty for the system and for unauthenticated requests.
@@ -85,6 +87,9 @@ class AuditEvent(models.Model):
         related_name="+",
         db_index=True,
     )
+    actor_name = models.CharField(max_length=200, blank=True, default="", db_default="")
+    project_name = models.CharField(max_length=100, blank=True, default="", db_default="")
+    team_name = models.CharField(max_length=100, blank=True, default="", db_default="")
     #: The actor's email address at the time, kept even if it changes later.
     actor_label = models.CharField(max_length=254, blank=True)
     via = models.CharField(max_length=16, choices=Via.choices)
@@ -119,3 +124,29 @@ class AuditEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.occurred_at:%Y-%m-%d %H:%M:%S} {self.actor_label or 'system'} {self.action}"
+
+
+ACTIVITY_BATCH = 1024
+
+
+class ActivityBatch(models.Model):
+    """One page of the merged stream, with each source's keys in display order."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    export = models.ForeignKey(
+        "iki_entities.RecordExport", on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    position = models.PositiveIntegerField()
+    events = ArrayField(models.UUIDField(), size=ACTIVITY_BATCH)
+    revisions = ArrayField(models.UUIDField(), size=ACTIVITY_BATCH)
+
+    class Meta:
+        db_table = "iki_activity_batch"
+        db_table_comment = "The activity selected for one private CSV until the writer finishes."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["export", "position"], name="iki_activity_batch_order"),
+            models.CheckConstraint(
+                condition=models.Q(events__len__lte=ACTIVITY_BATCH - models.F("revisions__len")),
+                name="iki_activity_batch_size",
+            ),
+        ]

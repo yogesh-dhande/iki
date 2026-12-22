@@ -30,6 +30,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -343,8 +344,10 @@ def test_a_signed_state_isnt_given_while_a_rule_reading_it_breaks(
 # --- Signing ------------------------------------------------------------------------------------
 
 
-def test_one_signature_sets_its_state(lab: World) -> None:
+def test_one_signature_sets_its_state(lab: World, monkeypatch: pytest.MonkeyPatch) -> None:
     made = lot(lab)
+    instant = timezone.now().replace(microsecond=172901)
+    monkeypatch.setattr(clock, "now", lambda: instant)
     signing = signed(lab, "editor", made["id"], "in_review", reason="Ready")
     entity = Entity.objects.get(pk=made["id"])
     assert entity.revision == 2
@@ -372,6 +375,9 @@ def test_one_signature_sets_its_state(lab: World) -> None:
         "to_label": "In review",
     }
     assert document["format"] == "iki/signature/v1"
+    assert signing.signature_id is not None
+    assert Signature.objects.get(pk=signing.signature_id).signed_at == instant
+    assert document["signed_at"] == instant.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     assert document["record"]["revision"] == 1
     assert document["signer"] == {
         "id": str(lab.users["editor"].pk),
@@ -517,7 +523,13 @@ def test_a_change_to_the_record_lapses_its_pending_signatures(lab: World) -> Non
     signed(lab, "admin", made["id"], "approved")
     api = api_as(lab, "editor")
     etag = api.get(f"/entities/{made['id']}")["ETag"]
-    assert patch(api, made["id"], {"values": {"yield_mg": 12.5}}, etag).status_code == 200
+    assert api.get(f"/entities/{made['id']}").json()["can"]["edit_reason_required"]
+    edit = {"values": {"yield_mg": 12.5}}
+    for change in (edit, {"archived": True}):
+        refused = problem(patch(api, made["id"], change, etag), 422, "validation_failed")
+        assert refused["errors"][0]["pointer"] == "#/reason"
+        assert "pending signature" in refused["errors"][0]["detail"]
+    assert patch(api, made["id"], {**edit, "reason": "Reweighed"}, etag).status_code == 200
     shown = {s["change"]["to"]: s for s in standing(lab, made["id"])}
     assert shown["approved"]["status"] == "lapsed"
     assert shown["approved"]["verification"]["valid"] is True  # still what it signed
@@ -566,7 +578,12 @@ def test_a_withdrawal_does_not_count_after_another_person_edits(lab: World) -> N
     reviewer = api_as(lab, "admin")
     seen = reviewer.get(f"/entities/{ref}")
     editor = api_as(lab, "editor")
-    assert patch(editor, ref, {"values": {"yield_mg": 12.5}}, seen["ETag"]).status_code == 200
+    assert (
+        patch(
+            editor, ref, {"values": {"yield_mg": 12.5}, "reason": "Reweighed"}, seen["ETag"]
+        ).status_code
+        == 200
+    )
     refused = problem(
         reviewer.post(f"/signatures/{signing.signature_id}/withdrawal", {"reason": "Wrong lot"}),
         409,
@@ -1525,3 +1542,58 @@ def test_a_page_of_signed_history_takes_as_many_queries_however_long_it_is(lab: 
     made = lot(lab)
     few = _history_queries(lab, made["id"], 1)
     assert _history_queries(lab, made["id"], 6) == few
+
+
+def test_a_shared_fact_predicts_the_pending_signature_on_another_record(world: World) -> None:
+    from test_bundle_entry_history import signed as sign_record
+
+    from iki_server.org.models import Project, ProjectMembership, ProjectRole
+
+    admin = world.users["admin"]
+    other = Project.objects.create(team=world.team, name="Binding")
+    ProjectMembership.objects.create(project=other, user=admin, role=ProjectRole.ADMIN)
+    api = api_as(world, "admin")
+    first = protein(api, world.project)
+    second = protein(api, other)
+    record = Entity.objects.get(pk=first["id"])
+    assert (
+        record.entry_id is not None
+        and record.entry_id == Entity.objects.get(pk=second["id"]).entry_id
+    )
+    sign_record(record, admin)
+    path = f"/entities/{second['id']}"
+    shown = api.get(path)
+    assert shown.json()["can"]["edit_reason_required"]
+    assert not shown.json()["can"].get("archive_reason_required")
+    change = {"values": {"ec_number": "1.2.3.4"}}
+    refused = problem(patch(api, second["id"], change, shown["ETag"]), 422, "validation_failed")
+    assert refused["errors"][0]["pointer"] == "#/reason"
+    saved = patch(api, second["id"], {**change, "reason": "New characterization"}, shown["ETag"])
+    assert saved.status_code == 200, saved.content
+    assert not api.get(path).json()["can"].get("edit_reason_required")
+
+
+def test_pending_signatures_are_checked_by_action_batch_and_workflow_launch(world: World) -> None:
+    from test_bundle_entry_history import signed as sign_record
+    from test_runs import launch, launch_each
+    from test_workflows import start
+
+    from iki_server.runs.models import ActionRun, WorkflowRun
+
+    api = api_as(world)
+    query = protein(api, world.project, "kit")["id"]
+    target = protein(api, world.project, "met")["id"]
+    sign_record(Entity.objects.get(pk=query), world.users["admin"])
+    inputs = {"query": query, "target": target}
+    for answer in (
+        launch(api, world.project, {"protein": query}),
+        launch_each(api, world.project, [target, query], reason=" "),
+        start(api, world, inputs),
+    ):
+        errors = problem(answer, 422, "validation_failed")["errors"]
+        assert errors[0]["pointer"] == "#/reason"
+        assert "pending signature" in errors[0]["detail"]
+    assert not ActionRun.objects.exists() and not WorkflowRun.objects.exists()
+    launched = start(api, world, inputs, reason="Repeat after calibration")
+    assert launched.status_code == 201, launched.content
+    assert ActionRun.objects.get().change_reason == "Repeat after calibration"

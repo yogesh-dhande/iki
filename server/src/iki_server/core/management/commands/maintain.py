@@ -25,16 +25,19 @@
 from typing import Any
 
 import structlog
+from django.core.management.base import CommandError
 from django.utils import timezone
 
 from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.audit.commands import ServiceCommand
 from iki_server.bundles import exports as bundle_exports
+from iki_server.bundles import imports as bundle_imports
 from iki_server.core import read_only, recovery_mode, standby_drain
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
+from iki_server.files.cleanup import Cleanup
 from iki_server.oauth import maintenance as oauth_maintenance
 from iki_server.plugins import purge
 from iki_server.runs import approvals, artifacts, checkpoints, queue
@@ -72,11 +75,13 @@ class Command(ServiceCommand):
         counters = ratelimit.prune()
         tasks = task_maintenance.prune()
         deliveries = webhook_maintenance.prune()
-        artifacts_deleted = artifacts.delete_expired()
-        checkpoints_deleted = checkpoints.delete_stale()
+        cleanup = Cleanup()
+        artifacts_deleted = artifacts.delete_expired(cleanup=cleanup)
+        checkpoints_deleted = checkpoints.delete_stale(cleanup=cleanup)
         draft_files = drafts.prune()
-        bundles = bundle_exports.expire()
-        record_files = record_exports.expire()
+        bundles = bundle_exports.expire(cleanup=cleanup)
+        discarded_archives = bundle_imports.delete_discarded(cleanup=cleanup)
+        record_files = record_exports.expire(cleanup=cleanup)
         interrupted_exports = record_exports.interrupted()
         with read_only.background_window() as why:
             if why:
@@ -85,7 +90,7 @@ class Command(ServiceCommand):
             else:
                 apps = oauth_maintenance.prune()
                 lapsed_webhooks = webhook_maintenance.lapse()
-                uploads = files.expire()
+                uploads = files.expire(cleanup=cleanup)
                 registrations = files.expire_registrations()
                 scans = scan_recovery.recover()
                 approvals_expired = approvals.expire()
@@ -96,6 +101,8 @@ class Command(ServiceCommand):
                 alerts = stock_alerts.send_alerts()
         logger.info(
             "maintenance_done",
+            failed_cleanup_items=cleanup.failures,
+            skipped_cleanup_items=cleanup.skipped,
             expired_sessions=sessions,
             rate_limit_windows=counters,
             abandoned_oauth_apps=apps,
@@ -111,6 +118,7 @@ class Command(ServiceCommand):
             removed_draft_files=draft_files,
             expired_app_drafts=app_drafts_deleted,
             expired_bundles=bundles,
+            discarded_archives=discarded_archives,
             expired_record_exports=record_files,
             interrupted_record_exports=interrupted_exports,
             ended_detached_runs=detached,
@@ -135,3 +143,9 @@ class Command(ServiceCommand):
             "of purged plugins. "
             f"Sent {alerts} low-stock notification(s) and queued {scans} outstanding file scan(s)."
         )
+        if cleanup.failures:
+            raise CommandError(
+                f"Storage cleanup failed for {cleanup.failures} item(s) "
+                f"and skipped {cleanup.skipped}. "
+                "The next maintenance pass will retry them."
+            )

@@ -304,7 +304,7 @@ def options_of(
 
     records = [e for e in entities if e.registry_id is None]
     history = entries.for_records(records) if history is None else history
-    pinned = pins.pins_of(records)
+    pinned = pins.bound(records, pins.pins_of(records))
     asks: list[tuple[Entity, Field, list[State], dict[str, tuple[str, bool] | None]]] = []
     for entity in records:
         for name, f in state_fields_of(entity, pinned).items():
@@ -314,7 +314,7 @@ def options_of(
                 for st in transitions(entity, f, current or "", history).values()
                 if not st.removed and st.name != current
             ]
-            whys = {st.name: _why_not_who(user, entity, name, st) for st in candidates}
+            whys = {st.name: _why_not_who(user, entity, name, st, pinned) for st in candidates}
             asks.append((entity, f, candidates, whys))
     conditions = conditions_of(
         user,
@@ -558,10 +558,34 @@ def _breaking_of(
     return out
 
 
-def _why_not_who(user: User, entity: Entity, field: str, state: State) -> tuple[str, bool] | None:
+def needs_person(
+    user: User, entity: Entity, pinned: Mapping[UUID, Pin | None] | None = None
+) -> bool:
+    """Regulated unsigned locks and hold releases are personal decisions."""
+    from iki_server.reviews import pins
+
+    if (
+        permissions.token_limits(user) is None
+        and not user.is_service_account
+        and log.current_agent_info() is None
+    ):
+        return False
+    pin = pinned[entity.pk] if pinned is not None else pins.pin_of(entity)
+    return pin is not None and pin.regulated
+
+
+def _why_not_who(
+    user: User,
+    entity: Entity,
+    field: str,
+    state: State,
+    pinned: Mapping[UUID, Pin | None] | None = None,
+) -> tuple[str, bool] | None:
     """Why not, before the record's conditions: it's signed for, or ``user`` may not."""
     if state.signatures:
         return "It’s set by signing for it: see its signatures.", False
+    if state.locks and needs_person(user, entity, pinned):
+        return "A person must set this state in Iki because it locks a regulated record.", True
     return refusal(user, entity, state.set_by, state.label, field=field)
 
 
@@ -668,7 +692,7 @@ def set_state(
                 + ("its signature is given" if count == 1 else f"its {count} signatures are given")
                 + ", each by a person who signs in again in Iki’s web app (21 CFR Part 11)."
             )
-        found = refusal(user, locked, target.set_by, target.label, field=field)
+        found = _why_not_who(user, locked, field, target)
         if found is not None:
             why, forbidden = found
             raise PermissionDenied(why) if forbidden else Refused(why)

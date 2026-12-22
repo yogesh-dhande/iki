@@ -7,14 +7,15 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 import task_fixtures
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.tasks import TaskResultStatus, task_backends
 from django.tasks.exceptions import InvalidTask, TaskResultDoesNotExist
 from django.utils import timezone
@@ -25,6 +26,10 @@ from task_fixtures import (
     attempt_number,
     flaky,
     give_up,
+    long_flaky,
+    long_past_ten,
+    long_wait,
+    never_ending,
     ordinary,
     retry_in_an_hour,
     touch,
@@ -54,7 +59,9 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def _calls() -> Iterator[list[Any]]:
     task_fixtures.CALLS.clear()
+    task_fixtures.RELEASE.clear()
     yield task_fixtures.CALLS
+    task_fixtures.RELEASE.set()
     task_fixtures.CALLS.clear()
 
 
@@ -194,6 +201,13 @@ def test_results_can_be_looked_up_by_id() -> None:
             task_backends["default"].get_result(missing)
 
 
+def test_long_is_checked_when_tasks_are_declared() -> None:
+    from iki_server.tasks import task
+
+    with pytest.raises(InvalidTask):
+        task(long="yes")(add.func)  # type: ignore[call-overload]
+
+
 def test_attempt_limits_are_checked_when_tasks_are_declared() -> None:
     from iki_server.tasks import task
 
@@ -305,6 +319,227 @@ def test_a_runner_that_lost_its_lease_cant_record_an_outcome() -> None:
     record = TaskRecord.objects.get(pk=result.id)
     assert record.status == TaskResultStatus.RUNNING
     assert record.lease_token == current.lease_token
+
+
+# --- Long tasks leave room for short ones -------------------------------------
+
+
+def eventually(true: Callable[[], bool], within: float = 10) -> None:
+    deadline = time.monotonic() + within
+    while not true():
+        assert time.monotonic() < deadline, "it never happened"
+        time.sleep(0.02)
+
+
+def states(task: Any) -> list[str]:
+    found = TaskRecord.objects.filter(task_path=task.module_path).order_by("run_after")
+    return list(found.values_list("status", flat=True))
+
+
+@contextmanager
+def running(*runners: Runner) -> Iterator[None]:
+    """The runners, claiming until the block ends. What they still hold is let go."""
+    for each in runners:
+        each.start()
+    try:
+        yield
+    finally:
+        task_fixtures.RELEASE.set()
+        assert [each.stop(grace=10) for each in runners] == [[]] * len(runners)
+
+
+@pytest.mark.parametrize(("threads", "long"), [(1, 1), (2, 1), (3, 1), (4, 2), (5, 2), (64, 32)])
+def test_half_of_a_runners_threads_but_at_least_one_take_long_tasks(
+    threads: int, long: int
+) -> None:
+    assert Runner(queues=[], concurrency=threads).long_threads == long
+
+
+def test_a_thread_that_leaves_long_tasks_takes_the_best_of_the_rest() -> None:
+    now = timezone.now()
+    long_wait.using(priority=20, run_after=now - timedelta(hours=1)).enqueue("best of all")
+    ordinary.using(run_after=now - timedelta(minutes=2)).enqueue("third")
+    ordinary.using(run_after=now - timedelta(minutes=3)).enqueue("second")
+    urgent.enqueue("first")
+    run = runner()
+    taken = []
+    while (record := run.claim(long=False)) is not None:
+        taken.append(record.args[0])
+    assert taken == ["first", "second", "third"]
+    # What it left has no lease and no attempt, and is the next that any thread takes.
+    left = TaskRecord.objects.get(task_path=long_wait.module_path)
+    assert (left.status, left.attempts, left.lease_token) == (TaskResultStatus.READY, 0, None)
+    assert run.claim() == left
+
+
+@pytest.mark.django_db(transaction=True)
+def test_short_tasks_start_at_once_while_long_ones_wait_for_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only a notification can explain a quick start, not a poll.
+    monkeypatch.setattr(runner_module, "POLL_EVERY", 60.0)
+    run = Runner(queues=["default"], concurrency=4)
+    for n in range(6):
+        long_wait.enqueue(str(n))
+    with running(run):
+        eventually(lambda: len(run.running) == 2)
+        for n in range(5):
+            result = ordinary.enqueue(str(n))
+            eventually(lambda: TaskRecord.objects.get(pk=result.id).finished_at is not None, 5)  # noqa: B023
+        # The oldest two have the two threads long tasks may take. The rest hold nothing.
+        assert states(long_wait) == ["RUNNING"] * 2 + ["READY"] * 4
+        assert not TaskRecord.objects.filter(status="READY", lease_token__isnull=False).exists()
+        task_fixtures.RELEASE.set()
+        eventually(lambda: set(states(long_wait)) == {"SUCCESSFUL"})
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_long_task_starts_however_much_short_work_keeps_coming() -> None:
+    # Always more short work waiting than there are threads.
+    for _ in range(12):
+        never_ending.enqueue()
+    run = Runner(queues=["default"], concurrency=4)
+    with running(run):
+        eventually(lambda: states(never_ending).count("SUCCESSFUL") > 20)
+        long_wait.enqueue("its turn")
+        eventually(lambda: states(long_wait) == ["RUNNING"])
+        assert "READY" in states(never_ending)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_runner_with_one_thread_runs_everything_in_order() -> None:
+    task_fixtures.RELEASE.set()
+    ordinary.enqueue("1")
+    long_wait.enqueue("2")
+    ordinary.enqueue("3")
+    long_wait.enqueue("4")
+    urgent.enqueue("0")
+    with running(Runner(queues=["default"], concurrency=1)):
+        eventually(lambda: len(task_fixtures.CALLS) == 5)
+    assert [label for _, label in task_fixtures.CALLS] == ["0", "1", "2", "3", "4"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_every_runner_keeps_threads_for_short_tasks() -> None:
+    runners = [Runner(queues=["default"], concurrency=2) for _ in range(2)]
+    for n in range(5):
+        long_wait.enqueue(str(n))
+    with running(*runners):
+        eventually(lambda: [len(each.running) for each in runners] == [1, 1])
+        result = add.enqueue(1, 2)
+        eventually(lambda: TaskRecord.objects.get(pk=result.id).finished_at is not None)
+        assert states(long_wait) == ["RUNNING"] * 2 + ["READY"] * 3
+
+
+def test_a_long_task_that_comes_back_is_still_long() -> None:
+    failed, lost = long_flaky.enqueue(), long_wait.enqueue("its runner died")
+    run = runner()
+    first, second = run.claim(), run.claim()
+    assert first is not None
+    assert second is not None
+    run.run(first)
+    TaskRecord.objects.filter(pk=lost.id).update(lease_expires_at=timezone.now())
+    assert Runner.recover_expired() == 1
+    due(failed.id)
+    due(lost.id)
+
+    assert run.claim(long=False) is None
+    task_fixtures.RELEASE.set()
+    assert run.run_ready() == 2
+    for result in (failed, lost):
+        result.refresh()
+        assert (result.status, result.attempts) == (TaskResultStatus.SUCCESSFUL, 2)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_thread_with_only_long_tasks_waiting_sleeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_module, "POLL_EVERY", 60.0)
+    looked: list[bool] = []
+    claim = Runner.claim
+
+    def counted(self: Runner, *, long: bool = True) -> TaskRecord | None:
+        looked.append(long)
+        return claim(self, long=long)
+
+    monkeypatch.setattr(Runner, "claim", counted)
+    for n in range(3):
+        long_wait.enqueue(str(n))
+    run = Runner(queues=["default"], concurrency=2)
+    with running(run):
+        eventually(lambda: len(run.running) == 1)
+        time.sleep(1.5)
+        # As it starts, and as the listener does: never again until something is enqueued.
+        assert looked.count(False) <= 2
+
+
+@pytest.mark.parametrize("long", [True, False])
+@pytest.mark.parametrize("mostly", [long_wait, ordinary])
+def test_claims_read_a_deep_queue_in_its_indexs_order(mostly: Any, long: bool) -> None:
+    few = ordinary if mostly is long_wait else long_wait
+    TaskRecord.objects.bulk_create(
+        [
+            TaskRecord(
+                task_path=task.module_path,
+                queue_name="default",
+                args=["deep"],
+                long_running=task is long_wait,
+            )
+            for task, count in ((mostly, 100_000), (few, 10))
+            for _ in range(count)
+        ],
+        batch_size=5_000,
+    )
+    claims: list[tuple[str, Any]] = []
+
+    def keep(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        if "SKIP LOCKED" in sql:
+            claims.append((sql, params))
+        return execute(sql, params, many, context)
+
+    with connection.cursor() as cursor:
+        cursor.execute("ANALYZE iki_task")
+    with connection.execute_wrapper(keep):
+        record = runner().claim(long=long)
+    assert record is not None
+    assert record.task_path == (mostly if long else ordinary).module_path
+    ((sql, params),) = claims
+    with connection.cursor() as cursor:
+        cursor.execute(f"EXPLAIN {sql}", params)
+        plan = "\n".join(line for (line,) in cursor.fetchall())
+    index = "iki_task_ready" if long else "iki_task_ready_short"
+    assert f"Index Scan using {index} on iki_task" in plan, plan
+    assert "Sort" not in plan, plan
+
+
+@pytest.mark.django_db(transaction=True)
+def test_only_ready_tasks_stay_in_the_queues_indexes() -> None:
+    add.enqueue(1, 2)
+    task_fixtures.RELEASE.set()
+    long_wait.enqueue("done soon")
+    ordinary.using(run_after=timezone.now() + timedelta(hours=1)).enqueue("later")
+    long_wait.using(run_after=timezone.now() + timedelta(hours=1)).enqueue("later")
+    assert runner().run_ready() == 2
+    with connection.cursor() as cursor:
+        cursor.execute("VACUUM ANALYZE iki_task")
+        cursor.execute(
+            "SELECT relname, reltuples FROM pg_class WHERE relname LIKE 'iki_task_ready%%'"
+        )
+        assert dict(cursor.fetchall()) == {"iki_task_ready": 2, "iki_task_ready_short": 1}
+
+
+def test_a_task_is_long_when_its_declaration_or_its_rule_says_so() -> None:
+    ordinary.enqueue("never")
+    long_wait.enqueue("always")
+    long_past_ten.enqueue(size=9)
+    long_past_ten.using(priority=5).enqueue(10)
+    found = TaskRecord.objects.order_by("enqueued_at").values_list("long_running", flat=True)
+    assert list(found) == [False, True, False, True]
+
+
+def test_a_rule_that_fails_enqueues_nothing() -> None:
+    with pytest.raises(TypeError):
+        long_past_ten.enqueue("not a size")  # type: ignore[arg-type]
+    assert not TaskRecord.objects.exists()
 
 
 # --- The runner, running ----------------------------------------------------

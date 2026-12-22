@@ -69,7 +69,7 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
     }
     (directory / "release.json").write_text(json.dumps(release))
     for name in ("dependencies.json", "install.py", "preflight.py", "backup.py",
-                 "backup_pod.py", "upgrade.py"):  # fmt: skip
+                 "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     stock = INSTALLER.parent / "stock-plugins"
     for name in ("stock_package.py", "reconcile.py"):
@@ -88,11 +88,13 @@ def installation(tmp_path: Path, *extra: str, backups: bool = True) -> install.P
     """A completed installation of 0.4.2, with backups to the lab's NAS share."""
     (tmp_path / "invite").mkdir(exist_ok=True, mode=0o700)
     bootstrap = private(tmp_path / "bootstrap.json", json.dumps({"profile": "personal"}))
+    objects = ["--object-store", "bundled", "--object-hostname", "files.kinase-lab.example.org"]
+    if "--object-store" in extra:
+        objects = []
     args = install.parse_args(
         ["install", "--hostname", "iki.kinase-lab.example.org", "--address", "192.0.2.10",
          "--data-dir", "/var/lib/iki", "--access", "personal", "--database", "bundled",
-         "--object-store", "bundled", "--object-hostname", "files.kinase-lab.example.org",
-         "--tls", "acme", "--bootstrap-config", str(bootstrap),
+         *objects, "--tls", "acme", "--bootstrap-config", str(bootstrap),
          "--invitation-out", str(tmp_path / "invite" / "code"), *extra]
     )  # fmt: skip
     settings = install.Settings.from_args(args)
@@ -329,8 +331,10 @@ class Machine:
     @property
     def values(self) -> dict[str, Any]:
         settings = install.Settings(**install.State.load(self.paths.state).settings)  # type: ignore[union-attr]
-        lock = upgrade.Upgrade.lock_name(SOURCE["server_image"])
-        return install.iki_values(settings, SOURCE, lock, False, self.points.key_versions())
+        lock = install.stock_lock_name(SOURCE["server_image"])
+        state = self.state()
+        return install.iki_values(settings, SOURCE, lock, False, self.points.key_versions(),
+                                  install.database_ports(state), state.secret_name)  # fmt: skip
 
     def render(self, command: tuple[str, ...], stdin: bytes | None) -> str:
         """The production chart, rendered from these values."""
@@ -501,17 +505,33 @@ def b64(text: str) -> str:
     return base64.b64encode(text.encode()).decode()
 
 
-def external_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
+#: What ``install.py change-settings`` leaves behind: its Secrets, and a new network and port.
+CHANGED = {
+    name: f"{name}-20261214t081500z-41c0de"
+    for name in ("iki-db-runtime", "iki-db-migrator", install.PREFLIGHT_SECRET, "iki-db-ca")
+}
+settings_changed = pytest.mark.parametrize(
+    "names", [pytest.param({}, id="installed"), pytest.param(CHANGED, id="changed")]
+)
+
+
+def external_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: dict[str, str] | None = None
+) -> Machine:
     """The same lab's Iki on the institute's PostgreSQL, whose operator made an empty
     iki_rollback beside Iki's iki_kinase."""
     machine = Machine(tmp_path, monkeypatch)
     state = machine.state()
     state.settings["database"] = "external"
+    if names:
+        state.secret_names = dict(names)
+        state.settings["database_networks"] = ["192.0.2.48/28"]
+        state.steps["database"] = {"ports": [6543]}
     state.save(machine.paths.state)
     machine.points.external = True
     monkeypatch.setattr(upgrade.Upgrade, "dns_listener", lambda _: "10.42.0.2")
     host = machine.host
-    host.on("get", "secret", install.PREFLIGHT_SECRET)(
+    host.on("get", "secret", state.secret_name(install.PREFLIGHT_SECRET))(
         json.dumps({"data": {"uri": b64(PREFLIGHT_URI)}})
     )
     host.on("stdin:pg_get_userbyid")("t\n0\n")
@@ -579,10 +599,11 @@ def test_preflight_shows_when_release_word_indexes_can_block(machine: Machine) -
     assert "Warning: Large word indexes can time out." in out.getvalue()
 
 
+@settings_changed
 def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_space(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: dict[str, str]
 ) -> None:
-    machine = external_machine(tmp_path, monkeypatch)
+    machine = external_machine(tmp_path, monkeypatch, names)
     assert machine.subject(**TARGET).run_command() == 0
     request = json.loads(machine.host.stdin[machine.host.index("deployment_preflight")] or b"")
     assert request["capacity"]["available_bytes"] == 120 * preflight.GIB
@@ -593,12 +614,23 @@ def test_an_external_upgrade_checks_with_the_operators_read_only_role_and_free_s
     record = machine.state().upgrades[-1]
     assert record["result"] == "upgraded"
     assert not machine.host.ran("apply", "iki-db-runtime")
+    # The new release and its check get the settings as they were changed last.
+    values = json.dumps(machine.upgrade_values)
+    for name, current in names.items():
+        if name == install.PREFLIGHT_SECRET:
+            continue  # Only the upgrade's check connects as this role.
+        assert f'"{current}"' in values and f'"{name}"' not in values
+    if names:
+        reader = names[install.PREFLIGHT_SECRET]
+        assert machine.host.ran("create", f'stdin:"secretKeyRef": {{"name": "{reader}"')
+        assert "192.0.2.48/28" in values and "6543" in values
 
 
+@settings_changed
 def test_a_failed_external_upgrade_restores_into_the_operators_database_and_moves_iki_to_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: dict[str, str]
 ) -> None:
-    machine = external_machine(tmp_path, monkeypatch)
+    machine = external_machine(tmp_path, monkeypatch, names)
     machine.host.on("helm", "upgrade")((1, "pre-upgrade hooks failed: job iki-migrate failed"))
     out = io.StringIO()
     with pytest.raises(upgrade.RolledBackError) as rolled:
@@ -617,9 +649,15 @@ def test_a_failed_external_upgrade_restores_into_the_operators_database_and_move
         )
     }
     assert moved == {
-        "iki-db-runtime": APP_URI.replace("/iki_kinase", "/iki_rollback"),
-        "iki-db-migrator": OWNER_URI.replace("/iki_kinase", "/iki_rollback"),
-        install.PREFLIGHT_SECRET: PREFLIGHT_URI.replace("/iki_kinase", "/iki_rollback"),
+        names.get("iki-db-runtime", "iki-db-runtime"): APP_URI.replace(
+            "/iki_kinase", "/iki_rollback"
+        ),
+        names.get("iki-db-migrator", "iki-db-migrator"): OWNER_URI.replace(
+            "/iki_kinase", "/iki_rollback"
+        ),
+        names.get(install.PREFLIGHT_SECRET, install.PREFLIGHT_SECRET): PREFLIGHT_URI.replace(
+            "/iki_kinase", "/iki_rollback"
+        ),
     }
     order = [
         host.index("scale", "--replicas=0"),
@@ -658,6 +696,14 @@ def test_a_rollback_interrupted_after_its_restore_committed_doesnt_restore_twice
         machine.subject(**TARGET).run_command()
     assert not machine.piped
     assert len([c for c in machine.host.calls if "apply" in c]) == 3
+
+
+def test_an_unfinished_change_of_settings_comes_before_an_upgrade(machine: Machine) -> None:
+    state = machine.state()
+    state.change = {"id": "20261214t081500z-41c0de", "phase": "switching"}
+    state.save(machine.paths.state)
+    refused(machine, "A change of settings didn't finish. Run install.py change-settings from "
+                     "Iki v0.4.2's package")  # fmt: skip
 
 
 def test_a_release_changed_outside_the_installer_is_refused(machine: Machine) -> None:
@@ -1105,13 +1151,13 @@ def test_the_installers_own_steps_run_on_the_installation_as_recorded(
             "refused",
             "pg.kinase-lab.example.org:5432 from inside the cluster: the connection was refused",
         ),
-        ("timeout", "the address Iki was installed with"),
+        ("timeout", "a new address, run install.py change-settings with it first"),
         ("dns", "can't find pg.kinase-lab.example.org"),
-        ("chain", "the CA Iki was installed with"),
+        ("chain", "If its CA has changed, run install.py change-settings"),
         ("dates", "has expired"),
         ("name", "doesn't include pg.kinase-lab.example.org"),
         ("no_tls", "doesn't accept TLS"),
-        ("auth", "haven't changed since Iki was installed"),
+        ("auth", "If its password has changed, run install.py change-settings"),
         ("unexpected 3D000", "PostgreSQL error 3D000"),
         ("unexpected s3cret", "doesn't recognize."),
     ],

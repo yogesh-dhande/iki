@@ -797,7 +797,7 @@ def _pointer(name: str) -> str:
 def list_entry_revisions(
     request: HttpRequest, ref: str, params: Query[PageParams], trail: Query[TrailFilter]
 ) -> dict[str, Any]:
-    """Newest first. Its registrars see each in full, without the project it came through.
+    """Newest first. Its registrars see who made each change. Only a project's readers see it named.
     A holder sees who and when for its own projects' and registrars' changes; for others,
     only what was set. ``person`` finds only those you're told they made."""
     me = caller(request)
@@ -817,7 +817,10 @@ def list_entry_revisions(
     runs = _runs_of(me, result["items"])
     imports = _imports_of(me, result["items"])
     result["items"] = [
-        {**_revision(r, runs, imports, states=states, names=names), "entry": True}
+        {
+            **_revision(r, runs, imports, states=states, names=names, projects=readable),
+            "entry": True,
+        }
         if curates or services.discloses(r, readable)
         else undisclosed(r, names)
         for r in result["items"]
@@ -857,7 +860,11 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
     told = (
         {
             **_revision(
-                revision, _runs_of(me, [revision]), _imports_of(me, [revision]), names=names
+                revision,
+                _runs_of(me, [revision]),
+                _imports_of(me, [revision]),
+                names=names,
+                projects=readable,
             ),
             "entry": True,
         }

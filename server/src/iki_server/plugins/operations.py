@@ -216,8 +216,10 @@ class MigrateValues(migrations.operations.base.Operation):
         values_for: Callable[[Any], Mapping[str, Any]],
         direction: str,
     ) -> None:
+        from django.db.models import F
         from django.db.models.functions import Now
 
+        from iki_server.audit import log, stream
         from iki_server.entities.fields import StateField
         from iki_spec import naming
 
@@ -238,10 +240,12 @@ class MigrateValues(migrations.operations.base.Operation):
         rows = live.objects.using(alias)
         # Record edits lock the entity before touching any of its tables. Read each
         # part under the same lock so both the callback and its snapshot see that edit.
-        records = (
-            entities.filter(pk__in=rows.values("pk")).select_for_update(no_key=True).order_by("pk")
-        )
-        for entity in records.iterator():
+        records = entities.filter(pk__in=rows.values("pk")).order_by("pk")
+        for entity in (
+            records.select_for_update(no_key=True, of=("self",))
+            .annotate(project_label=F("owner_project__name"))
+            .iterator()
+        ):
             row = rows.get(pk=entity.pk)
             # A callback may edit a JSON object in place before returning it.
             before = {name: deepcopy(getattr(row, f.attname)) for name, f in columns.items()}
@@ -274,10 +278,15 @@ class MigrateValues(migrations.operations.base.Operation):
                     raise ValueError(f"{entity.hrid} has no {owner.__name__} history to migrate.")
                 owner.objects.using(alias).filter(pk=entity.pk).update(**values)
                 kept.create(**{**snapshot, **values, "revision": number})
-            revisions.create(
+            revision = revisions.create(
                 entity_id=entity.pk,
                 number=number,
                 kind="migrated",
+                **(
+                    {"project_name": entity.project_label or ""}
+                    if hasattr(revisions.model, "project_name")
+                    else {}
+                ),
                 changed_fields=changed,
                 via="system",
                 reason=reason,
@@ -289,8 +298,14 @@ class MigrateValues(migrations.operations.base.Operation):
                     ignore_conflicts=True,
                 )
             entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
-            events.create(
+            stream.revision(revision, using=alias, project_id=entity.owner_project_id)
+            event = events.create(
                 action="entity.migrated",
+                **(
+                    {"project_name": entity.project_label or ""}
+                    if hasattr(events.model, "project_name")
+                    else {}
+                ),
                 via="system",
                 target_type="entity",
                 target_id=str(entity.pk),
@@ -298,6 +313,7 @@ class MigrateValues(migrations.operations.base.Operation):
                 project_id=entity.owner_project_id,
                 data={"revision": number, "changed_fields": changed, "reason": reason},
             )
+            log.on_commit(event, using=alias)
         editor.connection.check_constraints()
 
     def describe(self) -> str:
@@ -332,6 +348,8 @@ class _StateOperation(migrations.operations.base.Operation):
         """Sets ``field`` of the records ``moving`` selects, as ``(entity_id, old, new,
         reason)``: a revision each, by no one, via the system, with its history row: the
         record's latest, with the new state (and ``cleared``, a field going, empty)."""
+        from iki_server.audit import stream
+
         model, history = models
         q = schema_editor.quote_name
         table, hist = q(model._meta.db_table), q(history._meta.db_table)
@@ -359,30 +377,59 @@ class _StateOperation(migrations.operations.base.Operation):
                 " new text, reason text) ON COMMIT DROP"
             )
             schema_editor.execute(f"INSERT INTO iki_moving {moving}", params)
+
             # The database stamps history_seen when present. Archived operations can
             # also run against the earlier revision table during an initial migration.
-            schema_editor.execute(
-                "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via,"
-                " client, reason, state_field, state_from, state_to, created_at)"
+            def label(app: str, name: str) -> tuple[str, str]:
+                if not hasattr(model._meta.apps.get_model(app, name), "project_name"):
+                    return "", ""
+                return (
+                    ", project_name",
+                    ", COALESCE((SELECT name FROM iki_project WHERE id=e.owner_project_id), '')",
+                )
+
+            column_r, value_r = label("iki_entities", "Revision")
+            column_a, value_a = label("iki_audit", "AuditEvent")
+            revision_sql = (
+                "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via,"  # noqa: S608 - fixed SQL fragments for the historical schema
+                f" client, reason, state_field, state_from, state_to{column_r})"
                 " SELECT public.iki_uuidv7(), e.id, e.revision + 1,"
                 " 'state_changed', ARRAY[%s], 'system',"
-                " '', m.reason, %s, m.old, m.new, now()"
-                " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id",
-                [field, field],
+                f" '', m.reason, %s, m.old, m.new{value_r}"
+                " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id"
             )
-            schema_editor.execute(
-                "INSERT INTO iki_audit_event (id, occurred_at, action, actor_label, via,"
-                " target_type, target_id, target_label, project_id, data, request_id)"
-                " SELECT public.iki_uuidv7(), now(), 'entity.state_changed',"
+            # Archived migrations can precede the event table’s statement-time default.
+            event_sql = (
+                "INSERT INTO iki_audit_event (id, occurred_at, action, actor_label, via,"  # noqa: S608 - fixed SQL fragments for the historical schema
+                f" target_type, target_id, target_label, project_id, data, request_id{column_a})"
+                " SELECT public.iki_uuidv7(), statement_timestamp(), 'entity.state_changed',"
                 " '', 'system', 'entity',"
                 " e.id::text, e.hrid, e.owner_project_id, jsonb_build_object("
                 " 'field', %s::text, 'from', m.old, 'to', m.new, 'revision', e.revision + 1,"
-                " 'reason', m.reason), '' FROM iki_entity e"
-                " JOIN iki_moving m ON m.entity_id = e.id",
-                [field],
+                f" 'reason', m.reason), ''{value_a} FROM iki_entity e"
+                " JOIN iki_moving m ON m.entity_id = e.id"
             )
+            if schema_editor.collect_sql:
+                schema_editor.execute(revision_sql, [field, field])
+                schema_editor.execute(event_sql, [field])
+            else:
+                db = schema_editor.connection
+                with db.cursor() as cursor:
+                    stream.insert(
+                        cursor,
+                        revision_sql,
+                        [field, field],
+                        using=db.alias,
+                        via="system",
+                        record_type=model._meta.label,
+                        field=field,
+                    )
+                    cursor.execute(event_sql + " RETURNING id", [field])
+                    while rows := cursor.fetchmany(1000):
+                        stream.migration_events([row[0] for row in rows], using=db.alias)
             schema_editor.execute(
-                "UPDATE iki_entity e SET revision = e.revision + 1, updated_at = now()"
+                "UPDATE iki_entity e SET revision = e.revision + 1,"
+                " updated_at = statement_timestamp()"
                 " FROM iki_moving m WHERE m.entity_id = e.id"
             )
             schema_editor.execute(

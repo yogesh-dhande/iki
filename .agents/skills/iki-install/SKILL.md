@@ -147,7 +147,7 @@ While it runs, and after, the installation's record shows each completed step:
 sudo python3 -IB install.py status
 ```
 
-If the install stops, its last lines in the log say why. Correct the cause and run exactly the same command again: it resumes and skips the steps already done. A command with other options is refused, because changing an installation is an upgrade. Exit status 0 means Iki is installed, 1 that a step failed, and 2 that the options or a file couldn't be read.
+If the install stops, its last lines in the log say why. Correct the cause and run exactly the same command again: it resumes and skips the steps already done. A command with other options is refused. To change an external database's, S3 store's or certificate's settings later, use `install.py change-settings` (docs/installer.md, “Change your services' settings”). Exit status 0 means Iki is installed, 1 that a step failed, and 2 that the options or a file couldn't be read.
 
 ## 5. Verify the installation
 

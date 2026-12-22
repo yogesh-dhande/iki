@@ -57,8 +57,9 @@ when the work moves.
 
 **`bundle/v1` gains optional members.** Each is NDJSON, has a line schema in
 `$defs`, and is listed in the signed manifest with its SHA-256 and size. A
-bundle without a member has nothing of that kind, so bundles made before
-this ADR still read. The people and agents these members name join
+bundle without a member has nothing of that kind. A bundle that carries
+notebook content carries its numbered edits. One without them can be read
+and checked, but not imported. The people and agents these members name join
 `people.ndjson` and `agents.ndjson`, and are matched there as every
 author is.
 
@@ -340,8 +341,10 @@ Where it's imported:
   here (see "Rows that wait for another project" below).
 
 **What moves, what stays, and what is rebuilt.** Every table with a
-foreign key to an entity, revision, run or project is classified in
-`bundles/coverage.py`, and a test fails when one isn't. The classes are:
+foreign key to an entity, revision, run, project or record export is classified
+in `bundles/coverage.py`. A record export lists its projects by UUID, so the
+inventory also starts there. Its selected activity stays on the deployment
+that writes the file. The classes are:
 
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
@@ -641,11 +644,13 @@ Alternatives considered:
   came here", oldest first.
   - They come after the record's and its entry's revisions, and before what
     happened here: the source's events, then the target's.
-  - Each is marked "Before it came here" in Of. Two columns are added at the
-    end, so the earlier ones keep their places: Source deployment, where it
-    happened, and Source event, its ID there.
-  - The actor's email address there is in Email, and who that is here is in
-    Who. The details it recorded, as recorded, are in After.
+  - Each is marked "Before it came here" in Of. Source deployment and
+    Source event identify where it happened and the event there.
+  - Who, Email and Project are the labels recorded there. Person ID and
+    the current name and email identify the person the import matched
+    here. After contains the source's recorded details. A bundle carries
+    the original labels with each revision and audit event, including
+    when a record moves again.
   - A download holds the imports applied when its `entity.trail_exported`
     event was recorded.
 - **Entry history is checked offline as an import checks it.** One check,
@@ -670,9 +675,9 @@ Alternatives considered:
   happened.
 - `bundle/v1` grows in place, which is allowed before M1 (ADR 0096). The
   new members are optional, so a reader never needs them.
-- A new table with a foreign key to an entity, revision, run or project
-  has to be classified before its tests pass. That decides, deliberately,
-  whether it moves.
+- A new table with a foreign key to an entity, revision, run, project or
+  record export has to be classified before its tests pass. The class
+  determines whether it moves.
 - People mapping across identity providers, the `move` command, its
   manifest and the read-only source are later slices of 62am. _Amended by
   [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):

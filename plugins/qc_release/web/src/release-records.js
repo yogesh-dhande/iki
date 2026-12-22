@@ -54,13 +54,15 @@ function summary(item) {
     return [v.test, `${seen} · ${out}${role} · ${v.method}`];
   }
   if (v.version) {
+    // A case is sealed once its certificate is prepared, and empty until then. A certificate
+    // is listed here too, without `sealed`: it has no testing to be open.
     const state = v.superseded
       ? " · Followed by a later cycle"
-      : v.sealed == null
-        ? ""
-        : v.sealed
-          ? " · Certificate prepared"
-          : " · Testing open";
+      : v.sealed
+        ? " · Certificate prepared"
+        : "sealed" in v
+          ? " · Testing open"
+          : "";
     const cycle = v.cycle ? `${v.context ?? "Release"} cycle ${v.cycle} · ` : "";
     return [item.title, `${cycle}Specification ${v.version} · ${v.testing_on}${state}`];
   }

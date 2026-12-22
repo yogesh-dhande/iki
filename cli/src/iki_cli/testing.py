@@ -394,7 +394,7 @@ def _undeclared_reads(
     keeps = test.action.keeps
     assert keeps is not None  # noqa: S101 - only a calculation's tests are checked
     own, through = keeps.split(test.action.inputs[keeps.input].include)
-    written = {f for u in test.action.updates if u.input == keeps.input for f in u.fields}
+    written = {f for u in test.action.updates if u.input == keeps.input for f in u.writes}
     records = given["inputs"].get(keeps.input) or []
     unread: dict[str, tuple[str | None, str]] = {}
     for record in records:

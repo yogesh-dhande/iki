@@ -42,15 +42,19 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from decimal import Decimal
 from functools import partial
+from itertools import batched
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import structlog
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Q
+from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
+from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
+from iki_server.audit import stream
 from iki_server.entities import (
     access,
     breaches,
@@ -59,6 +63,7 @@ from iki_server.entities import (
     constraints,
     holds,
     identity,
+    notebooks,
     pipeline,
     registry,
     requests,
@@ -69,7 +74,7 @@ from iki_server.entities import (
 from iki_server.entities import services as entities
 from iki_server.entities.hrids import drawing, sequence_name
 from iki_server.entities.identity import hash_of, identity_of
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Revision
 from iki_server.entities.people import Namer
 from iki_server.entities.values import (
     Invalid,
@@ -132,6 +137,10 @@ MAX_LINE = 256 * 1024 * 1024
 MAX_LINES = 100_000_000
 #: How long one task works before it hands on to the next, so others get a turn.
 STEP_FOR = 30.0
+#: Importing a file from this size on is a long task: about 50 seconds of work on four fast
+#: cores (the installer's least). Measured 2026-12-21 on an EPYC 9B14: 100,000 proteins, 17
+#: MiB of lines, took 13 seconds to check and 37 to write.
+LARGE_FILE = 16 * 1024 * 1024
 #: Steps that fail unexpectedly, in a row, before the import gives up.
 MAX_FAILURES = 5
 #: An import that hasn't moved for this long gets another step (its runner died).
@@ -374,7 +383,10 @@ def _give_up(imported: RunImport, why: str) -> None:
         run,
         JobState.FAILED,
         RunStatus.FAILED,
-        {"code": "import_failed", "message": f"Iki couldn't import its creates: {why}"},
+        {
+            "code": "import_failed",
+            "message": f"Iki couldn't save the records this run made, so none were added: {why}",
+        },
     )
 
 
@@ -1457,6 +1469,9 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         "user": user.pk,
         "reason": run.change_reason,
         "agent": run.agent_id,
+        "user_name": user.name,
+        "user_email": user.email,
+        "project_name": project.name,
         "client": run.client,
         "project": project.pk,
         "registry": registry_of(project),
@@ -1541,7 +1556,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         _place_along_entries(cursor, imported, table, identified)
         registered = 0
         for type_name in identified:
-            registered += _insert_entries(cursor, table, type_name, params)
+            registered += _insert_entries(run, cursor, table, type_name, params)
         new = f"FROM {table} s JOIN iki_import_resolved r USING (line) WHERE r.new"
         for type_name in types:
             entity_type = registry.types()[type_name]
@@ -1583,18 +1598,25 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             own = sorted(n for p in form.parts if not p.entry for n in p.fields)
             # A record of an entry whose identity it spells otherwise keeps what it gave
             # (ADR 0138), as a create's does.
-            cursor.execute(
+            stream.insert(
+                cursor,
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-                " via, client, agent_id, reason, submitted, created_at, history_seen, date_rules)"
+                " user_name, user_email, project_name, via, client, agent_id, reason,"
+                " submitted, history_seen, date_rules)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
-                "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, p.submitted, now(),"
+                "  %(user)s, %(user_name)s, %(user_email)s, %(project_name)s,"
+                "  'run', %(client)s, %(agent)s, %(reason)s, p.submitted,"
                 "  (SELECT iki_history_seen()), s.date_rules"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
                 " LEFT JOIN iki_import_spelled p USING (line)"
                 " WHERE r.new AND s.type = %(type)s ORDER BY s.line",
                 {**params, "own": own, "type": type_name},
+                using=connection.alias,
+                **_summary(run, type_name, entry=False),
             )
+            if notebooks.is_entry(type_name):
+                _notebook_checkpoints(table, type_name)
         cursor.execute(
             "INSERT INTO iki_entity_project (id, entity_id, project_id, linked_by_id, linked_at)"
             f" SELECT public.iki_uuidv7(), s.entity_id, %(project)s, %(user)s, now() {new}",
@@ -1690,6 +1712,32 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
         reused = cursor.rowcount - created
         cursor.execute("DROP TABLE iki_import_effects")
     return created, reused, registered
+
+
+def _notebook_checkpoints(table: str, type_name: str) -> None:
+    """Only new file lines need a checkpoint. Matched updates used the ordinary writer."""
+    created = RawSQL(  # noqa: S611 - the staging table is generated by Iki
+        f"SELECT s.entity_id FROM {table} s JOIN iki_import_resolved r USING (line)"  # noqa: S608
+        " WHERE r.new AND s.type = %s",
+        [type_name],
+    )
+    bodies = (
+        NotebookEntry_History.objects.filter(entity_id__in=created, revision=1, body__isnull=False)
+        .exclude(body=[])
+        .values_list("entity_id", "body")
+    )
+    for batch in batched(bodies.iterator(chunk_size=32), 32):
+        documents = dict(batch)
+        revisions = Revision.objects.filter(entity_id__in=list(documents), number=1).select_related(
+            "entity", "user", "agent"
+        )
+        entries = []
+        for revision in revisions:
+            body = documents[revision.entity_id]
+            assert body is not None  # noqa: S101 - filtered above
+            entries.append(notebooks.Checkpoint(revision.entity, revision, body))
+        notebooks.write_checkpoints(entries)
+        notebooks.require_checkpoints(dict.fromkeys(documents, 1))
 
 
 def _refuse_unregistrable(cursor: Any) -> None:  # noqa: ANN401 - a cursor
@@ -1837,7 +1885,26 @@ def _find_spelled(cursor: Any, table: str, type_name: str) -> None:  # noqa: ANN
     )
 
 
-def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, Any]) -> int:  # noqa: ANN401 - a cursor
+def _summary(run: ActionRun, type_name: str, *, entry: bool) -> dict[str, Any]:
+    return {
+        "run_id": str(run.pk),
+        "actor_id": str(run.requested_by_id),
+        "project_id": str(run.project_id),
+        "via": "run",
+        "oauth_client": run.client or None,
+        "agent": audit.agent_data(run.agent),
+        "record_type": type_name,
+        "entry": entry,
+    }
+
+
+def _insert_entries(
+    run: ActionRun,
+    cursor: Any,  # noqa: ANN401 - SQL cursor
+    table: str,
+    type_name: str,
+    params: dict[str, Any],
+) -> int:
     """The new registry entries of one type: each identity's first line makes it, with its
     identity, derived and fact values. Returns how many."""
     entity_type = registry.types()[type_name]
@@ -1869,16 +1936,21 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
         if part.entry:
             _insert_part(cursor, table, part, type_name, entry=True)
     names = sorted(n for p in form.parts if p.entry for n in p.fields)
-    cursor.execute(
+    stream.insert(
+        cursor,
         "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
-        " via, client, agent_id, reason, project_id, created_at, history_seen)"
+        " user_name, user_email, project_name, via, client, agent_id, reason,"
+        " project_id, history_seen)"
         " SELECT public.iki_uuidv7(), r.entry_id, 1, 'created',"
         "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(names)s) ORDER BY c),"
-        "  %(user)s, 'run', %(client)s, %(agent)s, %(reason)s, %(project)s, now(),"
+        "  %(user)s, %(user_name)s, %(user_email)s, %(project_name)s,"
+        "  'run', %(client)s, %(agent)s, %(reason)s, %(project)s,"
         "  (SELECT iki_history_seen())"
         f" {making} AND s.type = %(type)s"
         " ORDER BY s.line",
         {**params, "names": names, "type": type_name},
+        using=connection.alias,
+        **_summary(run, type_name, entry=True),
     )
     return int(count)
 

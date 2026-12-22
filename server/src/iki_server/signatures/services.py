@@ -40,6 +40,7 @@ from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
 from iki_server.core.ids import uuid7
+from iki_server.core.postgresql import clock
 from iki_server.entities import registry, requests, states
 from iki_server.entities.consistency import type_not_installed
 from iki_server.entities.history import history_changes as history_changes
@@ -235,6 +236,23 @@ def _signed_on(
     if state is None:
         return {}
     return evidence.pinned(evidence.find(user, entity, state, evaluation=evaluation))
+
+
+def pending_targets(records: Sequence[Entity]) -> set[UUID]:
+    """IDs of records and shared entries whose next revision would lapse a signature.
+    A signature carried by a transition is already on an earlier revision. A holder's
+    signature covers its entry too, even when another project fills that entry.
+    """
+    ids = {e.pk for e in records} | {e.entry_id for e in records if e.entry_id is not None}
+    pending = Signature.objects.filter(
+        Q(entity_id__in=ids) | Q(entity__entry_id__in=ids),
+        Q(entry_revision=F("entity__entry__revision"))
+        | Q(entry_revision__isnull=True, entity__entry_id__isnull=True),
+        revision=F("entity__revision"),
+        withdrawal__isnull=True,
+        signer__is_active=True,
+    ).values_list("entity_id", "entity__entry_id")
+    return ids.intersection(key for pair in pending for key in pair)
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:
@@ -987,7 +1005,7 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
             "Iki was updated while you were signing in, so it didn’t sign. Sign again.",
         )
     key, private = signing_keys.current()
-    signed_at = timezone.now()
+    signed_at = clock.now()
     signature_id = uuid7()
     document: dict[str, Any] = {
         "format": proof.DOCUMENT_FORMAT,

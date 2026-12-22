@@ -25,7 +25,15 @@ import {
 } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
-import { iki, problemOf, useApiMutation } from "./api";
+import { fieldErrors, iki, problemOf, useApiMutation } from "./api";
+import {
+  CORRECTION_HELP,
+  changeReason,
+  lapseText,
+  MISSING_REASON,
+  pendingSignatures,
+  type ChangeReason,
+} from "./change-reasons";
 import { ENTITIES, entityQuery, recordSearch, type Entity, type EntityType } from "./entities";
 import {
   FEATURE_TYPES,
@@ -157,7 +165,7 @@ interface DialogProps {
   adding: boolean;
   listed: number;
   /** Saved at once, with a reason, as an edit of the record: none in the edit form. */
-  reason: { required: boolean } | null;
+  reason: Asked | null;
   busy: boolean;
   /** What it says above its fields: that it changed meanwhile, or what Iki refused. */
   notice: ReactNode;
@@ -167,12 +175,73 @@ interface DialogProps {
   onCancel: () => void;
 }
 
+/** The reason a change saved at once asks for (ADR 0392). */
+interface Asked {
+  /** Why it needs one, or null when it's optional. */
+  why: ChangeReason | null;
+  /** What a lapse says: the signatures given on the record's revision. */
+  lapse?: string | undefined;
+  /** Iki refused it for want of a reason: the refusal, said on the field. */
+  refused?: unknown;
+}
+
+/** What the record says a change of `field` needs, as `entity` was read: a feature added to
+ * an empty list is a first fill. A features field is JSON, one value to Iki, so adding a
+ * feature to those saved changes a saved value (ADR 0392). */
+function askedOf(entity: Entity, field: string, refused: unknown): Asked {
+  const why = changeReason(entity, [field]);
+  const asked = fieldErrors(refused ? problemOf(refused) : undefined)["reason"] !== undefined;
+  return {
+    why,
+    lapse: why === "lapse" ? lapseText(pendingSignatures(entity)) : undefined,
+    refused: asked ? refused : undefined,
+  };
+}
+
+/** The Reason field of a change saved at once, with what it needs said above it. */
+function ReasonField({
+  asked,
+  value,
+  onChange,
+  error,
+}: {
+  asked: Asked;
+  value: string;
+  onChange: (value: string) => void;
+  error: string | undefined;
+}) {
+  return (
+    <>
+      {asked.lapse ? (
+        <div className="alert alert-warning" role="alert">
+          <p>{asked.lapse}</p>
+        </div>
+      ) : null}
+      <TextField
+        label="Reason"
+        value={value}
+        onChange={onChange}
+        error={error}
+        maxLength={2000}
+        optional={asked.why === null && error === undefined}
+        multiline
+        help={
+          asked.why === "correction"
+            ? CORRECTION_HELP
+            : "Why, for the record. It’s kept in its history."
+        }
+      />
+    </>
+  );
+}
+
 /** Adds a feature or edits one: its type, name, where it lies and its strand. */
 export function FeatureDialog(props: DialogProps) {
   const { title, initial, placed, shape, bounds, reason: asked, busy, onCancel } = props;
   const [draft, setDraft] = useState(initial);
   const [reason, setReason] = useState("");
-  const form = useForm(null, busy);
+  // A refusal for want of a reason is said on the Reason field, which takes focus.
+  const form = useForm(asked?.refused ?? null, busy);
   const [listError, setListError] = useState<string>();
   const types = useId();
   const set = (key: keyof FeatureDraft) => (value: string) => {
@@ -195,7 +264,7 @@ export function FeatureDialog(props: DialogProps) {
     });
     setListError(list);
     const checks: Record<string, string | undefined> = { ...found };
-    if (asked?.required && !reason.trim()) checks["reason"] = "Give a reason for this change.";
+    if (asked?.why && !reason.trim()) checks["reason"] = MISSING_REASON[asked.why];
     if (!form.validate(checks) || list) return;
     props.onSubmit(draft, reason.trim());
   }
@@ -289,15 +358,11 @@ export function FeatureDialog(props: DialogProps) {
               </>
             )}
             {asked ? (
-              <TextField
-                label="Reason"
+              <ReasonField
+                asked={asked}
                 value={reason}
                 onChange={setReason}
                 error={errors.reason}
-                maxLength={2000}
-                optional={!asked.required}
-                multiline
-                help="Why, for the record. It’s kept in its history."
               />
             ) : (
               <p className="muted">It’s saved with the record’s other changes.</p>
@@ -490,7 +555,9 @@ function SaveFeature({
     doing.kind === "edit" ? draftOf(doing.feature) : newDraft(doing),
   );
   const name = editing ? featureLabel(doing.feature, doing.index) : "";
-  const problem = refusal(save.error);
+  const asked = askedOf(rev.read, field, save.error);
+  // Said on the Reason field when that's what Iki refused it for.
+  const problem = asked.refused ? undefined : refusal(save.error);
   return (
     <FeatureDialog
       title={editing ? `Edit ${name}` : `Add a feature to ${entity.title}`}
@@ -503,7 +570,7 @@ function SaveFeature({
       bounds={bounds}
       adding={!editing}
       listed={read.length}
-      reason={{ required: entity.can.edit_reason_required === true }}
+      reason={asked}
       busy={save.isPending || rev.rereading}
       blocked={gone}
       notice={
@@ -571,8 +638,15 @@ function RemoveFeature({
   const gone = findFeature(read, doing.index, doing.feature) === null;
   const name = featureLabel(doing.feature, doing.index);
   const where = whereOf(doing.feature, bounds);
-  const required = entity.can.edit_reason_required === true;
-  const problem = refusal(save.error);
+  const asked = askedOf(rev.read, field, save.error);
+  const refused = asked.refused ? fieldErrors(problemOf(save.error))["reason"] : undefined;
+  const problem = refused ? undefined : refusal(save.error);
+  // Focus goes to the reason it needs, as a form's first problem takes it.
+  const reasonBox = useRef<HTMLDivElement>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (tries || refused) reasonBox.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [tries, refused, save.error]);
   return (
     <ConfirmDialog
       isOpen
@@ -591,8 +665,9 @@ function RemoveFeature({
       }
       onCancel={onClose}
       onConfirm={() => {
-        if (required && !reason.trim()) {
+        if (asked.why && !reason.trim()) {
           setMissing(true);
+          setTries((n) => n + 1);
           return;
         }
         rev.submit((header, from) => {
@@ -620,19 +695,17 @@ function RemoveFeature({
         {where ? ` (${draftOf(doing.feature).type}, ${where})` : ""} is removed from {entity.hrid}’s
         features. Its earlier revisions keep it.
       </p>
-      <TextField
-        label="Reason"
-        value={reason}
-        onChange={(value) => {
-          setReason(value);
-          setMissing(false);
-        }}
-        error={missing ? "Give a reason for this change." : undefined}
-        maxLength={2000}
-        optional={!required}
-        multiline
-        help="Why, for the record. It’s kept in its history."
-      />
+      <div ref={reasonBox}>
+        <ReasonField
+          asked={asked}
+          value={reason}
+          onChange={(value) => {
+            setReason(value);
+            setMissing(false);
+          }}
+          error={refused ?? (missing && asked.why ? MISSING_REASON[asked.why] : undefined)}
+        />
+      </div>
     </ConfirmDialog>
   );
 }

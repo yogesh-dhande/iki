@@ -187,6 +187,26 @@ def test_an_action_cannot_replace_draw_evidence(tmp_path: Path) -> None:
     ]
 
 
+def test_an_action_may_only_append_to_a_list(tmp_path: Path) -> None:
+    types = TYPES.replace(
+        "  score:", "  attempts: { type: list, items: { type: int }, max_items: 10 }\n  score:"
+    )
+
+    def check(writes: str) -> Result:
+        return make(
+            tmp_path, ACTION.replace("fields: [score]", writes), files={"types/types.yaml": types}
+        )
+
+    only(check("appends: [score]"), "appends-not-list")
+    only(check("fields: [attempts], appends: [attempts]"), "updates-overlap")
+    for writes in ("appends: [attempts]", "fields: [score], appends: [attempts]"):
+        result = check(writes)
+        assert result.plugin is not None and not result.problems
+        [update] = plugin_from_dict(plugin_to_dict(result.plugin)).actions["score"].updates
+        assert update.appends == ("attempts",)
+        assert update.fields == (("score",) if writes.startswith("fields") else ())
+
+
 def test_a_minimal_action_is_valid(tmp_path: Path) -> None:
     result = make(tmp_path)
     assert result.problems == []

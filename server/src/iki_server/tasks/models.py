@@ -18,6 +18,9 @@ class TaskRecord(models.Model):
     task_path = models.CharField(max_length=300)
     queue_name = models.CharField(max_length=100)
     priority = models.SmallIntegerField(default=0)
+    #: It can run for more than about a minute, so only some of a runner's threads take
+    #: it. The task's declaration says (``@task(long=...)``), as it's enqueued.
+    long_running = models.BooleanField(default=False)
     args = models.JSONField(default=list)
     kwargs = models.JSONField(default=dict)
 
@@ -55,6 +58,14 @@ class TaskRecord(models.Model):
                 name="iki_task_ready",
                 condition=Q(status=TaskResultStatus.READY),
             ),
+            # The same without the long ones, for the threads that never take those.
+            models.Index(
+                "queue_name",
+                models.F("priority").desc(),
+                "run_after",
+                name="iki_task_ready_short",
+                condition=Q(status=TaskResultStatus.READY, long_running=False),
+            ),
             # Attempts whose runner stopped renewing its lease.
             models.Index(
                 fields=["lease_expires_at"],
@@ -76,4 +87,9 @@ class TaskRecord(models.Model):
         return self.task_path.rsplit(".", 1)[-1]
 
     def summary(self) -> dict[str, Any]:
-        return {"task_id": str(self.pk), "task": self.task_path, "attempt": self.attempts}
+        return {
+            "task_id": str(self.pk),
+            "task": self.task_path,
+            "attempt": self.attempts,
+            "long_running": self.long_running,
+        }

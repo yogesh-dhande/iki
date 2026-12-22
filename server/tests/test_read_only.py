@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api, problem
 from browser import Browser, complete_setup, sign_in
 from django.core.management import call_command
@@ -103,6 +104,7 @@ def test_queued_bundle_and_inspection_exports_still_finish() -> None:
     assert api.get(bundle_url + "/content").status_code == 302
     assert api.get(inspection_url).json()["state"] == "ready"
     assert api.get(inspection_url + "/content").status_code == 302
+    assert b"deployment.read_only_enabled" in exported_csv(world.browser("auditor"))
 
 
 @pytest.mark.usefixtures("s3")
@@ -115,7 +117,7 @@ def test_maintenance_preserves_retention_work_and_defers_application_writes(
         observed.append(name)
         return 0
 
-    monkeypatch.setattr(artifacts, "delete_expired", lambda: saw("artifact_retention"))
+    monkeypatch.setattr(artifacts, "delete_expired", lambda *, cleanup: saw("artifact_retention"))
     monkeypatch.setattr(approvals, "expire", lambda: saw("approval_expiry"))
     task = TaskRecord.objects.create(
         task_path="iki_server.runs.tasks.fire_trigger",

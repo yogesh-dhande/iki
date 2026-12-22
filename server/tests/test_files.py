@@ -3,10 +3,12 @@
 import hashlib
 from datetime import datetime, timedelta
 from typing import Any
+from unittest import mock
 
 import pytest
 import requests
 from api_client import Api, problem
+from cleanup_fixtures import refused_cleanup
 from django.db import transaction
 from django.utils import timezone
 from org_world import World, build_world
@@ -15,9 +17,12 @@ from test_oauth import bearer, signed_in_token
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import services as entities
 from iki_server.files import services, storage
-from iki_server.files.models import Blob, File, Upload, UploadKind, UploadState
+from iki_server.files.models import Blob, File, Registration, Upload, UploadKind, UploadState
+from iki_server.files.scan_recovery import scan_existing_blob, scan_kept_upload
+from iki_server.files.tasks import LARGE_FILE, check_registration, check_upload
 from iki_server.oauth.models import Consent
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
 
 pytestmark = pytest.mark.django_db
@@ -318,6 +323,15 @@ def test_abandoned_uploads_expire(world: World, s3: Any) -> None:
     Upload.objects.filter(pk=started["id"]).update(
         expires_at=Upload.objects.get().created_at - timedelta(seconds=1)
     )
+    with refused_cleanup(Upload):
+        services.expire()
+
+    def offline(key: str, upload_id: str) -> None:
+        assert storage.cleanup_timeout() is None
+        raise ConnectionError("Store offline")
+
+    with mock.patch.object(storage, "abort_multipart", offline):
+        assert services.expire() == 0
     assert services.expire() == 1
     upload = api.get(f"/uploads/{started['id']}").json()
     assert upload["state"] == "expired" and upload["error"] == "It wasn't finished in time."
@@ -332,6 +346,25 @@ def test_names_and_media_types_are_cleaned_and_checked(world: World, s3: Any) ->
     for field, value in (("name", "../"), ("media_type", "pdb"), ("sha256", "g" * 64)):
         body = problem(start(api, world, PDB, **{field: value}), 422, "validation_failed")
         assert body["errors"][0]["pointer"] == f"#/{field}"
+
+
+@pytest.mark.parametrize(("size", "long"), [(LARGE_FILE - 1, False), (LARGE_FILE, True)])
+def test_reading_a_large_file_is_a_long_task(world: World, size: int, long: bool) -> None:
+    owner = {"project": world.project, "created_by": world.users["editor"], "name": "reads.bam"}
+    kept = {"media_type": "application/octet-stream", "size": size}
+    later = timezone.now() + timedelta(days=1)
+    upload = Upload.objects.create(
+        **owner, **kept, sha256="a" * 64, part_size=size, expires_at=later
+    )
+    registration = Registration.objects.create(
+        **owner, **kept, storage_uri="s3://lab/reads.bam", object_version="1", expires_at=later
+    )
+    blob = Blob.objects.create(sha256="a" * 64, size=size, storage_uri="s3://iki/reads")
+    check_upload.enqueue(str(upload.pk))
+    check_registration.enqueue(str(registration.pk))
+    scan_kept_upload.enqueue(str(upload.pk))
+    scan_existing_blob.enqueue(str(blob.pk))
+    assert list(TaskRecord.objects.values_list("long_running", flat=True)) == [long] * 4
 
 
 def test_uploads_are_limited_in_size(world: World, s3: Any, settings: Any) -> None:

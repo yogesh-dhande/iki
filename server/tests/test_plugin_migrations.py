@@ -976,7 +976,20 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
         database,
         "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.plugins_synced'",
     ) == [(2,)]
-    once = {*seeded, *installed, *physical, *events[0]}
+    # Each starting option commits one revision on the first sync only.
+    revisions = [line for line in report.splitlines() if '"revision_id"' in line]
+    created = [json.loads(line) for line in revisions]
+    assert len(created) == 4
+    assert all(row["event"] == "revision.created" for row in created)
+    assert sorted((row["revision_id"], row["target_id"]) for row in created) == query(
+        database,
+        "SELECT r.id::text, r.entity_id::text FROM iki_revision r"
+        " JOIN iki_entity e ON e.id = r.entity_id WHERE r.kind = 'created'"
+        " AND e.type IN ('acme/protein.MethodCategory', 'acme/protein.PurificationMethod')"
+        " ORDER BY r.id",
+    )
+    assert '"revision_id"' not in again
+    once = {*seeded, *installed, *physical, *events[0], *revisions}
     assert [line for line in again.splitlines() if line not in events[1]] == [
         line for line in report.splitlines() if line not in once
     ]
@@ -2527,6 +2540,9 @@ def test_a_purged_plugin_is_dropped_once_its_purge_is_due(migrated: Path, databa
         PluginPurge.objects.update(run_after=timezone.now())
         result = purge.tombstone_due()
         """,
+    )
+    assert "acme/dna can’t be attached again: Iki has started deleting its records." in refused(
+        active, database
     )
     hold = run(
         detached,

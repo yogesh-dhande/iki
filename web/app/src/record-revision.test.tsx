@@ -5,7 +5,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -129,6 +129,7 @@ describe("a record at a revision", () => {
       "GET /api/v1/entities/PRT-000001/revisions/9",
       problem(404, "not_found", "PRT-000001 has no revision 9."),
     );
+    cleanup();
     await renderApp("/entities/PRT-000001/revisions/9/");
     expect(await screen.findByText("PRT-000001 has no revision 9.")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Values at revision 9" })).toBeNull();

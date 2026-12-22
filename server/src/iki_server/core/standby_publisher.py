@@ -1,11 +1,14 @@
 """Install the explicit Iki publication for a recovery-owned native subscriber."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 
 from django.apps import apps
 from django.apps.registry import Apps
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
+from django.db.backends.utils import CursorWrapper
 from psycopg import sql
+from psycopg.errors import LockNotAvailable
 
 from iki_server.core import standby_drain
 
@@ -47,10 +50,25 @@ def _inventory(rows: Iterable[tuple[str, str, str, bool]], registry: Apps) -> li
     return sorted(names)
 
 
+@contextmanager
+def _publication_transaction() -> Iterator[CursorWrapper]:
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            standby_drain.limit_lock_wait(cursor)
+            standby_drain.lock_control()
+            yield cursor
+    except DatabaseError as error:
+        if not isinstance(error.__cause__, LockNotAvailable):
+            raise
+        raise ValueError(
+            "Timed out waiting for a PostgreSQL lock. The publication and reader grants "
+            "are unchanged. It is safe to retry publication setup once the lock is released."
+        ) from error
+
+
 def configure_publication(publication: str, reader: str, *, registry: Apps = apps) -> list[str]:
     """Grant initial-copy reads and publish the checked durable relations in one transaction."""
-    with transaction.atomic(), connection.cursor() as cursor:
-        standby_drain.lock_control()
+    with _publication_transaction() as cursor:
         cursor.execute("SELECT EXISTS (SELECT FROM pg_largeobject_metadata)")
         if cursor.fetchone()[0]:
             raise ValueError(
@@ -70,6 +88,9 @@ def configure_publication(publication: str, reader: str, *, registry: Apps = app
         """)
         names = _inventory(cursor.fetchall(), registry)
         tables = sql.SQL(", ").join(sql.Identifier("public", name) for name in names)
+        # Take the publication locks in inventory order before GRANT writes pg_class.
+        # Otherwise ANALYZE can hold the table lock while waiting on our catalog row.
+        cursor.execute(sql.SQL("LOCK TABLE {} IN SHARE UPDATE EXCLUSIVE MODE").format(tables))
         cursor.execute(
             sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(tables, sql.Identifier(reader))
         )

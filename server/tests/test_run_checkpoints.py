@@ -6,9 +6,11 @@ import hashlib
 from datetime import timedelta
 from io import StringIO
 from typing import Any
+from unittest import mock
 
 import pytest
 import requests
+from cleanup_fixtures import refused_cleanup
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
@@ -20,6 +22,7 @@ from test_runs import world
 from test_workers import WorkerClient, keep_connection, queued, worker
 
 from iki_server.files import storage
+from iki_server.files.cleanup import Cleanup
 from iki_server.files.models import Upload, UploadState
 from iki_server.runs import checkpoints
 from iki_server.runs.models import ActionRun, Job, JobState, RunCheckpoint
@@ -225,6 +228,10 @@ def test_maintenance_deletes_what_no_attempt_will_resume_from(world: World) -> N
     saved = save(pod, job)
     # Ended without the task that deletes its checkpoints having run.
     ActionRun.objects.filter(pk=run["id"]).update(status="failed", finished_at=timezone.now())
+    with refused_cleanup(RunCheckpoint):
+        checkpoints.delete_stale()
+    with mock.patch.object(storage, "delete_for_good", side_effect=OSError("Store offline")):
+        assert checkpoints.delete_stale() == 0
     out = StringIO()
     call_command("maintain", stdout=out)
     assert "deleted 1 run checkpoint(s) nothing will resume from," in out.getvalue()
@@ -257,3 +264,27 @@ def test_ready_checkpoints_stay_while_the_run_may_resume(world: World) -> None:
     assert checkpoints.delete_stale() == 0
     assert RunCheckpoint.objects.get(pk=saved).deleted_at is None
     assert timezone.now() - RunCheckpoint.objects.get(pk=saved).created_at < timedelta(minutes=1)
+
+
+def test_a_blocked_checkpoint_does_not_keep_its_neighbour(world: World) -> None:
+    pod, run, job = leased(world)
+    with mock.patch.object(checkpoints, "supersede"):
+        first = save(pod, job)
+        second = save(pod, job, b"step 42\n")
+    ActionRun.objects.filter(pk=run["id"]).update(status="failed", finished_at=timezone.now())
+    blocked = storage.checkpoint_key(RunCheckpoint.objects.get(pk=first).upload_id)
+    original = storage.delete_for_good
+
+    def delete(key: str) -> int:
+        assert storage.cleanup_timeout() is None
+        if key == blocked:
+            raise OSError("Retention lock")
+        return original(key)
+
+    result = Cleanup()
+    with mock.patch.object(storage, "delete_for_good", delete):
+        assert checkpoints.delete_stale(cleanup=result) == 1
+    assert result.failures == 1
+    assert RunCheckpoint.objects.get(pk=first).deleted_at is None
+    assert RunCheckpoint.objects.get(pk=second).deleted_at is not None
+    assert checkpoints.delete_stale() == 1

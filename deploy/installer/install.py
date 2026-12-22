@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import copy
 import fcntl
 import hashlib
 import http.client
@@ -280,8 +281,55 @@ def mirror(value: str) -> tuple[str, str]:
     return registry, endpoint.rstrip("/")
 
 
+def add_database_options(parser: argparse.ArgumentParser) -> None:
+    """An external database's settings, as an install takes them and change-settings
+    changes them."""
+    database = parser.add_argument_group("external PostgreSQL")
+    database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
+    database.add_argument("--database-migrator-uri-file", type=Path, help="the schema owner's URI")
+    database.add_argument(
+        "--database-preflight-uri-file",
+        type=Path,
+        help="URI of a role that reads every table and writes none, for upgrade checks",
+    )
+    database.add_argument("--database-ca-file", type=Path, help="CA that signs the database")
+    database.add_argument(
+        "--database-network",
+        action="append",
+        type=network,
+        default=[],
+        help="CIDR the database is reached at; repeat for each",
+    )
+
+
+def add_object_options(parser: argparse.ArgumentParser, *, change: bool = False) -> None:
+    """An external store's settings. The bucket itself is chosen once, at install: moving
+    files to another isn't a change of settings."""
+    objects = parser.add_argument_group("external object storage")
+    if not change:
+        objects.add_argument("--bucket", help="versioned S3 bucket for Iki's files")
+    objects.add_argument("--object-endpoint", help="HTTPS endpoint of an S3-compatible store")
+    objects.add_argument(
+        "--object-region", default=None if change else "us-east-1", help="the bucket's region"
+    )
+    objects.add_argument(
+        "--object-credentials-file",
+        type=Path,
+        help='private JSON: {"access_key_id": ..., "secret_access_key": ...}',
+    )
+    objects.add_argument("--object-ca-file", type=Path, help="CA that signs the store")
+    objects.add_argument(
+        "--object-network",
+        action="append",
+        type=network,
+        default=[],
+        help="CIDR the store is reached at, if not a public address; repeat for each",
+    )
+
+
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     from . import backup as backups
+    from . import change_settings as settings_change
 
     parser = InstallParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -306,39 +354,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="with personal access: load sample data into a project of its own (asked at a "
         "terminal; off otherwise)",
     )
-    database = install.add_argument_group("external PostgreSQL")
-    database.add_argument("--database-app-uri-file", type=Path, help="the app role's URI")
-    database.add_argument("--database-migrator-uri-file", type=Path, help="the schema owner's URI")
-    database.add_argument(
-        "--database-preflight-uri-file",
-        type=Path,
-        help="URI of a role that reads every table and writes none, for upgrade checks",
-    )
-    database.add_argument("--database-ca-file", type=Path, help="CA that signs the database")
-    database.add_argument(
-        "--database-network",
-        action="append",
-        type=network,
-        default=[],
-        help="CIDR the database is reached at; repeat for each",
-    )
-    objects = install.add_argument_group("external object storage")
-    objects.add_argument("--bucket", help="versioned S3 bucket for Iki's files")
-    objects.add_argument("--object-endpoint", help="HTTPS endpoint of an S3-compatible store")
-    objects.add_argument("--object-region", default="us-east-1", help="the bucket's region")
-    objects.add_argument(
-        "--object-credentials-file",
-        type=Path,
-        help='private JSON: {"access_key_id": ..., "secret_access_key": ...}',
-    )
-    objects.add_argument("--object-ca-file", type=Path, help="CA that signs the store")
-    objects.add_argument(
-        "--object-network",
-        action="append",
-        type=network,
-        default=[],
-        help="CIDR the store is reached at, if not a public address; repeat for each",
-    )
+    add_database_options(install)
+    add_object_options(install)
     acme = install.add_argument_group("Let's Encrypt")
     acme.add_argument("--acme-email", help="contact address for the ACME account")
     acme.add_argument("--acme-server", default=LETS_ENCRYPT, help="ACME directory URL")
@@ -401,6 +418,16 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="private JSON naming the provider and the owner's subject there "
         "(docs/operator-bootstrap.md)",
     )
+    change = commands.add_parser(
+        "change-settings",
+        help="change how Iki reaches its external PostgreSQL or S3 store, or its own HTTPS "
+        "certificate",
+        description="Change the settings of Iki's external services after installing "
+        "(docs/installer.md). Give only what changes; Iki keeps the rest. The new settings "
+        "are checked first, and the old ones come back if anything fails. Passwords and keys "
+        "are read from private files.",
+    )
+    settings_change.add_options(change)
     trust = commands.add_parser(
         "trust-bundle-key",
         help="import bundles and moves from another deployment: trust its key (ADR 0380)",
@@ -451,6 +478,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     elif args.command == "backup" and args.backup_command == "configure":
         configure.validating = True
         backups.validate_options(configure, args)
+    elif args.command == "change-settings":
+        change.validating = True
+        settings_change.validate_options(change, args)
     elif args.command == "trust-bundle-key":
         trust.validating = True
         if sum(map(bool, (args.binding, args.remove, args.list))) != 1:
@@ -458,6 +488,18 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         if args.binding and not TRUST_BINDING.fullmatch(args.binding):
             trust.error("Give the deployment and its key as DEPLOYMENT=ed25519:KEY.")
     return args
+
+
+def endpoint_port(endpoint: str) -> int | None:
+    """The port an S3 store's https:// origin names, or None if it isn't one."""
+    match = re.fullmatch(r"https://[^\s/?#@]+/?", endpoint)
+    if match is None or endpoint.rstrip("/").endswith(":"):
+        return None
+    try:
+        port = urllib.parse.urlsplit(endpoint).port
+    except ValueError:
+        return None
+    return 443 if port is None else port or None
 
 
 #: A deployment's ID or name, and one of its bundle keys.
@@ -497,10 +539,7 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             )
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", args.bucket):
             parser.error("Provide an S3 bucket name.")
-        if not re.fullmatch(r"https://[^\s/?#@]+/?", args.object_endpoint):
-            parser.error("Provide the object endpoint as an https:// origin.")
-        if not re.fullmatch(r"[a-z0-9-]{1,32}", args.object_region):
-            parser.error("Provide an object store region.")
+        validate_store(parser, args)
     elif any(external_objects) or args.object_ca_file or args.object_network:
         parser.error("Set object store options only with --object-store external.")
     if args.tls != "acme" and (args.acme_email or args.acme_server != LETS_ENCRYPT):
@@ -513,6 +552,14 @@ def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         parser.error("Use --registry-ca only with --registry-mirror.")
     if len({registry for registry, _ in args.registry_mirror}) != len(args.registry_mirror):
         parser.error("Set one mirror per registry.")
+
+
+def validate_store(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """How an external store is named, wherever its options are given."""
+    if args.object_endpoint is not None and endpoint_port(args.object_endpoint) is None:
+        parser.error("Provide the object endpoint as an https:// origin.")
+    if args.object_region is not None and not re.fullmatch(r"[a-z0-9-]{1,32}", args.object_region):
+        parser.error("Provide an object store region.")
 
 
 @dataclass(frozen=True)
@@ -835,6 +882,23 @@ def read_public_file(path: Path, what: str) -> bytes:
     return payload
 
 
+def read_object_credentials(path: Path) -> dict[str, str]:
+    payload = read_secret_file(path, "object store credentials")
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        data = None
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"access_key_id", "secret_access_key"}
+        or not all(isinstance(v, str) and v for v in data.values())
+    ):
+        raise InstallError(
+            "The object store credentials must be JSON with access_key_id and secret_access_key."
+        )
+    return data
+
+
 # --- State --------------------------------------------------------------------------------------
 
 
@@ -858,6 +922,14 @@ class State:
     upgrade: dict[str, Any] | None = None
     #: Each upgrade run: from and to, the result, and its receipt.
     upgrades: list[dict[str, Any]] = field(default_factory=list)
+    #: The Secrets that hold external services' settings now, by the name the install gave
+    #: them: `change-settings` makes new ones and switches Iki to them (ADR 0393).
+    secret_names: dict[str, str] = field(default_factory=dict)
+    #: A change of settings in progress (change_settings.py), without its secrets, kept so
+    #: an interrupted one can be undone or finished.
+    change: dict[str, Any] | None = None
+    #: Each change of settings: what changed, the result, and its receipt.
+    changes: list[dict[str, Any]] = field(default_factory=list)
     schema_version: int = SCHEMA_VERSION
     #: What a later installer recorded that this one doesn't know: kept as it is, so the
     #: previous release's installer, back after a rollback, never drops it.
@@ -885,9 +957,14 @@ class State:
     def refuse_changed_plan(self) -> Never:
         raise InstallError(
             f"This machine holds Iki installation {self.installation_id}, started with "
-            "other settings or another release. Run the same command that started it; "
-            "changing an installation is an upgrade."
+            "other settings or another release. Run the same command that started it. To "
+            "change a finished installation, use install.py change-settings for its external "
+            "services and HTTPS certificate, or install.py upgrade for a later release."
         )
+
+    def secret_name(self, name: str) -> str:
+        """The Secret that holds these settings now."""
+        return self.secret_names.get(name, name)
 
     def event(self, kind: str, **detail: Any) -> None:  # noqa: ANN401 - JSON values
         self.events.append({"at": stamp(), "event": kind, **detail})
@@ -1245,6 +1322,21 @@ def database_uri(uri: str, what: str) -> DatabaseURI:
     return DatabaseURI(uri, role, f"{parts.hostname}:{port or 5432}", database, port or 5432)
 
 
+def one_database(uris: dict[str, str]) -> dict[str, DatabaseURI]:
+    """Iki's three connections, read: one database on one server, each its own role."""
+    parts = {what: database_uri(uri, f"database {what} URI") for what, uri in uris.items()}
+    roles = [part.role for part in parts.values()]
+    if len(set(roles)) != len(roles):
+        raise InstallError(
+            "The database app, migrator and preflight URIs must each name a role of its own."
+        )
+    if len({(part.host, part.database) for part in parts.values()}) != 1:
+        raise InstallError(
+            "The database app, migrator and preflight URIs must name the same server and database."
+        )
+    return parts
+
+
 def database_ports(state: State | None) -> list[int]:
     """The external database's ports, as the install recorded them from its URIs."""
     step = (state.steps if state else {}).get("database") or {}
@@ -1344,7 +1436,11 @@ def database_policy() -> dict[str, Any]:
 
 
 def objects_manifests(
-    settings: Settings, image: str, capacity: str, issuer: str | None
+    settings: Settings,
+    image: str,
+    capacity: str,
+    issuer: str | None,
+    tls_secret: str = TLS_SECRET,
 ) -> list[dict[str, Any]]:
     labels = {"app.kubernetes.io/name": OBJECTS, "app.kubernetes.io/part-of": "iki"}
     args = [
@@ -1367,7 +1463,8 @@ def objects_manifests(
         "-volume.max=0",
         "-master.telemetry=false",
     ]
-    tls_secret = TLS_SECRET if issuer is None else OBJECTS_TLS_SECRET
+    if issuer:
+        tls_secret = OBJECTS_TLS_SECRET
     annotations = {
         "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
         "traefik.ingress.kubernetes.io/router.tls": "true",
@@ -1548,6 +1645,13 @@ def secret(name: str, data: dict[str, bytes], kind: str = "Opaque") -> dict[str,
     }
 
 
+def object_credentials_data(credentials: dict[str, str]) -> dict[str, bytes]:
+    return {
+        "access-key-id": credentials["access_key_id"].encode(),
+        "secret-access-key": credentials["secret_access_key"].encode(),
+    }
+
+
 def secret_fingerprints(secrets_data: dict[str, dict[str, str]]) -> dict[str, str]:
     """Each key Secret's fingerprint, from its base64 data: what a recovery point records."""
     return {
@@ -1601,9 +1705,11 @@ def iki_values(
     file_ca: bool,
     key_versions: dict[str, str] | None = None,
     database_ports: Sequence[int] = (),
+    secret_name: Callable[[str], str] = str,
 ) -> dict[str, Any]:
     """``database_ports`` are an external database's, as its URIs name them: Iki's pods
-    reach it on those ports alone."""
+    reach it on those ports alone. ``secret_name`` gives the Secret that holds an external
+    service's settings now (State.secret_name)."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -1613,7 +1719,7 @@ def iki_values(
         "publicEndpoint": settings.object_endpoint,
         "region": settings.object_region,
         "credentials": {
-            "existingSecret": "iki-object-credentials",
+            "existingSecret": secret_name("iki-object-credentials"),
             "accessKeyIdKey": "access-key-id",
             "secretAccessKeyKey": "secret-access-key",
         },
@@ -1626,8 +1732,12 @@ def iki_values(
             "oversizePolicy": settings.scan_oversize_policy,
         }
     if file_ca:
-        files["caSecret"] = {"name": "iki-files-ca", "key": "ca.crt"}
-    ingress: dict[str, Any] = {"enabled": True, "className": "traefik", "tlsSecret": TLS_SECRET}
+        files["caSecret"] = {"name": secret_name("iki-files-ca"), "key": "ca.crt"}
+    ingress: dict[str, Any] = {
+        "enabled": True,
+        "className": "traefik",
+        "tlsSecret": secret_name(TLS_SECRET),
+    }
     if settings.tls == "acme":
         ingress["annotations"] = {"cert-manager.io/cluster-issuer": ISSUER}
     if settings.loopback:
@@ -1657,11 +1767,16 @@ def iki_values(
         }
     elif bundled_objects:
         egress["objectStorage"] = {"ports": [TRAEFIK_WEBSECURE], "to": [TRAEFIK]}
-    elif settings.object_networks:
-        egress["objectStorage"] = {
-            "ports": [443],
-            "to": [{"ipBlock": {"cidr": cidr}} for cidr in settings.object_networks],
-        }
+    else:
+        port = endpoint_port(settings.object_endpoint)
+        if settings.object_networks:
+            egress["objectStorage"] = {
+                "ports": [port],
+                "to": [{"ipBlock": {"cidr": cidr}} for cidr in settings.object_networks],
+            }
+        elif port != 443:
+            # The chart's own networks, the public addresses, on the store's port.
+            egress["objectStorage"] = {"ports": [port]}
     return {
         "image": {"repository": repository, "digest": digest},
         "environment": settings.environment,
@@ -1680,14 +1795,14 @@ def iki_values(
             "trustedConfigMap": {"name": BUNDLE_TRUST, "key": "trusted"},
         },
         "database": {
-            "existingSecret": "iki-db-runtime",
+            "existingSecret": secret_name("iki-db-runtime"),
             "uriKey": "uri",
             "migrator": {
-                "existingSecret": "iki-db-app" if bundled_db else "iki-db-migrator",
+                "existingSecret": "iki-db-app" if bundled_db else secret_name("iki-db-migrator"),
                 "uriKey": "uri",
             },
             "sslmode": "verify-full",
-            "caSecret": {"name": "iki-db-ca", "key": "ca.crt"},
+            "caSecret": {"name": secret_name("iki-db-ca"), "key": "ca.crt"},
         },
         "files": files,
         "ingress": ingress,
@@ -1705,6 +1820,10 @@ def iki_values(
     }
 
 
+def stock_lock_name(image: str) -> str:
+    return f"iki-stock-lock-{image.split('@', 1)[1].removeprefix('sha256:')[:12]}"
+
+
 def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
     """The immutable lock for the stock image (docs/upgrade-preflight.md)."""
     directory = package / "stock-plugins"
@@ -1714,7 +1833,7 @@ def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {
-            "name": f"iki-stock-lock-{digest.removeprefix('sha256:')[:12]}",
+            "name": stock_lock_name(image),
             "namespace": NAMESPACE,
         },
         "immutable": True,
@@ -1772,9 +1891,29 @@ DATABASE_CHECK_MESSAGES = {
         "connects with it."
     ),
     "auth": (
-        "The database refused the role {role}. Check its name and password in "
-        "--database-app-uri-file, and that pg_hba.conf lets it connect to {database} from "
-        "this machine."
+        "The database refused the role {role}. Check its name and password in {option}, and "
+        "that pg_hba.conf lets it connect to {database} from this machine."
+    ),
+    "behind": (
+        "{host}:{port} is a connection pooler that can't sign in to its own database. Check the "
+        "passwords it has, and that it can reach PostgreSQL."
+    ),
+    "no_database": (
+        "The server at {host}:{port} has no database {database}, or it doesn't accept connections."
+    ),
+    "replica": (
+        "The database at {host}:{port} is a read-only replica. Give the address of the server "
+        "that accepts writes."
+    ),
+    "version": (
+        "The database at {host}:{port} runs PostgreSQL {code}, which this release of Iki "
+        "doesn't support. See docs/postgresql-versions.md."
+    ),
+    "pooler": (
+        "{host}:{port} is a connection pooler that doesn't keep one session for each "
+        "connection, such as PgBouncer in transaction mode. Iki needs its own sessions for "
+        "locks and notifications. Give PostgreSQL's own address, or set the pooler to session "
+        "mode and have it accept the startup parameter options."
     ),
     "chart": (
         "Iki couldn't prepare its database connection check, so it hasn't tested the connection."
@@ -1800,18 +1939,18 @@ DATABASE_CHECK_MESSAGES = {
 UPGRADE_CHECK_MESSAGES = {
     "timeout": (
         "Iki can't reach the database at {host}:{port} from inside the cluster: there was no "
-        "answer. Check that the database still has the address Iki was installed with, and that "
-        "routes and firewalls allow connections from this machine."
+        "answer. Check that routes and firewalls allow connections from this machine. If the "
+        "database has a new address, run install.py change-settings with it first."
     ),
     "chain": (
-        "The database's certificate isn't signed by the CA Iki was installed with. Check "
-        "whether the certificate has changed, and that the server sends any intermediate "
-        "certificates."
+        "The database's certificate isn't signed by the CA Iki has. Check that the server sends "
+        "any intermediate certificates. If its CA has changed, run install.py change-settings "
+        "with the new one first."
     ),
     "auth": (
-        "The database refused the role {role}. Check that its name and password haven't changed "
-        "since Iki was installed, and that pg_hba.conf lets it connect to {database} from this "
-        "machine."
+        "The database refused the role {role}. Check that pg_hba.conf lets it connect to "
+        "{database} from this machine. If its password has changed, run install.py "
+        "change-settings with the new one first."
     ),
 }
 
@@ -1852,8 +1991,22 @@ def database_check_pod(template: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def database_check_error(result: str, app: DatabaseURI, *, upgrade: bool) -> str:
-    kind, _, code = result.partition(" ")
+#: The option each of Iki's connections came from.
+URI_OPTIONS = {
+    "app": "--database-app-uri-file",
+    "migrator": "--database-migrator-uri-file",
+    "preflight": "--database-preflight-uri-file",
+}
+
+
+def database_check_error(result: str, uris: dict[str, DatabaseURI], *, upgrade: bool) -> str:
+    """The probe's token in words. It names the connection it's about, unless that's the
+    app role's: ``migrator auth``."""
+    what, _, rest = result.partition(" ")
+    if what not in uris or what == "app":
+        what, rest = "app", result
+    found = uris[what]
+    kind, _, code = rest.partition(" ")
     if kind not in {
         "refused",
         "timeout",
@@ -1863,8 +2016,13 @@ def database_check_error(result: str, app: DatabaseURI, *, upgrade: bool) -> str
         "name",
         "no_tls",
         "auth",
+        "behind",
+        "no_database",
+        "replica",
+        "version",
+        "pooler",
         "unexpected",
-    }:
+    } or (kind == "version" and not code.isdigit()):
         return DATABASE_CHECK_MESSAGES["run"]
     if kind == "unexpected" and re.fullmatch("[A-Z0-9]{5}", code):
         kind = "code"
@@ -1872,12 +2030,46 @@ def database_check_error(result: str, app: DatabaseURI, *, upgrade: bool) -> str
     if upgrade:
         message = UPGRADE_CHECK_MESSAGES.get(kind, message)
     return message.format(
-        host=app.host.rsplit(":", 1)[0],
-        port=app.port,
-        role=app.role,
-        database=app.database,
+        host=found.host.rsplit(":", 1)[0],
+        port=found.port,
+        role=found.role,
+        database=found.database,
+        option=URI_OPTIONS[what],
         code=code,
     )
+
+
+def idle_pod(
+    spec: dict[str, Any],
+    metadata: dict[str, Any],
+    *,
+    env: Sequence[dict[str, Any]] = (),
+    drop: Sequence[str] = (),
+    seconds: int = 12 * 3600,
+) -> dict[str, Any]:
+    """A pod for commands, from a web pod's build, environment and volumes: it idles until
+    the installer is done with it. ``drop`` names volumes it goes without."""
+    spec = copy.deepcopy(spec)
+    spec.pop("initContainers", None)
+    spec.pop("topologySpreadConstraints", None)
+    spec |= {
+        "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 5,
+        "activeDeadlineSeconds": seconds,
+    }
+    [container] = [c for c in spec["containers"] if c["name"] == "web"]
+    for key in ("ports", "startupProbe", "livenessProbe", "readinessProbe", "lifecycle"):
+        container.pop(key, None)
+    container["command"], container["args"] = ["sleep"], [str(seconds)]
+    spec["volumes"] = [v for v in spec.get("volumes", []) if v["name"] not in drop]
+    container["volumeMounts"] = [
+        m for m in container.get("volumeMounts", []) if m["name"] not in drop
+    ]
+    names = {e["name"] for e in env}
+    container["env"] = [e for e in container.get("env", []) if e["name"] not in names]
+    container["env"] += [e for e in env if e.get("value") != ""]
+    spec["containers"] = [container]
+    return {"apiVersion": "v1", "kind": "Pod", "metadata": metadata, "spec": spec}
 
 
 class ClusterTools:
@@ -1943,6 +2135,31 @@ class ClusterTools:
     def check_database(
         self, chart: Path, path: Path, app: DatabaseURI, *, upgrade: bool, resumed: bool = False
     ) -> None:
+        problem = self.probe(chart, path, {"app": app}, upgrade=upgrade)
+        if not problem:
+            return
+        if upgrade:
+            problem += " The database wasn't changed. Fix this and run the upgrade again."
+        else:
+            if not resumed:
+                problem += " Nothing was installed in the database."
+            problem += " Fix this and run the install again."
+        raise InstallError(problem)
+
+    def probe(
+        self,
+        chart: Path,
+        path: Path,
+        uris: dict[str, DatabaseURI],
+        *,
+        upgrade: bool = False,
+        build: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        inspect: Callable[[], str] | None = None,
+    ) -> str:
+        """What stops Iki from using the database with these chart values, or nothing: from
+        a short-lived pod, under the network policies the values give. ``build`` makes the
+        pod from the web pod's template, and ``inspect`` looks further once it connects."""
+
         # A separate release name isolates the rendered selectors from a running
         # installation. An upgrade must neither inherit nor extend its old policy.
         def render(file: str) -> bytes:
@@ -1971,7 +2188,7 @@ class ClusterTools:
                 "create", "--dry-run=client", "-o", "json", "-f", "-",
                 stdin=render("web-deployment"),
             ).stdout  # fmt: skip
-            pod = database_check_pod(json.loads(web)["spec"]["template"])
+            pod = (build or database_check_pod)(json.loads(web)["spec"]["template"])
             stage = "start"
             created = self.kubectl(
                 "-n", NAMESPACE, "create", "-o", "name", "-f", "-", stdin=marked
@@ -1993,7 +2210,9 @@ class ClusterTools:
             if result == "ok" and self.dns_listener() != resolver:
                 result = "run"
             if result != "ok":
-                problem = database_check_error(result, app, upgrade=upgrade)
+                problem = database_check_error(result, uris, upgrade=upgrade)
+            elif inspect is not None:
+                problem = inspect()
         except (InstallError, ValueError, KeyError, StopIteration, TypeError, OSError):
             problem = DATABASE_CHECK_MESSAGES[stage]
         finally:
@@ -2004,14 +2223,48 @@ class ClusterTools:
                     problem += " " + DATABASE_CHECK_MESSAGES["also"]
                 else:
                     problem = DATABASE_CHECK_MESSAGES["cleanup"]
-        if problem:
-            if upgrade:
-                problem += " The database wasn't changed. Fix this and run the upgrade again."
-            else:
-                if not resumed:
-                    problem += " Nothing was installed in the database."
-                problem += " Fix this and run the install again."
-            raise InstallError(problem)
+        return problem
+
+    def release_values(
+        self, state: State, release: preflight.Release, key_versions: dict[str, str]
+    ) -> dict[str, Any]:
+        """The chart values the installer gives this release with the state's settings."""
+        # The installer makes this Secret exactly when Iki's pods trust a CA of its own.
+        file_ca = self.get("secret", "-n", NAMESPACE, state.secret_name("iki-files-ca"))
+        return iki_values(
+            Settings(**state.settings),
+            release,
+            stock_lock_name(release["server_image"]),
+            file_ca is not None,
+            key_versions,
+            database_ports(state),
+            state.secret_name,
+        )
+
+    def deployed_revision(self, expected: dict[str, Any], before: str) -> int:
+        """Iki's Helm revision, deployed as the installer last left it. ``before`` says what
+        to investigate for: ``upgrading``."""
+        found = self.helm("status", RELEASE, "-n", NAMESPACE, "-o", "json", check=False)
+        if found.returncode != 0:
+            raise InstallError(f"Iki's Helm release is missing. Investigate before {before}.")
+        status = json.loads(found.stdout)
+        if status["info"]["status"] != "deployed":
+            raise InstallError(
+                f"Iki's Helm release is {status['info']['status']}, not deployed. Investigate "
+                f"before {before}: helm history shows what happened."
+            )
+        current = json.loads(
+            self.helm("get", "values", RELEASE, "-n", NAMESPACE, "-o", "json").stdout
+        )
+        migrate = current.get("migrate", {})
+        migrate.pop("preflightSecret", None)
+        migrate.get("recovery", {}).pop("evidenceSecret", None)
+        if canonical(current) != canonical(expected):
+            raise InstallError(
+                f"Iki's Helm release was changed outside the installer. Investigate before "
+                f"{before}: helm get values iki -n iki shows its settings."
+            )
+        return int(status["version"])
 
     def apply(self, *objects: dict[str, Any]) -> None:
         document = {"apiVersion": "v1", "kind": "List", "items": list(objects)}
@@ -2317,21 +2570,7 @@ class Installer(ClusterTools):
         return config
 
     def object_credentials(self) -> dict[str, str]:
-        payload = read_secret_file(self.args.object_credentials_file, "object store credentials")
-        try:
-            data = json.loads(payload)
-        except ValueError:
-            data = None
-        if (
-            not isinstance(data, dict)
-            or set(data) != {"access_key_id", "secret_access_key"}
-            or not all(isinstance(v, str) and v for v in data.values())
-        ):
-            raise InstallError(
-                "The object store credentials must be JSON with access_key_id "
-                "and secret_access_key."
-            )
-        return data
+        return read_object_credentials(self.args.object_credentials_file)
 
     def machine_checks(self, *, resuming: bool) -> list[dict[str, Any]]:
         """The read-only preflight. A resumed install rechecks what its own services
@@ -2657,17 +2896,7 @@ class Installer(ClusterTools):
                 ("preflight", self.args.database_preflight_uri_file),
             )
         }
-        parts = {what: database_uri(uri, f"database {what} URI") for what, uri in found.items()}
-        roles = [part.role for part in parts.values()]
-        if len(set(roles)) != len(roles):
-            raise InstallError(
-                "The database app, migrator and preflight URIs must each name a role of its own."
-            )
-        if len({(part.host, part.database) for part in parts.values()}) != 1:
-            raise InstallError(
-                "The database app, migrator and preflight URIs must name the same server and "
-                "database."
-            )
+        one_database(found)
         return found
 
     def install_database_operator(self) -> dict[str, Any]:
@@ -2798,7 +3027,9 @@ class Installer(ClusterTools):
         issuer = ISSUER if self.settings.tls == "acme" else None
         self.apply(
             local_volume(OBJECTS, self.data / "objects", capacity, OBJECTS),
-            *objects_manifests(self.settings, pins["image"], capacity, issuer),
+            *objects_manifests(
+                self.settings, pins["image"], capacity, issuer, self.state.secret_name(TLS_SECRET)
+            ),
         )
         self.kubectl(
             "-n", NAMESPACE, "rollout", "status", f"deploy/{OBJECTS}", "--timeout=900s", timeout=960
@@ -2815,18 +3046,13 @@ class Installer(ClusterTools):
     def files_ca(self) -> None:
         ca = self.trusted_ca()
         if ca is not None:
-            payload = json.dumps(secret("iki-files-ca", {"ca.crt": ca})).encode()
+            name = self.state.secret_name("iki-files-ca")
+            payload = json.dumps(secret(name, {"ca.crt": ca})).encode()
             self.kubectl("apply", "-f", "-", stdin=payload)
 
     def external_objects(self) -> dict[str, Any]:
         credentials = self.object_credentials()
-        payload = secret(
-            "iki-object-credentials",
-            {
-                "access-key-id": credentials["access_key_id"].encode(),
-                "secret-access-key": credentials["secret_access_key"].encode(),
-            },
-        )
+        payload = secret("iki-object-credentials", object_credentials_data(credentials))
         self.kubectl("apply", "-f", "-", stdin=json.dumps(payload).encode())
         self.files_ca()
         return {
@@ -2850,6 +3076,7 @@ class Installer(ClusterTools):
             self.trusted_ca() is not None,
             self.key_versions(),
             database_ports(self.state),
+            self.state.secret_name,
         )
 
     def key_versions(self) -> dict[str, str]:
@@ -3016,9 +3243,10 @@ class Installer(ClusterTools):
             context.load_verify_locations(cafile=str(self.args.ca_file))
         bundled_host = host in {self.settings.hostname, self.settings.object_hostname}
         if not bundled_host:
-            context = ssl.create_default_context(
-                cafile=str(self.args.object_ca_file) if self.args.object_ca_file else None
-            )
+            # The CA Iki's pods trust: an upgrade has no --object-ca-file to read it from.
+            found = self.get("secret", "-n", NAMESPACE, self.state.secret_name("iki-files-ca"))
+            ca = b64decode(found["data"]["ca.crt"]).decode("ascii", "ignore") if found else None
+            context = ssl.create_default_context(cadata=ca)
             return http.client.HTTPSConnection(host, 443, context=context, timeout=60)
         return LoopbackHTTPS(host, context)
 
@@ -3080,6 +3308,8 @@ class Installer(ClusterTools):
         self.wait_until(f"{self.settings.origin} to answer", ready, timeout=1200)
         self.exec_web("check", "--deploy", "--database", "default", "--fail-level", "ERROR")
         files = self.check_file_path()
+        if self.settings.database == "external":
+            self.identify_database()
         return {
             "origin": self.settings.origin,
             "certificate": "none: this machine only"
@@ -3087,6 +3317,19 @@ class Installer(ClusterTools):
             else "chain and hostname verified",
             "file_path": files,
         }
+
+    def identify_database(self) -> None:
+        """What the external database says it is, for when a change of its settings has to
+        tell it from a copy (change_settings.py)."""
+        code = (
+            "import json; from iki_server.core import installer_settings as s; "
+            "print(json.dumps(s.identity()))"
+        )
+        # A release from before that command can't tell, and Iki works without it.
+        found = None
+        with contextlib.suppress(InstallError, ValueError, IndexError):
+            found = json.loads(self.exec_web("shell", "-c", code).decode().strip().splitlines()[-1])
+        self.state.steps.setdefault("database", {})["identity"] = found
 
     def check_file_path(self) -> dict[str, Any]:
         """Two writes to one key through the browsers' signed URLs, then a read of the
@@ -3621,6 +3864,18 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
                 "install.py upgrade to roll it back.",
                 file=out,
             )
+        for change in state.changes[-5:]:
+            print(
+                f"  Settings {change['result'].replace('_', ' ')} {change['finished_at']}: "
+                f"{', '.join(change['settings'])}. Receipt {change['receipt']['path']}",
+                file=out,
+            )
+        if state.change:
+            print(
+                "  A change of settings didn't finish: run install.py change-settings to "
+                "finish or undo it.",
+                file=out,
+            )
         if state.backup:
             target = state.backup["configuration"]["target"]["location"]
             print(f"  Backups to {target}: install.py backup status", file=out)
@@ -3644,6 +3899,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "samples": "Loading the sample data",
         "switch-to-sso": "Switching to SSO",
         "trust-bundle-key": "Trusting the bundle key",
+        "change-settings": "The change of settings",
     }.get(args.command, "Install")
     try:
         if args.command == "status":
@@ -3662,6 +3918,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from . import upgrade
 
             return upgrade.main(args, package)
+        if args.command == "change-settings":
+            from . import change_settings
+
+            return change_settings.main(args, package)
         if args.command in {"owner-reset", "samples", "switch-to-sso"}:
             return Personal(Paths(), package).run(args)
         installer = Installer(args, package=package)

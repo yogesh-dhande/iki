@@ -41,7 +41,7 @@ phases:
    `#/creates_file/<line>`. Checked lines are staged with COPY in
    `iki_import_line`, and each chunk commits with how far it got (the byte
    offset and line count). A task works for 30 seconds, then enqueues the next,
-   so a long import doesn't hold a runner. An import interrupted for any reason
+   so a long import doesn't hold a runner while it's checked. An import interrupted for any reason
    (its runner's pod evicted, the database restarted) goes on from its last
    chunk, and a big file is never checked twice. After 100 problems it stops
    looking, and the run fails with them.
@@ -50,7 +50,10 @@ phases:
    covers entities, their tables, history and list items, revisions, project
    links, the run's effects, external origins and lineage. It also includes
    the rest of the output (`updates`), re-checked against the launcher's access
-   as any result is.
+   as any result is. For a new notebook with content, the ordinary checkpoint
+   writer records its first edit and search document in that transaction. The
+   edit carries the revision's person, client and agent. Its run effect links
+   the entry to the run and the job that wrote the file.
 
 Duplicates are resolved in SQL as a run's creates resolve them. For types
 that reuse duplicates, an entity the launcher can read with the same identity
@@ -58,6 +61,9 @@ is reused and linked into the run's project, and so is an earlier line's. While
 it writes, the import holds an exclusive advisory lock per identity type. Every
 create holds that lock shared, so none can slip a duplicate in meanwhile. HRIDs
 come from each type's sequence in line order.
+
+An import of a large file is a long task (ADR 0030), so writing it, which one
+task does in one go, leaves the runner's other threads to short tasks.
 
 If a plugin changes after checking began, the lines may no longer fit, so the
 import checks them all again. It records a hash of the installed plugins and

@@ -80,7 +80,7 @@ class _Rules:
             )
             return
         self.pure(action, source)
-        writes = next((u.fields for u in action.updates if u.input == keeps.input), None)
+        writes = next((u.writes for u in action.updates if u.input == keeps.input), None)
         if writes is None:
             self.add(
                 "keeps-not-updated",
@@ -421,7 +421,7 @@ class _Rules:
             put = action.inputs.get(action.keeps.input)
             if put is None:
                 continue
-            writes = next((u.fields for u in action.updates if u.input == put.name), ())
+            writes = next((u.writes for u in action.updates if u.input == put.name), ())
             for record in concrete:
                 if not self.is_a(record.qualified_name, put.type):
                     continue

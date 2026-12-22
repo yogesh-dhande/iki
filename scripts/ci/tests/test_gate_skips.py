@@ -1,5 +1,6 @@
 """Gate-only skip checks, exercised through real pytest reports and exit codes."""
 
+import ast
 import os
 import subprocess
 import sys
@@ -10,8 +11,12 @@ import pytest
 CONFIG = Path(__file__).resolve().parents[3] / "pyproject.toml"
 
 
-def run_suite(tmp_path: Path, *args: str, gate: str | None) -> subprocess.CompletedProcess[str]:
+def run_suite(
+    tmp_path: Path, *args: str, gate: str | None, hosted: bool = False
+) -> subprocess.CompletedProcess[str]:
     env = {"PATH": os.environ["PATH"]}
+    if hosted:
+        env["GITHUB_ACTIONS"] = "true"
     if gate:
         env[gate] = "vm-test-job" if gate == "IKI_VM_RUN" else "1"
     return subprocess.run(  # noqa: S603 - fixed Python and pytest
@@ -91,6 +96,31 @@ def test_only_two_engine_cases_can_skip_viewport_confirmation(tmp_path: Path) ->
     assert run.returncode == 1 and "4 failed, 2 skipped" in output, output
 
 
+@pytest.mark.parametrize(
+    ("gate", "hosted"), [("CI", True), ("IKI_GATE", False), ("IKI_VM_RUN", False)]
+)
+def test_only_a_hosted_runner_can_skip_the_slow_cpu_check(
+    tmp_path: Path, gate: str, hosted: bool
+) -> None:
+    source = CONFIG.parent / "server/tests/browser_performance.py"
+    (reason,) = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "CPU_UNSTEADY"
+    ]
+    suite = tmp_path / "server/tests"
+    suite.mkdir(parents=True)
+    (suite / "test_browser_performance.py").write_text(
+        "import pytest\n"
+        "def test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu():\n"
+        f"    pytest.skip({reason!r})\n"
+    )
+    run = run_suite(tmp_path, gate=gate, hosted=hosted)
+    output = run.stdout + run.stderr
+    assert run.returncode == (0 if hosted else 1), output
+    assert ("1 skipped" if hosted else "Unexpected skip in gate") in output, output
+
+
 @pytest.mark.parametrize("workers", ["0", "2"])
 def test_skipping_a_module_at_collection_fails_the_gate(tmp_path: Path, workers: str) -> None:
     (tmp_path / "test_absent.py").write_text(
@@ -144,3 +174,25 @@ def test_configured_worker_binary_must_be_executable(tmp_path: Path) -> None:
     for kind in ("missing", "directory", "nonexecutable"):
         assert f"IKI_WORKER_BIN={tmp_path / kind / 'iki-worker'}" in output, output
     assert "cargo build --locked -p iki-worker" in output, output
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_failures_print_once_before_the_summary_and_again_in_it(
+    tmp_path: Path, workers: str
+) -> None:
+    (tmp_path / "test_live.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\ndef broken(): raise RuntimeError('fixture failed')\n"
+        "def test_setup(broken): pass\n"
+        "def test_call(): assert 1 == 2\n"
+    )
+    for gate in ("IKI_GATE", "PYTEST_CURRENT_TEST"):
+        run = run_suite(tmp_path, "-n", workers, gate=gate)
+        assert run.returncode == 1, run.stdout
+        live, header, summary = run.stdout.partition(" ERRORS ")
+        assert header, run.stdout
+        for detail in ("RuntimeError: fixture failed", "assert 1 == 2"):
+            assert detail in summary
+            assert (detail in live) == (gate == "IKI_GATE")
+        for item in ("test_live.py::test_setup (setup)", "test_live.py::test_call (call)"):
+            assert live.splitlines().count(item) == int(gate == "IKI_GATE")

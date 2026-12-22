@@ -1169,6 +1169,7 @@ def update(
     _notebook_checkpoint: str = "",
     _notebook_draft: NotebookEdit | None = None,
     _protocol_steps: list[dict[str, Any]] | None = None,
+    appends: tuple[str, ...] = (),
 ) -> Saved:
     """Changes some of an entity's fields. Fields not named keep their values. Its registry
     entry's are set only while they're empty (see :func:`fill_entry`).
@@ -1192,6 +1193,7 @@ def update(
     edit of them would.
     """
     from iki_server.entities import (
+        corrections,
         notebook_capture,
         notebook_files,
         notebook_references,
@@ -1350,7 +1352,9 @@ def update(
                     using.namer.keeping(_named_in(f, current)),
                     using.keeping(_referred_in(f, current)),
                 ):
-                    converted = form.field_value(f, value, using)
+                    converted = form.field_value(
+                        f, value, using, current_rows=(current or ()) if f.is_rows else ()
+                    )
                     existing = current
                     if is_body:
                         converted = converted or []
@@ -1407,6 +1411,13 @@ def update(
             # when the client sends null. Compare what will actually be stored.
             if converted is None and not f.required and stored_in_list_table(f):
                 converted = []
+            if name in appends and (
+                f.type != "list" or not corrections.preserves_items(current, converted)
+            ):
+                errors[name] = [
+                    "This action may only add items. Keep saved items unchanged and in order."
+                ]
+                continue
             # The unit it's entered in is the record's too (ADR 0316): 2500 nM is what the
             # record says once it's re-entered so, though it's the 2.5 μM it was.
             for made, unit in entered_units(fields, {name: value}).items():
@@ -1472,6 +1483,8 @@ def update(
             entry_revision=checked_entry_revision,
             sides=allowed or frozenset(),
             notebook_checkpoint=_notebook_checkpoint,
+            notebook_pin_only=_notebook_draft is None
+            and _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
         )
         checked = pipeline.evaluate(plan)
         if returns:
@@ -1890,8 +1903,7 @@ def entries_at(
     wanted: Sequence[tuple[Entity, int, int | None]],
 ) -> list[tuple[Any, int] | None]:
     """:func:`entry_at` for each (entity, revision, entry revision) of ``wanted``, reading
-    their records' moves once for all of them. Only a record without its entry's revision,
-    which no run pins, reads its entry's revisions on its own."""
+    their records' moves and any unpinned entry revisions in batches."""
     records = {entity.pk for entity, _, _ in wanted if entity.registry_id is None}
     moves: dict[Any, list[tuple[int, Any]]] = defaultdict(list)
     if records:
@@ -1902,29 +1914,38 @@ def entries_at(
         ):
             moves[owner].append((number, moved_from))
     out: list[tuple[Any, int] | None] = []
+    missing: list[tuple[int, uuid.UUID, int, uuid.UUID]] = []
     for entity, number, entry_revision in wanted:
         if entity.registry_id is not None:
             out.append((entity.pk, number))
             continue
         moved = next((source for at, source in moves[entity.pk] if at > number), None)
         entry_id = moved or entity.entry_id
-        if entry_id is None:
-            out.append(None)
-        elif entry_revision is not None:
-            out.append((entry_id, entry_revision))
-        else:
-            out.append((entry_id, _entry_revision_then(entity, number, entry_id)))
+        if entry_id is not None and entry_revision is None:
+            missing.append((len(out), entity.pk, number, entry_id))
+        out.append((entry_id, entry_revision) if entry_id and entry_revision is not None else None)
+    if missing:
+        # The entry's latest revision before the record changed again, or the
+        # latest now if this is still the record's current revision.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT p.position, p.entry_id, coalesce((
+                    SELECT e.number FROM iki_revision e
+                    WHERE e.entity_id = p.entry_id
+                      AND (following.id IS NULL OR e.created_at < following.created_at)
+                    ORDER BY e.number DESC LIMIT 1
+                ), 0)
+                FROM unnest(%s::integer[], %s::uuid[], %s::integer[], %s::uuid[])
+                    AS p(position, record_id, revision, entry_id)
+                LEFT JOIN iki_revision following ON following.entity_id = p.record_id
+                    AND following.number = p.revision + 1
+                """,
+                [list(values) for values in zip(*missing, strict=True)],
+            )
+            for index, entry_id, revision in cursor.fetchall():
+                out[index] = (entry_id, revision)
     return out
-
-
-def _entry_revision_then(entity: Entity, number: int, entry_id: Any) -> int:  # noqa: ANN401 - an ID
-    """The entry's latest revision while the record's revision ``number`` was its latest:
-    now, for its latest."""
-    after = entity.revisions.filter(number=number + 1).values_list("created_at", flat=True).first()
-    then = Revision.objects.filter(entity_id=entry_id)
-    if after is not None:
-        then = then.filter(created_at__lt=after)
-    return then.order_by("-number").values_list("number", flat=True).first() or 0
 
 
 def entry_revision(entity: Entity) -> int | None:

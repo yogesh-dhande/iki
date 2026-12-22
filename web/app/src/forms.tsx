@@ -10,7 +10,7 @@
  * answer comes.
  */
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 
 import { fieldErrors, problemOf } from "./api";
 import { filesIn, type Draft } from "./entity-values";
@@ -64,6 +64,23 @@ export function useForm(error: unknown, pending = false) {
 /** The message when the value is blank. */
 export function required(value: string, message: string): string | false {
   return value.trim() === "" && message;
+}
+
+/**
+ * Focus for a Reason field, as a form's first problem takes it: `ref` is on what holds the
+ * field. The function it gives moves focus there, as does each refusal Iki gives for it.
+ */
+export function useReasonFocus(ref: RefObject<HTMLElement | null>, refused: unknown): () => void {
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (asked) ref.current?.querySelector<HTMLElement>("textarea, input")?.focus();
+  }, [asked, ref]);
+  useEffect(() => {
+    if (refused) ref.current?.querySelector<HTMLElement>("textarea, input")?.focus();
+  }, [refused, ref]);
+  return () => {
+    setAsked((n) => n + 1);
+  };
 }
 
 /**

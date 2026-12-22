@@ -7,14 +7,16 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from io import StringIO
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api
 from browser import Browser, complete_setup, path_of, sign_in
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connection, transaction
 from fake_idp import FakeIdP
-from org_world import World, build_world
+from org_world import World, build_world, post
 
 from iki_server import health
 from iki_server.accounts.models import User
@@ -101,6 +103,14 @@ def test_key_rotation_is_recorded_as_a_command() -> None:
     call_command("rotate_encryption", "--operator", "Ada", stdout=StringIO())
     event = AuditEvent.objects.get()
     assert (event.action, event.via, event.data) == ("encryption.rotated", "cli", {"secrets": 0})
+
+
+def test_audit_event_uses_the_database_clock() -> None:
+    from iki_server.core.postgresql import clock
+
+    before = clock.now()
+    event = audit.record("setup.completed")
+    assert before <= event.occurred_at <= clock.now()
 
 
 def test_unknown_actions_are_programming_errors() -> None:
@@ -332,6 +342,7 @@ def test_auditors_filter_the_log_to_one_team(world: World) -> None:
     assert person.count("Added a team member:") == 1, person
 
 
+@pytest.mark.usefixtures("s3")
 def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:
     """Compute → Workers links each worker's entries: ?record_type=worker&target=<its ID>."""
     from iki_server.org import services
@@ -344,8 +355,8 @@ def test_auditors_filter_the_log_to_one_record_by_its_id(world: World) -> None:
     assert "Created a team: Genomics" in shown
     assert "Created a team: Proteomics" not in shown
     assert 'name="target"' in shown and f'value="{first.pk}"' in shown
-    exported = auditor.get("/admin/audit/export.csv", {"target": str(second.pk)})
-    rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+    exported = exported_csv(auditor, {"target": str(second.pk)})
+    rows = list(csv.DictReader(StringIO(exported.decode())))
     assert {row["Target ID"] for row in rows} == {str(second.pk)}
 
 
@@ -354,6 +365,7 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     import re
 
     from iki_server.audit import views
+    from iki_server.entities.models import Revision
 
     monkeypatch.setattr(views, "PAGE_SIZE", 2)
     auditor = world.browser("auditor")
@@ -363,13 +375,17 @@ def test_the_log_pages_with_a_stable_cursor(world: World, monkeypatch: pytest.Mo
     url = "/admin/audit/"
     while url:
         page = auditor.get(url).content.decode()
-        ids = re.findall(r"<dt>Event ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
+        ids = re.findall(r"<dt>(?:Event|Revision) ID</dt><dd><code>([0-9a-f-]{36})</code>", page)
         assert 1 <= len(ids) <= 2
         seen += ids
-        older = re.search(r'href="(\?[^"]*before=[^"]+)"', page)
-        url = f"/admin/audit/{html.unescape(older.group(1))}" if older else ""
-    every = [str(pk) for pk in AuditEvent.objects.values_list("pk", flat=True)]
-    assert seen == every  # newest first, each exactly once
+        older = re.search(r'href="(/admin/audit/\?[^"]*before=[^"]+)"', page)
+        url = html.unescape(older.group(1)) if older else ""
+    # Include the revisions of the records installed with the plugins.
+    every = [
+        *AuditEvent.objects.values_list("occurred_at", "pk"),
+        *Revision.objects.values_list("created_at", "pk"),
+    ]
+    assert seen == [str(pk) for _, pk in sorted(every, reverse=True)]
     assert auditor.get("/admin/audit/?before=not-a-uuid").status_code == 200
 
 
@@ -402,6 +418,7 @@ def created_in_the_evening(world: World) -> AuditEvent:
     )
 
 
+@pytest.mark.usefixtures("s3")
 def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     path = "/admin/audit/export.csv"
     args = {
@@ -425,13 +442,12 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
             occurred_at=when,
             via="web",
         )
-    assert world.browser("org_admin").get(path, args).status_code == 403
+    assert post(world.browser("org_admin"), path).status_code == 403
     auditor = world.browser("auditor")
-    assert auditor.get(path, {**args, "since": "invalid"}).status_code == 400
+    assert post(auditor, path + "?" + urlencode({**args, "since": "invalid"})).status_code == 400
     assert not AuditEvent.objects.filter(action="audit.exported").exists()
-    response = auditor.get(path, args)
-    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
-    rows = list(csv.DictReader(StringIO(response.getvalue().decode())))
+    response = exported_csv(auditor, args)
+    rows = list(csv.DictReader(StringIO(response.decode())))
     assert [row["Event ID"] for row in rows] == [str(event.pk)]
     exported = AuditEvent.objects.get(action="audit.exported")
     assert exported.actor == world.users["auditor"]
@@ -450,13 +466,16 @@ def test_an_auditor_can_export_the_filtered_log(world: World) -> None:
     target = audit.record(
         "entity.linked", actor=world.users["editor"], target=record, project=world.project
     )
-    result = auditor.get(path, {"record_type": record.type, "actor": world.users["editor"].email})
-    rows = list(csv.DictReader(StringIO(result.getvalue().decode())))
+    result = exported_csv(
+        auditor, {"record_type": record.type, "actor": world.users["editor"].email}
+    )
+    rows = list(csv.DictReader(StringIO(result.decode())))
     assert str(target.pk) in {r["Event ID"] for r in rows}
-    assert all(r["Target ID"] == str(record.pk) for r in rows)
-    every = auditor.get(path)
+    assert {r["Target ID"] for r in rows} == {str(record.pk), str(record.entry_id)}
+    assert {r["Action"] for r in rows} == {"entity.linked", "revision.created"}
+    every = exported_csv(auditor)
     export_event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
-    ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.getvalue().decode()))}
+    ids = {r["Event ID"] for r in csv.DictReader(StringIO(every.decode()))}
     assert str(export_event.pk) not in ids and str(exported.pk) in ids
 
 

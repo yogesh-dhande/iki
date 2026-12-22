@@ -143,9 +143,30 @@ describe("a record's hold", () => {
       "It can’t be drawn from, transferred or split until its hold is lifted.",
     );
     expect(banner).toHaveTextContent("Lifted by QA.");
+    expect(banner).toHaveTextContent(
+      "You can’t lift it: It needs someone with the QA role in Kinase Atlas.",
+    );
     expect(within(banner).queryByRole("button", { name: "Lift hold" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Needs review" })).not.toBeInTheDocument();
     expect(screen.getByText("On hold", { selector: ".badge" })).toBeInTheDocument();
+  });
+
+  it("says a regulated record's hold is lifted by a person in Iki", async () => {
+    onVial(
+      vial(
+        hold(),
+        can({
+          lift_why_not: "A person must lift this hold in Iki because the record is regulated.",
+        }),
+      ),
+    );
+    await renderApp("/entities/TUB-000123/");
+    const banner = await screen.findByRole("region", { name: "On hold" });
+    expect(banner).toHaveTextContent("Lifted by QA.");
+    expect(within(banner).getByText(/^You can’t lift it/)).toHaveTextContent(
+      "You can’t lift it: A person must lift this hold in Iki because the record is regulated.",
+    );
+    expect(within(banner).queryByRole("button", { name: "Lift hold" })).not.toBeInTheDocument();
   });
 
   it("says a run held it, and that an instrument can't be booked", async () => {

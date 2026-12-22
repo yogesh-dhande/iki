@@ -10,7 +10,12 @@ from django.tasks import Task, TaskResultStatus
 
 from iki_server.files import scan_state, services
 from iki_server.files.models import Blob, Registration, RegistrationState, Upload, UploadState
-from iki_server.files.tasks import check_registration, check_upload
+from iki_server.files.tasks import (
+    check_registration,
+    check_upload,
+    large_blob,
+    large_upload,
+)
 from iki_server.tasks import task
 from iki_server.tasks.models import TaskRecord
 
@@ -24,12 +29,12 @@ def _retained() -> QuerySet[Upload]:
     )
 
 
-@task(max_attempts=5, priority=-1)
+@task(max_attempts=5, priority=-1, long=large_blob)
 def scan_existing_blob(blob_id: str) -> str:
     return services.scan_source(Blob.objects.get(pk=blob_id)).state
 
 
-@task(max_attempts=5, priority=-1)
+@task(max_attempts=5, priority=-1, long=large_upload)
 def scan_kept_upload(upload_id: str) -> str:
     source = _retained().filter(pk=upload_id).first()
     return services.scan_source(source).state if source is not None else "expired"

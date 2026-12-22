@@ -21,7 +21,7 @@ import statistics
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 from io import StringIO
 from itertools import cycle
@@ -54,6 +54,7 @@ from iki_server.entities import notebook_search, notebooks, search
 from iki_server.entities.models import (
     NotebookCapture,
     NotebookCaptureRow,
+    NotebookEdit,
     NotebookSearchDocument,
     NotebookSearchState,
 )
@@ -693,13 +694,22 @@ def test_notebook_search_at_a_labs_size(
     with subtests.test("plan for a phrase in every entry"):
         _explain(viewer, common)
 
-    # What indexing adds to a checkpoint: the same edits, timed with indexing and without.
+    # Time indexing inside each real checkpoint. A checkpoint without its search
+    # document is rejected before commit.
+    index = notebook_search.index
+    indexing: list[float] = []
+
+    def timed_index(edits: Sequence[NotebookEdit]) -> None:
+        began = time.perf_counter()
+        index(edits)
+        indexing.append(time.perf_counter() - began)
+
+    monkeypatch.setattr(notebook_search, "index", timed_index)
     pool = cycle(entry_id(n) for n in range(1, entries + 1) if n % PROJECTS < 3)
     with subtests.test("a checkpoint"):
         took["a checkpoint"] = _checkpoints(world, pool, 7)
-    with subtests.test("a checkpoint, without indexing"):
-        monkeypatch.setattr(notebook_search, "index", lambda edit: None)
-        took["a checkpoint, without indexing"] = _checkpoints(world, pool, 7)
+        assert len(indexing) == 7
+        took["indexing within a checkpoint"] = statistics.median(indexing)
 
     for name, seconds in took.items():
         print(f"{name}: {seconds * 1000:.0f} ms")  # noqa: T201 - the load test's report

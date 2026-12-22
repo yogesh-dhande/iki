@@ -171,7 +171,7 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
     return locked
 
 
-@task()
+@task(long=True)
 def apply_import(import_id: str, planned_at: str | None = None) -> str:
     made = BundleImport.objects.select_related("project__team", "applied_by", "upload").get(
         pk=import_id
@@ -1161,6 +1161,9 @@ class _Writer:
                 kind=r["kind"],
                 changed_fields=r["changed_fields"],
                 user=self._user(r["user"]),
+                user_name=r.get("user_name", ""),
+                user_email=r.get("user_email", ""),
+                project_name=r.get("project_name", ""),
                 via=r["via"],
                 client=r["client"],
                 agent=self._agent(r["agent"]),

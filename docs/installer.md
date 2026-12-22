@@ -57,6 +57,18 @@ See the [release evidence](supply-chain.md).
 
 ## Check the machine and see the plan
 
+Synchronize every server, worker and database host to trusted time using
+NTP or the platform's time service. Monitor synchronization and check the
+identity provider's time service too. For managed services, confirm the
+provider handles time synchronization.
+
+If `/healthz/ready` reports `"clock": "warn"`, check the server log and
+compare the host clocks. Iki warns when it cannot read the database clock
+or when two samples differ from application time by more than one second
+even allowing for the round trip. The warning keeps healthy pods in service.
+Check the time source and restore synchronization before relying on times
+across hosts. Matching clocks alone cannot establish accurate UTC.
+
 Use your own HTTPS names and the address that clients should resolve. Repeat
 `--address` for each expected IPv4 and IPv6 address. For bundled object storage,
 give it a separate hostname with the same addresses as Iki. This example uses
@@ -250,7 +262,9 @@ For an external S3 bucket, versioning must already be on. Provide its
 endpoint, region and an access key scoped to the bucket in a private JSON
 file with `access_key_id` and `secret_access_key`. Add `--object-ca-file`
 when an internal CA signs the endpoint's certificate, and
-`--object-network` for each network a private endpoint is reached at.
+`--object-network` for each network a private endpoint is reached at. If the
+endpoint names a port, such as `https://s3.lab.example.org:9000`, Iki's pods
+reach the store on that port alone.
 
 ```bash
   --object-store external --bucket lab-iki-files \
@@ -304,7 +318,9 @@ the cause and run exactly the same command again. It resumes the same
 installation and skips completed steps. If Helm was interrupted after Iki's
 first migration finished, the installer completes the release without
 migrating again. A rerun with different choices or another release is
-refused. Changing an installation is an upgrade. Only one installer command
+refused. To change how Iki reaches your services, see
+[Change your services' settings](#change-your-services-settings). To move to
+a later release, see [Upgrade Iki](#upgrade-iki). Only one installer command
 runs at a time. Running the command after a completed install changes
 nothing.
 
@@ -782,6 +798,157 @@ verified connection, and the restore test restores it into an isolated
 PostgreSQL of the same major, with the same role names, as the schema owner.
 Your database's own backups carry on as before. An external bucket is read
 through its S3 API.
+
+## Change your services' settings
+
+`install.py change-settings` changes how Iki reaches the services you run
+yourself: an external PostgreSQL, an external S3 store, and Iki's own HTTPS
+certificate. Give the install's options for what changes, in one command, and
+leave out the rest. Run it from the package of the release that's installed.
+
+| What changes                        | Options                                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| Database address, name or passwords | `--database-app-uri-file`, `--database-migrator-uri-file` and `--database-preflight-uri-file` |
+| The CA that signs its certificate   | `--database-ca-file`                                                                          |
+| Networks it's reached at            | `--database-network`, once for each: the ones given replace the old ones                      |
+| S3 endpoint or region               | `--object-endpoint`, `--object-region`                                                        |
+| S3 access key                       | `--object-credentials-file`                                                                   |
+| S3 store's CA and networks          | `--object-ca-file`, `--object-network`                                                        |
+| Iki's HTTPS certificate             | `--certificate` and `--private-key`, and `--ca-file` if another CA signed it                  |
+
+```bash
+sudo python3 -IB install.py change-settings --check \
+  --object-credentials-file /root/iki-setup/s3-new.json
+sudo python3 -IB install.py change-settings \
+  --object-credentials-file /root/iki-setup/s3-new.json
+```
+
+`--check` tests the settings and leaves Iki as it is. Without other options
+it tests the ones Iki uses now. Use it whenever the new settings already work
+beside the old ones, so that you find a mistake before you make the change.
+
+The command:
+
+1. Tests the new settings from inside the cluster, under the network rules
+   they need: the connection, the certificate, each login, what each role may
+   do, and that it's the same database and the same files. If anything fails,
+   Iki isn't touched.
+2. Switches the web service, the task runner and the network rules together,
+   and checks that Iki works.
+3. Records the change in Iki's audit log and a receipt, takes a recovery
+   point if backups are set up, and removes the old passwords and keys.
+
+Backups, restore tests and upgrades use the new settings from then on.
+
+New pods start before the old ones stop, so Iki stays available when both
+settings work during the switch. If the old ones have already stopped
+working, Iki is usually back within a minute. The last lines say what
+changed, and for how long Iki didn't answer. Exit status 0 means that Iki
+uses the new settings, 1 that it has its old ones, and 3 that something is
+left to finish: run the command again.
+
+Role names and the bucket stay as they were installed. To go back to a
+certificate or a store that public CAs signed, give the system's own bundle,
+`/etc/ssl/certs/ca-certificates.crt`, as the CA.
+
+### Rotate the database passwords
+
+PostgreSQL keeps one password for each role, so the old one stops working the
+moment the new one is set. Connections that Iki already has open carry on
+until they close. To keep the gap short:
+
+1. Write the three URI files with the new passwords first.
+2. Have the database's administrator set the passwords.
+3. Run `change-settings` with the three files right away.
+
+If a pooler signs in to PostgreSQL with these passwords, give it the new ones
+before step 3.
+
+The command works when the old passwords are already dead. It recognizes the
+database by Iki's latest recovery point then, so keep hourly backups on.
+Without a recovery point, it accepts new passwords at the same address only.
+
+### Replace a CA or the database's certificate
+
+If the server's new certificate comes from another CA, put both CAs in one
+file and change `--database-ca-file` to it first. Install the certificate on
+the server, then change to the new CA alone. Iki stays available throughout.
+The same works for an S3 store's CA.
+
+### Rotate the S3 access key
+
+Create the second key before you remove the first. Run `change-settings`
+with it, and delete the first key from the store once the command has
+finished.
+
+### Renew Iki's HTTPS certificate
+
+Give the new certificate with its intermediates, and its key. The installer
+checks the key, the chain, the names and the dates first, and warns when the
+certificate ends within 30 days. Let's Encrypt certificates renew by
+themselves.
+
+### Move the database to another server
+
+The command accepts a new address only for the database that Iki uses now. A
+copy is refused while the old server still answers, because Iki would lose
+whatever people write to the old one. A new name for the same server, a
+promoted replica or a pooler in front of it needs no stop. To move the data
+to another server:
+
+1. Take a recovery point, and stop the backups until you're done:
+
+   ```bash
+   sudo systemctl start iki-backup.service
+   sudo systemctl stop iki-backup.timer iki-restore-test.timer
+   ```
+
+2. Stop Iki. People see an error page until step 5 has finished:
+
+   ```bash
+   sudo k3s kubectl -n iki scale deployment/iki-web deployment/iki-tasks --replicas=0
+   ```
+
+3. Copy the database with the same role names, their rights and the
+   extensions, for example with `pg_dump` and `pg_restore` as the
+   administrator.
+4. Shut the old server down, or stop it from accepting connections to that
+   database.
+5. Run `change-settings` with the new address. It starts Iki again.
+6. Start the backups:
+
+   ```bash
+   sudo systemctl start iki-backup.timer iki-restore-test.timer
+   ```
+
+If you change your mind before step 5, start the old server and set
+`--replicas=1` for both.
+
+### Connection poolers
+
+Iki needs a server session of its own for each connection. PgBouncer works in
+session mode, with `ignore_startup_parameters = options` in its
+configuration. Transaction and statement modes are refused. Iki opens about
+20 connections on one server, and twice that while new pods replace old ones.
+With PgBouncer, a `default_pool_size` of 60 is enough.
+
+### If a change fails
+
+The old settings come back, and the message says why the change failed. If
+the machine stopped during a change, run the command again: with new
+settings, or alone to undo or finish the earlier change. It also works when
+the old settings have stopped working in the meantime. `install.py status`
+shows recent changes, and one that didn't finish. An upgrade waits until it
+has.
+
+The log is in `/var/lib/iki-installer/changes`. Neither the log, the receipt
+nor the audit log has a password or key in it. Delete the files you gave them
+in when the command has finished.
+
+For a new identity provider or its client secret, run
+`iki-server setup_link --recover`, as in
+[Operator bootstrap](operator-bootstrap.md). To change the backup target, see
+[Change where backups go](#change-where-backups-go).
 
 ## Upgrade Iki
 

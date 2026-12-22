@@ -56,7 +56,7 @@ from google.auth.transport.requests import AuthorizedSession
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from iki_server.files.storage import StorageError
+from iki_server.files.storage import StorageError, cleanup_timeout
 from iki_server.google_http import credential_request, restrict_google_session
 
 if TYPE_CHECKING:
@@ -207,15 +207,26 @@ def _object_url(key: str) -> str:
     return f"{clients().endpoint}/{storage.bucket()}/{quote(key, safe='/~')}"
 
 
-def _xml(method: str, key: str, params: dict[str, str], body: bytes = b"") -> requests.Response:
+def _xml(
+    method: str,
+    key: str,
+    params: dict[str, str],
+    body: bytes = b"",
+    *,
+    media_type: str = "application/xml",
+) -> requests.Response:
     try:
-        response = clients().session.request(
+        timeout = cleanup_timeout()
+        # The XML session retries uploads. A cleanup abort uses the ordinary
+        # authorized transport directly so it cannot retry past the hold deadline.
+        session = clients().session if timeout is None else clients().client._http
+        response = session.request(
             method,
             _object_url(key),
             params=params,
             data=body,
-            headers={"Content-Type": "application/xml"} if body else {},
-            timeout=60,
+            headers={"Content-Type": media_type} if body or "uploads" in params else {},
+            timeout=timeout if timeout is not None else 60,
         )
     except requests.RequestException as error:
         raise StorageError(0, "unreachable", str(error)[:500]) from error
@@ -248,12 +259,25 @@ def _child(element: ElementTree.Element, name: str) -> str:
     return ""
 
 
-def start_multipart(key: str) -> str:
-    response = _xml("POST", key, {"uploads": ""})
+def start_multipart(key: str, *, media_type: str = "") -> str:
+    response = _xml(
+        "POST", key, {"uploads": ""}, media_type=media_type or "application/octet-stream"
+    )
     for name, element in _elements(response):
         if name == "UploadId" and element.text:
             return element.text
     raise StorageError(response.status_code, "no_upload_id", response.text[:500])
+
+
+def upload_part(key: str, multipart_id: str, number: int, body: bytes) -> str:
+    response = _xml(
+        "PUT",
+        key,
+        {"uploadId": multipart_id, "partNumber": str(number)},
+        body,
+        media_type="application/octet-stream",
+    )
+    return response.headers["ETag"]
 
 
 def _endpoint_for(*, workers: bool) -> str:
@@ -517,21 +541,28 @@ def upload_file(path: Any, key: str, media_type: str) -> None:  # noqa: ANN401 -
     _ours().blob(key).upload_from_filename(str(path), content_type=media_type)
 
 
+def _delete_options() -> dict[str, Any]:
+    timeout = cleanup_timeout()
+    return {} if timeout is None else {"timeout": timeout, "retry": None}
+
+
 def delete(key: str) -> None:
     with contextlib.suppress(google_errors.NotFound):
-        _ours().blob(key).delete()
+        _ours().blob(key).delete(**_delete_options())
 
 
 def delete_for_good(key: str) -> int:
     bucket = _ours()
     doomed = [
         found
-        for found in clients().client.list_blobs(bucket, prefix=key, versions=True)
+        for found in clients().client.list_blobs(
+            bucket, prefix=key, versions=True, **_delete_options()
+        )
         if found.name == key
     ]
     for found in doomed:
         with contextlib.suppress(google_errors.NotFound):
-            bucket.blob(key, generation=found.generation).delete()
+            bucket.blob(key, generation=found.generation).delete(**_delete_options())
     return len(doomed)
 
 
@@ -576,6 +607,7 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     f.__name__: f
     for f in (
         start_multipart,
+        upload_part,
         part_url,
         part_urls,
         uploaded_parts,

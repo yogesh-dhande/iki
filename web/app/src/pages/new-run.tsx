@@ -29,6 +29,7 @@ import {
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
+import { reasonFlags, recordsNeeding, recordsReasonText, updatedRecords } from "../change-reasons";
 import { fileQuery } from "../files";
 import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
@@ -463,17 +464,17 @@ function RunForm({
       }),
     ),
   }));
-  const needsChangeReason = action.updates.some(({ input }) => {
-    if (input === each?.name) return entities.some((e) => !e.locked && e.can.edit_reason_required);
-    const selected = drafts[`inputs/${input}`];
-    return (Array.isArray(selected) ? selected : [selected]).some(
-      (record) =>
-        record &&
-        typeof record === "object" &&
-        "editReasonRequired" in record &&
-        record.editReasonRequired,
-    );
-  });
+  // The records the run changes whose changes need the operator's reason (ADR 0392), by
+  // why: a pending signature lapses, a regulated record's saved value changes, or the
+  // record was reopened after a lock. Only adding to a list changes no saved value.
+  const needing = recordsNeeding(
+    updatedRecords(action.updates, (input) =>
+      input === each?.name
+        ? entities.filter((e) => !e.locked).map((e) => ({ hrid: e.hrid, ...reasonFlags(e) }))
+        : pickedIn([drafts[`inputs/${input}`] ?? null]),
+    ),
+  );
+  const needsChangeReason = needing.size > 0;
   const [reason, setReason] = useState("");
   const [labels, setLabels] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -590,7 +591,7 @@ function RunForm({
       else errors[key] = encoded.error;
     }
     if (needsChangeReason && !reason.trim()) {
-      errors["reason"] = "Give a reason for changing a record after its lock was lifted.";
+      errors["reason"] = "Give a reason for this run’s changes.";
     }
     if (tooMany) errors[`inputs/${each.name}`] = `This input takes at most ${String(each.max)}.`;
     if (action.apis.length && !agreed) {
@@ -723,12 +724,16 @@ function RunForm({
     });
   }
 
-  const changes = action.updates.map((u) => {
-    const input = action.inputs.find((i) => i.name === u.input);
-    const fields = types.find((t) => t.name === input?.type)?.fields ?? [];
-    const labels = u.fields.map((f) => inSentence(fields.find((x) => x.name === f)?.label ?? f));
-    return `its ${labels.join(", ")} on the ${inSentence(input?.label ?? u.input)}`;
-  });
+  const updated = (kind: "fields" | "appends") =>
+    action.updates.flatMap((u) => {
+      if (!u[kind].length) return [];
+      const input = action.inputs.find((i) => i.name === u.input);
+      const fields = types.find((t) => t.name === input?.type)?.fields ?? [];
+      const labels = u[kind].map((f) => inSentence(fields.find((x) => x.name === f)?.label ?? f));
+      return `its ${labels.join(", ")} on the ${inSentence(input?.label ?? u.input)}`;
+    });
+  const changes = updated("fields");
+  const adds = updated("appends");
   const makes = action.creates.map((c) =>
     c.cardinality === "many"
       ? inSentence(types.find((t) => t.name === c.type)?.label_plural ?? c.type)
@@ -768,6 +773,7 @@ function RunForm({
           </li>
         ) : null}
         {changes.length ? <li>It changes {changes.join("; ")}.</li> : null}
+        {adds.length ? <li>It adds to {adds.join("; ")}, keeping what’s there.</li> : null}
         {makes.length ? <li>It creates {AND.format(makes)}.</li> : null}
         {action.network.length ? (
           <li>It can reach {action.network.join(", ")} on the internet.</li>
@@ -875,7 +881,7 @@ function RunForm({
         multiline
         help={
           needsChangeReason
-            ? "Explain why you are changing the reopened record. Your reason is kept on its revision."
+            ? `${recordsReasonText(needing, "This run")} Your reason is kept on each revision the run makes.`
             : "Why, for the record. It’s kept with the run, and with what it changes."
         }
       />

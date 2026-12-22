@@ -13,7 +13,7 @@ import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-f
 import type { ServerBlock } from "./notebook";
 import { draftTiming } from "./notebook-draft";
 import { tableTiming } from "./pages/notebook-table";
-import { answer, calls, ME, page, type Sent } from "./test-server";
+import { answer, calls, ME, page, problem, type Sent } from "./test-server";
 
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
 const DRAFT = `/api/v1/notebook-entries/${ENTRY_ID}/draft`;
@@ -74,6 +74,9 @@ function onEntry(
   body: ServerBlock[],
   values: Record<string, unknown> = {},
   correction: Schemas["NotebookCorrectionOut"] | null = null,
+  can: Schemas["ChangeReasons"] = {},
+  /** What the entry itself says of its fields, as a regulated one does. */
+  entityCan: Partial<Schemas["EntityOut"]["can"]> = {},
 ): void {
   withTypes();
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
@@ -86,6 +89,7 @@ function onEntry(
       type: "iki/core.NotebookEntry",
       revision: 3,
       values: { title: "Kinase panel expression", body, ...values },
+      can: { ...entity().can, ...entityCan },
     }),
   );
   answer("GET /api/v1/entities/NBK-000001/provenance", {});
@@ -100,11 +104,12 @@ function onEntry(
     pending: false,
     body: saved,
     correction,
+    can,
   }));
   answer(`PUT ${DRAFT}`, (call: Sent) => {
     edit += 1;
     saved = (call.body as { body: ServerBlock[] }).body;
-    return { id: ENTRY_ID, revision: 3, edit, pending: true, body: saved, correction };
+    return { id: ENTRY_ID, revision: 3, edit, pending: true, body: saved, correction, can };
   });
   answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
   answer(`GET /api/v1/entities/${ENTRY_ID}/revisions`, page([]));
@@ -463,6 +468,9 @@ function step(id: string, instruction: string): Extract<ServerBlock, { kind: "st
   return { block_id: id, kind: "step", instruction, required: true };
 }
 
+/** What a regulated entry says of its own fields. Its draft leaves what's written to Iki. */
+const REGULATED = { correction_reason_required: true, archive_reason_required: true };
+
 /** The run as Iki answers it: each step's outcome, and what differs from the protocol. */
 function run(
   statuses: [Schemas["ProtocolStepOut"]["status"], Schemas["ProtocolStepOut"]["status"]],
@@ -687,6 +695,171 @@ describe("a protocol run in an entry", () => {
   });
 });
 
+describe("a protocol run's reasons (ADR 0392)", () => {
+  const PINNED = {
+    protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+  };
+  const STEPS = [step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")];
+
+  /** Iki's refusal to change an outcome without a reason, for this cause. */
+  const needsReason = (cause: Schemas["NotebookReasonCause"]["cause"], message: string) =>
+    problem(
+      422,
+      "notebook_reason_required",
+      "Some values are invalid.",
+      [{ pointer: "#/reason", detail: message }],
+      { causes: [{ cause, block_ids: [E1] }] },
+    );
+
+  it("asks why a regulated entry's recorded outcome changes, not for a step's first", async () => {
+    onEntry(STEPS, PINNED, null, { archive_reason_required: true }, REGULATED);
+    let current = run(["pending", "pending"]);
+    answer(`GET ${RUN}`, () => current);
+    // Iki asks for a reason only where an outcome is recorded.
+    answer(`PUT ${RUN}/steps/${P1}`, (call: Sent) => {
+      const sent = call.body as { status: "done" | "skipped"; reason: string };
+      if (current.steps[0]?.status !== "pending" && !sent.reason) {
+        return needsReason("recorded_content", "This changes content in the saved revision.");
+      }
+      return (current = run([sent.status, "pending"]));
+    });
+    answer(`PUT ${RUN}/steps/${P2}`, () => (current = run(["done", "done"])));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const thaw = "Thaw one vial of HEK293 on ice";
+    await user.click(await screen.findByRole("button", { name: `Skip: ${thaw}` }));
+    const skip = await screen.findByRole("alertdialog", { name: "Skip this step" });
+    await user.type(
+      within(skip).getByRole("textbox", { name: "Why you skipped it" }),
+      "Cells were already thawed",
+    );
+    await user.click(within(skip).getByRole("button", { name: "Skip step" }));
+
+    await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveAccessibleDescription(
+      "Give a reason for changing a saved value. Changing what’s saved in a regulated entry needs a reason. It’s kept in its history.",
+    );
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    await user.type(field, "Thawed this vial after all");
+    await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
+    await waitFor(() => {
+      expect(calls("PUT", `${RUN}/steps/${P1}`).map((c) => c.body)).toEqual([
+        { status: "skipped", reason: "Cells were already thawed", performed: "" },
+        { status: "done", reason: "", performed: "" },
+        { status: "done", reason: "Thawed this vial after all", performed: "" },
+      ]);
+    });
+
+    // That reason was for that change: the next step's first outcome is one press, with none.
+    await user.click(await screen.findByRole("button", { name: "Done: Count with trypan blue" }));
+    await waitFor(() => {
+      expect(calls("PUT", `${RUN}/steps/${P2}`).map((c) => c.body)).toEqual([
+        { status: "done", reason: "", performed: "" },
+      ]);
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Correction" })).not.toBeInTheDocument();
+  });
+
+  it("asks why a recorded outcome changes, whatever reason was given for the writing", async () => {
+    onEntry(STEPS, PINNED, null, { archive_reason_required: true }, REGULATED);
+    // Given for a correction to the text since the last checkpoint.
+    answer(`GET ${DRAFT}`, {
+      id: ENTRY_ID,
+      revision: 3,
+      edit: 4,
+      pending: true,
+      pending_reason: "Corrected the buffer's pH",
+      body: STEPS,
+      correction: null,
+      can: { archive_reason_required: true },
+    });
+    answer(`GET ${RUN}`, run(["skipped", "pending"]));
+    answer(`PUT ${RUN}/steps/${P1}`, () =>
+      needsReason("recorded_content", "This changes content in the saved revision."),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const thaw = "Thaw one vial of HEK293 on ice";
+    await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    expect(
+      within(dialog).getByRole("textbox", { name: "Your reason for these changes" }),
+    ).toHaveValue("");
+    expect(calls("PUT", `${RUN}/steps/${P1}`).map((c) => c.body)).toEqual([
+      { status: "done", reason: "", performed: "" },
+    ]);
+  });
+
+  it("marks the rest done with the reason a pending signature's lapse needs", async () => {
+    onEntry(STEPS, PINNED, null, { edit_reason_required: true, archive_reason_required: true });
+    runs([[`POST ${RUN}/finish-steps`, run(["done", "done"])]]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const panel = await screen.findByRole("region", { name: "Protocol run" });
+    await user.click(within(panel).getByRole("button", { name: "Mark the rest done" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Mark the remaining 2 steps done?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Marking them done lapses a pending signature, so it must be given again. Say why you’re making this change.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Mark done" }));
+    const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveAccessibleDescription(
+      "Give a reason for this change. A pending signature will lapse. Your reason is saved with these changes in the entry’s history.",
+    );
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    await user.type(field, "Both steps were done; the signer asked for them recorded");
+    await user.click(within(dialog).getByRole("button", { name: "Mark done" }));
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("2 of 2 required steps have an outcome.");
+    });
+    expect(calls("POST", `${RUN}/finish-steps`)[0]?.body).toEqual({
+      reason: "Both steps were done; the signer asked for them recorded",
+    });
+  });
+
+  it("asks why when Iki refuses a step done for want of a reason", async () => {
+    const message = "Give a reason for this change. A pending signature will lapse.";
+    onEntry(STEPS, PINNED);
+    let current = run(["pending", "pending"]);
+    answer(`GET ${RUN}`, () => current);
+    answer(`PUT ${RUN}/steps/${P1}`, (call: Sent) => {
+      if (!(call.body as { reason: string }).reason) {
+        return needsReason("pending_signature", "A pending signature will lapse.");
+      }
+      return (current = run(["done", "pending"]));
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await user.click(
+      await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    expect(dialog).toHaveTextContent("Recording this outcome lapses a pending signature");
+    const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveAccessibleDescription(new RegExp(`^${message}`));
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    await user.type(field, "Signed before the thaw was recorded");
+    await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
+    await waitFor(() => {
+      expect(calls("PUT", `${RUN}/steps/${P1}`).map((c) => c.body)).toEqual([
+        { status: "done", reason: "", performed: "" },
+        { status: "done", reason: "Signed before the thaw was recorded", performed: "" },
+      ]);
+    });
+  });
+});
+
 describe("an experiment's method", () => {
   it("says why there's no established method, when it wasn't run from a protocol", async () => {
     onEntry([], { entry_kind: "experiment" });
@@ -717,6 +890,84 @@ describe("an experiment's method", () => {
         protocol_revision: null,
       },
       reason: "",
+    });
+  });
+
+  it("asks why a regulated entry's recorded method changes, not when it's first given", async () => {
+    onEntry(
+      [],
+      { entry_kind: "experiment", protocol_id: "SOP-0042", protocol_revision: "3" },
+      null,
+      { archive_reason_required: true },
+      REGULATED,
+    );
+    answer(
+      "PATCH /api/v1/entities/" + ENTRY_ID,
+      entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" }),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const card = await screen.findByRole("region", { name: "Method" });
+    await user.click(within(card).getByRole("button", { name: "Change the method" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "The method this entry followed",
+    });
+    // Nothing changed yet: nothing to explain.
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Your reason for these changes" }),
+    ).toBeNull();
+    const revision = within(dialog).getByRole("textbox", { name: /Revision/ });
+    await user.clear(revision);
+    await user.type(revision, "4");
+    await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveAccessibleDescription(/^Give a reason for changing a saved value\./);
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)).toEqual([]);
+    await user.type(field, "Revision 3 was superseded before the run");
+    await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)[0]?.body).toEqual({
+        values: {
+          protocol_id: "SOP-0042",
+          protocol_revision: "4",
+          no_established_method_reason: null,
+        },
+        reason: "Revision 3 was superseded before the run",
+      });
+    });
+  });
+
+  it("records a regulated entry's first method without asking why", async () => {
+    onEntry([], { entry_kind: "experiment" }, null, { archive_reason_required: true }, REGULATED);
+    answer(
+      "PATCH /api/v1/entities/" + ENTRY_ID,
+      entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" }),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const card = await screen.findByRole("region", { name: "Method" });
+    await user.click(within(card).getByRole("button", { name: "Change the method" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "The method this entry followed",
+    });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Protocol ID or link" }),
+      "SOP-0042",
+    );
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Your reason for these changes" }),
+    ).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)[0]?.body).toEqual({
+        values: {
+          protocol_id: "SOP-0042",
+          protocol_revision: null,
+          no_established_method_reason: null,
+        },
+        reason: "",
+      });
     });
   });
 });

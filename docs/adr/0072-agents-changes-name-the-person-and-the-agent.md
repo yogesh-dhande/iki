@@ -66,13 +66,21 @@ API gives each of these records an `agent`, and webhooks' events carry it.
 
 **The audit log filters by agent and by grant.** Auditors find everything
 a client did, or everything one grant did. A person's **Account → Apps**
-links each of their grants to what it did.
+links each of their grants to what it did. Both histories include record
+revisions alongside events, in time order. The organization CSV applies
+the same filters.
 
 **Approvals stay human.** Deciding on an agent's request for runs (ADR 0050) still takes the web app. No token can, whoever's it is.
 
 **Unattended agents** acting for a person, through RFC 8693 token exchange
 with the `act` claim, come next, in their own ADR.
 They're recorded the same way, with their delegation as the grant.
+
+Inspection packs resolve the agents named by the selected revisions,
+files, discussion and audit events in `agents.ndjson`. Each revision and
+audit line identifies the person, channel and agent independently. The
+copy can therefore name the client a person used and distinguish the
+client's own software and model claims from its registered identity.
 
 ## Consequences
 

@@ -296,8 +296,10 @@ def refusals_of(
         for i, ask in enumerate(asks)
         if (guarded := [s for s in ask.states if s.guards]) and ask.entity.owner_project is not None
     ]
-    # The procedure and flow each was pinned to (ADR 0301), one read for each type.
-    pinned = pins.pins_of({ask.entity for _, ask, _ in guarding})
+    # The procedure and flow each was pinned to (ADR 0301), one read for each type, and the
+    # roles its project plays the procedure's slots with, one read for them all.
+    guarded_records = {ask.entity for _, ask, _ in guarding}
+    pinned = pins.bound(guarded_records, pins.pins_of(guarded_records))
     for i, ask, guarded in guarding:
         work.append((i, ask, guarded, _reading(ask.entity, guarded, pinned)))
     if not work:

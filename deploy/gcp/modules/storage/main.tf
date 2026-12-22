@@ -79,6 +79,15 @@ resource "google_storage_bucket" "files" {
       type = "AbortIncompleteMultipartUpload"
     }
   }
+  # Server-side writes also use multipart uploads outside staging.
+  lifecycle_rule {
+    condition {
+      age = 7
+    }
+    action {
+      type = "AbortIncompleteMultipartUpload"
+    }
+  }
   lifecycle_rule {
     condition {
       age            = 2

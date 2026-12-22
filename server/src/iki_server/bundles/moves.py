@@ -853,7 +853,7 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
     return locked
 
 
-@task()
+@task(long=True)
 def apply_move(move_id: str) -> str:
     """Applies the move's confirmed imports, a group at a time, in the manifest's order."""
     move = Move.objects.get(pk=move_id)

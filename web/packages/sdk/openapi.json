@@ -3688,6 +3688,48 @@
         "title": "ChangeOut",
         "type": "object"
       },
+      "ChangeReasons": {
+        "properties": {
+          "archive_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archiving or restoring the record needs a reason.",
+            "title": "Archive Reason Required"
+          },
+          "correction_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changing or clearing a saved non-empty value needs a reason.",
+            "title": "Correction Reason Required"
+          },
+          "edit_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A value edit needs a reason after an unlock or to lapse a pending signature.",
+            "title": "Edit Reason Required"
+          }
+        },
+        "title": "ChangeReasons",
+        "type": "object"
+      },
       "ChangedOut": {
         "properties": {
           "archived": {
@@ -10187,11 +10229,35 @@
       },
       "EntityCan": {
         "properties": {
+          "archive_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archiving or restoring the record needs a reason.",
+            "title": "Archive Reason Required"
+          },
           "correct": {
             "default": false,
             "description": "You may attempt a reasoned correction. Each locking field declares an `on_edit` destination you have permission to enter, and the first return's guards allow it. Later guards see each preceding return in the same save (ADR 0179).",
             "title": "Correct",
             "type": "boolean"
+          },
+          "correction_reason_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Changing or clearing a saved non-empty value needs a reason.",
+            "title": "Correction Reason Required"
           },
           "draw": {
             "default": false,
@@ -10226,7 +10292,7 @@
                 "type": "null"
               }
             ],
-            "description": "Present and true when a value edit needs a reason after an unlock.",
+            "description": "A value edit needs a reason after an unlock or to lapse a pending signature.",
             "title": "Edit Reason Required"
           },
           "hold": {
@@ -10777,7 +10843,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Why the values changed. Required for an edit that returns a state field to its declared `on_edit` destination or clears a true Boolean with `reason_on_clear`.",
+            "description": "Why the record changed. See can.edit_reason_required, can.correction_reason_required and can.archive_reason_required. Also required for an `on_edit` return or clearing a true Boolean with `reason_on_clear`.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -14483,7 +14549,7 @@
         "properties": {
           "reason": {
             "default": "",
-            "description": "Required only when amending a reopened entry.",
+            "description": "Required for a regulated correction, a reopened entry or a pending signature.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -18993,6 +19059,28 @@
             "format": "date-time",
             "title": "Occurred At",
             "type": "string"
+          },
+          "recorded_actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Actor Name"
+          },
+          "recorded_project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Project Name"
           },
           "target": {
             "$ref": "#/components/schemas/ImportedTarget"
@@ -23952,7 +24040,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required after an entry's lock is lifted.",
+            "description": "Send a reason on each edit after an unlock or with a pending signature. For regulated edits, a 422 notebook_reason_required means the document changes protected content. Supply the reason and retry with the same edit number.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -23972,6 +24060,14 @@
             "minimum": 0,
             "title": "Block Count",
             "type": "integer"
+          },
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "The reasons this entry requires when saving or archiving it."
           },
           "changes": {
             "description": "Blocks whose saved content differs from the request, in document order.",
@@ -24011,6 +24107,11 @@
             "description": "Whether autosaves are waiting for a checkpoint.",
             "title": "Pending",
             "type": "boolean"
+          },
+          "pending_reason": {
+            "description": "Your latest reason on a pending autosave, or empty. Each agent has its own.",
+            "title": "Pending Reason",
+            "type": "string"
           },
           "revision": {
             "description": "The current entity revision. Its ETag is the write precondition.",
@@ -24387,7 +24488,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required after an entry's lock is lifted.",
+            "description": "Required after an unlock or to lapse a pending signature. A regulated checkpoint keeps the reasons on its autosaves when this is empty.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -24702,6 +24803,14 @@
             "title": "Body",
             "type": "array"
           },
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "The reasons this entry requires when saving or archiving it."
+          },
           "correction": {
             "anyOf": [
               {
@@ -24732,6 +24841,11 @@
             "description": "Whether autosaves are waiting for a checkpoint.",
             "title": "Pending",
             "type": "boolean"
+          },
+          "pending_reason": {
+            "description": "Your latest reason on a pending autosave, or empty. Each agent has its own.",
+            "title": "Pending Reason",
+            "type": "string"
           },
           "revision": {
             "description": "The current entity revision. Its ETag is the write precondition.",
@@ -25575,6 +25689,89 @@
           "selection"
         ],
         "title": "NotebookProtocolSelection",
+        "type": "object"
+      },
+      "NotebookReasonCause": {
+        "properties": {
+          "block_ids": {
+            "description": "Affected saved blocks, including removed ones. New blocks have no ID until saved.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cause": {
+            "description": "Draft age applies at 24 hours since the value last changed.",
+            "enum": [
+              "recorded_content",
+              "other_author",
+              "draft_age",
+              "pending_signature",
+              "reopened"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "cause",
+          "block_ids"
+        ],
+        "type": "object"
+      },
+      "NotebookReasonRequiredProblem": {
+        "description": "`notebook_reason_required` (422): Give a reason and retry the same edit. Each cause names the blocks it affects.",
+        "properties": {
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookReasonCause"
+            },
+            "type": "array"
+          },
+          "code": {
+            "enum": [
+              "notebook_reason_required"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              422
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "causes"
+        ],
         "type": "object"
       },
       "NotebookRecordPin": {
@@ -29616,6 +29813,17 @@
           },
           "project": {
             "$ref": "#/components/schemas/ProjectRef"
+          },
+          "recorded_project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded Project Name"
           },
           "via": {
             "title": "Via",
@@ -36765,6 +36973,7 @@
             "not_found": "#/components/schemas/Plain404Problem",
             "not_on_hold": "#/components/schemas/Plain409Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
+            "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
             "output_review_unready": "#/components/schemas/OutputReviewUnreadyProblem",
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "precondition_required": "#/components/schemas/Plain428Problem",
@@ -36856,6 +37065,9 @@
           },
           {
             "$ref": "#/components/schemas/StaleProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NotebookReasonRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/StaleNotebookDraftProblem"
@@ -37195,6 +37407,7 @@
             "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
+            "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
             "search_too_slow": "#/components/schemas/Plain422Problem",
             "sheet_problems": "#/components/schemas/SheetProblemsProblem",
             "too_many": "#/components/schemas/Plain422Problem",
@@ -37207,6 +37420,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/ValidationFailedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NotebookReasonRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/Plain422Problem"
@@ -38043,9 +38259,58 @@
             "title": "Number",
             "type": "integer"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "recorded_project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project name at the change, if recorded.",
+            "title": "Recorded Project Name"
+          },
+          "recorded_user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their email at the change, if recorded.",
+            "title": "Recorded User Email"
+          },
+          "recorded_user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their name at the change, if recorded.",
+            "title": "Recorded User Name"
           },
           "run": {
             "anyOf": [
@@ -38109,7 +38374,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who, or for a run, who launched it."
+            "description": "The person’s stable ID and current profile."
           },
           "via": {
             "description": "How: web, api, mcp, run, …",
@@ -39698,6 +39963,14 @@
       },
       "ProtocolRunOut": {
         "properties": {
+          "can": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReasons"
+              }
+            ],
+            "description": "Reasons required for changes to the current entry."
+          },
           "differences": {
             "$ref": "#/components/schemas/ProtocolRunDifference"
           },
@@ -39920,7 +40193,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required for a deviation or skip.",
+            "description": "Required for a deviation, skip, regulated correction, reopened entry or pending signature.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -45478,9 +45751,58 @@
             "title": "Pinned",
             "type": "array"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "recorded_project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project name at the change, if recorded.",
+            "title": "Recorded Project Name"
+          },
+          "recorded_user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their email at the change, if recorded.",
+            "title": "Recorded User Email"
+          },
+          "recorded_user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their name at the change, if recorded.",
+            "title": "Recorded User Name"
           },
           "refs": {
             "additionalProperties": {
@@ -45557,7 +45879,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who, or for a run, who launched it."
+            "description": "The person’s stable ID and current profile."
           },
           "values": {
             "additionalProperties": true,
@@ -45696,9 +46018,58 @@
             "title": "Number",
             "type": "integer"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record’s project or the project that made the entry change. Only present when you can read that project.",
+            "title": "Project Id"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "recorded_project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project name at the change, if recorded.",
+            "title": "Recorded Project Name"
+          },
+          "recorded_user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their email at the change, if recorded.",
+            "title": "Recorded User Email"
+          },
+          "recorded_user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their name at the change, if recorded.",
+            "title": "Recorded User Name"
           },
           "run": {
             "anyOf": [
@@ -45762,7 +46133,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who, or for a run, who launched it."
+            "description": "The person’s stable ID and current profile."
           },
           "via": {
             "description": "How: web, api, mcp, run, …",
@@ -58335,7 +58706,16 @@
       },
       "UpdatesOut": {
         "properties": {
+          "appends": {
+            "description": "Lists the run may only add to. Every saved item must stay unchanged and in order. A pending signature or a reopened record still requires a reason.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Appends",
+            "type": "array"
+          },
           "fields": {
+            "description": "Fields the run may replace or recompute. Changing a saved regulated value requires a reason at launch.",
             "items": {
               "type": "string"
             },
@@ -58349,7 +58729,8 @@
         },
         "required": [
           "input",
-          "fields"
+          "fields",
+          "appends"
         ],
         "title": "UpdatesOut",
         "type": "object"
@@ -61383,6 +61764,13 @@
               }
             ],
             "title": "Unavailable Reason"
+          },
+          "updates": {
+            "items": {
+              "$ref": "#/components/schemas/UpdatesOut"
+            },
+            "title": "Updates",
+            "type": "array"
           }
         },
         "required": [
@@ -61391,6 +61779,7 @@
           "label",
           "description",
           "inputs",
+          "updates",
           "params",
           "params_schema",
           "steps",
@@ -80640,7 +81029,7 @@
     },
     "/api/v1/entities/{ref}/revisions.csv": {
       "get": {
-        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor's email address there in Email and who that is here in Who, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere. Imported revisions name the source deployment and, for readers with access,\nthe bundle import ID.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
+        "description": "Every revision, oldest first, a row for each field it set with that field's value\nbefore and after: who made it, how (the web app, the API, a run, …), when in UTC, why,\nthe electronic signatures that set a state (ADR 0126) and the holds it opened (ADR\n0127). For a record of a registry entry, its entry's revisions follow, as you're told\nthem: one made through a project you can't read says what it set, not who, how or when.\n\nWhat happened to it before an import brought it here (ADR 0378) follows the revisions,\noldest first: the source deployment's audit events about it and its registry entry, as\n``/entities/{ref}/imported-history`` lists them, each marked \"Before it came here\", with\nthe deployment that recorded it in Source deployment, its ID there in Source event, the\nactor’s recorded name and email in Who and Email, and the details it\nrecorded, as recorded, in After. Then what happened here: organization events in\nreadable projects, with a blank revision number, and discussion events, each with the\nrevision its thread is pinned to and, in After, the thread, anchor and message text of\nthat version (ADR 0362). Source deployment and Source event are blank for what happened\nhere. Imported revisions name the source deployment and, for readers with access,\nthe bundle import ID.\nThe record’s other audit events follow, including signature decisions and date\nchecks. Person ID identifies the person here. Who, Email and Project are recorded\nlabels, blank when unknown. Current columns give today’s labels.\nAnyone who can read the record may download it, and each download is in the audit\nlog (``entity.trail_exported``) before its first row is sent, with the record's\n``revision`` and its entry's ``entry_revision``: the file holds those and the ones\nbefore them, and nothing made after. No cell starts as a\nformula would (OWASP's CSV injection guidance): one that would starts with a quote.",
         "operationId": "iki_server_api_trails_trail_csv",
         "parameters": [
           {
@@ -84113,7 +84502,7 @@
     },
     "/api/v1/entries/{ref}/revisions": {
       "get": {
-        "description": "Newest first. Its registrars see each in full, without the project it came through.\nA holder sees who and when for its own projects' and registrars' changes; for others,\nonly what was set. ``person`` finds only those you're told they made.",
+        "description": "Newest first. Its registrars see who made each change. Only a project's readers see it named.\nA holder sees who and when for its own projects' and registrars' changes; for others,\nonly what was set. ``person`` finds only those you're told they made.",
         "operationId": "iki_server_api_registries_list_entry_revisions",
         "parameters": [
           {

@@ -16,16 +16,21 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
+from enum import StrEnum
 from functools import cache
+from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import boto3
+from botocore import exceptions as s3_errors
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 
 if TYPE_CHECKING:
@@ -87,20 +92,39 @@ def bucket() -> str:
     return str(settings.IKI_FILES_BUCKET)
 
 
-def _key(*parts: str) -> str:
+class Root(StrEnum):
+    """The prefixes Iki owns inside its part of a possibly shared bucket."""
+
+    UPLOADS = "uploads"
+    BLOBS = "blobs"
+    ARTIFACTS = "artifacts"
+    CHECKPOINTS = "checkpoints"
+    IMPORTS = "imports"
+    SPREADSHEETS = "spreadsheets"
+    BUNDLES = "bundles"
+    RECORD_EXPORTS = "record-exports"
+    RECOVERY_RECEIPTS = "recovery-receipts"
+
+
+def _key(root: Root, *parts: str) -> str:
     prefix = settings.IKI_FILES_PREFIX
-    return "/".join([prefix, *parts] if prefix else parts)
+    return "/".join([prefix, root, *parts] if prefix else [root, *parts])
+
+
+def multipart_prefixes() -> list[str]:
+    """Every root except staging, which already has its own shorter deadline."""
+    return [_key(root, "") for root in Root if root != Root.UPLOADS]
 
 
 def recovery_receipt_prefix() -> str:
-    return _key("recovery-receipts") + "/"
+    return _key(Root.RECOVERY_RECEIPTS) + "/"
 
 
 def recovery_receipt_key(
     kind: str, object_id: UUID, result: str, job_id: UUID | None = None
 ) -> str:
     job = (str(job_id),) if job_id is not None else ()
-    return _key("recovery-receipts", kind, *job, str(object_id), result)
+    return _key(Root.RECOVERY_RECEIPTS, kind, *job, str(object_id), result)
 
 
 @_backend
@@ -132,27 +156,27 @@ def recovery_receipts() -> Iterator[tuple[str, datetime]]:
 
 
 def staging_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
-    return _key("uploads", str(upload_id))
+    return _key(Root.UPLOADS, str(upload_id))
 
 
 def blob_key(sha256: str) -> str:
-    return _key("blobs", "sha256", sha256[:2], sha256)
+    return _key(Root.BLOBS, "sha256", sha256[:2], sha256)
 
 
 def artifact_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's artifact is kept (ADR 0068): its own key, never shared, so deleting it
     when its retention ends deletes nothing else."""
-    return _key("artifacts", str(upload_id))
+    return _key(Root.ARTIFACTS, str(upload_id))
 
 
 def checkpoint_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a run's checkpoint is kept (ADR 0069): its own key, deleted when the run ends."""
-    return _key("checkpoints", str(upload_id))
+    return _key(Root.CHECKPOINTS, str(upload_id))
 
 
 def imported_key(upload_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where a bundle uploaded to import is kept (ADR 0096), until it's applied or discarded."""
-    return _key("imports", f"{upload_id}.tar.gz")
+    return _key(Root.IMPORTS, f"{upload_id}.tar.gz")
 
 
 def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
@@ -167,17 +191,17 @@ def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
 def spreadsheet_key(import_id: Any, round_: int) -> str:  # noqa: ANN401 - a UUID
     """Where a spreadsheet import keeps its rows as it read them, to check (ADR 0178), until
     it's committed or discarded."""
-    return _key("spreadsheets", f"{import_id}.{round_}.ndjson")
+    return _key(Root.SPREADSHEETS, f"{import_id}.{round_}.ndjson")
 
 
 def bundle_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where an export's archive is kept until it expires (ADR 0096)."""
-    return _key("bundles", f"{export_id}.tar.gz")
+    return _key(Root.BUNDLES, f"{export_id}.tar.gz")
 
 
 def record_export_key(export_id: Any) -> str:  # noqa: ANN401 - a UUID
     """Where many records' file is kept until it expires (ADR 0229)."""
-    return _key("record-exports", str(export_id))
+    return _key(Root.RECORD_EXPORTS, str(export_id))
 
 
 def scheme() -> str:
@@ -189,26 +213,103 @@ def uri(key: str) -> str:
     return f"{scheme()}://{bucket()}/{key}"
 
 
-def _client(endpoint: str, region: str = "") -> S3Client:
+CLEANUP_ERRORS = (StorageError, NotConfigured, BotoCoreError, ClientError, OSError)
+
+
+def timed_out(error: Exception) -> bool:
+    """The store did not answer while connecting or transferring a part."""
+    return isinstance(
+        error, (TimeoutError, s3_errors.ReadTimeoutError, s3_errors.ConnectTimeoutError)
+    ) or (isinstance(error, StorageError) and error.code == "unreachable")
+
+
+def store_unavailable(error: Exception) -> bool:
+    """Only count connection failures, timeouts, throttling and server errors."""
+    if isinstance(error, ClientError):
+        if error.response.get("Error", {}).get("Code") == "RequestTimeout":
+            return True
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    elif isinstance(error, StorageError):
+        # GCS has no HTTP status when the connection itself failed.
+        if error.status == 0:
+            return error.code in {
+                "unreachable",
+                "ConnectionError",
+                "Timeout",
+                "ReadTimeout",
+                "ConnectTimeout",
+                "TransportError",
+            }
+        status = error.status
+    else:
+        return isinstance(
+            error,
+            (
+                ConnectionError,
+                TimeoutError,
+                s3_errors.ConnectionError,
+                s3_errors.ConnectionClosedError,
+                s3_errors.ReadTimeoutError,
+            ),
+        )
+    return status in (408, 429) or (status is not None and 500 <= status < 600)
+
+
+# A hold can be waiting for the current cleanup transaction. All its deletes
+# share one budget, including staging objects, versions and multipart aborts.
+_CLEANUP_SECONDS = 3.0
+_cleanup_deadline: ContextVar[float | None] = ContextVar("cleanup_deadline", default=None)
+
+
+@contextmanager
+def cleanup_window() -> Iterator[None]:
+    token = _cleanup_deadline.set(monotonic() + _CLEANUP_SECONDS)
+    try:
+        yield
+    finally:
+        _cleanup_deadline.reset(token)
+
+
+def cleanup_timeout() -> float | None:
+    """Limit individual store requests and stop starting them when the batch is out of time."""
+    deadline = _cleanup_deadline.get()
+    if deadline is None:
+        return None
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Storage cleanup took too long.")
+    return min(remaining, 1.0)
+
+
+def _client(endpoint: str, region: str = "", *, cleanup: bool = False) -> S3Client:
+    config = Config(
+        signature_version="s3v4",
+        # S3-compatible stores are reached by path; AWS by the bucket's own host name.
+        s3={"addressing_style": "path" if endpoint else "virtual"},
+        retries={"mode": "standard", "max_attempts": 5},
+    )
+    if cleanup:
+        config = config.merge(
+            Config(connect_timeout=1, read_timeout=1, retries={"total_max_attempts": 1})
+        )
     return boto3.client(
         "s3",
         region_name=region or settings.IKI_FILES_REGION,
         endpoint_url=endpoint or None,
         # A store with an internal CA's certificate names that CA; otherwise the public ones.
         verify=settings.IKI_FILES_CA_BUNDLE or None,
-        config=Config(
-            signature_version="s3v4",
-            # S3-compatible stores are reached by path; AWS by the bucket's own host name.
-            s3={"addressing_style": "path" if endpoint else "virtual"},
-            retries={"mode": "standard", "max_attempts": 5},
-        ),
+        config=config,
     )
 
 
 @cache
+def _bucket_client(cleanup: bool) -> S3Client:
+    return _client(settings.IKI_FILES_ENDPOINT_URL, cleanup=cleanup)
+
+
 def client() -> S3Client:
     """For the server's own requests to the store."""
-    return _client(settings.IKI_FILES_ENDPOINT_URL)
+    return _bucket_client(cleanup_timeout() is not None)
 
 
 def _endpoint_for(*, workers: bool) -> str:
@@ -264,7 +365,7 @@ def signer_for(bucket_name: str, *, workers: bool = False) -> S3Client:
 
 def reset() -> None:
     """Forgets the clients, after settings or credentials change (tests)."""
-    for cached in (client, _signer, region_of, _regional, _s3_upload_origin):
+    for cached in (_bucket_client, _signer, region_of, _regional, _s3_upload_origin):
         cached.cache_clear()
     from iki_server.files import gcs
 
@@ -288,8 +389,69 @@ def part_count(size: int, part_size: int) -> int:
 
 
 @_backend
-def start_multipart(key: str) -> str:
-    return client().create_multipart_upload(Bucket=bucket(), Key=key)["UploadId"]
+def start_multipart(key: str, *, media_type: str = "") -> str:
+    return client().create_multipart_upload(
+        Bucket=bucket(), Key=key, ContentType=media_type or "application/octet-stream"
+    )["UploadId"]
+
+
+@_backend
+def upload_part(key: str, multipart_id: str, number: int, body: bytes) -> str:
+    return client().upload_part(
+        Bucket=bucket(), Key=key, UploadId=multipart_id, PartNumber=number, Body=body
+    )["ETag"]
+
+
+class TooManyPartsError(Exception):
+    """The stream needs more parts than the store accepts."""
+
+
+def upload_stream(
+    key: str,
+    chunks: Iterable[bytes],
+    *,
+    started: Callable[[str], None] | None = None,
+    media_type: str = "",
+) -> tuple[str, int]:
+    """Publish only a complete stream. Keep one part and the store's receipts in memory."""
+    digest = hashlib.sha256()
+    size = 0
+    receipts: dict[int, str] = {}
+    upload = start_multipart(key, media_type=media_type)
+
+    def send(part: bytearray) -> None:
+        if len(receipts) >= MAX_PARTS:
+            raise TooManyPartsError
+        number = len(receipts) + 1
+        receipts[number] = upload_part(key, upload, number, bytes(part))
+        part.clear()
+
+    recorded = False
+    try:
+        if started is not None:
+            started(upload)
+            recorded = True
+        part = bytearray()
+        for chunk in chunks:
+            digest.update(chunk)
+            size += len(chunk)
+            remaining = memoryview(chunk)
+            while remaining:
+                take = min(READ_CHUNK - len(part), len(remaining))
+                part.extend(remaining[:take])
+                remaining = remaining[take:]
+                if len(part) == READ_CHUNK:
+                    send(part)
+        if part or not receipts:
+            send(part)
+        complete_multipart(key, upload, receipts)
+    except BaseException:
+        # A durable receipt transfers cleanup to the caller. It must record the
+        # write failure before trying the store again, even when abort fails.
+        if not recorded:
+            abort_multipart(key, upload)
+        raise
+    return digest.hexdigest(), size
 
 
 def upload_origin() -> str | None:
@@ -559,17 +721,16 @@ def delete(key: str) -> None:
 def delete_for_good(key: str) -> int:
     """Deletes every version of the object, so a versioned bucket keeps none of it. Returns
     how many it deleted."""
-    s3 = client()
-    found = s3.list_object_versions(Bucket=bucket(), Prefix=key)
+    found = client().list_object_versions(Bucket=bucket(), Prefix=key)
     doomed = [
         {"Key": v["Key"], "VersionId": v["VersionId"]}
         for v in [*found.get("Versions", []), *found.get("DeleteMarkers", [])]
         if v["Key"] == key
     ]
     for item in doomed:
-        s3.delete_object(Bucket=bucket(), Key=item["Key"], VersionId=item["VersionId"])
+        client().delete_object(Bucket=bucket(), Key=item["Key"], VersionId=item["VersionId"])
     if not doomed:
-        s3.delete_object(Bucket=bucket(), Key=key)
+        client().delete_object(Bucket=bucket(), Key=key)
     return len(doomed)
 
 

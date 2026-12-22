@@ -959,7 +959,13 @@ function EntryHistory({ entry, type }: { entry: Entry; type: EntityType | undefi
       {revisions.error ? <ProblemAlert problem={problemOf(revisions.error)} /> : null}
       <ul className="rows">
         {items.map((r) => (
-          <EntryRevisionRow key={r.number} entry={entry.id} revision={r} type={type} />
+          <EntryRevisionRow
+            key={r.number}
+            entry={entry.id}
+            revision={r}
+            type={type}
+            projects={entry.records.map((record) => record.project)}
+          />
         ))}
       </ul>
       {revisions.hasNextPage ? (

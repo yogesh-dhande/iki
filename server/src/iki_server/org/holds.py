@@ -1,12 +1,14 @@
-"""Legal holds (ADR 0092): a project kept whole for a legal or regulatory matter.
-
-While a project has a hold on, nothing in it is deleted. Run artifacts stay past their
-retention, and a plugin's purge refuses to start. Everything else carries on as usual:
-people still work in it, and archiving still works, since an archived project keeps
-everything. Org Admins place and release holds; Auditors can read them.
+"""Legal holds (ADR 0092) preserve a project's records and files, including discarded
+draft files, run artifacts, exports made for the project and uploaded bundle archives.
+A hold prevents a plugin purge affecting records owned by or shared into the project.
+Checkpoints, spreadsheet previews and unfinished transfer staging remain temporary.
+People can still work and archive. Org Admins place and release holds. Auditors can read them.
 """
 
-from django.db import IntegrityError, transaction
+from collections.abc import Iterable
+from uuid import UUID
+
+from django.db import IntegrityError, connection, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -27,12 +29,24 @@ def on() -> QuerySet[LegalHold]:
 
 
 def held_projects() -> QuerySet[Project]:
-    """Projects with a hold on: nothing in them is deleted."""
+    """Projects covered by at least one active hold."""
     return Project.objects.filter(pk__in=on().values("project"))
 
 
 def is_held(project: Project) -> bool:
     return on().filter(project=project).exists()
+
+
+def lock_projects(project_ids: Iterable[UUID], *, shared: bool) -> None:
+    """Order cleanup against hold placement without blocking ordinary project writes.
+
+    Take these transaction locks before writing. Cleanup checks for holds in a
+    fresh statement afterwards, so it sees any placement it waited for.
+    """
+    function = "pg_advisory_xact_lock_shared" if shared else "pg_advisory_xact_lock"
+    with connection.cursor() as cursor:
+        for pk in sorted(set(project_ids)):
+            cursor.execute(f"SELECT {function}(hashtextextended(%s, 0))", [f"iki.legal_hold:{pk}"])
 
 
 def place(by: User, project: Project, matter: str, note: str = "") -> LegalHold:
@@ -45,6 +59,7 @@ def place(by: User, project: Project, matter: str, note: str = "") -> LegalHold:
         raise Refused(f"Keep it to {MAX_MATTER} characters.", field="matter")
     try:
         with transaction.atomic():
+            lock_projects([project.pk], shared=False)
             hold = LegalHold.objects.create(
                 project=project, matter=matter, note=note.strip(), placed_by=by
             )

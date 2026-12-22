@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import { personName, revisionQuery, type Entity } from "../entities";
+import { personName, revisionAuthor, revisionQuery, type Entity } from "../entities";
 import { usePageTitle } from "../layout";
 import {
   blockLabel,
@@ -88,7 +88,7 @@ function History({ entity }: { entity: Entity }) {
           draftBody={draft.data?.body}
           revisions={(revisions.data?.items ?? []).map((r) => ({
             number: r.number,
-            label: `Revision ${String(r.number)}${r.created_at ? ` · ${new Date(r.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}${r.user ? ` · ${personName(r.user)}` : ""}`,
+            label: `Revision ${String(r.number)}${r.created_at ? ` · ${new Date(r.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : ""}${r.user ? ` · ${revisionAuthor(r)}` : ""}`,
           }))}
           onChoose={choose}
         />

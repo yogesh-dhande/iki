@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from django.contrib import messages
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, QuerySet
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -224,6 +224,7 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
     """What an app did for the person with one of their grants (ADR 0072), revoked or
     not: their own events only. While it may start runs, its monthly run budget, and each
     of its current tokens' (ADR 0050)."""
+    from iki_server.audit import activity
     from iki_server.audit.log import ACTIONS
     from iki_server.audit.models import Agent, AuditEvent
 
@@ -232,7 +233,8 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
         "project", "agent"
     )
     current = Consent.objects.filter(user=me, grant=grant).select_related("client").first()
-    if current is None and not events.exists():
+    changes = activity.revisions().filter(user=me, agent__grant=grant)
+    if current is None and not events.exists() and not changes.exists():
         raise Http404  # not theirs, or it never did anything
     runs = current is not None and "run" in current.scope_list
     budgets = RunBudgets(request, me, [c for c in RunBudgets.of(me) if runs and c.grant == grant])
@@ -246,15 +248,11 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
     else:
         first = Agent.objects.filter(grant=grant).order_by("first_seen_at").first()
         app = first.client_name if first is not None else ""
-    before = request.GET.get("before")
-    if before:
-        anchor = AuditEvent.objects.filter(pk=before).values("occurred_at", "id").first()
-        if anchor:
-            events = events.filter(
-                Q(occurred_at__lt=anchor["occurred_at"])
-                | Q(occurred_at=anchor["occurred_at"], id__lt=anchor["id"])
-            )
-    shown = list(events.order_by("-occurred_at", "-id")[: GRANT_PAGE + 1])
+    try:
+        before = UUID(request.GET["before"]) if request.GET.get("before") else None
+    except ValueError:
+        before = None
+    shown = list(activity.history(events, changes, before=before, limit=GRANT_PAGE + 1))
     older = str(shown[GRANT_PAGE - 1].pk) if len(shown) > GRANT_PAGE else ""
     shown = shown[:GRANT_PAGE]
     with timezone.override(timezones.viewer_zone(request)):
@@ -269,7 +267,11 @@ def my_grant(request: HttpRequest, grant: UUID) -> HttpResponse:
                 "grant_budget": next((b for b in listed if b.kind == "grant"), None),
                 "token_budgets": [b for b in listed if b.kind == "token"],
                 "currency": budgets.currency,
-                "events": [(e, ACTIONS.get(e.action, e.action)) for e in shown],
+                "events": [
+                    (e, ACTIONS.get(e.action, activity.ACTIONS.get(e.action, e.action)))
+                    for e in shown
+                ],
+                "revision_actions": activity.ACTIONS,
                 "older": older,
             },
         )

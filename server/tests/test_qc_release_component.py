@@ -240,7 +240,7 @@ def test_a_certificate_states_its_final_results_apart_from_its_evidence(
             {
                 "hrid": "QRC-000001",
                 "title": "Lot release",
-                "values": {"version": "USP 2015", "testing_on": "2026-11-22", "sealed": False},
+                "values": {"version": "USP 2015", "testing_on": "2026-11-22", "sealed": None},
             },
             "Testing open",
             "iki/qc_release.open_release",
@@ -278,7 +278,8 @@ def test_a_certificate_states_its_final_results_apart_from_its_evidence(
                 "title": "Certificate of analysis",
                 "values": {"version": "USP 2015", "testing_on": "2026-11-22"},
             },
-            "Specification USP 2015",
+            # It has no testing to be open.
+            "Specification USP 2015 · 2026-11-22$",
             None,
             None,
         ),

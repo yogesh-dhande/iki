@@ -20,8 +20,17 @@ export function nth<T>(items: readonly T[], index: number): T {
   return found;
 }
 
+/**
+ * The app at an address, once its page is drawn.
+ *
+ * Pages' code is imported when they're first opened, which on a busy machine can take
+ * longer than findBy waits, in the first test of a file to open one. So the router loads
+ * the page first, its code and what its loaders read: that counts against the test's own
+ * timeout, and findBy waits only for the page to be drawn.
+ */
 export async function renderApp(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  await router.load();
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
@@ -276,7 +285,11 @@ export function entity(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["
 }
 
 export function revision(overrides: Partial<Schemas["RevisionOut"]> = {}): Schemas["RevisionOut"] {
+  // Recorded as who made it was named then: the same as now, unless a test says otherwise.
+  const user = overrides.user === undefined ? ALICE : overrides.user;
   return {
+    recorded_user_name: user?.name ?? null,
+    recorded_user_email: user?.email ?? null,
     number: 1,
     kind: "created",
     entry: false,

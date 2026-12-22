@@ -15,8 +15,11 @@ pod must not be able to rewrite history or change the database schema.
 
 ## Decision
 
-**Every change, sign-in and setup step writes an audit event** in the same
-transaction as the change, so the event exists exactly when the change does.
+**Every change, sign-in and setup step writes its audit history** in the
+same transaction. A record change writes its numbered revision (ADR 0035).
+An action such as signing or checking a date rule also has its own event.
+The log reads both sources and keeps each source's ID. A record edit needs
+just its revision.
 
 - An event records:
   - the action (a fixed list, such as `project.role_granted`);
@@ -31,6 +34,12 @@ transaction as the change, so the event exists exactly when the change does.
 - Failed or forged OAuth callbacks are only logged, not audited. Anyone can
   send one, and an unauthenticated caller must not be able to grow the
   audit log.
+
+**PostgreSQL supplies event and signature times.** New audit events and
+ordinary revisions use statement time. Signing reads database wall time once
+for the document and its signature row. Revision numbers establish sequence.
+Readiness warns about clock skew without interrupting service. Operators
+[synchronize and monitor the clocks](../installer.md#check-the-machine-and-see-the-plan).
 
 **A run has one final outcome in the audit log.** The same transaction
 records the outcome and ends the run. An action run names its launcher,
@@ -56,8 +65,14 @@ Every table declared `APPEND_ONLY` has both row and truncate triggers.
 Amount movements allow one specific update under ADR 0378. An import can
 fill an empty link once when its target arrives. All other values stay fixed.
 
-**Every event is also written to the `iki.audit` log stream** once its
-transaction commits. A SIEM fed from the logs keeps its own copy outside the
+**Events and revisions reach the `iki.audit` log stream on commit.**
+This includes plugin data migrations. A set-based SQL insert emits one
+summary with the count and SHA-256 of the inserted revision IDs in UUID
+order, each in its 16-byte binary representation. A run summary identifies
+the run, person, agent, project, type and whether it wrote registry entries.
+Rolling back a transaction or savepoint discards its pending messages.
+
+A SIEM fed from the logs keeps its own copy outside the
 database, which is what makes tampering by a database administrator
 detectable.
 
@@ -76,6 +91,47 @@ Admins included, can't see it unless they also hold the Auditor role.
 - **An event's details read as a change:** a table of what changed, before
   and after, under the labels people set them with, then its other facts.
   The data exactly as recorded is a click away.
+
+An Auditor can ask for the filtered activity as a CSV. The request fixes
+the calendar dates, their time zone and a PostgreSQL cutoff in UTC. The
+writer selects the ordered event and revision IDs in one repeatable-read
+snapshot, including the decision about which discussion is visible.
+It includes changes recorded through the cutoff that were
+committed when that snapshot began. A transaction that commits later can
+carry an earlier timestamp. The file records both times. The request event
+names the filters and cutoff. The ready event and each download give both
+times, the number of rows, the size and the SHA-256.
+
+Activity uses the record export task, private storage and seven-day
+retention (ADR 0229). Up to 100 rows are written during the request. A
+bounded probe of keys chooses whether to queue the task. Each attempt
+records its multipart upload ID before selection. It keeps the selected
+IDs in pages of at most 1,024 in a separate table, which works even on
+a database that restricts temporary tables. The writer reads each page
+in a short transaction, including the labels named as current at the
+time of that read. A missing row requires a fresh attempt and selection.
+The writer releases the IDs on completion, failure and retry. Maintenance
+releases those of ended tasks, and deleting a request removes its pages.
+
+Both writers send 8 MiB parts outside database transactions and publish
+the object when complete. At 10,000 parts the
+stores reach the limit for this part size, 78.125 GiB. The requester
+can choose a shorter date range. The task runner renews its 60-second
+lease every 15 seconds while it works.
+
+Only the requesting Auditor may see the status or obtain a five-minute
+download link. Writing checks the Auditor role again and includes
+discussion only for records readable in its snapshot. Finishing the
+export and downloading it both require that role and current access
+to each of those records. A legal hold on any
+project represented in the file keeps it past expiry. The status page
+identifies such a hold.
+
+The status page is the log with the file's filters, under the file's
+state. While the file is prepared, `iki.js` asks for the state again, at
+growing intervals of up to 15 seconds, and changes only that part of the
+page, once. The log lists the Auditor's own files with their filters until
+each is deleted, so they can leave and come back to one.
 
 **Current values are checked against the latest committed revision.**
 The record verification view, signature verification and the
@@ -132,6 +188,15 @@ the affected records in the audit log.
   membership as described in [ADR 0371](0371-the-aws-database-master-signs-in-with-iam-tokens-alone.md).
 - **Dev cluster:** CloudNativePG manages `iki_app` next to the owner `iki`,
   with a random password per cluster.
+
+### Names in the organization export
+
+An event records the actor's name and address and the names of the project
+and team it concerns. A revision records the person's name and address and
+the project's name. The organization CSV keeps those labels beside stable
+IDs. Separate columns marked current show how the directory names them
+when the export is read. An empty historical cell means no label was
+recorded. Renaming a person or project leaves the evidence unchanged.
 
 ## Consequences
 

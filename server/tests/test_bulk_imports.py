@@ -186,6 +186,18 @@ def test_a_run_imports_its_creates_from_a_file(world: World) -> None:
     assert not _staged_tables()
 
 
+@pytest.mark.parametrize("long", [False, True])
+def test_importing_a_large_file_is_a_long_task(
+    world: World, monkeypatch: pytest.MonkeyPatch, long: bool
+) -> None:
+    given = lines(protein("MKTAYIAK", "One", ""))
+    monkeypatch.setattr(imports, "LARGE_FILE", len(given) + (0 if long else 1))
+    started(world, lambda file_id: given)
+    assert RunImport.objects.get().size == len(given)
+    task = TaskRecord.objects.get(task_path__endswith="import_creates")
+    assert task.long_running is long
+
+
 def test_a_worker_import_refuses_a_reserved_tube_barcode_atomically(world: World) -> None:
     type_name = "acme/protein.Tube"
     file_id = stored(world)
@@ -1150,22 +1162,32 @@ def test_a_staged_import_waits_for_its_first_scan(
         assert len(body["effects"]) == len(KINASES)
 
 
+@pytest.mark.parametrize("after_insert", [False, True])
 def test_an_import_that_keeps_failing_gives_up(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World, monkeypatch: pytest.MonkeyPatch, after_insert: bool
 ) -> None:
     run, _ = started(world, lambda f: lines(protein(KINASES[0], "A", f)))
 
+    insert = imports._insert
+
     def broken(*args: Any) -> None:
+        if after_insert:
+            insert(*args)
+            assert Entity.objects.filter(type="acme/protein.Protein").exists()
         raise RuntimeError("The store is down.")
 
-    monkeypatch.setattr(imports, "_check_chunk", broken)
+    monkeypatch.setattr(imports, "_insert" if after_insert else "_check_chunk", broken)
     imported = RunImport.objects.get(run_id=run["id"])
     for _ in range(imports.MAX_FAILURES):
         _step_once(imported)
     body = seen(world, run)
     assert body["status"] == "failed"
     assert body["error"]["code"] == "import_failed"
-    assert "The store is down." in body["error"]["message"]
+    assert body["error"]["message"] == (
+        "Iki couldn't save the records this run made, so none were added: The store is down."
+    )
+    assert not body["effects"]
+    assert not Entity.objects.filter(type="acme/protein.Protein").exists()
 
 
 def _step_once(imported: RunImport) -> None:

@@ -2,7 +2,6 @@
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -296,9 +295,7 @@ def imported_events(user: User, records: Collection[UUID | str]) -> QuerySet[Imp
     )
 
 
-def frozen_event_ids(
-    user: User, revisions: Mapping[str, set[int]], at: datetime, limit: int
-) -> list[UUID]:
+def frozen_event_ids(user: User, revisions: Mapping[str, set[int]], limit: int) -> list[UUID]:
     """Only committed actions visible inside the inspection request's database snapshot:
     this deployment's, and those an import brought, by their source's event IDs."""
     selected = reduce(
@@ -311,13 +308,13 @@ def frozen_event_ids(
     )
     here = (
         audit_events(user, revisions.keys())
-        .filter(selected, occurred_at__lte=at)
+        .filter(selected)
         .order_by("occurred_at", "pk")
         .values_list("occurred_at", "pk")[:limit]
     )
     there = (
         imported_events(user, revisions.keys())
-        .filter(selected, occurred_at__lte=at)
+        .filter(selected)
         .order_by("occurred_at", "event_id")
         .values_list("occurred_at", "event_id")[:limit]
     )

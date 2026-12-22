@@ -6,6 +6,10 @@ other), runs it, and records the outcome. A claim is a lease: a housekeeping
 thread renews the leases of running attempts, and returns attempts whose
 runner stopped renewing (it crashed, or its pod was killed) to the queue.
 
+At most half of the threads take long tasks (``@task(long=...)``), so however many
+of those wait, the others stay free for work that's soon done. It's decided as a
+thread claims: a long task that waits holds no lease and no thread.
+
 Each claim gets a new fencing token, and only the runner holding the current
 token can record an outcome. A runner that was presumed dead and comes back
 can't overwrite the attempt that replaced it.
@@ -14,7 +18,6 @@ can't overwrite the attempt that replaced it.
 import contextlib
 import json
 import random
-import signal
 import threading
 import time
 import traceback
@@ -22,8 +25,8 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import FrameType
 from typing import Any, ClassVar
 
 import psycopg
@@ -37,6 +40,7 @@ from opentelemetry import metrics, trace
 
 from iki_server import health
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
+from iki_server.core.shutdown import stop_signals
 from iki_server.files import instrument_collection
 from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
@@ -123,10 +127,17 @@ class Runner:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _threads: list[threading.Thread] = field(default_factory=list)
 
+    @property
+    def long_threads(self) -> int:
+        """How many threads may take long tasks: half, rounded down, but at least one. So a
+        runner with one thread runs everything, in order."""
+        return max(self.concurrency // 2, 1)
+
     # --- One attempt ----------------------------------------------------------
 
-    def claim(self) -> TaskRecord | None:
-        """Leases the best ready task, or returns None if there is none."""
+    def claim(self, *, long: bool = True) -> TaskRecord | None:
+        """Leases the best ready task, or returns None if there is none. Without ``long``,
+        the best that isn't long."""
         now = timezone.now()
         with (
             recovery_mode.background_writes() as (paused, why),
@@ -140,6 +151,8 @@ class Runner:
             )
             if why or paused:
                 ready = ready.filter(task_path__in=READ_ONLY_TASKS)
+            if not long:
+                ready = ready.filter(long_running=False)
             record = ready.order_by("-priority", "run_after").first()
             if record is None:
                 return None
@@ -373,12 +386,12 @@ class Runner:
         with self._wake:
             self._wake.notify_all()
 
-    def _work(self) -> None:
+    def _work(self, *, long: bool) -> None:
         while not self.stopping.is_set():
             record = None
             try:
                 close_old_connections()
-                record = self.claim()
+                record = self.claim(long=long)
                 if record is not None:
                     self.run(record)
             except Exception:
@@ -477,8 +490,14 @@ class Runner:
         runs_overview.observe()
         backup_health.observe()
         usage_attempts.observe()
-        targets = [(self._listen, "listen"), (self._housekeep, "housekeep")]
-        targets += [(self._work, f"work-{n}") for n in range(self.concurrency)]
+        targets: list[tuple[Callable[[], None], str]] = [
+            (self._listen, "listen"),
+            (self._housekeep, "housekeep"),
+        ]
+        targets += [
+            (partial(self._work, long=n < self.long_threads), f"work-{n}")
+            for n in range(self.concurrency)
+        ]
         for target, name in targets:
             # Daemon threads: an attempt still running after the shutdown grace
             # period is abandoned, and its lease brings it back for another runner.
@@ -490,6 +509,7 @@ class Runner:
             worker_id=self.worker_id,
             queues=self.queues,
             concurrency=self.concurrency,
+            long_threads=self.long_threads,
         )
 
     def stop(self, grace: float) -> list[uuid.UUID]:
@@ -507,19 +527,13 @@ class Runner:
 
     def serve(self, *, grace: float, health_port: int | None) -> None:
         """Runs until SIGTERM or SIGINT."""
-        stop = threading.Event()
-
-        def on_signal(signum: int, frame: FrameType | None) -> None:
-            stop.set()
-
-        signal.signal(signal.SIGTERM, on_signal)
-        signal.signal(signal.SIGINT, on_signal)
-        server = HealthServer.start(self, health_port) if health_port else None
-        self.start()
-        stop.wait()
-        if server is not None:
-            server.shutdown()
-        self.stop(grace)
+        with stop_signals() as stop:
+            server = HealthServer.start(self, health_port) if health_port else None
+            self.start()
+            stop.wait()
+            if server is not None:
+                server.shutdown()
+            self.stop(grace)
 
 
 @contextlib.contextmanager
@@ -571,7 +585,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
             checks = health.readiness()
         finally:
             close_old_connections()
-        healthy = all(result == "ok" for result in checks.values())
+        healthy = health.ready(checks)
         self._answer(
             200 if healthy else 503, {"status": "ok" if healthy else "fail", "checks": checks}
         )

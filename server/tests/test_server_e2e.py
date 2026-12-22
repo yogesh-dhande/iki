@@ -6,6 +6,8 @@ import http.server
 import json
 import re
 import signal
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -92,6 +94,68 @@ def test_server_does_not_start_without_its_rule_module(
 
     assert [message["type"] for message in sent] == ["lifespan.startup.failed"]
     assert str(missing) in sent[0]["message"]
+
+
+#: Starts the web process's application, answers a request and prints what the garbage
+#: collector holds. It has a process of its own: a freeze in this one would hide other
+#: tests' leaks.
+STARTUP_OBJECTS = """
+import asyncio, gc, json
+
+thresholds = gc.get_threshold()
+
+from asgiref.testing import ApplicationCommunicator
+from iki_server.asgi import application
+
+READY = {
+    "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
+    "scheme": "http", "path": "/healthz/ready", "raw_path": b"/healthz/ready",
+    "query_string": b"", "headers": [(b"host", b"127.0.0.1")],
+}
+
+async def main():
+    lifespan = ApplicationCommunicator(application, {"type": "lifespan"})
+    await lifespan.send_input({"type": "lifespan.startup"})
+    started = await lifespan.receive_output(60)
+    frozen, tracked = gc.get_freeze_count(), len(gc.get_objects())
+    request = ApplicationCommunicator(application, READY)
+    await request.send_input({"type": "http.request", "body": b""})
+    answer = await request.receive_output(60)
+    await lifespan.send_input({"type": "lifespan.shutdown"})
+    await lifespan.receive_output(60)
+    print(json.dumps({
+        "started": started["type"], "frozen": frozen, "tracked": tracked,
+        "status": answer["status"], "collecting": gc.isenabled(),
+        "default_thresholds": gc.get_threshold() == thresholds,
+    }))
+
+asyncio.run(main())
+"""
+
+
+def test_startup_objects_are_left_out_of_garbage_collections(
+    role: tuple[str, str], tmp_path: Path
+) -> None:
+    """Counts objects rather than timing the pauses they caused, which vary by machine."""
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-c", STARTUP_OBJECTS],
+        env=server_env(role, tmp_path / "static"),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=real_server.STARTUP,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    process = json.loads(done.stdout.splitlines()[-1])
+
+    assert process["started"] == "lifespan.startup.complete", done.stdout
+    # Startup loads hundreds of thousands of objects. Only what sends the answer is left.
+    assert process["frozen"] > 100_000, process
+    assert process["tracked"] < process["frozen"] / 10, process
+    # What requests make is still collected, as often as Python would.
+    assert process["collecting"], process
+    assert process["default_thresholds"], process
+    assert process["status"] == 200, process
 
 
 def test_server_serves_probes_logs_json_and_exports_traces(
