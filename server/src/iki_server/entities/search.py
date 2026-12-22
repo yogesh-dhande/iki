@@ -1254,7 +1254,8 @@ def _small_scope(user: User, project: uuid.UUID | None) -> Q | None:
     on this answer. Read the links again in the search statement, where the
     usual visibility checks still decide which records can appear."""
     projects = access.resolved_projects(user)
-    assert projects is not None  # noqa: S101 - queryset resolves projects before matching
+    if projects is None:
+        raise RuntimeError("Text search needs the reader’s projects resolved before matching.")
     links = ProjectLink.objects.filter(project__in=projects)
     if project is not None:
         links = links.filter(project_id=project)
