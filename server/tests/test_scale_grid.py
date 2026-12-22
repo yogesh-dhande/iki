@@ -578,8 +578,8 @@ def test_the_grid_stays_responsive(rows: int) -> None:
     assert sorted(e["hrid"] for e in answer["items"]) == sorted(theirs)
     for name in ("every type's, last changed first", "a small project's, last changed first"):
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201 - the load test's report
-    _small_readers(world, rows, took)
     _notebook_mentions(world, client, rows, took)
+    _small_readers(world, rows, took)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
     # measures the runner's load, not the grid. The answers and plans above are what this
@@ -591,14 +591,23 @@ def test_the_grid_stays_responsive(rows: int) -> None:
 
 def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
     """Only shared records. The common word still matches millions outside this scope."""
-    for principal, size in (("compute_admin", 25), ("auditor", min(rows, 10_121))):
-        project = Project.objects.create(team=world.other_team, name=f"{size} shared proteins")
+    # "Measured" appears in every notebook body made in _notebook_mentions.
+    for principal, size, notes in (
+        ("compute_admin", 25, 1),
+        ("auditor", min(rows, 10_121), 3 if rows == SMALL else 121),
+    ):
+        project = Project.objects.create(team=world.other_team, name=f"{size} shared records")
         ProjectMembership.objects.create(
             project=project, user=world.users[principal], role=ProjectRole.VIEWER
         )
-        numbers = [1 + i * rows // size for i in range(size)]
+        proteins = size - notes
+        numbers = [
+            1 + i * rows // proteins + i % min(rows // proteins, 100) for i in range(proteins)
+        ]
+        entries = [entry_id(i) for i in range(1, notes + 1)]
+        links = [entity_id(n) for n in numbers] + entries
         ProjectLink.objects.bulk_create(
-            [ProjectLink(project=project, entity_id=entity_id(n)) for n in numbers]
+            [ProjectLink(project=project, entity_id=pk) for pk in links]
         )
         _sql("ANALYZE iki_entity_project")
         reader = Api(world.browser(principal))
@@ -623,12 +632,17 @@ def _small_readers(world: World, rows: int, took: dict[str, float]) -> None:
             ], name
             assert bool(answer["next_cursor"]) == (len(expected) > LIMIT)
             print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        name = f"{size} links, notebook bodies across all types"
+        took[name], answer = _timed(reader, {"q": "Measured", "limit": LIMIT})
+        assert [item["id"] for item in answer["items"]] == [str(pk) for pk in entries[:LIMIT]]
+        assert bool(answer["next_cursor"]) == (notes > LIMIT)
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
         name = f"{size} links, count"
         took[name], everything = _timed_call(
             partial(reader.get, "/search", q="protein", kind="entities")
         )
         [group] = everything["groups"]
-        assert (group["total"], group["more_than_total"]) == (min(size, 1000), size > 1000)
+        assert (group["total"], group["more_than_total"]) == (min(proteins, 1000), proteins > 1000)
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
 
 

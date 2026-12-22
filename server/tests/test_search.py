@@ -648,8 +648,14 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
             found = search.queryset(user, wanted)
         assert any("LIMIT 1 OFFSET 3" in q["sql"] for q in probe.captured_queries)
         assert "ANY(ARRAY(" in str(found.query)
-        # Shares change between the probe and the statement, in both directions.
+        # The duplicate is gone. Remove src's last readable link after the
+        # probe. Execute the already-built query without probing again.
         ProjectLink.objects.filter(project=shared, entity_id=lab["src"]["id"]).delete()
+        with CaptureQueriesContext(connection) as statement:
+            assert not found.exists()
+        assert len(statement) == 1
+        assert "ANY(ARRAY(" in statement[0]["sql"]
+        # A new link must also take effect with the same predicate.
         ProjectLink.objects.create(project=shared, entity_id=lab["mystery"]["id"])
         assert [str(row.pk) for row in found] == [lab["mystery"]["id"]]
     ProjectMembership.objects.filter(project=shared, user=user).delete()
