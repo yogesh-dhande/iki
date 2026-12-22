@@ -17,7 +17,7 @@ from org_world import build_world
 from psycopg import sql
 from test_mcp import data, token_for, tool
 
-from iki_server.entities import notebooks
+from iki_server.entities import notebooks, search
 from iki_server.entities.models import Entity
 from iki_server.mcp import runtime
 from iki_server.samples import performance
@@ -286,7 +286,35 @@ def check_queries() -> None:
                 f"{name}: budget ≤ {budget.queries} SQL calls and ≤ {budget.milliseconds} ms; "
                 f"measured no valid request or plan ({detail})"
             )
+    for word in ("kinase", "globulin"):
+        try:
+            _across_types(api, word, tables)
+        except Exception as error:
+            failures.append(f"Search across types for {word} failed. {error}")
     assert not failures, "\n".join(failures)
+
+
+def _across_types(api: Api, word: str, tables: dict[str, int]) -> None:
+    """One page across the whole seed. Scale checks the full window at 10M rows."""
+    body = {"q": word, "limit": PAGE_SIZE, "sort": {"field": "hrid"}}
+
+    def invoke() -> dict[str, Any]:
+        return _json(api.post("/entities/search", body))
+
+    # Keep the window small relative to this seed, so a sparse word also
+    # needs the indexed tail. The larger deployment uses the real constants.
+    with patch.object(search, "_LINK_LIMIT", 0), patch.object(search, "_NAME_WINDOW", 256):
+        invoke()
+        sample = measure(invoke)
+        assert len(sample.value["items"]) == PAGE_SIZE and sample.value["next_cursor"]
+        budget = Budget(queries=60, milliseconds=300)
+        print(  # noqa: T201
+            f"{word} across types: {sample.queries} SQL calls, {sample.milliseconds:.2f} ms"
+        )
+        assert 0 < sample.queries <= budget.queries, sample.queries
+        assert sample.milliseconds <= budget.milliseconds, (sample.milliseconds, sample.slowest)
+        scans = _scans(invoke, tables)
+        assert not scans, scans
 
 
 def _visible_result(name: str, size: int, target: Targets, got: Any) -> None:
