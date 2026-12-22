@@ -1310,12 +1310,13 @@ class NotebookSearchDocument(models.Model):
 
 
 class NotebookSearchState(models.Model):
-    """Where the operator's backfill and rebuild of notebook search stand: one row."""
+    """Where an operator's interrupted full rebuild should resume."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
-    #: When a pass first left no entry without its projection. Until then, searches read
-    #: entries awaiting backfill through the rollout fallback.
-    backfilled_at = models.DateTimeField(null=True)
+    backfilled_at = models.DateTimeField(
+        null=True,
+        db_comment="For earlier web pods. Remove in the next release (ADR 0363).",
+    )
     #: The last entry an unfinished ``--all`` rebuild reached, which it resumes after.
     rebuild_after = models.UUIDField(null=True)
 

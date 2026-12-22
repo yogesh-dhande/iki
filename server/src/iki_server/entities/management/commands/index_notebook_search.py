@@ -21,15 +21,11 @@ from typing import Any
 from uuid import UUID
 
 from django.core.management.base import CommandError, CommandParser
-from django.utils import timezone
 
 from iki_server.audit.commands import ServiceCommand
 from iki_server.core import recovery_mode
-from iki_server.entities import notebook_search, notebooks
-from iki_server.entities.models import Entity, NotebookSearchState
-from iki_server.entities.values import subtypes
-
-BATCH = 200
+from iki_server.entities import notebook_search
+from iki_server.entities.models import NotebookSearchState
 
 
 class Command(ServiceCommand):
@@ -52,7 +48,9 @@ class Command(ServiceCommand):
             action="store_true",
             help="Check each projection against its snapshot and pins, changing nothing.",
         )
-        parser.add_argument("--batch-size", type=int, default=BATCH, help="Entries per batch.")
+        parser.add_argument(
+            "--batch-size", type=int, default=notebook_search.BATCH, help="Entries per batch."
+        )
 
     def handle(self, *args: object, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         size = options["batch_size"]
@@ -62,15 +60,21 @@ class Command(ServiceCommand):
             raise CommandError("--restart applies to --all.")
         if options["verify"] and options["all"]:
             raise CommandError("Use --verify on its own.")
-        state, _ = NotebookSearchState.objects.get_or_create(pk=1)
         rebuilding = bool(options["all"])
-        after = state.rebuild_after if rebuilding and not options["restart"] else None
+        after = None
+        if rebuilding:
+            state, _ = NotebookSearchState.objects.only("rebuild_after").get_or_create(pk=1)
+            if options["restart"]:
+                state.rebuild_after = None
+                state.save(update_fields=["rebuild_after"])
+            else:
+                after = state.rebuild_after
         if after is not None:
             self.stdout.write(f"Resuming the rebuild after entry {after}.")
         counts: Counter[str] = Counter()
         failed: list[UUID] = []
         began = time.monotonic()
-        for batch, ids in enumerate(_batches(after, size), start=1):
+        for batch, ids in enumerate(notebook_search.batches(after, size), start=1):
             # Recovery waits for a batch in progress; no batch starts during recovery.
             with recovery_mode.window() as paused:
                 if paused:
@@ -94,16 +98,14 @@ class Command(ServiceCommand):
             return
         if failed:
             raise CommandError(f"{len(failed)} entries failed. Rerun the command to retry them.")
-        updates: dict[str, Any] = {"rebuild_after": None} if rebuilding else {}
-        if state.backfilled_at is None:
-            updates["backfilled_at"] = timezone.now()
-        if updates:
-            NotebookSearchState.objects.filter(pk=1).update(**updates)
+        if rebuilding:
+            NotebookSearchState.objects.filter(pk=1).update(rebuild_after=None)
         self.stdout.write(f"Notebook search is built: {_counted(counts) or 'no entries'}.")
 
     def _verify(self, ids: list[UUID], counts: Counter[str], failed: list[UUID]) -> None:
+        differing = notebook_search.differences(ids)
         for entity_id in ids:
-            if notebook_search.verify(entity_id):
+            if entity_id not in differing:
                 counts["matching"] += 1
             else:
                 counts["differing"] += 1
@@ -133,21 +135,9 @@ class Command(ServiceCommand):
                     )
         for outcome in outcomes.values():
             counts[outcome.value] += 1
-        if rebuilding:
+        if rebuilding and not failed:
             NotebookSearchState.objects.filter(pk=1).update(rebuild_after=ids[-1])
 
 
 def _counted(counts: Counter[str]) -> str:
     return ", ".join(f"{n} {name}" for name, n in sorted(counts.items()) if n)
-
-
-def _batches(after: UUID | None, size: int) -> Any:  # noqa: ANN401 - a generator of ID lists
-    """Notebook entries, unpurged, in ID order after ``after``, ``size`` at a time."""
-    entries = Entity.objects.filter(type__in=subtypes(notebooks.ENTRY), purged_at__isnull=True)
-    while True:
-        page = entries.filter(pk__gt=after) if after is not None else entries
-        ids = list(page.order_by("pk").values_list("pk", flat=True)[:size])
-        if not ids:
-            return
-        yield ids
-        after = ids[-1]

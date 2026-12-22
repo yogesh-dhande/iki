@@ -29,7 +29,6 @@ from iki_server.bundles import members, reading
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import stamp
 from iki_server.bundles.models import EntityPlan
-from iki_server.entities import notebook_search
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
 
 NAME = "captures"
@@ -185,7 +184,6 @@ def _plan(context: members.Planning) -> dict[str, Any]:
 
 def _apply(context: members.Applying) -> dict[str, int]:
     written = {"captures": 0, "rows": 0}
-    entries: set[str] = set()
     for batch in batched(context.lines(), BATCH):
         adding = [
             line for line in batch if context.decisions.get(line["id"], {}).get("action") == "add"
@@ -236,14 +234,11 @@ def _apply(context: members.Applying) -> dict[str, int]:
                 )
                 for row in coming
             )
-            entries.add(line["entity"])
+            context.notebooks.add(uuid.UUID(line["entity"]))
         NotebookCapture.objects.bulk_create(new)
         NotebookCaptureRow.objects.bulk_create(rows)
         written["captures"] += len(adding)
         written["rows"] += len(rows)
-    if entries:
-        # Searched by the rows it captured, as a capture here would index them.
-        notebook_search.rebuild_many([uuid.UUID(e) for e in sorted(entries)], force=True)
     return written
 
 

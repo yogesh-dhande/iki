@@ -178,6 +178,10 @@ class Applying:
     renamed: Mapping[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     _fates: dict[str, str] | None = None
 
+    #: Which notebooks to publish after edits, captures and signatures have arrived.
+    notebooks: set[uuid.UUID] = field(default_factory=set)
+    checkpoints: dict[uuid.UUID, int] = field(default_factory=dict)
+
     #: The rows it leaves waiting (:meth:`wait`), which the import keeps once it's written.
     waits: list[Wait] = field(default_factory=list)
 

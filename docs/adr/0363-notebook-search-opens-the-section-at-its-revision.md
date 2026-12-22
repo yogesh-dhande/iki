@@ -123,32 +123,38 @@ projection for the current numbered document. Archiving follows the
 existing entity filters. Purging removes derived text, and queries discard
 unavailable sources through the usual read policy.
 
-Keep the migration to schema and indexes. A resumable operator command
-backfills or rebuilds in bounded batches from numbered snapshots and capture
-pins. It is safe to retry after interruption and to run alongside edits.
-Under the entry's write lock, recheck the source revision before publishing
-a rebuilt projection. Read only the active, complete projection for an
-entry. During rollout, an eligible entry awaiting backfill uses the same
-numbered source and visibility rules through a bounded fallback. Report
-backfill progress and failures by IDs and counts without logging document
-text. Rebuild after imports or schema changes that bypass the ordinary
-writer. Search data is derived and can be discarded and rebuilt from the
-restored history.
+Every search reads the indexed passages, file references, values and
+notes. The numbered bodies supply section labels for matches already
+selected. The completion of a rebuild has no bearing on how queries run.
 
-`iki-server index_notebook_search` is that command
-([operator guide](../notebook-search.md)). Each projection records the
-layout that built it. Without options, the command builds the projections
-that are missing, behind their latest numbered snapshot or built by an older
-layout. `--all` rebuilds every projection and records the last entry it
-reached so that a rerun resumes there. `--verify` compares projections with
-a fresh read and changes nothing. The command reads the pinned values
-without the entry's lock, then locks the entry and publishes only if the
-latest numbered snapshot is still the one it read. A checkpoint in between
-has already indexed its own snapshot. The deployment records when a pass
-first finished without failures. Until then, the fallback serves entries
-without a projection. Afterwards, searches read projections alone. A new
-deployment starts in that state. A failed entry is reported by its ID and
-error class, because an exception message could quote the document.
+### Deployment and repair (amended 2026-12-22)
+
+The schema migration retires the completion timestamp. The previous
+web pods can still read it during the upgrade. Keep the column and its
+value until the next release, when it can be dropped. The runtime
+indexer needs the installed plugins and their history readers, so
+`migrate_deployment` runs it after plugin sync commits and before it
+records a successful deployment. The upgrade that retires the marker
+rebuilds all unpurged notebooks. A title or a pending draft alone has
+nothing to publish. A fresh install with no notebooks has no work.
+
+Check each batch in a read-only snapshot against the latest numbered edit,
+its extracted passages, the pinned values, current notes and the layout
+version. On subsequent deployments, including restores and retries after
+an interruption, rebuild only entries that differ and check their batch
+again. A failure or remaining difference stops deployment. A committed
+body without a numbered source requires a repair from history. Deriving a
+revision would invent evidence. A standby release does this work on the
+publisher before the final replication barrier (ADR 0377).
+
+The [operator command](../notebook-search.md) uses the same indexer for
+manual repairs. A plain run builds missing, behind or older projections.
+`--all` records progress through successful batches so it can resume.
+`--verify` reads without changing progress. Read capture pins before
+locking entries, then lock in ID order, check the latest numbered
+sequences again, and include any captures that arrived meanwhile.
+A concurrent checkpoint already indexed its own snapshot. Report
+failures by entry ID and error class to keep document text out of logs.
 
 A search across every project looks up hits first, then checks access only
 for the entries, results and registry entries those hits name. It doesn't
@@ -197,9 +203,7 @@ across every project is the broad case. It takes 1.3–1.8 seconds a page and
 needs narrowing to a project, where it takes about 0.2 seconds. Indexing adds
 about 6–8 ms to a checkpoint. The backfill built 100,001 entries at 69–87 a
 second while another session checkpointed throughout, and those checkpoints
-took 156–217 ms at the median. Without a projection, the rollout fallback
-reached the 15-second timeout and answered with the narrow-search response.
-That is why the deployment should run the backfill soon after an upgrade.
+took 156–217 ms at the median.
 
 ## Consequences
 
@@ -280,8 +284,7 @@ revision that can change them — a step's outcome, an amendment, a state change
 rewrites them in its own transaction, as a checkpoint rewrites the passages. The
 layout is now 3. A plain run of `index_notebook_search` rebuilds projections an
 earlier layout built, notes included, and `--verify` compares the notes with
-what the entry says now. As before, the rollout fallback reads only passages: an
-entry awaiting its first projection is found by its notes once it's built.
+what the entry says now.
 
 ## Amendment of 2026-12-06 — a working table's text cells are passages
 
@@ -291,5 +294,4 @@ numbered after its block's own parts in row and column order, and opens on the
 table's block like any passage. A working table's numbers aren't passages: they're
 bench arithmetic, not captured results. The passage function changes for this, so
 the layout is now 4: a plain run of `index_notebook_search` rebuilds projections
-layouts 1 to 3 built, their text cells and notes included, and the rollout
-fallback finds text cells as it finds other passages.
+layouts 1 to 3 built, including their text cells and notes.

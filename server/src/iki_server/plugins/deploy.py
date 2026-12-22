@@ -178,6 +178,7 @@ def migrate_deployment(
     app_role: str | None = None,
     analyst_role: str | None = None,
     acknowledge_preflight: Iterable[str] = (),
+    applied_before_finalize: Collection[Key] = (),
 ) -> Report:
     """Migrates the database to this build, syncs the plugins and grants ``app_role`` its
     privileges (none if it's None). ``analyst_role`` is ``sync_plugins``'s."""
@@ -236,7 +237,35 @@ def migrate_deployment(
     except Exception as error:
         error.add_note(KEPT_NOTHING)
         raise
+    # A standby release already migrated the source before this finalization.
+    # Run after plugin sync and outside its transaction. Each batch commits alone.
+    marker = ("iki_entities", "0064_retire_notebook_search_marker")
+    _check_notebook_search(rebuild=marker not in applied or marker in applied_before_finalize)
     return report
+
+
+def _check_notebook_search(*, rebuild: bool) -> None:
+    """Rebuild on the schema change. On retries and restores repair any differences."""
+    from iki_server.entities import notebook_search
+
+    for ids in notebook_search.batches():
+        try:
+            repair = ids if rebuild else sorted(notebook_search.differences(ids))
+            if not repair:
+                continue
+            notebook_search.rebuild_many(repair, force=True)
+            different = notebook_search.differences(ids)
+        except Exception as error:
+            # A plugin or database error can contain notebook text.
+            raise DeployError(
+                f"Could not build and check notebook search for the batch starting at {ids[0]} "
+                f"({type(error).__name__}). Check the source records and retry the deployment."
+            ) from None
+        if different:
+            raise DeployError(
+                f"Notebook search for entry {min(different)} differs from its saved history "
+                "after rebuilding. Check its numbered edits and capture pins before retrying."
+            )
 
 
 def deployment_plan() -> tuple[

@@ -11,7 +11,6 @@ from org_world import World
 from test_notebook_entries import checkpoint, draft_path, make, prose, response, save, world
 from test_notebook_search import (
     cells,
-    rollout,
     samples,
     submit_table,
     value_matches,
@@ -53,15 +52,14 @@ def found(world: World, term: str) -> list[str]:
     return [entry for entry, _ in value_matches(Api(world.browser("viewer")), world, term)[1]]
 
 
-def test_backfill_builds_missing_behind_and_older_projections_then_ends_the_fallback(
+def test_backfill_builds_missing_behind_and_older_projections(
     world: World,
 ) -> None:
     missing = captured(world, "Thermal cycling sample notes", "Retain M1")
     behind = captured(world, "Freeze thaw sample notes", "Retain B2")
     older = captured(world, "Light exposure sample notes", "Retain O3")
     built = captured(world, "Humidity chamber sample notes", "Retain C4")
-    rollout()
-    # As before rollout, an import that wrote edits without indexing, and an older layout.
+    indexed = value_matches(Api(world.browser("viewer")), world, "Thermal cycling")
     NotebookSearchDocument.objects.filter(entity_id=missing["id"]).delete()
     first = NotebookEdit.objects.filter(entity_id=behind["id"], revision__isnull=False).earliest(
         "sequence"
@@ -75,9 +73,7 @@ def test_backfill_builds_missing_behind_and_older_projections_then_ends_the_fall
     ids = [UUID(e["id"]) for e in (missing, behind, older, built)]
     assert notebook_search.awaiting(ids) == sorted(ids[:3])
 
-    # The fallback finds the unindexed passage at the same anchor; captured values wait.
-    fallback = value_matches(Api(world.browser("viewer")), world, "Thermal cycling")
-    assert [entry for entry, _ in fallback[1]] == [missing["id"]]
+    assert found(world, "Thermal cycling") == []
     assert found(world, "Retain M1") == [] and found(world, "Retain B2") == []
 
     out, err = run("--batch-size", "2")
@@ -88,9 +84,7 @@ def test_backfill_builds_missing_behind_and_older_projections_then_ends_the_fall
         assert phrase not in out, phrase
     for entry, label in ((missing, "Retain M1"), (behind, "Retain B2"), (older, "Retain O3")):
         assert found(world, label) == [entry["id"]]
-    # Parity: the projection answers as the fallback did.
-    assert value_matches(Api(world.browser("viewer")), world, "Thermal cycling") == fallback
-    assert NotebookSearchState.objects.get().backfilled_at is not None
+    assert value_matches(Api(world.browser("viewer")), world, "Thermal cycling") == indexed
     assert notebook_search.awaiting(ids) == []
     out, _ = run("--verify")
     assert "Verified 4 entries: 0 differ." in out
@@ -113,7 +107,6 @@ def test_failures_are_reported_by_id_and_an_interrupted_rebuild_resumes(
 ) -> None:
     entries = [captured(world, f"Assay plate {n} notes", f"Plate {n}") for n in range(3)]
     ids = sorted(UUID(e["id"]) for e in entries)
-    rollout()
     NotebookSearchDocument.objects.all().delete()
     actual = notebook_search.rebuild_many
 
@@ -129,11 +122,15 @@ def test_failures_are_reported_by_id_and_an_interrupted_rebuild_resumes(
         call_command("index_notebook_search", stdout=said, stderr=problems)
     assert f"Entry {ids[1]} failed: ValueError." in problems.getvalue()
     assert "Assay plate" not in said.getvalue() + problems.getvalue()
-    assert NotebookSearchState.objects.get().backfilled_at is None
     monkeypatch.setattr(notebook_search, "rebuild_many", actual)
     out, _ = run()
     assert "Notebook search is built: 2 current, 1 indexed." in out
-    assert NotebookSearchState.objects.get().backfilled_at is not None
+
+    # A failed entry cannot be skipped by resuming after a subsequent successful batch.
+    monkeypatch.setattr(notebook_search, "rebuild_many", broken)
+    with pytest.raises(CommandError, match="1 entries failed"):
+        run("--all", "--batch-size", "1")
+    assert NotebookSearchState.objects.get().rebuild_after == ids[0]
 
     # A rebuild stopped part way records where it got to, and resumes after it.
     def stopped(wanted: list[UUID], **kw: Any) -> dict[UUID, notebook_search.Outcome]:
@@ -215,3 +212,104 @@ def test_purged_entries_have_nothing_to_build(world: World) -> None:
     assert not NotebookSearchDocument.objects.filter(entity_id=entry["id"]).exists()
     out, _ = run("--all")
     assert "no entries" in out
+
+
+@pytest.mark.django_db(transaction=True)
+def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.db import connection
+    from django.db.migrations.recorder import MigrationRecorder
+
+    from iki_server.entities.models import NotebookSearchPassage
+
+    entry = captured(world, "Calibration after dilution", "Retain A1")
+    pk = UUID(entry["id"])
+    make(world, title="Title only")
+    recorder = MigrationRecorder(connection)
+    migration = ("iki_entities", "0064_retire_notebook_search_marker")
+    # An old deployment may already have recorded the development release anchor.
+    from django.utils import timezone
+
+    completed = timezone.now()
+    NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": completed})
+    recorder.record_unapplied(*migration)
+    published: list[UUID] = []
+    build = notebook_search.rebuild_many
+
+    def publish(ids: list[UUID], *, force: bool) -> dict[UUID, notebook_search.Outcome]:
+        assert force and not connection.in_atomic_block
+        published.extend(ids)
+        return build(ids, force=force)
+
+    monkeypatch.setattr(notebook_search, "rebuild_many", publish)
+
+    def migrate() -> None:
+        call_command("migrate_deployment", "--operator", "Ada", "--no-grant", stdout=StringIO())
+
+    migrate()
+    assert migration in recorder.applied_migrations()
+    # A pod that served before the pre-upgrade hook can still read the same timestamp.
+    assert NotebookSearchState.objects.get(backfilled_at__isnull=False).backfilled_at == completed
+    assert pk in published
+    published.clear()
+    migrate()
+    assert published == []
+    # After a restore the migration may be recorded even with an incomplete projection.
+    NotebookSearchPassage.objects.filter(document_id=pk).delete()
+    migrate()
+    assert published == [pk]
+    assert notebook_search.verify(pk)
+
+
+def test_deployment_fails_closed_and_retries_an_unfinished_rebuild(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.plugins import deploy
+
+    entry = make(world, title="Checkpoint", body=[prose("Assay conditions")])
+    pk = UUID(entry["id"])
+    NotebookSearchDocument.objects.filter(pk=pk).delete()
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise ValueError("Assay conditions")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notebook_search, "rebuild_many", fail)
+        with pytest.raises(deploy.DeployError, match=str(pk)) as problem:
+            deploy._check_notebook_search(rebuild=True)
+        assert "Assay conditions" not in str(problem.value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notebook_search, "rebuild_many", lambda *a, **kw: {})
+        with pytest.raises(deploy.DeployError, match="differs from its saved history"):
+            deploy._check_notebook_search(rebuild=False)
+    deploy._check_notebook_search(rebuild=False)
+    assert notebook_search.verify(pk)
+
+
+def test_verify_is_read_only_even_without_a_rebuild_cursor(world: World) -> None:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    make(world, title="Title only")
+    captured(world, "Before deployment", "Retain V1")
+    NotebookSearchState.objects.all().delete()
+    with CaptureQueriesContext(connection) as ran:
+        run("--verify")
+    assert not any("iki_notebook_search_state" in query["sql"] for query in ran)
+    assert not NotebookSearchState.objects.exists()
+
+
+def test_an_entry_with_content_needs_a_numbered_source(world: World) -> None:
+    from iki_server.plugins import deploy
+
+    entry = make(world, title="Source", body=[prose("Retained history")])
+    pk = UUID(entry["id"])
+    NotebookSearchDocument.objects.filter(pk=pk).delete()
+    # Simulate a legacy body whose numbered source is unavailable.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(notebook_search, "_latest", lambda ids: {})
+        assert not notebook_search.verify(pk)
+        with pytest.raises(deploy.DeployError, match=str(pk)):
+            deploy._check_notebook_search(rebuild=True)

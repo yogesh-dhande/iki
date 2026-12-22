@@ -90,7 +90,9 @@ class Command(OperatorCommand):
                     raise CommandError("The approved prior cutoff is no longer selected.")
 
             def finalize() -> None:
-                report = deploy.migrate_deployment(app_role=app_role)
+                report = deploy.migrate_deployment(
+                    app_role=app_role, applied_before_finalize=approval.steps
+                )
                 # The final marker must cover this source event on the standby.
                 recovery.finish(None, "", word_indexes=report.synced.word_indexes)
 

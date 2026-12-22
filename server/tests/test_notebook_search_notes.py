@@ -55,8 +55,11 @@ def entries_world() -> World:
 
 @pytest.fixture
 def protocols_world() -> World:
-    """As the protocol library's tests: methods approved and published to run from."""
-    world = build_world()
+    return with_protocols(build_world())
+
+
+def with_protocols(world: World) -> World:
+    """A lab with approved methods to start notebook runs from."""
     roles(world, editor=(AUTHOR,), admin=(APPROVER, PUBLISHER), viewer=(PUBLISHER,))
     ready(world)
     choose(world, "author_signed")

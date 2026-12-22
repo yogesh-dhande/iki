@@ -87,6 +87,12 @@ An auxiliary word index prepared concurrently can also remain after failure.
 The source index stays active. Only the guard transaction activates a
 replacement, so a failed deployment never changes which index is active.
 
+After the plugin transaction commits, the deploy checks notebook search
+in batches before recording success (ADR 0363). A failure here leaves the
+schema and plugins committed. A retry checks the projections again and
+repairs differences. The previous web pods can keep serving reads
+throughout the upgrade.
+
 The Job is one container after waiting for Postgres. `sync_plugins` and
 `grant_app_privileges` remain commands of their own, for a database
 outside a deploy. `migrate_deployment` names the app role as
