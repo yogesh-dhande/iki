@@ -2,6 +2,7 @@
 
 import re
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from api_client import Api, problem
@@ -13,7 +14,7 @@ from org_world import World, build_world
 from test_api_entities import api_as, create
 
 from iki_server.entities import access, search
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_spec import conditions
 
@@ -619,6 +620,96 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
     ]
 
 
+@pytest.mark.wasm
+def test_validating_search_text_does_not_look_for_matches(world: World) -> None:
+    from test_apps import GRID, app, with_props
+    from test_collections import collection, make
+    from test_component_places import PATH, PROTEIN
+    from test_saved_searches import save
+
+    editor = api_as(world)
+    with patch.object(search, "matching", wraps=search.matching) as lookup:
+        for bad in ("a" * 201, 42):
+            query = {"type": PROTEIN, "q": bad}
+            for response, pointer in (
+                (save(editor, world, query=query), "#/query/q"),
+                (make(editor, world, query, "search"), "#/search/q"),
+                (collection(editor, world, search=query), "#/values/search"),
+                (app(editor, world.project, with_props(GRID, q=bad)), "#/values/spec"),
+                (editor.post(PATH, {"search": query}), "#/search/q"),
+            ):
+                errors = problem(response, 422, "validation_failed")["errors"]
+                assert errors[0]["pointer"] == pointer, errors
+        # q is literal text. Its schema checks the length and type, even when
+        # no results are needed.
+        text = "[]" * 100
+        query = {"type": PROTEIN, "q": text}
+        assert save(editor, world, query=query).status_code == 201
+        assert app(editor, world.project, with_props(GRID, q=text)).status_code == 201
+        made = collection(editor, world, search=query)
+        assert made.status_code == 201
+        lookup.assert_not_called()
+        # A component validates the place first, then runs the refined query.
+        # Only execution should look up its text and the collection's text.
+        request = {"search": {**query, "collection": made.json()["id"]}}
+        assert editor.post(PATH, request).status_code == 200
+        assert lookup.call_count == 2
+
+
+def test_plain_text_starts_from_the_requested_links_and_rereads_them(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = world.users["outsider"]
+    shared = Project.objects.create(team=world.other_team, name="Shared")
+    other = Project.objects.create(team=world.other_team, name="Second copy")
+    for project in (shared, other):
+        ProjectMembership.objects.create(project=project, user=user, role=ProjectRole.VIEWER)
+    # A project can be small even when the reader can open more elsewhere.
+    for name in ("abl1", "src", "lacz"):
+        ProjectLink.objects.create(project=shared, entity_id=lab[name]["id"])
+    duplicate = ProjectLink.objects.create(project=other, entity_id=lab["src"]["id"])
+    monkeypatch.setattr(search, "_LINK_LIMIT", 3)
+    wanted = search.Search(type="acme/protein.Protein", q="s", sort="name")
+    with access.projects_read_now(user):
+        wide = search.queryset(user, wanted)
+        assert "ANY(ARRAY(" not in str(wide.query)
+        assert wide.count() == 1
+        scoped = search.queryset(user, search.Search(q="s", project=shared.pk))
+        assert "ANY(ARRAY(" in str(scoped.query)
+        assert scoped.count() == 1
+        monkeypatch.setattr(search, "_LINK_LIMIT", 4)
+        assert search.queryset(user, wanted).count() == 1
+        duplicate.delete()
+        monkeypatch.setattr(search, "_LINK_LIMIT", 3)
+        with CaptureQueriesContext(connection) as probe:
+            found = search.queryset(user, wanted)
+        assert any("LIMIT 1 OFFSET 3" in q["sql"] for q in probe.captured_queries)
+        assert "ANY(ARRAY(" in str(found.query)
+        # The duplicate is gone. Remove src's last readable link after the
+        # probe. Execute the already-built query without probing again.
+        ProjectLink.objects.filter(project=shared, entity_id=lab["src"]["id"]).delete()
+        with CaptureQueriesContext(connection) as statement:
+            assert not found.exists()
+        assert len(statement) == 1
+        assert "ANY(ARRAY(" in statement[0]["sql"]
+        # A new link must also take effect with the same predicate.
+        ProjectLink.objects.create(project=shared, entity_id=lab["mystery"]["id"])
+        assert [str(row.pk) for row in found] == [lab["mystery"]["id"]]
+    ProjectMembership.objects.filter(project=shared, user=user).delete()
+    assert search.queryset(user, wanted).count() == 0
+
+
+def test_plain_text_pages_and_counts_match_across_the_link_limit(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wanted = {"type": "acme/protein.Protein", "q": "PRT", "sort": {"field": "name"}}
+    user = world.users["viewer"]
+    for limit in (50_000, 0):
+        monkeypatch.setattr(search, "_LINK_LIMIT", limit)
+        assert find(world, wanted) == ["abl1", "lacz", "mystery", "src"]
+        assert search.queryset(user, search.Search(q="PRT")).count() == 4
+
+
 # --- Indexes ------------------------------------------------------------------------------------
 
 
@@ -646,7 +737,18 @@ def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> No
         ),
     ],
 )
-def test_text_searches_use_their_indexes(world: World, where: search.Search, index: str) -> None:
+def test_text_searches_use_their_indexes(
+    world: World, where: search.Search, index: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if index == "iki_entity_hrid_trgm":
+        # Exercise the trigram index above the link limit.
+        made(
+            api_as(world),
+            world.project,
+            {"name": "kinase", "sequence": "MKVL"},
+            "acme/protein.Protein",
+        )
+        monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     found = search.queryset(world.users["viewer"], where)
     with connection.cursor() as cursor:
         # Tables this small would be scanned: leave the planner only index-driven bitmaps.

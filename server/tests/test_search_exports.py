@@ -26,7 +26,7 @@ from iki_server.api import entities as api_entities
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import search, services
 from iki_server.entities.models import Entity
-from iki_server.org.models import Project
+from iki_server.org.models import Project, ProjectMembership
 
 pytestmark = pytest.mark.django_db
 
@@ -180,6 +180,43 @@ def test_every_page_is_streamed(
         "Fragment 2",
         "Insulin",
     ]
+
+
+def test_text_download_rechecks_access_at_each_cursor(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_entities, "EXPORT_PAGE", 2)
+    # A tie straddles both page boundaries. The UUID breaks the tie.
+    keys = [
+        str(protein(world.users["editor"], world.project, "Fragment", "MKV" + "A" * n).entity.pk)
+        for n in range(5)
+    ]
+    reader = api_as(world, "viewer")
+    params = {"type": PROTEIN, "sort": "name", "q": "fragment"}
+    _, rows = download(reader, **params)
+    assert [row["UUID"] for row in by_header(rows)] == sorted(keys)
+
+    # The first page has already been read when the response starts.
+    response = reader.get("/entities/search.csv", **params)
+    ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
+    rows = list(csv.reader(io.StringIO(response.getvalue().decode())))
+    assert [row["UUID"] for row in by_header(rows)] == sorted(keys)[:2]
+
+
+def test_a_download_stops_if_its_collection_disappears(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_collections import collection
+
+    monkeypatch.setattr(api_entities, "EXPORT_PAGE", 1)
+    made = collection(api_as(world), world, search={"type": PROTEIN, "q": "PRT"}).json()
+    response = api_as(world, "viewer").get(
+        "/entities/search.csv", collection=made["id"], type=PROTEIN, columns=["name"], sort="name"
+    )
+    ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
+    rows = list(csv.reader(io.StringIO(response.getvalue().decode())))
+    assert rows[1][0] == "ABL1"
+    assert rows[2:] == [["The download stopped here: No such collection, or you can’t see it."]]
 
 
 def test_a_page_that_takes_too_long_ends_the_file_saying_so(

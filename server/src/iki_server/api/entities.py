@@ -3581,8 +3581,14 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
         while cursor is not None:
             try:
                 with snapshot(), search.time_limit():
-                    more, cursor = search.page(found, wanted, cursor, EXPORT_PAGE)
+                    # A new snapshot must resolve the reader's projects again.
+                    fresh = search.queryset(me, wanted)
+                    more, cursor = search.page(fresh, wanted, cursor, EXPORT_PAGE)
                     got = _table_rows(me, more)
+            except search.SearchError as error:
+                # The collection or run may no longer be readable.
+                yield from csvs.lines([[f"The download stopped here: {error.errors[0][1]}"]])
+                return
             except search.TooSlow as error:
                 stopped = error.detail or "a page of it took too long to read."
                 yield from csvs.lines([[f"The download stopped here: {stopped}"]])

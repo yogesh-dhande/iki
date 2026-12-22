@@ -55,8 +55,8 @@ def found_now(user: User, data: Mapping[str, Any]) -> list[uuid.UUID]:
         raise Invalid({"search": errors})
     wanted = search.stored(data)
     limit = max_members()
-    found = search.queryset(user, wanted).select_related(None).only("pk")
     with search.time_limit(search.TIME_LIMIT_MS):
+        found = search.queryset(user, wanted).select_related(None).only("pk")
         rows, more = search.page(found, wanted, None, limit)
     if more is not None:
         raise TooMany(limit)
