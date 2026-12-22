@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# What the dev cluster's recovery scripts share (restore-test.sh, release-exercise.sh).
+# What the dev cluster's recovery scripts share (restore-test.sh, release-exercise.sh,
+# recovery-standby-test.sh).
 # Source it after setting `work` (a scratch directory), `suffix` (this run's), `digest` (the
 # serving image's) and `migrate_jobs=()`; it sets `migrate_state` and `CHART`.
 # shellcheck disable=SC2154,SC2034 # the sourcing script's variables, and the ones it reads
@@ -18,6 +19,22 @@ web_digest() {
     | unique
     | if length == 1 and (.[0] // "" | test("^sha256:[a-f0-9]{64}$"))
       then .[0] else error("expected one image digest across ready web pods") end'
+}
+
+# Succeeds only when it has read all of a pod's logs and searched them without finding the
+# secret. The whole log is read before it's searched, so a search that stops at the first
+# match can't cut the log short and hide it; and a log it can't read, or a search that
+# can't run, fails rather than passing as a clean log.
+#   logs_hold_no_secret RESOURCE SECRET  (RESOURCE as kubectl logs takes it: deployment/NAME)
+logs_hold_no_secret() {
+  local logs found=0
+  logs=$(kc logs "$1") || { echo "Couldn't read $1's logs." >&2; return 1; }
+  grep -q -F -- "$2" <<<"$logs" || found=$?
+  case $found in
+    0) echo "$1's logs contain the secret." >&2; return 1 ;;
+    1) return 0 ;;
+    *) echo "Couldn't search $1's logs for the secret." >&2; return 1 ;;
+  esac
 }
 
 # Runs the chart's migration Job (templates/migrate-job.yaml) beside the serving web pod, as
