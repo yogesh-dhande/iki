@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { KINASE, renderApp, withTypes } from "./entity-fixtures";
+import { entity, KINASE, renderApp, withTypes } from "./entity-fixtures";
 import { ACTION, WEIGH_ACTION, WORKFLOW, workflowRun } from "./run-fixtures";
 import { answer, calls, ME, page, project, signedIn } from "./test-server";
 import type { Schemas } from "@ikisci/sdk";
@@ -147,6 +147,76 @@ describe("a project's workflows", () => {
       consent: [],
     });
     expect(await screen.findByText("Started WF-000001.")).toBeInTheDocument();
+  });
+
+  describe("on a regulated record (ADR 0392)", () => {
+    /** Chooses a workflow whose steps make `updates`, and the record they change. */
+    async function choose(updates: Schemas["UpdatesOut"]) {
+      onProject();
+      const regulated = entity({
+        values: { name: "ABL1 kinase", aliases: ["ABL"], molecular_weight: 44_000 },
+        can: { ...entity().can, correction_reason_required: true },
+      });
+      answer(
+        "GET /api/v1/workflows",
+        page([{ ...WORKFLOW, inputs: ACTION.inputs, updates: [updates] }]),
+      );
+      answer("GET /api/v1/entities", page([regulated]));
+      answer(`POST /api/v1/workflows/${WORKFLOW.name}/runs`, () => workflowRun());
+      answer("GET /api/v1/workflow-runs/WF-000001", workflowRun());
+      const { user } = await renderApp("/projects/kinase-atlas/automation/workflows/new/");
+      await user.selectOptions(
+        await screen.findByRole("combobox", { name: "Workflow" }),
+        "Weigh twice",
+      );
+      const reason = await screen.findByRole("textbox", { name: /^Reason/ });
+      expect(reason).not.toBeRequired();
+      await user.type(screen.getByRole("combobox", { name: /^Protein/ }), "abl");
+      await user.click(await screen.findByRole("option", { name: /ABL1 kinase/ }));
+      return { user, reason };
+    }
+    const started = () => calls("POST", `/api/v1/workflows/${WORKFLOW.name}/runs`);
+
+    it("starts one that only adds to a list without a reason", async () => {
+      const { user, reason } = await choose({
+        input: "protein",
+        fields: [],
+        appends: ["aliases"],
+      });
+      expect(reason).not.toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "Why, for the record. It’s kept with the workflow and each of its runs.",
+      );
+      await user.click(screen.getByRole("button", { name: "Start workflow" }));
+      await waitFor(() => {
+        expect(started()).toHaveLength(1);
+      });
+      expect(started()[0]?.body).toMatchObject({ reason: "" });
+    });
+
+    it("asks why one changes a saved value", async () => {
+      const { user, reason } = await choose({
+        input: "protein",
+        fields: ["molecular_weight"],
+        appends: ["aliases"],
+      });
+      expect(reason).toBeRequired();
+      expect(reason).toHaveAccessibleDescription(
+        "This workflow changes saved values on PRT-000001, which is regulated. Your reason is kept on each revision its runs make.",
+      );
+      await user.click(screen.getByRole("button", { name: "Start workflow" }));
+      await waitFor(() => {
+        expect(reason).toHaveFocus();
+      });
+      expect(screen.getByText("Give a reason for this workflow’s changes.")).toBeInTheDocument();
+      expect(started()).toEqual([]);
+      await user.type(reason, "Sequence corrected");
+      await user.click(screen.getByRole("button", { name: "Start workflow" }));
+      await waitFor(() => {
+        expect(started()).toHaveLength(1);
+      });
+      expect(started()[0]?.body).toMatchObject({ reason: "Sequence corrected" });
+    });
   });
 
   it("says when the person can't run workflows in the project", async () => {

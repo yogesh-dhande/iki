@@ -9,6 +9,7 @@ import test_bulk_imports as bulk
 import test_bundle_imports as bundles
 import test_moves as moves
 import test_triggers as firing
+from activity_csv import exported_csv
 from api_client import Api
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -235,3 +236,42 @@ def test_the_checkpoint_moves_with_the_project(world: World, tmp_path: Path, set
     edit = NotebookEdit.objects.get(sequence=1, revision=1)
     assert edit.user == world.users["editor"] and edit.agent
     assert NotebookSearchDocument.objects.filter(entity=edit.entity, sequence=1).exists()
+
+
+def test_the_first_imported_checkpoint_is_recorded_content(
+    world: World, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
+) -> None:
+    from test_notebook_entries import checkpoint, choose, response, save
+    from test_revision_stream import messages
+    from test_signatures import ready, second_factor_provider
+
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    entry = imported(world, "person")
+    api = api_as(world, "editor")
+    url = f"/notebook-entries/{entry.pk}"
+    draft = response(api.get(url + "/draft"))
+    assert draft["edit"] == draft["revision"] == 1
+    block = draft["body"][1]
+    body = [draft["body"][0], prose("Purified by filtration", block_id=block["block_id"])]
+    refused = response(save(api, url, draft, body), 422)
+    assert refused["causes"] == [{"cause": "recorded_content", "block_ids": [block["block_id"]]}]
+    assert response(api.get(url + "/draft")) == draft
+    reason = "Transcription checked against the lab book"
+    caplog.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        saved = response(save(api, url, draft, body, reason=reason))
+        saved = response(save(api, url, saved, [*saved["body"], prose("New note")], reason=reason))
+        stored = checkpoint(api, url, saved, "idle")
+    assert stored["revision"] == 2 and not stored["pending"]
+    assert Revision.objects.get(entity=entry, number=2).reason == reason
+    assert NotebookEdit.objects.filter(entity=entry, revision=None, reason=reason).count() == 2
+    assert notebook_search.verify(entry.pk)
+    logged = [m for m in messages(caplog) if (m.get("data") or {}).get("reason") == reason]
+    assert [m["event"] for m in logged] == ["revision.edited"]
+    auditor = world.browser("auditor")
+    assert (
+        auditor.get("/admin/audit/", {"target": str(entry.pk)}).content.decode().count(reason) == 1
+    )
+    exported = exported_csv(auditor, {"target": str(entry.pk)})
+    assert exported.decode().count(reason) == 1

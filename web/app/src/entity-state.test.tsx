@@ -217,6 +217,68 @@ describe("a record's state fields", () => {
     expect(await screen.findByText("SMP-000001’s Status is Received now.")).toBeInTheDocument();
   });
 
+  it("says a regulated lock is a person's to set, and still offers the review request", async () => {
+    // Through an agent, a regulated record's locking state is a person's decision in Iki
+    // (ADR 0392): sending it for review is still the agent's to do.
+    const PERSON = "A person must set this state in Iki because it locks a regulated record.";
+    onSample(
+      sample({
+        can: {
+          ...sample().can,
+          states: {
+            status: [
+              can("received", "Received"),
+              can("reviewed", "Reviewed", { locks: true, allowed: false, why_not: PERSON }),
+            ],
+            custody: [],
+          },
+        },
+      }),
+    );
+    answer(
+      POST,
+      respond(
+        200,
+        sample({ revision: 3, values: { name: "Lot 7", status: "received", custody: "in_lab" } }),
+      ),
+    );
+    const { user } = await renderApp("/entities/SMP-000001/");
+    const states = await screen.findByRole("region", { name: "States" });
+    const set = within(states).getByRole("button", { name: "Set Status" });
+    expect(set).not.toHaveAttribute("aria-disabled");
+    await user.click(set);
+    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const options = within(dialog).getByRole("group", { name: "Set it to" });
+    expect(within(options).getByRole("radio", { name: `Reviewed: ${PERSON}` })).toBeDisabled();
+    expect(within(options).getByRole("radio", { name: "Received" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
+    expect(await screen.findByText("SMP-000001’s Status is Received now.")).toBeInTheDocument();
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`).at(-1)?.body).toEqual({
+      state: "received",
+      reason: "",
+    });
+  });
+
+  it("says why no state can be set by a person who may set none", async () => {
+    const PERSON = "A person must set this state in Iki because it locks a regulated record.";
+    onSample(
+      sample({
+        can: {
+          ...sample().can,
+          states: {
+            status: [can("reviewed", "Reviewed", { locks: true, allowed: false, why_not: PERSON })],
+            custody: [],
+          },
+        },
+      }),
+    );
+    await renderApp("/entities/SMP-000001/");
+    const states = await screen.findByRole("region", { name: "States" });
+    const set = within(states).getByRole("button", { name: "Set Status" });
+    expect(set).toHaveAttribute("aria-disabled", "true");
+    expect(set).toHaveAccessibleDescription(PERSON);
+  });
+
   it("says when someone else changed it first, reads it again, and tries with its new revision", async () => {
     onSample();
     // Someone else renamed it while this dialog was open: Iki refuses the old revision.

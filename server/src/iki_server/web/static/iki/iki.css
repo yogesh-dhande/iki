@@ -1138,6 +1138,27 @@ input[type="date"] {
   border-radius: var(--radius-sm);
 }
 
+/* Asking for a CSV, its state, and the files of the last week. */
+.export-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+.export-state p {
+  margin: 0 0 0.35rem;
+}
+
+.export-state > .actions {
+  margin-top: 0.75rem;
+}
+
+.export-older {
+  margin: 0 0 1.5rem;
+}
+
 .event-details summary {
   cursor: pointer;
   color: var(--muted);
@@ -9306,9 +9327,24 @@ button.scan-choice:disabled {
   visibility: hidden;
 }
 
-/* An entry whose lock was lifted (ADR 0120): why, and the author's reason for the changes. */
-.nb-correction p {
+/* Why an entry's changes need a reason (ADR 0120, 0392), and the author's reason. */
+.nb-correction p,
+.nb-correction ul {
   margin: 0 0 0.5rem;
+}
+
+.nb-correction-blocks > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.nb-correction-blocks .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
 }
 
 .nb-correction-form {
@@ -9481,6 +9517,18 @@ button.scan-choice:disabled {
   margin: 0.25rem 0 0;
   font-size: var(--text-sm);
   color: var(--warning);
+}
+
+/* A block whose change Iki needs a reason for, before it saves it. */
+.nb-block[data-unexplained] {
+  border-left-color: var(--warning);
+}
+
+.nb-block-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
 }
 
 .nb-heading {

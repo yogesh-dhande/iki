@@ -357,6 +357,15 @@ def lift_refusal(user: User, entity: Entity, values: Mapping[str, Any]) -> str |
         return "Its type isn't put on hold."
     if values.get("on_hold") is not True:
         return "It isn't on hold."
+    refusal = _cannot_lift(user, entity, values)
+    return refusal[0] if refusal else None
+
+
+def _cannot_lift(user: User, entity: Entity, values: Mapping[str, Any]) -> tuple[str, bool] | None:
+    from iki_server.entities import states
+
+    if states.needs_person(user, entity):
+        return "A person must lift this hold in Iki because the record is regulated.", True
     role, lifting = lifters(entity, values)
     found = _refusal(user, entity, lifting, "lifted")
     if found is None:
@@ -366,9 +375,12 @@ def lift_refusal(user: User, entity: Entity, values: Mapping[str, Any]) -> str |
         named = _either([lab_roles.label(r) for r in lifting])
         if values.get("held_because"):
             extends = f"one set as {lab_roles.label(role)}" if role else "one set as no role"
-            return f"This hold extends {extends}, so it's lifted by someone with the {named} role."
-        return f"A hold set as {_role(role)} is lifted by someone with the {named} role."
-    return why
+            return (
+                f"This hold extends {extends}, so it's lifted by someone with the {named} role.",
+                True,
+            )
+        return f"A hold set as {_role(role)} is lifted by someone with the {named} role.", True
+    return why, forbidden
 
 
 def _role(role: str | None) -> str:
@@ -535,13 +547,10 @@ def lift(user: User, entity: Entity, reason: str, *, expected_revision: int) -> 
         values = _values(locked)
         if values.get("on_hold") is not True:
             raise NotOnHold(f"{locked.hrid} isn't on hold.")
-        _, lifting = lifters(locked, values)
-        found = _refusal(user, locked, lifting, "lifted")
-        if found is not None:
-            why, forbidden = found
-            if not forbidden:
-                raise Refused(why)
-            raise PermissionDenied(lift_refusal(user, locked, values) or why)
+        refusal = _cannot_lift(user, locked, values)
+        if refusal is not None:
+            why, forbidden = refusal
+            raise PermissionDenied(why) if forbidden else Refused(why)
         return _write(
             user,
             locked,

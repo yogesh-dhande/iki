@@ -552,6 +552,61 @@ def test_research_author_signs_and_publishes_their_own_method(world: World) -> N
     assert response(api(world).get(run_url(entry)))["protocol"]["revision"] == proof.revision + 1
 
 
+def test_regulated_protocol_is_authored_as_a_draft_and_run_as_recorded_data(world: World) -> None:
+    from test_bundle_entry_history import signed as sign_record
+    from test_notebook_entries import QA, REVIEWER
+
+    ready(world, second_factor_provider())
+    roles(world, editor=(AUTHOR,), admin=(APPROVER, PUBLISHER, REVIEWER), viewer=(QA,))
+    choose(world, "regulated_qc")
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure=protocols.REVIEW_PROCEDURE,
+        flow="regulated_qc",
+        binding={"author": AUTHOR, "approver": APPROVER},
+    )
+    client = api(world)
+    method, ref = protocol(world, days=-2)
+    path = f"/notebook-protocols/{method}"
+    can = response(client.get(f"/entities/{ref}"))["can"]
+    assert not can.get("correction_reason_required") and can["archive_reason_required"]
+    for day, name in ((-1, "Check the display"), (0, "Check the calibration")):
+        title = response(client.get(path))
+        response(client.patch(path, {"title": name}, headers=seen(title["revision"])))
+        changes = version_in(name, days=day, body=[step(name)])
+        saved = response(
+            client.patch(version(ref), changes, headers=seen(current(world, ref)["revision"]))
+        )
+        assert saved["version"] == name and saved["effective_from"] == date_in(day)
+        assert saved["body"][0]["instruction"] == name
+
+    approve(world, ref)
+    response(publish(world, ref))
+    entry = response(start_with(world, ref), 201)
+    run = response(client.get(run_url(entry)))
+    route = f"{run_url(entry)}/steps/{run['steps'][0]['block_id']}"
+    deviation = {
+        "status": "done_with_deviation",
+        "performed": "Used the spare display.",
+        "reason": "Primary display unavailable.",
+    }
+    logged = response(client.put(route, deviation, headers=seen(run["revision"])))
+    refusal = client.put(route, {"status": "done"}, headers=seen(logged["revision"]))
+    assert (
+        problem(refusal, 422, "notebook_reason_required")["causes"][0]["cause"]
+        == "recorded_content"
+    )
+
+    pending = draft(world, method, "Next", days=1)
+    sign_record(Entity.objects.get(pk=pending), world.users["admin"])
+    refused = client.patch(
+        version(pending), {"version": "Revised"}, headers=seen(current(world, pending)["revision"])
+    )
+    assert refused.status_code == 422 and b"pending signature" in refused.content
+
+
 def test_regulated_preset_allows_a_signed_return_and_independent_approval(world: World) -> None:
     ready(world, second_factor_provider())
     choices.choose(

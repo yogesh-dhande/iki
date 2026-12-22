@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from activity_csv import exported_csv
 from api_client import Api, problem
 from browser import Browser, complete_setup, sign_in
 from django.core.management import call_command
@@ -103,6 +104,7 @@ def test_queued_bundle_and_inspection_exports_still_finish() -> None:
     assert api.get(bundle_url + "/content").status_code == 302
     assert api.get(inspection_url).json()["state"] == "ready"
     assert api.get(inspection_url + "/content").status_code == 302
+    assert b"deployment.read_only_enabled" in exported_csv(world.browser("auditor"))
 
 
 @pytest.mark.usefixtures("s3")

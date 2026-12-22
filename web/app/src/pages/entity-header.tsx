@@ -8,7 +8,7 @@
 import { unwrap, isStale, type Schemas } from "@ikisci/sdk";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button as AriaButton,
   Menu,
@@ -18,7 +18,8 @@ import {
   Separator,
 } from "react-aria-components";
 
-import { iki, problemOf, useApiMutation } from "../api";
+import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import { lapseText, pendingSignatures } from "../change-reasons";
 import {
   ENTITIES,
   entityQuery,
@@ -492,7 +493,8 @@ function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
   );
 }
 
-/** Archiving it, or restoring it, with a reason for its history. */
+/** Archiving it, or restoring it, with a reason for its history: one it must give for a
+ * regulated record, or one whose pending signatures this lapses (ADR 0392). */
 function ArchiveDialog({
   entity,
   isOpen,
@@ -503,6 +505,7 @@ function ArchiveDialog({
   onClose: () => void;
 }) {
   const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
   const { say } = useMessages();
   const client = useQueryClient();
   const change = useApiMutation(
@@ -517,11 +520,31 @@ function ArchiveDialog({
   const close = () => {
     onClose();
     setReason("");
+    setMissing(false);
     change.reset();
   };
   // From the revision it was opened at, which the person reviewed.
   const rev = useRevisioned(entity, { open: isOpen, error: change.error, refresh: ENTITIES });
   const archiving = !rev.read.archived;
+  const problem = change.error && !isStale(change.error) ? problemOf(change.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const pending = pendingSignatures(rev.read);
+  const required = rev.read.can.archive_reason_required === true || refused !== undefined;
+  const doing = archiving ? "archiving" : "restoring";
+  const reasonError =
+    refused ??
+    (missing
+      ? `Give a reason for ${doing} it.${pending.length ? " A pending signature will lapse." : ""}`
+      : undefined);
+  // Focus goes to the reason it needs, as a form's first problem takes it.
+  const field = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (asked) field.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [asked]);
+  useEffect(() => {
+    if (refused) field.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [refused, problem]);
   return (
     <ConfirmDialog
       isOpen={isOpen}
@@ -534,12 +557,17 @@ function ArchiveDialog({
           ? changedProblem(
               "Someone changed it while this was open. The page now shows their change: check it, then try again.",
             )
-          : change.error && !isStale(change.error)
-            ? problemOf(change.error)
+          : problem && !refused
+            ? problem
             : undefined
       }
       onCancel={close}
       onConfirm={() => {
+        if (required && !reason.trim()) {
+          setMissing(true);
+          setAsked((n) => n + 1);
+          return;
+        }
         rev.submit((header) => {
           change.mutate(
             { header, archived: archiving },
@@ -559,15 +587,28 @@ function ArchiveDialog({
           ? "It stays in every project it’s in, with its values and history, but it can’t change and lists hide it. You can restore it later."
           : "It can change again, and lists show it again."}
       </p>
-      <TextField
-        label="Reason"
-        value={reason}
-        onChange={setReason}
-        maxLength={2000}
-        optional
-        multiline
-        help="Why, for the record. It’s kept in its history."
-      />
+      {pending.length ? (
+        <p>{lapseText(pending, archiving ? "Archiving it" : "Restoring it")}</p>
+      ) : null}
+      <div ref={field}>
+        <TextField
+          label="Reason"
+          value={reason}
+          onChange={(value) => {
+            setReason(value);
+            setMissing(false);
+          }}
+          error={reasonError}
+          maxLength={2000}
+          optional={!required}
+          multiline
+          help={
+            rev.read.can.archive_reason_required && !pending.length
+              ? `${archiving ? "Archiving" : "Restoring"} a regulated record needs a reason. It’s kept in its history.`
+              : "Why, for the record. It’s kept in its history."
+          }
+        />
+      </div>
     </ConfirmDialog>
   );
 }

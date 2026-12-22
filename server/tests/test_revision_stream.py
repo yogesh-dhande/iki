@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 import test_bulk_imports as bulk
+from activity_csv import exported_csv
 from django.apps import apps
 from django.db import connection, transaction
 from django.db.migrations.state import ProjectState
@@ -141,6 +142,7 @@ def test_only_committed_revisions_reach_the_stream(
             assert line["actor_id"] == str(user.pk)
 
 
+@pytest.mark.usefixtures("s3")
 def test_agent_and_grant_activity_page_and_export_include_revisions(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,8 +165,8 @@ def test_agent_and_grant_activity_page_and_export_include_revisions(
         {"grant": str(grant)},
         {"actor": str(admin.pk), "grant": str(grant)},
     ):
-        exported = auditor.get("/admin/audit/export.csv", params)
-        rows = list(csv.DictReader(StringIO(exported.getvalue().decode())))
+        exported = exported_csv(auditor, params)
+        rows = list(csv.DictReader(StringIO(exported.decode())))
         assert {r["Event ID"] for r in rows} == {str(i) for i in expected}
         event = AuditEvent.objects.filter(action="audit.exported").latest("occurred_at")
         through = event.data["through"]
@@ -262,3 +264,60 @@ def test_the_audit_log_names_people_and_projects_as_they_were_then(world: World)
     mine = world.browser("admin").get(f"/account/apps/grants/{grant}/").content.decode()
     assert made["hrid"] in mine
     assert mine.count(f"· {project} (current name: Kinase Atlas Renamed)") == rows
+
+
+@pytest.mark.usefixtures("s3")
+def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
+    world: World, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
+) -> None:
+    import json
+
+    from test_api_entities import api_as, patch
+    from test_audit_trail import trail
+    from test_review_pins import chosen, made
+
+    chosen(world, "regulated_qc")
+    ref = made(world, purity=90, run_on="2026-01-01")["id"]
+    api = api_as(world, "editor")
+    changes: dict[str, dict[str, Any]] = {
+        "Rechecked the instrument sheet": {"values": {"purity": 91, "run_on": "2026-01-02"}},
+        "Duplicate sample number": {"archived": True},
+        "Sample number verified": {"archived": False},
+    }
+    caplog.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        for reason, change in changes.items():
+            given = patch(
+                api, ref, {**change, "reason": f" {reason} "}, api.get(f"/entities/{ref}")["ETag"]
+            )
+            assert given.status_code == 200, given.content
+    logged = messages(caplog)
+    author = world.users["editor"]
+    recorded = author.name
+    author.name = "Renamed editor"
+    author.save(update_fields=["name"])
+    auditor = world.browser("auditor")
+    page = auditor.get("/admin/audit/", {"target": ref}).content.decode()
+    csv_data = exported_csv(auditor, {"target": ref}).decode()
+    rows = list(csv.DictReader(StringIO(csv_data)))
+    fields = trail(api, ref)
+    for number, reason in enumerate(changes, start=2):
+        revision = Revision.objects.get(entity_id=ref, number=number)
+        assert revision.reason == reason
+        assert page.count(reason) == 1
+        assert json.dumps(logged).count(reason) == 1
+        (line,) = [m for m in logged if m.get("revision_id") == str(revision.pk)]
+        assert line["data"]["reason"] == reason
+        assert csv_data.count(reason) == 1
+        (row,) = [r for r in rows if r["Event ID"] == str(revision.pk)]
+        assert json.loads(row["Details"])["reason"] == reason
+        assert row["Time (UTC)"] == revision.created_at.isoformat().replace("+00:00", "Z")
+        assert row["Actor name"] == recorded
+        assert row["Current actor name"] == author.name
+        # Filtering to either corrected field must still explain the change.
+        changed = [r for r in fields if r["Revision"] == str(number)]
+        assert len(changed) == (2 if number == 2 else 1)
+        for field in changed:
+            assert field["Reason"] == reason
+            assert field["Who"] == recorded
+            assert field["When (UTC)"] == revision.created_at.strftime("%Y-%m-%d %H:%M:%S")

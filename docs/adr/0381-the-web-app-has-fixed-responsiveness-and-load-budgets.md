@@ -70,11 +70,19 @@ runs.
 
 The slow-CPU notebook check calibrates Chromium before opening the app. A
 blank page runs five rounds of fixed JavaScript work after warming up. The
-check uses their median to select and verify a slowdown that targets 104 ms
-per round, the duration measured at the original 4× slowdown on the test VM.
-It runs at native speed when the machine already takes that long. Its failure
-message gives the baseline, chosen rate, measured duration and target. The
-main-thread budget is still 200 ms.
+check targets 104 ms per round, the duration measured at the original 4×
+slowdown on the test VM. Chromium's slowdown is nominal, and some machines slow
+down by less than it says, so the check measures each rate it tries and
+corrects it until a round is within 10% of the target. It runs at native speed
+when the machine already takes that long. The speed of a shared machine can
+also change while the notebook is open, so the check measures it again
+afterwards. An edit counts only if the CPU was at least as slow as the target
+both times. If the edit is over its budget, it counts only if the CPU wasn't
+slower than the target either time. The check tries six times, then skips.
+The skip is allowed only on GitHub's hosted runners. The local gate, which every
+pull request passes before it merges, fails on it, so the check can't quietly
+stop running. A failure message gives each measurement. The main-thread budget
+is still 200 ms.
 
 ## Changing a budget
 

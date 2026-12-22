@@ -8,10 +8,26 @@
 import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
-import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
+import { fieldErrors, iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
+import {
+  changeReason,
+  lapseText,
+  MISSING_REASON,
+  pendingSignatures,
+  REASON_HELP,
+} from "../change-reasons";
 import {
   apiRef,
   ENTITIES,
@@ -20,6 +36,7 @@ import {
   type Entity,
   type EntityType,
 } from "../entities";
+import { useReasonFocus } from "../forms";
 import {
   childrenQuery,
   draftQuery,
@@ -31,7 +48,6 @@ import {
   templateEditionQuery,
   type Block,
   type NotebookChild,
-  type NotebookRow,
   type PickedEntry,
   type ServerBlock,
 } from "../notebook";
@@ -260,6 +276,7 @@ function WritableEntry({
     () => ({ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }),
     [entity.id, entity.owner_project],
   );
+  const pending = useMemo(() => pendingSignatures(entity), [entity]);
   const shown = draft.loaded || Boolean(draft.loadProblem);
   useLayoutEffect(() => {
     if (shown) onShown();
@@ -280,9 +297,15 @@ function WritableEntry({
   return (
     <>
       {pinned?.run.protocol ? (
-        <ProtocolRunPanel entity={entity} run={pinned.run} names={pinned.names} writing={writing} />
+        <ProtocolRunPanel
+          entity={entity}
+          run={pinned.run}
+          names={pinned.names}
+          writing={writing}
+          pending={pending}
+        />
       ) : showsMethod(entity) ? (
-        <MethodCard entity={entity} writing={writing} />
+        <MethodCard entity={entity} writing={writing} pending={pending} />
       ) : null}
       <StepWorkProvider
         entity={entity}
@@ -298,6 +321,7 @@ function WritableEntry({
           title={entity.title}
           actions={actions}
           types={types}
+          pending={pending}
           {...(pinned ? { outcomes: pinned.outcomes } : {})}
           stepActions={(blockId) => {
             const step = steps.get(blockId);
@@ -308,6 +332,7 @@ function WritableEntry({
                 instruction={instruction.get(blockId) ?? ""}
                 draft={draft}
                 controller={controller}
+                pending={pending}
               />
             ) : null;
           }}
@@ -789,6 +814,12 @@ function NewChildDialog({
   );
 }
 
+/**
+ * Making an entry already written part of this one, a change to that entry: it asks for a
+ * reason when that entry needs one (ADR 0392), as to move a regulated entry from the entry
+ * it's part of, or to lapse a signature given on its revision. What was chosen and typed
+ * stays when Iki refuses it, and the entry is read again to say what it needs now.
+ */
 function LinkChildDialog({
   parent,
   existing,
@@ -799,37 +830,58 @@ function LinkChildDialog({
   onClose: () => void;
 }) {
   const [chosen, setChosen] = useState<PickedEntry | null>(null);
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const child = useQuery({ ...entityQuery(chosen?.id ?? ""), enabled: Boolean(chosen) });
   const { say } = useMessages();
   const client = useQueryClient();
   const projectId = parent.owner_project?.id ?? "";
-  const link = useApiMutation(async (row: NotebookRow) =>
+  const link = useApiMutation(async ({ entry, asks }: { entry: Entity; asks: boolean }) =>
     unwrap(
       await iki.PATCH("/api/v1/entities/{ref}", {
-        params: { path: { ref: row.id }, header: ifMatch(row.revision) },
-        body: { values: { part_of: parent.id }, reason: "" },
+        params: { path: { ref: entry.id }, header: ifMatch(entry.revision) },
+        body: { values: { part_of: parent.id }, reason: asks ? reason.trim() : "" },
       }),
     ),
   );
-  const problem = link.error ? problemOf(link.error) : undefined;
+  const failed = link.error ?? child.error;
+  const problem = failed ? problemOf(failed) : undefined;
+  const refused = fieldErrors(link.error ? problem : undefined)["reason"];
+  const entry = chosen ? child.data : undefined;
+  const why = entry ? (changeReason(entry, ["part_of"]) ?? (refused ? "unknown" : null)) : null;
+  const field = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(field, refused);
   return (
     <ConfirmDialog
       isOpen
       title={`Link an entry as part of ${parent.hrid}`}
       confirmLabel="Link as child entry"
       confirmVariant="primary"
-      confirmDisabled={!chosen}
+      confirmDisabled={!entry}
       busy={link.isPending}
-      problem={problem}
+      problem={refused ? undefined : problem}
       onCancel={onClose}
       onConfirm={() => {
-        if (!chosen) return;
-        link.mutate(chosen.row, {
-          onSuccess: (saved) => {
-            void client.invalidateQueries({ queryKey: ENTITIES });
-            onClose();
-            say(`${saved.hrid} is part of ${parent.hrid} now.`);
+        if (!entry) return;
+        if (why && !reason.trim()) {
+          setMissing(true);
+          ask();
+          return;
+        }
+        link.mutate(
+          { entry, asks: why !== null },
+          {
+            onSuccess: (saved) => {
+              void client.invalidateQueries({ queryKey: ENTITIES });
+              onClose();
+              say(`${saved.hrid} is part of ${parent.hrid} now.`);
+            },
+            // Someone signed or changed it meanwhile: what it needs now, for the next try.
+            onError: () => {
+              void child.refetch();
+            },
           },
-        });
+        );
       }}
     >
       <p>
@@ -839,8 +891,13 @@ function LinkChildDialog({
       <SearchPicker
         label="Entry"
         help={`An entry in ${parent.owner_project?.name ?? "this project"}, by its ID or title.`}
+        required
         value={chosen}
-        onChange={setChosen}
+        onChange={(picked) => {
+          setChosen(picked);
+          setMissing(false);
+          link.reset();
+        }}
         find={{
           query: (typed) =>
             entryPickerQuery(
@@ -854,6 +911,25 @@ function LinkChildDialog({
         render={renderPick}
         emptyText={(typed) => (typed ? `No entry matches “${typed}”.` : "No other entries yet.")}
       />
+      {entry && why === "lapse" ? (
+        <p>{lapseText(pendingSignatures(entry), `Linking ${entry.hrid}`)}</p>
+      ) : null}
+      {why ? (
+        <div ref={field}>
+          <TextField
+            label="Reason"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            error={missing ? MISSING_REASON[why] : refused}
+            help={REASON_HELP[why]}
+            maxLength={2000}
+            multiline
+          />
+        </div>
+      ) : null}
     </ConfirmDialog>
   );
 }

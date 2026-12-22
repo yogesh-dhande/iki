@@ -30,6 +30,14 @@ import { Fragment, useEffect, useRef, useState, type ReactNode, type SubmitEvent
 
 import { iki, useApiMutation } from "../api";
 import {
+  CORRECTION_HELP,
+  changeReason,
+  lapseText,
+  MISSING_REASON,
+  onlyAdds,
+  pendingSignatures,
+} from "../change-reasons";
+import {
   ENTITIES,
   editReturns,
   entityQuery,
@@ -270,11 +278,13 @@ function Reason({
   onChange,
   error,
   required = false,
+  help = "Why, for the record. It’s kept in the entity’s history.",
 }: {
   value: string;
   onChange: (value: string) => void;
   error: string | undefined;
   required?: boolean;
+  help?: string;
 }) {
   return (
     <TextField
@@ -285,7 +295,7 @@ function Reason({
       maxLength={2000}
       optional={!required}
       multiline
-      help="Why, for the record. It’s kept in the entity’s history."
+      help={help}
     />
   );
 }
@@ -1002,6 +1012,17 @@ function EditEntityForm({
       proposed[field.name] !== true,
   );
   const changedNames = new Set(changed.map((f) => f.name));
+  // Why what's changed needs a reason (ADR 0392): asked for once it does, never for a first
+  // fill of a regulated record's empty field, or for items added to its list.
+  const added = changed
+    .filter((f) => {
+      const read = readOf(f, { drafts: base.drafts, values: base.entity.values });
+      return onlyAdds(f, drafts[f.name] ?? null, type, read);
+    })
+    .map((f) => f.name);
+  const replaced = [...changedNames].filter((name) => !added.includes(name));
+  const why = canSave ? changeReason(base.entity, replaced, added) : null;
+  const pending = why === "lapse" ? pendingSignatures(base.entity) : [];
   for (const r of returns) {
     proposed[r.field] = r.to;
     changedNames.add(r.field);
@@ -1033,9 +1054,10 @@ function EditEntityForm({
     const values = encoded.values;
     const errors = { ...encoded.errors };
     if (!reason.trim()) {
-      if (clearing) errors["reason"] = "Give a reason for clearing this flag.";
-      else if (returns.length || (changed.length > 0 && base.entity.can.edit_reason_required))
-        errors["reason"] = "Give a reason for this correction.";
+      if (why === "lapse") errors["reason"] = MISSING_REASON.lapse;
+      else if (clearing) errors["reason"] = "Give a reason for clearing this flag.";
+      else if (why) errors["reason"] = MISSING_REASON[why];
+      else if (returns.length) errors["reason"] = MISSING_REASON.reopened;
     }
     if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...errors })) return;
     if (changed.length === 0) {
@@ -1151,13 +1173,19 @@ function EditEntityForm({
               <p>Earlier signatures apply only to the revisions they signed.</p>
             </div>
           ) : null}
+          {why === "lapse" ? (
+            <div className="alert alert-warning" role="alert">
+              <p>{lapseText(pending)}</p>
+            </div>
+          ) : null}
           <Reason
             value={reason}
             onChange={setReason}
             error={form.errors["reason"]}
             required={
-              clearing || returns.length > 0 || base.entity.can.edit_reason_required === true
+              why !== null || clearing || returns.length > 0 || form.errors["reason"] !== undefined
             }
+            {...(why === "correction" ? { help: CORRECTION_HELP } : {})}
           />
           <div className="actions">
             <Button

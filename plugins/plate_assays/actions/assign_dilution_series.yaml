@@ -18,7 +18,7 @@ params:
   steps: { type: int, min: 1, max: 24, required: true, label: Number of concentrations }
   replicates: { type: int, min: 1, max: 24, default: 1 }
 effects:
-  updates: { plate: { fields: [assignments, preview] } }
+  updates: { plate: { fields: [preview], appends: [assignments] } }
 runs_on: { tier: backend, environment: assay-tools }
 command: [python, ./scripts/dilution_series.py]
 deterministic: true

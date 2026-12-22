@@ -19,7 +19,7 @@ effects:
   updates:
     study:
       fields: [scheduled, specification_schedule, specification, specification_revision, criteria]
-    specification: { fields: [versions, tested_through] }
+    specification: { fields: [tested_through], appends: [versions] }
   creates: [{ type: Pull, cardinality: many, derived_from: [study, specification] }]
 runs_on: { tier: backend, environment: stability-tools }
 command: [python, ./scripts/stability.py, schedule]

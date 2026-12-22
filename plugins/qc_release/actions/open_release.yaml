@@ -37,7 +37,7 @@ params:
     description: For a later cycle, why the lot is tested again, such as its retest date or a rework.
 effects:
   updates:
-    schedule: { fields: [versions, tested_through] }
+    schedule: { fields: [tested_through], appends: [versions] }
     previous: { fields: [superseded] }
   creates: [{ type: ReleaseCase, derived_from: [lot, schedule, previous, investigations] }]
 runs_on: { tier: backend, environment: qc-tools }

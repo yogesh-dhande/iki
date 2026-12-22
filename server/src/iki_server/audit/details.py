@@ -169,6 +169,10 @@ def describe(action: str, data: dict[str, Any]) -> Details:
         changes.append(Change(label(key), shown(change["before"]), shown(change["after"])))
     facts += [Fact(label(k), shown(v, k)) for k, v in rest.items()]
     facts.sort(key=lambda fact: fact.label)
+    if action.startswith("revision.") and "reason" in data:
+        # A revision is projected, with no stored event JSON. Show its reason
+        # once as a fact above the revision metadata. Keep actual events verbatim.
+        data = {key: value for key, value in data.items() if key != "reason"}
     return Details(
         changes=changes,
         facts=facts,

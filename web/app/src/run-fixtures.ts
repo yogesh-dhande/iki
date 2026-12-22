@@ -242,6 +242,7 @@ export const WORKFLOW = {
   label: "Weigh twice",
   description: "Weighs, then weighs again once someone has checked.",
   inputs: [],
+  updates: [],
   params: ACTION.params,
   params_schema: ACTION.params_schema,
   steps: [

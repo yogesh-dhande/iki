@@ -28,6 +28,8 @@ const CLEAN: DraftSnapshot = {
   conflict: null,
   notice: null,
   correction: null,
+  can: {},
+  reasonNeeded: null,
   reason: "",
   awaitingReason: false,
   checkpointProblem: null,

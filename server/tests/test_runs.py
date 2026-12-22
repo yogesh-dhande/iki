@@ -122,7 +122,9 @@ def test_lists_installed_actions_and_where_they_run(world: World) -> None:
             "from_project": False,
         }
     ]
-    assert compute["updates"] == [{"input": "protein", "fields": ["molecular_weight"]}]
+    assert compute["updates"] == [
+        {"input": "protein", "fields": ["molecular_weight"], "appends": []}
+    ]
     assert predict["available"] is False
     assert predict["needs"] == "Runner"
     assert (

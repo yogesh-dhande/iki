@@ -49,7 +49,6 @@ class Migration(iki.Migration):
                 ('specification_revision', iki.BigIntegerField(null=True)),
                 ('version', iki.CharField(max_length=100, null=True)),
                 ('testing_on', iki.DateField(null=True)),
-                ('attempts', iki.JSONField(null=True)),
                 ('sealed', iki.BooleanField(null=True)),
                 ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
                 ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
@@ -61,7 +60,6 @@ class Migration(iki.Migration):
             ],
             table='iki__qc_release_releasecase',
             indexes=[
-                iki.GinIndex(iki.SearchVector(iki.Left('reason', 100000), config='simple'), name='reason_fts_6e24d43bc1ab3b12d99'),
                 iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_588a84013c7279', opclasses=['gin_trgm_ops']),
                 iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_544f0f52153160', opclasses=['gin_trgm_ops']),
             ],
@@ -141,7 +139,6 @@ class Migration(iki.Migration):
             table='iki__qc_release_releasecertificate',
             indexes=[
                 iki.GinIndex(fields=['coa_digest'], name='coa_digest_trgm_69218a15baffb0', opclasses=['gin_trgm_ops']),
-                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_3d925196352d8ad4e496'),
                 iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_f217589398b9bf', opclasses=['gin_trgm_ops']),
                 iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_be964c94bf181b', opclasses=['gin_trgm_ops']),
             ],
@@ -313,7 +310,6 @@ class Migration(iki.Migration):
             table='iki__qc_release_releasetest',
             indexes=[
                 iki.GinIndex(fields=['test'], name='test_trgm_04427c9cc9613a49db81', opclasses=['gin_trgm_ops']),
-                iki.GinIndex(iki.SearchVector(iki.Left('observation', 100000), config='simple'), name='observatio_fts_180411d5ceb23ac'),
             ],
             constraints=[
                 iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_release_releasetest__test__not_empty'),
@@ -345,6 +341,27 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('evidence_revision__gte', 1)), name='iki__qc_release_releasetest__evidence_revision__min'),
             ],
             bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='ReleaseCase_attempts',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__qc_release.releasecase')),
+                ('position', iki.PositiveIntegerField()),
+                ('sequence', iki.BigIntegerField()),
+                ('test', iki.CharField(max_length=120)),
+                ('outcome', iki.TextField()),
+                ('purpose', iki.TextField()),
+            ],
+            table='iki__qc_release_releasecase__attempts',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('sequence__gte', 1)), name='iki__qc_release_releasecase__attempts__sequence__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_release_releasecase__attempts__test__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasecase__attempts__test__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('outcome__in', ['pass', 'oos'])), name='iki__qc_release_releasecase__attempts__outcome__values'),
+                iki.CheckConstraint(condition=iki.Q(('purpose__in', ['reportable', 'investigational'])), name='iki__qc_release_releasecase__attempts__purpose__values'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 250)), name='iki__qc_release_releasecase__attempts__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='ReleaseCase_renumbered',
