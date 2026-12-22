@@ -334,7 +334,7 @@ def _plans_of(client: Api, body: dict[str, Any], fragment: str) -> list[dict[str
         connection.cursor() as cursor,
     ):
         for statement in statements:
-            cursor.execute(f"EXPLAIN (FORMAT JSON) {statement}")
+            cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {statement}")
             plans.append(cursor.fetchone()[0][0]["Plan"])
             # And as it ran, for the load test's report.
             cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS) {statement}")
@@ -889,10 +889,21 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
     # window from both ends, even when the first page is all documents.
     for descending in (False, True):
         name = f"globulin in names and notebook text, descending={descending}"
-        took[name], page = _timed(
-            client,
-            {"q": "globulin", "limit": LIMIT, "sort": {"field": "hrid", "descending": descending}},
-        )
+        mixed = {
+            "q": "globulin",
+            "limit": LIMIT,
+            "sort": {"field": "hrid", "descending": descending},
+        }
+        took[name], page = _timed(client, mixed)
+        if rows > search._LINK_LIMIT:
+            (plan,) = _plans_of(client, mixed, "first_keys AS MATERIALIZED")
+            (window,) = (n for n in _nodes(plan) if n.get("Subplan Name") == "CTE first_keys")
+            # Check what fed the limit too. Sorting a full table and then
+            # returning only the window would meet a bound on output alone.
+            assert 0 < window["Actual Rows"] * window["Actual Loops"] <= 32_768
+            for node in _nodes(window):
+                read = node["Actual Rows"] + node.get("Rows Removed by Filter", 0)
+                assert read * node["Actual Loops"] <= 32_768, node
         proteins = range(1, rows + 1, 10)
         if descending:
             expected = [str(entity_id(n)) for n in proteins[::-1][:LIMIT]]

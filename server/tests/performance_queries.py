@@ -288,13 +288,13 @@ def check_queries() -> None:
             )
     for word in ("kinase", "globulin"):
         try:
-            _across_types(api, word, tables)
+            _across_types(api, word)
         except Exception as error:
             failures.append(f"Search across types for {word} failed. {error}")
     assert not failures, "\n".join(failures)
 
 
-def _across_types(api: Api, word: str, tables: dict[str, int]) -> None:
+def _across_types(api: Api, word: str) -> None:
     """One page across the whole seed. Scale checks the full window at 10M rows."""
     body = {"q": word, "limit": PAGE_SIZE, "sort": {"field": "hrid"}}
 
@@ -303,6 +303,7 @@ def _across_types(api: Api, word: str, tables: dict[str, int]) -> None:
 
     # Keep the window small relative to this seed, so a sparse word also
     # needs the indexed tail. The larger deployment uses the real constants.
+    assert search._NAME_WINDOW <= 32_768
     with patch.object(search, "_LINK_LIMIT", 0), patch.object(search, "_NAME_WINDOW", 256):
         invoke()
         sample = measure(invoke)
@@ -313,8 +314,65 @@ def _across_types(api: Api, word: str, tables: dict[str, int]) -> None:
         )
         assert 0 < sample.queries <= budget.queries, sample.queries
         assert sample.milliseconds <= budget.milliseconds, (sample.milliseconds, sample.slowest)
-        scans = _scans(invoke, tables)
-        assert not scans, scans
+        _wide_work(word, invoke)
+
+
+def _wide_work(word: str, invoke: Callable[[], Any]) -> None:
+    # With 40,111 links the seed would normally use link-first search.
+    # Forcing the wide plan can legitimately scan a small table once.
+    # Bound the work, including rescans, under the request's own settings.
+    # The 10M Scale grid checks how long the real window takes.
+    plans: list[dict[str, Any]] = []
+    execute = CursorWrapper.execute
+
+    def explain(cursor: CursorWrapper, statement: Any, params: Any = None) -> Any:
+        if "first_keys AS MATERIALIZED" in str(statement):
+            with cursor.db.cursor() as other:
+                execute(
+                    other,
+                    "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + statement,
+                    params,
+                )
+                plans.append(other.fetchone()[0][0]["Plan"])
+        return execute(cursor, statement, params)
+
+    with patch.object(CursorWrapper, "execute", explain):
+        invoke()
+    (plan,) = plans
+    nodes = list(_nodes(plan))
+    (window,) = [node for node in nodes if node.get("Subplan Name") == "CTE first_keys"]
+    keys = window["Actual Rows"] * window["Actual Loops"]
+    # PostgreSQL reports per-loop averages. Count visits at every node,
+    # including intermediate records, rejected pairs and repeated lookups.
+    rows = sum(
+        (
+            node["Actual Rows"]
+            + node.get("Rows Removed by Filter", 0)
+            + node.get("Rows Removed by Join Filter", 0)
+            + node.get("Rows Removed by Index Recheck", 0)
+        )
+        * node["Actual Loops"]
+        for node in nodes
+    )
+    buffers = sum(
+        plan.get(field, 0)
+        for field in (
+            "Shared Hit Blocks",
+            "Shared Read Blocks",
+            "Local Hit Blocks",
+            "Local Read Blocks",
+            "Temp Read Blocks",
+            "Temp Written Blocks",
+        )
+    )
+    print(f"{word}: {keys:.0f} keys, {rows:.0f} row visits, {buffers} buffers")  # noqa: T201
+    assert 0 < keys <= search._NAME_WINDOW
+    # Rounded up from 1.5 times the measured visits and buffers.
+    max_rows, max_buffers = {
+        "kinase": (166_000, 8_700),  # 110,659 and 5,784
+        "globulin": (248_000, 18_000),  # 164,852 and 11,901
+    }[word]
+    assert rows <= max_rows and buffers <= max_buffers, (rows, buffers, max_rows, max_buffers)
 
 
 def _visible_result(name: str, size: int, target: Targets, got: Any) -> None:
