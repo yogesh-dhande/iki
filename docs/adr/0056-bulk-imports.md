@@ -55,6 +55,22 @@ phases:
    edit carries the revision's person, client and agent. Its run effect links
    the entry to the run and the job that wrote the file.
 
+The checks for holds and standing guards use the same resolved lines as
+the insert. Each newly created record appears once, along with any created
+inline. Only types with checks need another read. The runner streams the IDs
+and reads at most 500 records at a time, each by primary key. A limit on
+the correlated lookup keeps PostgreSQL from turning it back into a join.
+Autoanalyze during the write can see the new pages while it can still
+count only the old records. With four records counted during a 100,000-line
+import, joining the new effects back to the records for their types read
+five billion index entries.
+
+Likewise, the statement that records how each source made its records
+uses the origins returned by the insert itself (ADR 0106). Inline creates
+and matched lines already recorded theirs. Checking all the origins
+against all the new software records can repeat the same scan for every
+line.
+
 Duplicates are resolved in SQL as a run's creates resolve them. For types
 that reuse duplicates, an entity the launcher can read with the same identity
 is reused and linked into the run's project, and so is an earlier line's. While

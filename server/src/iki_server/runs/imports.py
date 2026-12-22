@@ -36,14 +36,15 @@ import hashlib
 import json
 import time
 import uuid
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Generator, Iterable
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from decimal import Decimal
 from functools import partial
 from itertools import batched
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import structlog
 from django.db import DatabaseError, IntegrityError, connection, transaction
@@ -66,6 +67,7 @@ from iki_server.entities import (
     identity,
     notebooks,
     pipeline,
+    referrers,
     registry,
     requests,
     sequence_features,
@@ -111,6 +113,8 @@ from iki_spec.model import Software, stored_in_list_table
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from django.db.backends.postgresql.base import DatabaseWrapper
 
     from iki_server.entities.values import Shape
     from iki_server.org.models import Project
@@ -1064,11 +1068,6 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
                     cursor.fetchone()
                 )
             created, reused, registered = _insert(imported, run)
-            # Lines were checked as they were staged; those that break rules that hold
-            # are held now they're records (ADR 0127).
-            holds.hold_imported(run)
-            # The standing guards of the records they refer to (ADR 0320).
-            standing.imported(run)
             counts = (
                 created + staged_created,
                 reused + staged_reused,
@@ -1639,20 +1638,6 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                     project=project,
                     data={"date_rules": date_rules},
                 )
-        # Every line's origin, the first of a record and each that found it again: one
-        # molecule is in several databases' records (ADR 0154).
-        cursor.execute(
-            "INSERT INTO iki_external_origin (run_id, entity_id, revision, source, identifier,"  # noqa: S608 - ours; values are parameters
-            " version, url, retrieved_at, sha256, file_id, made, created_at)"
-            " SELECT %(run)s, r.target, CASE WHEN r.first AND NOT r.reused THEN 1 END,"
-            "  s.origin->>'source', s.origin->>'identifier', s.origin->>'version',"
-            "  s.origin->>'url', (s.origin->>'retrieved_at')::timestamptz,"
-            "  s.origin->>'sha256', (s.origin->>'file_id')::uuid,"
-            "  NULLIF(s.origin->'made', 'null'::jsonb), now()"
-            f" FROM {table} s JOIN iki_import_resolved r USING (line)"
-            " WHERE s.origin IS NOT NULL ORDER BY s.line",
-            params,
-        )
         # How each was made (ADR 0106): Iki's record of the action's software, then what
         # each origin's source says, skipping those the matched lines kept one by one.
         cursor.execute(
@@ -1664,17 +1649,31 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             " WHERE r.first AND s.made_with IS NOT NULL ORDER BY s.line",
             params,
         )
+        # Every line's origin, the first of a record and each that found it again: one
+        # molecule is in several databases' records (ADR 0154).
+        # RETURNING gives exactly these origins. An anti-join against the
+        # makings just written can scan them all again for each origin.
         cursor.execute(
+            "WITH origins AS ("  # noqa: S608 - our staging table, bound values
+            "INSERT INTO iki_external_origin (run_id, entity_id, revision, source, identifier,"
+            " version, url, retrieved_at, sha256, file_id, made, created_at)"
+            " SELECT %(run)s, r.target, CASE WHEN r.first AND NOT r.reused THEN 1 END,"
+            "  s.origin->>'source', s.origin->>'identifier', s.origin->>'version',"
+            "  s.origin->>'url', (s.origin->>'retrieved_at')::timestamptz,"
+            "  s.origin->>'sha256', (s.origin->>'file_id')::uuid,"
+            "  NULLIF(s.origin->'made', 'null'::jsonb), now()"
+            f" FROM {table} s JOIN iki_import_resolved r USING (line)"
+            " WHERE s.origin IS NOT NULL ORDER BY s.line"
+            " RETURNING id, entity_id, run_id, made)"
             "INSERT INTO iki_entity_making (entity_id, run_id, origin_id, by, kind, method,"
             " software, version, created_at)"
             " SELECT o.entity_id, o.run_id, o.id, 'source', o.made->>'kind',"
             "  COALESCE(o.made->>'method', ''), COALESCE(t->>'name', ''),"
             "  COALESCE(t->>'version', ''), now()"
-            " FROM iki_external_origin o CROSS JOIN LATERAL jsonb_array_elements("
+            " FROM origins o CROSS JOIN LATERAL jsonb_array_elements("
             "  CASE WHEN jsonb_array_length(COALESCE(o.made->'software', '[]'::jsonb)) > 0"
             "  THEN o.made->'software' ELSE '[{}]'::jsonb END) t"
-            " WHERE o.run_id = %(run)s AND o.made IS NOT NULL"
-            " AND NOT EXISTS (SELECT 1 FROM iki_entity_making m WHERE m.origin_id = o.id)"
+            " WHERE o.made IS NOT NULL"
             " ORDER BY o.id",
             params,
         )
@@ -1711,8 +1710,57 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
             params,
         )
         reused = cursor.rowcount - created
+        # A run may also create up to 10,000 records inline. Matched file
+        # updates and later fills never add a created effect to this table.
+        cursor.execute("SELECT entity_id FROM iki_import_effects WHERE kind = 'created'")
+        inline: dict[str, list[uuid.UUID]] = defaultdict(list)
+        ids = [row[0] for row in cursor.fetchall()]
+        for name, pk in Entity.objects.filter(pk__in=ids).values_list("type", "pk"):
+            inline[name].append(pk)
         cursor.execute("DROP TABLE iki_import_effects")
+
+    # Holds precede standing rechecks, including when both apply to a record.
+    names = sorted(set(types).union(inline))
+    with closing(
+        _created_batches([t for t in names if holds.checks_imported(t)], inline)
+    ) as batches:
+        holds.hold_imported(run, batches)
+    with closing(_created_batches([t for t in names if referrers.watching(t)], inline)) as batches:
+        for name, records in batches:
+            standing.noticed_alike(name, records, {})
     return created, reused, registered
+
+
+def _created_batches(
+    types: list[str], inline: Mapping[str, list[uuid.UUID]]
+) -> Generator[tuple[str, list[Entity]]]:
+    """New records only, in batches by type for holds and standing guards.
+
+    Autoanalyze can see all the new pages but only the old records. Joining
+    entities to effects then risks scanning every effect once per record.
+    Use the very same resolved lines that supplied the INSERT instead.
+    """
+    if not types:
+        return
+    postgres = cast("DatabaseWrapper", connection)
+    with postgres.chunked_cursor() as cursor:
+        cursor.execute(
+            "SELECT entity_id FROM iki_import_resolved WHERE new AND type = ANY(%s)"
+            " UNION ALL SELECT unnest(%s::uuid[])",
+            [types, [pk for name in types for pk in inline.get(name, [])]],
+        )
+        while rows := cursor.fetchmany(500):
+            # LIMIT keeps each primary-key lookup local to its key. Even an
+            # IN list can make the planner rescan all the new pages per batch.
+            records = Entity.objects.raw(
+                "SELECT e.* FROM unnest(%s::uuid[]) AS keys(id)"
+                ' CROSS JOIN LATERAL (SELECT * FROM "iki_entity" WHERE id = keys.id LIMIT 1) e',
+                [[row[0] for row in rows]],
+            ).prefetch_related("owner_project")
+            grouped: dict[str, list[Entity]] = defaultdict(list)
+            for record in records:
+                grouped[record.type].append(record)
+            yield from grouped.items()
 
 
 def _notebook_checkpoints(table: str, type_name: str) -> None:
