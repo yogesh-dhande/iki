@@ -33,7 +33,7 @@ from django.db import transaction
 from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
-from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer
+from pydantic import BaseModel, ValidationError, field_serializer
 
 from iki_server.accounts.models import User
 from iki_server.amounts import eligibility
@@ -139,6 +139,7 @@ from iki_server.runs.models import (
     RunEffect,
 )
 from iki_server.runs.services import visible_runs
+from iki_server.searches.schema import Condition, SortIn
 from iki_server.signatures import changes as sig_changes
 from iki_server.signatures import entries as signed_entries
 from iki_server.signatures import models as signing_models
@@ -1959,46 +1960,6 @@ class EntityFilters(PageParams):
         description="What this run (its ID or HRID) wrote, or found already written: a "
         "spreadsheet import's records, say.",
     )
-
-
-OPERATOR = Literal[
-    "is_set",
-    "eq",
-    "ne",
-    "in",
-    "lt",
-    "lte",
-    "gt",
-    "gte",
-    "contains",
-    "starts_with",
-    "matches",
-    "has",
-    "of",
-    "motif",
-]
-
-
-class Condition(Schema):
-    """A condition on a field, or a group of them: exactly one of ``field`` (with ``op`` and
-    ``value``), ``all``, ``any`` or ``not``."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    field: str | None = Field(None, description="A field of the type, or of every entity.")
-    op: OPERATOR | None = None
-    value: Any = Field(None, description="What to compare with, as the field takes it.")
-    all: list["Condition"] | None = Field(None, description="Every one of these.")
-    any: list["Condition"] | None = Field(None, description="At least one of these.")
-    not_: "Condition | None" = Field(None, alias="not", description="Not this.")
-
-
-class SortIn(Schema):
-    field: str = Field(
-        description="A field to sort by: text, numbers, dates or yes/no; or a request's "
-        "`asked_by` or `sent_to`, by the project's name (ADR 0232)."
-    )
-    descending: bool = False
 
 
 class SearchIn(Schema):

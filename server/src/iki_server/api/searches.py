@@ -14,31 +14,15 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require_scope
-from iki_server.api.entities import Condition, SortIn
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.org.permissions import Action
 from iki_server.searches import services
 from iki_server.searches.models import SavedSearch
+from iki_server.searches.schema import QueryIn, for_input, for_storage
 
 router = Router(tags=["saved searches"])
-
-
-class QueryIn(Schema):
-    """A search, as ``POST /entities/search`` takes it, without its project or paging."""
-
-    type: str | None = None
-    exact_type: bool = False
-    archived: bool | None = None
-    q: str | None = Field(None, max_length=200)
-    where: Condition | None = None
-    sort: SortIn | None = None
-    then: list[SortIn] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Further sorts, in order, for what `sort` ties (ADR 0232).",
-    )
 
 
 class SavedSearchIn(Schema):
@@ -86,29 +70,12 @@ class SavedSearchFilters(PageParams):
     mine: bool = Field(False, description="Only your own: the sidebar's saved views.")
 
 
-def _query(query: QueryIn) -> dict[str, Any]:
-    out = query.model_dump(by_alias=True, exclude_unset=True, exclude={"sort", "where", "then"})
-    if query.where is not None:
-        out["where"] = query.where.model_dump(by_alias=True, exclude_unset=True)
-    if query.sort is not None:
-        out["sort"] = query.sort.field
-        out["descending"] = query.sort.descending
-    if query.then:
-        out["then"] = [{"field": t.field, "descending": t.descending} for t in query.then]
-    return out
-
-
 def _out(user: User, saved: SavedSearch) -> dict[str, Any]:
-    query = dict(saved.query)
-    sort = query.pop("sort", None)
-    descending = query.pop("descending", False)
-    if sort:
-        query["sort"] = {"field": sort, "descending": descending}
     return {
         "id": saved.pk,
         "project": saved.project_id,
         "name": saved.name,
-        "query": query,
+        "query": for_input(saved.query),
         "shared": saved.shared,
         "created_by": saved.created_by,
         "created_at": saved.created_at,
@@ -188,7 +155,7 @@ def create_saved_search(request: HttpRequest, payload: SavedSearchIn) -> Any:  #
         )
     try:
         saved = services.create(
-            me, found, name=payload.name, query=_query(payload.query), shared=payload.shared
+            me, found, name=payload.name, query=for_storage(payload.query), shared=payload.shared
         )
     except services.Refused as error:
         raise _refused(error) from error
@@ -214,7 +181,7 @@ def update_saved_search(request: HttpRequest, saved_id: UUID, payload: SavedSear
             me,
             saved,
             name=payload.name,
-            query=_query(payload.query) if payload.query is not None else None,
+            query=for_storage(payload.query) if payload.query is not None else None,
             shared=payload.shared,
         )
     except services.Refused as error:

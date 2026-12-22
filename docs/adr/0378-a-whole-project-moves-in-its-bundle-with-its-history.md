@@ -280,6 +280,7 @@ in six more members, each only in a whole project's bundle: they're the
 project's, not a record's, so records picked from it go without them.
 
 - **`searches.ndjson`**: its saved searches, each its owner's (ADR 0037).
+  The import plan checks each saved search with the API's own query schema.
   A search of every project is its owner's alone and stays.
 - **`dashboard.ndjson`**: the app its page opens with (ADR 0090), which is
   one of its records.
