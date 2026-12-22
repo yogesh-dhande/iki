@@ -3416,8 +3416,9 @@ class Installer(ClusterTools):
 
     def iki_values(self) -> dict[str, Any]:
         lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
+        # After a change of settings, the CA's Secret has the change's name.
         email_ca = bool(self.settings.email_server) and (
-            self.get("secret", "-n", NAMESPACE, EMAIL_CA) is not None
+            self.get("secret", "-n", NAMESPACE, self.state.secret_name(EMAIL_CA)) is not None
         )
         return iki_values(
             self.settings,

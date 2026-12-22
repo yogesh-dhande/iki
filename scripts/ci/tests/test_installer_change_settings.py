@@ -667,6 +667,22 @@ def test_the_install_records_which_database_it_reached(
     assert subject.state.steps["database"]["identity"] is None
 
 
+def test_the_install_run_again_plans_the_mail_server_a_change_left(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.email_on(ca=True)
+    ca = lab.write("mail-ca.pem", "the institute's new mail CA")
+    assert lab.change("--email-ca-file", str(ca), "--email-test-to", TO) == 0
+    lab.settled()
+    assert lab.values[-1]["email"]["caSecret"]["name"] != install.EMAIL_CA
+    args = install.Settings(**lab.state().settings).arguments()
+    subject = install.Installer(args, package=lab.package, paths=lab.paths, runner=lab.host)
+    subject._state = lab.state()
+    monkeypatch.setattr(subject, "key_versions", dict)
+    # A rerun compares its plan with the release: the same mail server and CA.
+    assert subject.iki_values()["email"] == lab.values[-1]["email"]
+
+
 # --- What is refused ----------------------------------------------------------------------------
 
 
@@ -1044,6 +1060,25 @@ def test_the_email_settings_in_use_can_be_checked_with_a_test_message(lab: Lab) 
     assert lab.mail.sent == [TO]
     assert "The settings Iki uses work." in lab.output
     assert (lab.revision, dict(lab.secrets), lab.state()) == before
+
+
+def test_other_changes_keep_the_mail_server_as_it_is(lab: Lab) -> None:
+    lab.email_on(ca=True)
+    email = lab.values[-1]["email"]
+    assert email["caSecret"]["name"] == install.EMAIL_CA
+    kept = {name: lab.secrets[name] for name in (install.EMAIL_SECRET, install.EMAIL_CA)}
+    lab.servers[OLD].password = SECRET + "new"
+    assert lab.change(*lab.passwords("new")) == 0
+    lab.settled()
+    lab.keys.add(SECRET + "key-new")
+    credentials = lab.write("new.json", lab.credentials("key-new"))
+    assert lab.change("--object-credentials-file", str(credentials)) == 0
+    lab.settled()
+    # The same mail server, from the same Secrets, and no test message nobody asked for.
+    assert lab.values[-1]["email"] == email
+    assert {name: lab.secrets[name] for name in kept} == kept
+    assert lab.mail.sent == []
+    assert not any(c["setting"].startswith("email.") for t in lab.told for c in t["changes"])
 
 
 def test_a_missing_stock_plugins_lock_is_made_before_the_check_pod_that_mounts_it(

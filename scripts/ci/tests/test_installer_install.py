@@ -1796,6 +1796,53 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
     assert not (subject.paths.state_dir / "email-check-values.json").exists()
 
 
+def test_every_pod_built_from_ikis_has_the_mail_servers_settings_whole(tmp_path: Path) -> None:
+    """With email on, through a CA of its own, after a change renamed its Secrets: each pod
+    the installer builds from Iki's has both the CA's path and its mount, or neither."""
+    import dataclasses
+
+    chosen = dataclasses.replace(
+        settings(tmp_path),
+        email_server="smtp+tls://smtp.institute.example.org:587",
+        email_from="Iki <iki@lab.example.org>",
+        email_networks=("192.0.2.96/29",),
+    )
+    renamed = {install.EMAIL_SECRET: "iki-email-20261221t080000z-0a1b2c"}
+    values = install.iki_values(
+        chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True,
+        secret_name=lambda name: renamed.get(name, name), email_ca=True,
+    )  # fmt: skip
+    docs = {f"{d['kind']}/{d['metadata']['name']}": d for d in helm_template(values, tmp_path)}
+    web = docs["Deployment/iki-web"]["spec"]["template"]
+    migrate = docs["Job/iki-migrate"]["spec"]["template"]["spec"]
+    metadata = {"name": "iki-ops", "namespace": "iki", "labels": {}}
+    built = {
+        "settings check": install.settings_check_pod(web)["spec"],
+        "database check": install.database_check_pod(web)["spec"],
+        "ops pod": install.idle_pod(web["spec"], metadata)["spec"],
+        "upgrade preflight": migrate,
+    }
+    for name, spec in built.items():
+        [container] = [c for c in spec["containers"] if c["name"] in {"web", "migrate"}]
+        env = {e["name"]: e for e in container["env"]}
+        mounts = {m["name"]: m["mountPath"] for m in container.get("volumeMounts", [])}
+        volumes = {v["name"]: v for v in spec["volumes"]}
+        assert set(mounts) <= set(volumes), name
+        if "IKI_EMAIL_CA_FILE" in env:
+            assert mounts["email-ca"] == "/etc/iki/email-ca", name
+            assert env["IKI_EMAIL_CA_FILE"]["value"].startswith("/etc/iki/email-ca/"), name
+            assert volumes["email-ca"]["secret"]["secretName"] == install.EMAIL_CA, name
+        else:
+            assert "email-ca" not in mounts, name
+        if "IKI_EMAIL_URL" in env:
+            url = env["IKI_EMAIL_URL"]["valueFrom"]["secretKeyRef"]
+            assert url == {"name": renamed[install.EMAIL_SECRET], "key": "url"}, name
+    # The checks and ops pods send as Iki does; the database check sends nothing.
+    assert "IKI_EMAIL_CA_FILE" in json.dumps(built["settings check"])
+    assert "IKI_EMAIL_CA_FILE" in json.dumps(built["ops pod"])
+    assert "email" not in json.dumps(built["database check"]).lower()
+
+
 def test_the_database_check_pod_mounts_only_the_databases_ca() -> None:
     # The install and an upgrade check the database before the release's stock plugins'
     # lock exists, so its pod mounts nothing else of the web pod's.

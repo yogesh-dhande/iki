@@ -235,6 +235,25 @@ def test_a_relay_inside_the_network_takes_mail_without_a_login(
 
 
 @pytest.mark.parametrize(
+    ("name", "use"),
+    [
+        ("starttls", {}),
+        ("tls", {"scheme": "smtp+ssl"}),
+        ("plain", {"scheme": "smtp", "login": False}),
+    ],
+)
+def test_iki_sends_its_own_mail_the_way_the_check_sent_its_test_message(
+    mailer: Callable[..., Server], name: str, use: dict[str, Any]
+) -> None:
+    # What an operator runs once the settings are in use, and how notifications are sent.
+    server = mailer(name, **use)
+    call_command("sendtestemail", TO, stdout=StringIO())
+    (message,) = server.messages()
+    assert [found["Address"] for found in message["To"]] == [TO]
+    assert message["From"]["Address"] == "iki@kinase-lab.example.org"
+
+
+@pytest.mark.parametrize(
     ("use", "expected"),
     [
         ({"password": "do-not-show-wrong"}, "email_login"),
