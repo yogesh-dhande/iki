@@ -123,7 +123,11 @@ def test_every_container_the_tests_start_is_on_the_hosts_network() -> None:
                 modules = [node.module or ""]
             elif isinstance(node, ast.List | ast.Tuple):
                 words = [e.value for e in node.elts[:2] if isinstance(e, ast.Constant)]
-                if words in (["docker", "run"], ["docker", "create"], ["docker", "compose"]):
+                if (
+                    words[:1] == ["docker"]
+                    and words[1:]
+                    and words[1] in {"run", "create", "compose"}
+                ):
                     found.append(f"{name}:{node.lineno}")
                 continue
             else:

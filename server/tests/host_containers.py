@@ -15,6 +15,7 @@ however it ended, always runs on a bridge, so this module starts its own on the 
 
 from __future__ import annotations
 
+import atexit
 import socket
 import time
 from contextlib import ExitStack
@@ -27,7 +28,7 @@ from testcontainers.core.labels import LABEL_SESSION_ID, SESSION_ID
 # The reaper below replaces testcontainers' own.
 testcontainers_config.ryuk_disabled = True
 
-#: This process's connection to its reaper, kept open until the process ends.
+#: This process's connection to its reaper, open until the process exits.
 _REAPER: list[socket.socket] = []
 
 
@@ -82,6 +83,7 @@ def _start_reaper() -> None:
                 raise
             time.sleep(0.2)
     _REAPER.append(connection)
+    atexit.register(connection.close)
     connection.sendall(f"label={LABEL_SESSION_ID}={SESSION_ID}\n".encode())
     answer = connection.recv(4)
     if answer != b"ACK\n":
