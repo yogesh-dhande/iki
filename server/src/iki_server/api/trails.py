@@ -41,6 +41,7 @@ from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.schemas import AgentOut, Page, PersonRef, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
 from iki_server.audit import records
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access, comments, folders, registry, resolve, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.search_exports import text
@@ -416,47 +417,48 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
             ("Audit", other),
         ):
             found = events.select_related("actor", "agent", "project").order_by("occurred_at", "id")
-            for event in found.iterator(chunk_size=_Trail.BATCH):
-                details = records.details(event)
-                number = details.get("revision")
-                if isinstance(number, int) and number > upto:
-                    continue
-                field, before = "", ""
-                if category == "Organization":
-                    field = "Folder"
-                    before = json.dumps(event.data["before"], ensure_ascii=False)
-                    after = event.data["after"]
-                elif category == "Discussion":
-                    field = "Comment"
-                    after = comments.event_out(event)
-                else:
-                    field = details.get("field", "")
-                    after = details
-                yield [
-                    record.hrid,
-                    event.project_name,
-                    category,
-                    number or "",
-                    _utc(event.occurred_at),
-                    audit.ACTIONS.get(event.action, event.action),
-                    event.actor_name,
-                    event.actor_label,
-                    VIA.get(event.via, event.via),
-                    "",
-                    event.agent.client_name if event.agent else event.oauth_client,
-                    details.get("reason", ""),
-                    field,
-                    before,
-                    json.dumps(after, ensure_ascii=False),
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    *_identity(event.actor, event.project.name if event.project else ""),
-                    str(event.pk),
-                    event.action,
-                ]
+            with cursors.rows(found, chunk_size=_Trail.BATCH) as scan:
+                for event in scan:
+                    details = records.details(event)
+                    number = details.get("revision")
+                    if isinstance(number, int) and number > upto:
+                        continue
+                    field, before = "", ""
+                    if category == "Organization":
+                        field = "Folder"
+                        before = json.dumps(event.data["before"], ensure_ascii=False)
+                        after = event.data["after"]
+                    elif category == "Discussion":
+                        field = "Comment"
+                        after = comments.event_out(event)
+                    else:
+                        field = details.get("field", "")
+                        after = details
+                    yield [
+                        record.hrid,
+                        event.project_name,
+                        category,
+                        number or "",
+                        _utc(event.occurred_at),
+                        audit.ACTIONS.get(event.action, event.action),
+                        event.actor_name,
+                        event.actor_label,
+                        VIA.get(event.via, event.via),
+                        "",
+                        event.agent.client_name if event.agent else event.oauth_client,
+                        details.get("reason", ""),
+                        field,
+                        before,
+                        json.dumps(after, ensure_ascii=False),
+                        "",
+                        "",
+                        "",
+                        "",
+                        "",
+                        *_identity(event.actor, event.project.name if event.project else ""),
+                        str(event.pk),
+                        event.action,
+                    ]
 
     return csvs.streamed(request, csvs.chunks(table()), name)
 
@@ -476,40 +478,40 @@ def _imported(record: Entity, upto: dt.datetime) -> Iterator[list[Any]]:
     events = first(ImportedEvent.objects.filter(target_id__in=about)).filter(
         bundle_import__applied_at__lte=upto
     )
-    for e in (
-        events.select_related("actor", "agent", "bundle_import")
-        .order_by("occurred_at", "event_id")
-        .iterator(chunk_size=_Trail.BATCH)
-    ):
-        what = audit.ACTIONS.get(e.action, e.action)
-        if record.entry_id is not None and e.target_id == str(record.entry_id):
-            what += ", on its registry entry"
-        reason = e.data.get("reason") if isinstance(e.data, dict) else None
-        yield [
-            record.hrid,
-            e.project_name,
-            BEFORE,
-            "",
-            _utc(e.occurred_at),
-            what,
-            e.actor_name,
-            e.actor_label,
-            VIA.get(e.via, e.via),
-            "",
-            e.agent.client_name if e.agent else "",
-            reason if isinstance(reason, str) else "",
-            "",
-            "",
-            json.dumps(e.data, ensure_ascii=False),
-            "",
-            "",
-            deployment(e),
-            str(e.event_id),
-            "",
-            *_identity(e.actor, ""),
-            "",
-            e.action,
-        ]
+    ordered = events.select_related("actor", "agent", "bundle_import").order_by(
+        "occurred_at", "event_id"
+    )
+    with cursors.rows(ordered, chunk_size=_Trail.BATCH) as scan:
+        for e in scan:
+            what = audit.ACTIONS.get(e.action, e.action)
+            if record.entry_id is not None and e.target_id == str(record.entry_id):
+                what += ", on its registry entry"
+            reason = e.data.get("reason") if isinstance(e.data, dict) else None
+            yield [
+                record.hrid,
+                e.project_name,
+                BEFORE,
+                "",
+                _utc(e.occurred_at),
+                what,
+                e.actor_name,
+                e.actor_label,
+                VIA.get(e.via, e.via),
+                "",
+                e.agent.client_name if e.agent else "",
+                reason if isinstance(reason, str) else "",
+                "",
+                "",
+                json.dumps(e.data, ensure_ascii=False),
+                "",
+                "",
+                deployment(e),
+                str(e.event_id),
+                "",
+                *_identity(e.actor, ""),
+                "",
+                e.action,
+            ]
 
 
 def _file_name(record: Entity, readable: set[Any]) -> str:
@@ -554,15 +556,13 @@ class _Trail:
         )
         pinned = pins.pins_of([entity])
         batch: list[Revision] = []
-        for revision in (
-            revisions.select_related("user", "agent", "project")
-            .order_by("number")
-            .iterator(chunk_size=self.BATCH)
-        ):
-            batch.append(revision)
-            if len(batch) == self.BATCH:
-                yield from self._rows(entity, batch, fields, told, of, pinned)
-                batch = []
+        ordered = revisions.select_related("user", "agent", "project").order_by("number")
+        with cursors.rows(ordered, chunk_size=self.BATCH) as scan:
+            for revision in scan:
+                batch.append(revision)
+                if len(batch) == self.BATCH:
+                    yield from self._rows(entity, batch, fields, told, of, pinned)
+                    batch = []
         if batch:
             yield from self._rows(entity, batch, fields, told, of, pinned)
 

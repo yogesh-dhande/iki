@@ -219,6 +219,28 @@ def test_making_a_fixed_list_from_a_search(world: World, secret: Project) -> Non
     assert len(members(editor, dynamic["hrid"])) == 3
 
 
+def test_freezing_text_search_preserves_the_same_ordered_members(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import search
+
+    editor = api_as(world)
+    for name in ("alpha kinase", "control", "beta kinase"):
+        protein(editor, world.project, name)
+    wanted = {"type": HUMAN["type"], "q": "kinase", "sort": "name", "descending": True}
+    frozen = []
+    for limit in (0, search._LINK_LIMIT):
+        monkeypatch.setattr(search, "_LINK_LIMIT", limit)
+        made = make(editor, world, wanted, "search").json()
+        response = editor.post(f"/collections/{made['id']}/freeze", {}, headers={"If-Match": '"1"'})
+        assert response.status_code == 200, response.content
+        body = response.json()
+        ids = body["values"]["members"]
+        assert [body["refs"][key]["title"] for key in ids] == ["beta kinase", "alpha kinase"]
+        frozen.append(ids)
+    assert frozen[0] == frozen[1]
+
+
 def test_freezing_a_dynamic_collection(world: World) -> None:
     editor = api_as(world)
     protein(editor, world.project, "abl1", "Homo sapiens")

@@ -29,6 +29,7 @@ from iki_server.bundles import members, reading
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
+from iki_server.core.postgresql import cursors
 from iki_server.entities import notebook_search, notebooks
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.signatures import proof
@@ -46,26 +47,27 @@ _Edit = tuple[int, str, int, int | None, dt.datetime]
 def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
     for batch in batched(sorted(context.entities), _ledgers.BATCH):
         edits = NotebookEdit.objects.filter(entity_id__in=batch).order_by("entity_id", "sequence")
-        for edit in edits.iterator(chunk_size=WRITE):
-            if edit.user_id is not None:
-                context.people.add(edit.user_id)
-            if edit.agent_id is not None:
-                context.agents.add(edit.agent_id)
-            yield {
-                "entity": str(edit.entity_id),
-                "sequence": edit.sequence,
-                "kind": edit.kind,
-                "base_revision": edit.base_revision,
-                "revision": edit.revision,
-                "user": ident(edit.user_id),
-                "via": edit.via,
-                "client": edit.client,
-                "agent": ident(edit.agent_id),
-                "reason": edit.reason,
-                "created_at": stamp(edit.created_at),
-                "body": edit.body,
-                "changes": edit.changes,
-            }
+        with cursors.rows(edits, chunk_size=WRITE) as scan:
+            for edit in scan:
+                if edit.user_id is not None:
+                    context.people.add(edit.user_id)
+                if edit.agent_id is not None:
+                    context.agents.add(edit.agent_id)
+                yield {
+                    "entity": str(edit.entity_id),
+                    "sequence": edit.sequence,
+                    "kind": edit.kind,
+                    "base_revision": edit.base_revision,
+                    "revision": edit.revision,
+                    "user": ident(edit.user_id),
+                    "via": edit.via,
+                    "client": edit.client,
+                    "agent": ident(edit.agent_id),
+                    "reason": edit.reason,
+                    "created_at": stamp(edit.created_at),
+                    "body": edit.body,
+                    "changes": edit.changes,
+                }
 
 
 def _key(line: dict[str, Any]) -> _Edit:

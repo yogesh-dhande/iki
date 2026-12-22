@@ -1,6 +1,6 @@
 """One ordered audit history over events and record revisions (ADR 0025)."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from datetime import datetime
 from heapq import merge
 from itertools import islice
@@ -9,6 +9,7 @@ from uuid import UUID
 from django.db.models import Q, QuerySet
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import cursors
 from iki_server.entities import corrections
 from iki_server.entities.models import Revision, RevisionKind
 
@@ -66,7 +67,7 @@ def history(
     *,
     before: UUID | None = None,
     limit: int | None = None,
-) -> Iterator[AuditEvent]:
+) -> Generator[AuditEvent]:
     """Keyset pagination across both sources. Bound both queries for pages and
     stream both in chunks for CSV. Only a row in this view can serve as a cursor."""
     if before:
@@ -81,10 +82,11 @@ def history(
     if limit is not None:
         events = events[:limit]
         changes = changes[:limit]
-    ordered = merge(
-        events.iterator(chunk_size=500),
-        map(project, changes.iterator(chunk_size=500)),
-        key=lambda e: (e.occurred_at, e.pk),
-        reverse=True,
-    )
-    yield from islice(ordered, limit)
+    with cursors.rows(events, 500) as recorded, cursors.rows(changes, 500) as revisions:
+        ordered = merge(
+            recorded,
+            map(project, revisions),
+            key=lambda e: (e.occurred_at, e.pk),
+            reverse=True,
+        )
+        yield from islice(ordered, limit)

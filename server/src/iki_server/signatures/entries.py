@@ -9,6 +9,7 @@ from uuid import UUID
 
 from django.db.models import Exists, OuterRef, Q
 
+from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.values import shape
 from iki_server.signatures.models import Signature
@@ -117,14 +118,15 @@ def for_records(entities: Sequence[Entity]) -> dict[tuple[UUID, str], Entry]:
                 .order_by("entity_id", "revision")
                 .values("entity_id", "revision", *fields)
             )
-            for row in rows.iterator():
-                for name in fields:
-                    visit = visits[row["entity_id"], name]
-                    if row[name] and row[name] != visit.state:
-                        if visit.state:
-                            visit.earlier.add(visit.state)
-                        visit.state = row[name]
-                        visit.entered_at = row["revision"]
+            with cursors.rows(rows) as scan:
+                for row in scan:
+                    for name in fields:
+                        visit = visits[row["entity_id"], name]
+                        if row[name] and row[name] != visit.state:
+                            if visit.state:
+                                visit.earlier.add(visit.state)
+                            visit.state = row[name]
+                            visit.entered_at = row["revision"]
     active = {
         key: carried[key[0], visit.entered_at]
         for key, visit in visits.items()

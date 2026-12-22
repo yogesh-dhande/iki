@@ -14,11 +14,13 @@ one of the two deployments has it wrong: that's a problem the plan names. The re
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
+from contextlib import closing
 from itertools import batched
 from typing import Any
 
 from iki_server.bundles import members
+from iki_server.core.postgresql import cursors
 from iki_server.entities import notebook_references, notebooks
 from iki_server.entities.models import NotebookEdit, NotebookRunSnapshot
 from iki_server.entities.values import shape
@@ -28,15 +30,13 @@ NAME = "snapshots"
 BATCH = 200
 
 
-def _bodies(context: members.Exporting) -> Iterator[Any]:
+def _bodies(context: members.Exporting) -> Generator[Any]:
     """Every document of the bundle's entries: each revision's, and each edit's."""
     ids = sorted(context.entities)
     for batch in batched(ids, BATCH):
-        yield from (
-            NotebookEdit.objects.filter(entity_id__in=batch)
-            .values_list("body", flat=True)
-            .iterator(chunk_size=BATCH)
-        )
+        edits = NotebookEdit.objects.filter(entity_id__in=batch).values_list("body", flat=True)
+        with cursors.rows(edits, chunk_size=BATCH) as bodies:
+            yield from bodies
     by_type: dict[str, list[Any]] = {}
     for pk, entity in context.entities.items():
         if notebooks.is_entry(entity.type):
@@ -46,17 +46,21 @@ def _bodies(context: members.Exporting) -> Iterator[Any]:
             if notebooks.BODY not in part.fields:
                 continue
             history = part.history._default_manager.filter(entity_id__in=entries)
-            yield from history.values_list(notebooks.BODY, flat=True).iterator(chunk_size=BATCH)
+            with cursors.rows(
+                history.values_list(notebooks.BODY, flat=True), chunk_size=BATCH
+            ) as updates:
+                yield from updates
 
 
 def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
-    named = {
-        block["run_snapshot"]
-        for body in _bodies(context)
-        if isinstance(body, list)
-        for block in body
-        if isinstance(block, dict) and block.get("run_snapshot")
-    }
+    with closing(_bodies(context)) as bodies:
+        named = {
+            block["run_snapshot"]
+            for body in bodies
+            if isinstance(body, list)
+            for block in body
+            if isinstance(block, dict) and block.get("run_snapshot")
+        }
     for batch in batched(sorted(named), BATCH):
         for snapshot in NotebookRunSnapshot.objects.filter(sha256__in=batch).order_by("sha256"):
             yield {"sha256": snapshot.sha256, "content": snapshot.content}

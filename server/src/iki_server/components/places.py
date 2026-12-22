@@ -274,7 +274,7 @@ def found(
     :class:`NotFound`, :class:`Refused`, :class:`Misdeclared`, or the search's errors."""
     wanted = base(user, component, place)
     try:
-        search.queryset(user, wanted)
+        search.validate(user, wanted)
     except search.SearchError as error:
         if place.search is not None:
             raise Refused(

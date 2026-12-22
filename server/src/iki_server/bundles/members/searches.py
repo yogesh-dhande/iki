@@ -107,7 +107,7 @@ def _unfound(context: members.Planning, line: dict[str, Any]) -> list[str]:
     """What the search names that isn't here, as running it here would say."""
     try:
         query = search.stored({**line["query"], "project": str(context.made.project_id)})
-        search.queryset(context.made.requested_by, query)
+        search.validate(context.made.requested_by, query)
     except search.SearchError as error:
         return [detail for _, detail in error.errors]
     return []

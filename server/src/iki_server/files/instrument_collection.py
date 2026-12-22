@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log
+from iki_server.core.postgresql import cursors
 from iki_server.entities import registry
 from iki_server.entities.models import Entity
 from iki_server.files import acquired, services, storage
@@ -765,33 +766,38 @@ def quiet_rules() -> int:
     candidates = CollectionRuleVersion.objects.filter(
         version=models.F("rule__version"), rule__started_at__isnull=False
     )
-    for row in candidates.iterator():
-        config = CollectionRuleConfig.model_validate(row.config)
-        deadline = now - dt.timedelta(seconds=config.quiet_seconds)
-        with transaction.atomic():
-            rule = (
-                CollectionRule.objects.select_for_update(of=("self",))
-                .select_related("project")
-                .get(pk=row.rule_id)
-            )
-            if rule.version != row.version or rule.project.is_archived or rule.started_at is None:
-                continue
-            last = max(rule.started_at, rule.last_collection_at or rule.started_at)
-            heartbeat_at = rule.heartbeat_at or rule.started_at
-            quiet = min(last, heartbeat_at) < deadline
-            if quiet == rule.quiet_notified:
-                continue
-            rule.quiet_notified = quiet
-            rule.save(update_fields=["quiet_notified"])
-            if quiet:
-                admins = permissions.members_with(rule.project, ProjectRole.ADMIN)
-                notify(
-                    admins,
-                    QUIET,
-                    title=f"Instrument collection is quiet for {config.instrument}",
-                    body=f"The watched folder is {config.folder}.",
-                    project=rule.project,
-                    path=f"/projects/{rule.project.slug}/files/",
+    with cursors.rows(candidates) as scan:
+        for row in scan:
+            config = CollectionRuleConfig.model_validate(row.config)
+            deadline = now - dt.timedelta(seconds=config.quiet_seconds)
+            with transaction.atomic():
+                rule = (
+                    CollectionRule.objects.select_for_update(of=("self",))
+                    .select_related("project")
+                    .get(pk=row.rule_id)
                 )
-                sent += 1
+                if (
+                    rule.version != row.version
+                    or rule.project.is_archived
+                    or rule.started_at is None
+                ):
+                    continue
+                last = max(rule.started_at, rule.last_collection_at or rule.started_at)
+                heartbeat_at = rule.heartbeat_at or rule.started_at
+                quiet = min(last, heartbeat_at) < deadline
+                if quiet == rule.quiet_notified:
+                    continue
+                rule.quiet_notified = quiet
+                rule.save(update_fields=["quiet_notified"])
+                if quiet:
+                    admins = permissions.members_with(rule.project, ProjectRole.ADMIN)
+                    notify(
+                        admins,
+                        QUIET,
+                        title=f"Instrument collection is quiet for {config.instrument}",
+                        body=f"The watched folder is {config.folder}.",
+                        project=rule.project,
+                        path=f"/projects/{rule.project.slug}/files/",
+                    )
+                    sent += 1
     return sent

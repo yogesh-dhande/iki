@@ -70,17 +70,20 @@ import re
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
+from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.search import SearchQuery, SearchVectorExact
 from django.core import signing
 from django.core.exceptions import EmptyResultSet
 from django.db import OperationalError, connection, transaction
 from django.db.models import (
+    BooleanField,
     Case,
     Exists,
     F,
+    Func,
     IntegerField,
     Model,
     OuterRef,
@@ -296,7 +299,7 @@ def _by_run(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
     return Q(pk__in=RunEffect.objects.filter(run=run).values("entity_id"))
 
 
-def _in_collection(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
+def _in_collection(user: User, reference: str, *, validating: bool) -> Q:
     """Entities in the collection, as ``user`` may see them. Raises :class:`SearchError`."""
     model = cast("type[Entity]", registry.model("iki/core.Collection"))
     try:
@@ -313,7 +316,11 @@ def _in_collection(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
         # A member of a type with an identity is its registry entry: its records match.
         return Q(pk__in=members) | Q(entry_id__in=members)
     try:
-        inner = queryset(user, stored(data))
+        wanted = stored(data)
+        if validating:
+            validate(user, wanted)
+            return Q()
+        inner = queryset(user, wanted)
     except SearchError as error:
         details = " ".join(d for _, d in error.errors)
         raise SearchError(
@@ -1017,18 +1024,32 @@ def form_of(type_name: str | None) -> Shape | None:
 # --- Running ------------------------------------------------------------------------------------
 
 
-def queryset(
-    user: Any,  # noqa: ANN401 - User
-    search: Search,
-    templated: Callable[[Any], bool] | None = None,
-    *,
-    with_text: bool = True,
-) -> QuerySet[Entity]:
+def validate(user: User, search: Search, templated: Callable[[Any], bool] | None = None) -> None:
+    """Check a search without probing links or looking for its literal text.
+    Its input schema checks q. App expressions supply templated values later."""
+    _queryset(user, search, validating=True, templated=templated)
+
+
+def queryset(user: User, search: Search) -> QuerySet[Entity]:
     """The entities the user can read that match. Raises :class:`SearchError`.
 
-    ``templated`` says which conditions' values are filled in later, as an app's
-    expressions are: their fields and operators are checked, not their values.
-    The first page can read exact HRIDs before applying the text predicate."""
+    A collection can itself contain a text search. Resolve projects once for
+    the whole statement. A membership subquery can make the probe, page and
+    count each scan every project's links (ADR 0103). Rebuild on a new snapshot.
+    """
+    if (search.q or search.collection) and access.resolved_projects(user) is None:
+        with access.projects_read_now(user):
+            return _queryset(user, search)
+    return _queryset(user, search)
+
+
+def _queryset(
+    user: User,
+    search: Search,
+    *,
+    validating: bool = False,
+    templated: Callable[[Any], bool] | None = None,
+) -> QuerySet[Entity]:
     if search.type is not None and search.type not in registry.types():
         raise SearchError([("#/type", f"There’s no entity type {search.type}.")])
     unknown = [t for t in search.types if t not in registry.types()]
@@ -1061,10 +1082,10 @@ def queryset(
     if search.archived is not None:
         found = found.filter(archived_at__isnull=not search.archived)
     if search.collection is not None:
-        found = found.filter(_in_collection(user, search.collection))
+        found = found.filter(_in_collection(user, search.collection, validating=validating))
     if search.run is not None:
         found = found.filter(_by_run(user, search.run))
-    if with_text:
+    if not validating:
         found = found.filter(_text_predicate(user, search))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
@@ -1224,6 +1245,35 @@ def _text_predicate(user: User, search: Search) -> Q:
     return matching(user, text, _text_types(search), project=search.project) if text else Q()
 
 
+# At 50,000 links even a word in every name left half the page budget (ADR 0103).
+_LINK_LIMIT = 50_000
+
+
+def _small_scope(user: User, project: uuid.UUID | None) -> Q | None:
+    """Probe for one link past the cap, including shares. Only the plan depends
+    on this answer. Read the links again in the search statement, where the
+    usual visibility checks still decide which records can appear."""
+    projects = access.resolved_projects(user)
+    if projects is None:
+        raise RuntimeError("Text search needs the reader’s projects resolved before matching.")
+    links = ProjectLink.objects.filter(project__in=projects)
+    if project is not None:
+        links = links.filter(project_id=project)
+    if links[_LINK_LIMIT:].exists():
+        return None
+    # One array for the statement. ANY lets the primary-key index look up the
+    # linked rows once each, including records shared into several projects.
+    return Q(
+        Func(
+            F("pk"),
+            ArraySubquery(links.values("entity_id")),
+            template="%(expressions)s)",
+            arg_joiner=" = ANY(",
+            output_field=BooleanField(),
+        )
+    )
+
+
 def matching(
     user: User,
     q: str,
@@ -1233,15 +1283,20 @@ def matching(
 ) -> Q:
     """Entities matching ``q`` by HRID, title fields or notebook document.
 
-    One ``IN`` over a union, not an ``OR``: each part then uses its own trigram index.
+    A small scope checks the titles of linked records by key. For larger
+    searches the union lets each source use its own trigram index.
     ``q`` shaped like the start of an HRID (``prt-0001``) finds the HRIDs that start
     with it, by the HRIDs' own index: their digits' trigrams are in nearly every HRID,
     so at 100M entities a trigram search for one took most of a second (ADR 0103).
     """
+    prefix = looks_like_hrid(q)
+    linked = None if prefix else _small_scope(user, project)
     scoped_type = project is not None and len(type_names) == 1
-    direct, parts = _titles(user, q, type_names, project, scoped_type=scoped_type)
-    hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
-    if scoped_type:
+    direct, parts = _titles(
+        user, q, type_names, project, scoped_type=scoped_type, link_first=linked is not None
+    )
+    hrid = Q(hrid__startswith=q.upper()) if prefix else Q(hrid__containing=q)
+    if linked is not None or scoped_type:
         direct |= hrid
     else:
         parts.insert(0, Entity.objects.filter(hrid).values("pk"))
@@ -1249,7 +1304,7 @@ def matching(
         parts = [part.filter(links__project_id=project).values("pk") for part in parts]
     if parts:
         direct |= Q(pk__in=_union(parts))
-    return direct
+    return linked & direct if linked is not None else direct
 
 
 def _union(parts: list[QuerySet[Any]]) -> QuerySet[Any]:
@@ -1257,7 +1312,13 @@ def _union(parts: list[QuerySet[Any]]) -> QuerySet[Any]:
 
 
 def _titles(
-    user: User, q: str, type_names: set[str], project: uuid.UUID | None, *, scoped_type: bool
+    user: User,
+    q: str,
+    type_names: set[str],
+    project: uuid.UUID | None,
+    *,
+    scoped_type: bool,
+    link_first: bool = False,
 ) -> tuple[Q, list[QuerySet[Any]]]:
     from iki_server.entities import notebook_search, notebooks
 
@@ -1279,10 +1340,10 @@ def _titles(
                 own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
         for model, text in own.items():
             titles = model._default_manager.filter(text, type=name).values("pk")
-            if scoped_type:
-                # The outer query already limits candidates to the requested project.
-                # Look up an inherited title by record ID instead of scanning its table.
-                direct |= Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+            if link_first or scoped_type:
+                # Only look up the linked record's own type, including inherited fields.
+                hit = Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
+                direct |= Q(type=name) & hit if len(type_names) > 1 else hit
             else:
                 parts.append(titles)
         held = [f for f in fields if form.part_of(f).entry]
@@ -1292,7 +1353,10 @@ def _titles(
             for f in held:
                 text |= Q(**{f"{f}__containing": q})
             entries = form.part_of(held[0]).model._default_manager.filter(text).values("pk")
-            parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
+            if link_first:
+                direct |= Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
+            else:
+                parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
     return direct, parts
 
 
@@ -1310,12 +1374,11 @@ def result_page(
 ) -> tuple[list[Entity], str | None]:
     """Read a search page. The exact HRID lookup uses the same filters, and the HRID
     itself already satisfies the text search."""
-    candidates = queryset(user, search, with_text=False)
     text = (search.q or "").strip()
     if not looks_like_hrid(text):
-        found = candidates.filter(_text_predicate(user, search))
-        return page(found, search, cursor, limit)
+        return page(queryset(user, search), search, cursor, limit)
 
+    candidates = queryset(user, replace(search, q=None))
     prefix = text.upper()
     ids = Q(hrid__startswith=prefix)
     if search.sort == "hrid":

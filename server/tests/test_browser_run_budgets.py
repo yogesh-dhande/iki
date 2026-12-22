@@ -123,6 +123,7 @@ def test_setting_changing_and_revoking_an_apps_run_budget(
     budget.get_by_role("button", name="Save budget").click()
     errors = page.get_by_role("alert").filter(has_text="There’s a problem")
     expect(errors).to_contain_text("Enter an amount more than zero.")
+    expect(errors).to_be_focused()  # the page has loaded, and nothing typed goes astray
     assert_clean(page)
 
     budget = page.locator(f"#budget-grant-{consent.grant}")

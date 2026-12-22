@@ -43,7 +43,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.core import fence, standby_drain
-from iki_server.core.postgresql import clock
+from iki_server.core.postgresql import clock, cursors
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, exports, plugin_writers, registry, search
 from iki_server.entities.models import Entity, ProjectLink, RecordExport, RecordExportState
@@ -295,7 +295,8 @@ def _searched(by: User, wanted: search.Search) -> list[Pinned]:
     read in one snapshot, each page under a search's time limit."""
     found: list[Pinned] = []
     with snapshot():
-        records = search.queryset(by, wanted)
+        with search.time_limit():
+            records = search.queryset(by, wanted)
         cursor: str | None = None
         while True:
             with search.time_limit():
@@ -846,8 +847,9 @@ def interrupted() -> int:
     pending = RecordExport.objects.filter(
         ~active_task("writer"), state=RecordExportState.FAILED, writer__has_key="upload"
     )
-    for made in pending.only("id", "writer").iterator():
-        _clean_failed(made)
+    with cursors.rows(pending.only("id", "writer")) as failed_uploads:
+        for made in failed_uploads:
+            _clean_failed(made)
     return count
 
 

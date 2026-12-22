@@ -70,6 +70,11 @@ made. ADR 0345 already gives this one exactly these semantics.
 **Label.** The label is what people read: the organization's name, or
 "Alex Rivera's personal Iki" on a personal install, with the host
 (`Alex Rivera's personal Iki (localhost:8000)`).
+The label is never cut, because signed files keep it. The bundle schema's
+`deploymentLabel` sets the one limit, 500 characters, and moves and
+imported events use it too. That holds the longest name and the longest host
+and port Iki accepts. Iki doesn't start with a longer host in
+`IKI_PUBLIC_URL`, and a bundle or move with a longer label is refused.
 
 **Bundles carry both.** Bundles name the source's `deployment_id` and
 `label` beside the environment's name.

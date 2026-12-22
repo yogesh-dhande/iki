@@ -8,6 +8,8 @@ namespace="iki-standby-test-$BASHPID"
 work=$(mktemp -d)
 publisher_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 kc() { kubectl --context "$context" -n "$namespace" "$@"; }
+# shellcheck source=deploy/dev/recovery-lib.sh
+source deploy/dev/recovery-lib.sh
 cleanup() {
   rc=$?
   if ((rc != 0)); then
@@ -81,7 +83,5 @@ export IKI_TEST_STANDBY_CONTEXT="$context" IKI_TEST_STANDBY_NAMESPACE="$namespac
 uv run --locked pytest -q server/tests/test_plugin_migrations.py::test_release_across_recovery_standby \
   server/tests/test_62ao_drain_audit.py::test_kind_driver_controls_the_owner_guard \
   deploy/live/test_standby_seed.py deploy/live/test_standby_run.py deploy/live/test_rds_audit.py
-if kc logs deployment/recovery | rg -q -F -- "$publisher_password"; then
-  echo "The subscriber's DDL log contains the publisher password." >&2
-  exit 1
-fi
+# The subscriber's DDL log never holds the publisher's password.
+logs_hold_no_secret deployment/recovery "$publisher_password"

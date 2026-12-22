@@ -66,3 +66,20 @@ def test_only_ordinary_tests_skip_syncing_their_throwaway_database(
     assert ("fsync=off" in command) == (run == "ordinary")
     assert ("full_page_writes=off" in command) == (run == "ordinary")
     assert "synchronous_commit" not in command
+
+
+@pytest.mark.django_db
+def test_a_flush_leaves_the_rows_every_deployment_has() -> None:
+    """A transactional test's flush empties every table, then sends post_migrate: the rows
+    data migrations made are made again for the tests after it on the worker. Without the
+    usage journal's, the deployment has no ID (ADR 0380). This test's own rolls back."""
+    from django.core.management.sql import emit_post_migrate_signal
+
+    from iki_server.core.models import UsageJournal
+    from iki_server.oauth.models import Client
+
+    UsageJournal.objects.all().delete()
+    Client.objects.filter(client_id="iki-cli").delete()
+    emit_post_migrate_signal(verbosity=0, interactive=False, db="default")
+    assert UsageJournal.objects.filter(pk=1).exists()
+    assert Client.objects.filter(client_id="iki-cli", first_party=True).exists()

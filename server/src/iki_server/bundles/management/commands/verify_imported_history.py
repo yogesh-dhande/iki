@@ -23,6 +23,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from iki_server.bundles import keys
 from iki_server.bundles.members import audit
 from iki_server.bundles.models import BundleImport, ImportedEvent, ImportState
+from iki_server.core.postgresql import cursors
 
 
 class Command(BaseCommand):
@@ -97,13 +98,14 @@ def _rehash(made: BundleImport) -> tuple[str, int, int, list[int]]:
     size = count = 0
     mismatched = []
     rows = ImportedEvent.objects.filter(bundle_import=made).order_by("number")
-    for row in rows.iterator(audit.BATCH):
-        count += 1
-        text = bytes(row.line)
-        sha.update(text)
-        size += len(text)
-        if row.number != count or not _says(row, text):
-            mismatched.append(row.number)
+    with cursors.rows(rows, audit.BATCH) as scan:
+        for row in scan:
+            count += 1
+            text = bytes(row.line)
+            sha.update(text)
+            size += len(text)
+            if row.number != count or not _says(row, text):
+                mismatched.append(row.number)
     return sha.hexdigest(), size, count, mismatched
 
 

@@ -40,6 +40,7 @@ from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 from django.db.migrations.state import ProjectState
 from django.db.models import functions, lookups
 
+from iki_server.core.postgresql import cursors
 from iki_server.entities import fields as entity_fields
 from iki_server.entities.checks import (
     AllBetweenFloat,
@@ -241,79 +242,87 @@ class MigrateValues(migrations.operations.base.Operation):
         # Record edits lock the entity before touching any of its tables. Read each
         # part under the same lock so both the callback and its snapshot see that edit.
         records = entities.filter(pk__in=rows.values("pk")).order_by("pk")
-        for entity in (
-            records.select_for_update(no_key=True, of=("self",))
-            .annotate(project_label=F("owner_project__name"))
-            .iterator()
-        ):
-            row = rows.get(pk=entity.pk)
-            # A callback may edit a JSON object in place before returning it.
-            before = {name: deepcopy(getattr(row, f.attname)) for name, f in columns.items()}
-            updates: dict[Any, dict[str, Any]] = {}
-            files = set()
-            for name, value in values_for(row).items():
-                if name not in columns:
-                    raise ValueError(f"{live.__name__}.{name} is not a backfillable column.")
-                field = columns[name]
-                value = (field.target_field if field.is_relation else field).to_python(value)
-                if not same_value(before[name], value):
-                    updates.setdefault(field.model, {})[name] = value
-                    if (
-                        value
-                        and field.is_relation
-                        and field.related_model._meta.label_lower == "iki_files.file"
-                    ):
-                        files.add(value)
-            if not updates:
-                continue
-            number = entity.revision + 1
-            changed = sorted(name for part in updates.values() for name in part)
-            for owner, values in updates.items():
-                history = state.apps.get_model(
-                    owner._meta.app_label, naming.history_model(owner.__name__)
-                )
-                kept = history.objects.using(alias)
-                snapshot = kept.filter(entity_id=entity.pk).order_by("-revision").values().first()
-                if snapshot is None:
-                    raise ValueError(f"{entity.hrid} has no {owner.__name__} history to migrate.")
-                owner.objects.using(alias).filter(pk=entity.pk).update(**values)
-                kept.create(**{**snapshot, **values, "revision": number})
-            revision = revisions.create(
-                entity_id=entity.pk,
-                number=number,
-                kind="migrated",
-                **(
-                    {"project_name": entity.project_label or ""}
-                    if hasattr(revisions.model, "project_name")
-                    else {}
-                ),
-                changed_fields=changed,
-                via="system",
-                reason=reason,
+        with cursors.rows(
+            records.select_for_update(no_key=True, of=("self",)).annotate(
+                project_label=F("owner_project__name")
             )
-            if files:
-                uses = state.apps.get_model("iki_files", "FileUse")
-                uses.objects.using(alias).bulk_create(
-                    [uses(file_id=f, entity_id=entity.pk, revision=number) for f in sorted(files)],
-                    ignore_conflicts=True,
+        ) as scan:
+            for entity in scan:
+                row = rows.get(pk=entity.pk)
+                # A callback may edit a JSON object in place before returning it.
+                before = {name: deepcopy(getattr(row, f.attname)) for name, f in columns.items()}
+                updates: dict[Any, dict[str, Any]] = {}
+                files = set()
+                for name, value in values_for(row).items():
+                    if name not in columns:
+                        raise ValueError(f"{live.__name__}.{name} is not a backfillable column.")
+                    field = columns[name]
+                    value = (field.target_field if field.is_relation else field).to_python(value)
+                    if not same_value(before[name], value):
+                        updates.setdefault(field.model, {})[name] = value
+                        if (
+                            value
+                            and field.is_relation
+                            and field.related_model._meta.label_lower == "iki_files.file"
+                        ):
+                            files.add(value)
+                if not updates:
+                    continue
+                number = entity.revision + 1
+                changed = sorted(name for part in updates.values() for name in part)
+                for owner, values in updates.items():
+                    history = state.apps.get_model(
+                        owner._meta.app_label, naming.history_model(owner.__name__)
+                    )
+                    kept = history.objects.using(alias)
+                    snapshot = (
+                        kept.filter(entity_id=entity.pk).order_by("-revision").values().first()
+                    )
+                    if snapshot is None:
+                        raise ValueError(
+                            f"{entity.hrid} has no {owner.__name__} history to migrate."
+                        )
+                    owner.objects.using(alias).filter(pk=entity.pk).update(**values)
+                    kept.create(**{**snapshot, **values, "revision": number})
+                revision = revisions.create(
+                    entity_id=entity.pk,
+                    number=number,
+                    kind="migrated",
+                    **(
+                        {"project_name": entity.project_label or ""}
+                        if hasattr(revisions.model, "project_name")
+                        else {}
+                    ),
+                    changed_fields=changed,
+                    via="system",
+                    reason=reason,
                 )
-            entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
-            stream.revision(revision, using=alias, project_id=entity.owner_project_id)
-            event = events.create(
-                action="entity.migrated",
-                **(
-                    {"project_name": entity.project_label or ""}
-                    if hasattr(events.model, "project_name")
-                    else {}
-                ),
-                via="system",
-                target_type="entity",
-                target_id=str(entity.pk),
-                target_label=entity.hrid,
-                project_id=entity.owner_project_id,
-                data={"revision": number, "changed_fields": changed, "reason": reason},
-            )
-            log.on_commit(event, using=alias)
+                if files:
+                    uses = state.apps.get_model("iki_files", "FileUse")
+                    uses.objects.using(alias).bulk_create(
+                        [
+                            uses(file_id=f, entity_id=entity.pk, revision=number)
+                            for f in sorted(files)
+                        ],
+                        ignore_conflicts=True,
+                    )
+                entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
+                stream.revision(revision, using=alias, project_id=entity.owner_project_id)
+                event = events.create(
+                    action="entity.migrated",
+                    **(
+                        {"project_name": entity.project_label or ""}
+                        if hasattr(events.model, "project_name")
+                        else {}
+                    ),
+                    via="system",
+                    target_type="entity",
+                    target_id=str(entity.pk),
+                    target_label=entity.hrid,
+                    project_id=entity.owner_project_id,
+                    data={"revision": number, "changed_fields": changed, "reason": reason},
+                )
+                log.on_commit(event, using=alias)
         editor.connection.check_constraints()
 
     def describe(self) -> str:

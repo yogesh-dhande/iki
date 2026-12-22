@@ -33,6 +33,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import ImportedEvent
+from iki_server.core.postgresql import cursors
 from iki_server.entities import folders
 from iki_server.storage.models import Reconciliation
 
@@ -83,24 +84,22 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
     if context.whole_project:
         own |= Q(project=context.project)
         imported |= Q(bundle_import__project=context.project)
-    recorded = (
-        _line(e.pk, e, "")
-        for e in AuditEvent.objects.filter(own).order_by("occurred_at", "id").iterator(BATCH)
-    )
-    brought = (
-        _line(e.event_id, e, deployment(e), deployment_id(e))
-        for e in first(ImportedEvent.objects.filter(imported))
+    local = AuditEvent.objects.filter(own).order_by("occurred_at", "id")
+    remote = (
+        first(ImportedEvent.objects.filter(imported))
         .select_related("bundle_import")
         .order_by("occurred_at", "event_id")
-        .iterator(BATCH)
     )
-    # Both in the order they happened, as the member's lines are.
-    for _, line, event in heapq.merge(recorded, brought, key=lambda item: item[0]):
-        if event.actor_id is not None:
-            context.people.add(event.actor_id)
-        if event.agent_id is not None:
-            context.agents.add(event.agent_id)
-        yield line
+    with cursors.rows(local, BATCH) as events, cursors.rows(remote, BATCH) as imports:
+        recorded = (_line(e.pk, e, "") for e in events)
+        brought = (_line(e.event_id, e, deployment(e), deployment_id(e)) for e in imports)
+        # Both in the order they happened, as the member's lines are.
+        for _, line, event in heapq.merge(recorded, brought, key=lambda item: item[0]):
+            if event.actor_id is not None:
+                context.people.add(event.actor_id)
+            if event.agent_id is not None:
+                context.agents.add(event.agent_id)
+            yield line
 
 
 def _line(

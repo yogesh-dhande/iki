@@ -7,7 +7,8 @@ after every restore, and by the automated restore test."""
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -18,6 +19,7 @@ from django.db.models import Max, QuerySet
 from django.utils import timezone
 
 from iki_server.core import crypto
+from iki_server.core.postgresql import cursors
 from iki_server.files import storage
 
 #: At most this many problems are named in a report; the count says how many there were.
@@ -124,12 +126,13 @@ def encryption() -> Check:
     found = Check("Encrypted values")
     for model, name in crypto.encrypted_fields():
         rows = model._default_manager.exclude(**{name: ""}).values_list("pk", name)
-        for pk, token in rows.iterator():
-            found.checked += 1
-            try:
-                crypto.decrypt(token)
-            except crypto.DecryptionError:
-                found.problem(f"{model._meta.label}.{name} of {pk}")
+        with cursors.rows(rows) as scan:
+            for pk, token in scan:
+                found.checked += 1
+                try:
+                    crypto.decrypt(token)
+                except crypto.DecryptionError:
+                    found.problem(f"{model._meta.label}.{name} of {pk}")
     if not found.ok:
         found.note = (
             "IKI_ENCRYPTION_KEYS doesn't hold the key these were encrypted with: restore the "
@@ -168,15 +171,16 @@ def files(
         else:
             found.note = "File storage isn't configured, and no file is recorded."
         return found
-    kinds: list[Iterable[Stored]] = [_own_blobs(), _artifacts()]
+    kinds: list[Generator[Stored]] = [_own_blobs(), _artifacts()]
     if external:
         kinds.append(_external_blobs())
     if keep_version:
         kinds.append(_retained())
     for kind in kinds:
-        for stored in _sampled(kind, sample):
-            found.checked += 1
-            _check_one(found, stored, hashes=hashes, keep_version=keep_version)
+        with closing(kind):
+            for stored in _sampled(kind, sample):
+                found.checked += 1
+                _check_one(found, stored, hashes=hashes, keep_version=keep_version)
     if expected and not found.checked:
         found.problem(f"{expected} stored files are recorded, and none was checked")
     if not external:
@@ -368,27 +372,29 @@ def _check_one(
         keep_version(stored, version)
 
 
-def _own_blobs() -> Iterator[Stored]:
+def _own_blobs() -> Generator[Stored]:
     from iki_server.files.models import Blob
 
     rows = Blob.objects.filter(registered_external=False).order_by("pk")
-    for pk, uri, version, size, sha256 in rows.values_list(
-        "pk", "storage_uri", "object_version", "size", "sha256"
-    ).iterator():
-        yield Stored(f"File contents {sha256[:12]} ({pk})", uri, version, size, sha256)
+    with cursors.rows(
+        rows.values_list("pk", "storage_uri", "object_version", "size", "sha256")
+    ) as scan:
+        for pk, uri, version, size, sha256 in scan:
+            yield Stored(f"File contents {sha256[:12]} ({pk})", uri, version, size, sha256)
 
 
-def _external_blobs() -> Iterator[Stored]:
+def _external_blobs() -> Generator[Stored]:
     from iki_server.files.models import Blob
 
     rows = Blob.objects.filter(registered_external=True).order_by("pk")
-    for pk, uri, version, size, sha256 in rows.values_list(
-        "pk", "storage_uri", "object_version", "size", "sha256"
-    ).iterator():
-        yield Stored(f"Registered file {uri} ({pk})", uri, version, size, sha256)
+    with cursors.rows(
+        rows.values_list("pk", "storage_uri", "object_version", "size", "sha256")
+    ) as scan:
+        for pk, uri, version, size, sha256 in scan:
+            yield Stored(f"Registered file {uri} ({pk})", uri, version, size, sha256)
 
 
-def _artifacts() -> Iterator[Stored]:
+def _artifacts() -> Generator[Stored]:
     """Runs' kept files whose retention hasn't ended: Iki deletes the others."""
     from iki_server.files.models import UploadState
     from iki_server.runs.models import RunArtifact
@@ -398,9 +404,10 @@ def _artifacts() -> Iterator[Stored]:
         .order_by("pk")
         .values_list("pk", "upload_id", "upload__size", "upload__sha256")
     )
-    for pk, upload_id, size, sha256 in rows.iterator():
-        uri = storage.uri(storage.artifact_key(upload_id))
-        yield Stored(f"Run artifact {pk}", uri, "", size, sha256)
+    with cursors.rows(rows) as scan:
+        for pk, upload_id, size, sha256 in scan:
+            uri = storage.uri(storage.artifact_key(upload_id))
+            yield Stored(f"Run artifact {pk}", uri, "", size, sha256)
 
 
 def _retained_rows() -> list[tuple[str, Callable[[Any], str], QuerySet[Any]]]:
@@ -435,10 +442,11 @@ def _retained_rows() -> list[tuple[str, Callable[[Any], str], QuerySet[Any]]]:
     ]
 
 
-def _retained() -> Iterator[Stored]:
+def _retained() -> Generator[Stored]:
     for name, key, rows in _retained_rows():
-        for pk, size, sha256 in rows.iterator():
-            yield Stored(f"{name} {pk}", storage.uri(key(pk)), "", size, sha256)
+        with cursors.rows(rows) as scan:
+            for pk, size, sha256 in scan:
+                yield Stored(f"{name} {pk}", storage.uri(key(pk)), "", size, sha256)
 
 
 def _sampled(stored: Iterable[Stored], sample: int | None) -> Iterable[Stored]:

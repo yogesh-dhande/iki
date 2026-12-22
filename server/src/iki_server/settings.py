@@ -55,6 +55,23 @@ IKI_DATABASE_CUTOVER_REPORT = env.str("IKI_DATABASE_CUTOVER_REPORT", default="")
 #: Public base URL of this deployment, e.g. ``https://iki.example.com``. Used
 #: in links Iki prints or sends (setup links, emails).
 IKI_PUBLIC_URL: str = env.str("IKI_PUBLIC_URL", default="")
+# Signed files name this deployment by its whole host and port (core.identity.label), so
+# they're no longer than an address can be, and never hold a password.
+try:
+    _public = urlsplit(IKI_PUBLIC_URL)
+    _public_ok = (
+        _public.port != 0
+        and len(_public.hostname or "") <= 253
+        and len(_public.netloc) <= 253 + len(":65535")
+        and "@" not in _public.netloc
+    )
+except ValueError:
+    _public_ok = False
+if not _public_ok:
+    raise environ.ImproperlyConfigured(
+        "IKI_PUBLIC_URL's host is at most 253 characters, with an optional port from 1 to "
+        "65535 and no user name or password."
+    )
 
 INSTALLED_APPS = [
     "django.contrib.auth",
