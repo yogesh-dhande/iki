@@ -266,6 +266,7 @@ def test_the_audit_log_names_people_and_projects_as_they_were_then(world: World)
     assert mine.count(f"· {project} (current name: Kinase Atlas Renamed)") == rows
 
 
+@pytest.mark.usefixtures("s3")
 def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
     world: World, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
 ) -> None:
@@ -297,7 +298,7 @@ def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
     author.save(update_fields=["name"])
     auditor = world.browser("auditor")
     page = auditor.get("/admin/audit/", {"target": ref}).content.decode()
-    csv_data = auditor.get("/admin/audit/export.csv", {"target": ref}).getvalue().decode()
+    csv_data = exported_csv(auditor, {"target": ref}).decode()
     rows = list(csv.DictReader(StringIO(csv_data)))
     fields = trail(api, ref)
     for number, reason in enumerate(changes, start=2):
