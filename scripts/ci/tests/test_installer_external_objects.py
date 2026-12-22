@@ -22,7 +22,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
-from deploy.installer import install, upgrade
+from deploy.installer import backup, install, upgrade
 from test_installer_install import RELEASE, helm_template
 from test_installer_upgrade import Host, candidate_package, installation, private
 
@@ -299,3 +299,16 @@ def test_an_endpoint_whose_port_isnt_one_is_refused(
     with pytest.raises(SystemExit):
         external_objects(tmp_path, f"https://s3.kinase-lab.example.org:{port}")
     assert "Provide the object endpoint as an https:// origin." in capsys.readouterr().err
+
+
+def test_the_drills_store_sizes_its_volumes_as_ikis_own_do() -> None:
+    """SeaweedFS fits as many volumes as the free disk holds: with its 30 GB default, a
+    drill host with little room had none left for the bucket, and every upload failed."""
+    services = (Path(__file__).resolve().parents[1] / "installer-drill-services.sh").read_text()
+    drill = set(re.findall(r"-(?:master\.volumeSizeLimitMB|volume\.max)=\d+", services))
+    args = next(
+        c["args"] for m in backup.restore_objects("seaweedfs@sha256:" + "c" * 64, "1Gi", "x")
+        if m["kind"] == "Deployment" for c in m["spec"]["template"]["spec"]["containers"]
+    )  # fmt: skip
+    ours = {a for a in args if re.fullmatch(r"-(?:master\.volumeSizeLimitMB|volume\.max)=\d+", a)}
+    assert drill == ours == {"-master.volumeSizeLimitMB=1024", "-volume.max=0"}

@@ -49,6 +49,8 @@ run_postgres() {
   docker exec "$1" psql -qtAX -p "$4" -U postgres -c 'SHOW server_version'
 }
 
+# The store sizes its volumes as Iki's own do: with SeaweedFS's 30 GB default, -volume.max=0
+# gives a host with little free disk too few volumes for a new bucket, and uploads fail.
 # run_store CONTAINER IMAGE DIR: one store with two gateways, each with a CA and a key of
 # its own, as when an institution replaces its S3 endpoint. Writes DIR/store.env.
 run_store() {
@@ -76,7 +78,8 @@ run_store() {
       }
       mkdir -p /data
       weed server -dir=/data -ip="$bind" -ip.bind="$bind" -filer -s3=false \
-        -master.port="$master" -volume.port="$volume" -filer.port="$filer" -volume.max=0 &
+        -master.port="$master" -volume.port="$volume" -filer.port="$filer" \
+        -master.volumeSizeLimitMB=1024 -volume.max=0 &
       until wget -q -O /dev/null "http://$bind:$filer/"; do sleep 1; done
       printf "s3.bucket.create -name drill-iki-files\ns3.bucket.versioning -name drill-iki-files -enable\n" |
         weed shell -master="$bind:$master"
