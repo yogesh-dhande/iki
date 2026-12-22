@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -25,6 +26,14 @@ def test_other_threads_keep_sleeping(monkeypatch: pytest.MonkeyPatch) -> None:
     time.sleep(7)
     assert calls == [7]
     assert slept and slept[0] >= 0.05
+
+
+def test_subprocess_waits_for_its_child_for_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[float] = []
+    replace_sleep(monkeypatch, calls.append)
+    # The child closes its output first, so subprocess polls for its exit with time.sleep.
+    subprocess.run(["/bin/sh", "-c", "exec >&-; sleep 0.05"], check=True, timeout=5)
+    assert calls == []
 
 
 def test_no_test_here_replaces_sleep_for_every_thread() -> None:
