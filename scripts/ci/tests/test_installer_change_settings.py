@@ -1046,6 +1046,21 @@ def test_the_email_settings_in_use_can_be_checked_with_a_test_message(lab: Lab) 
     assert (lab.revision, dict(lab.secrets), lab.state()) == before
 
 
+def test_a_missing_stock_plugins_lock_is_made_before_the_check_pod_that_mounts_it(
+    lab: Lab,
+) -> None:
+    lab.email_on()
+    # The cluster has lost the lock: the check's pod, built from Iki's, couldn't start.
+    assert lab.change("--check", "--email-test-to", TO) == 0
+    created = [
+        json.loads(stdin or b"{}").get("kind")
+        for command, stdin in zip(lab.host.calls, lab.host.stdin, strict=True)
+        if "create" in command and "--dry-run=client" not in command
+    ]
+    assert created.index("ConfigMap") < created.index("Pod")
+    assert lab.mail.sent == [TO]
+
+
 def test_turning_email_off_removes_its_secrets_last(lab: Lab) -> None:
     lab.email_on(ca=True)
     assert lab.change("--no-email") == 0

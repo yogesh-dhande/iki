@@ -2352,6 +2352,14 @@ class ClusterTools:
     paths: Paths
     run: Runner
 
+    def create_stock_lock(self, package: Path, image: str, revision: str) -> dict[str, Any]:
+        """The release's stock plugins' lock, made if it's missing. Iki's pods mount it, and
+        so does every pod the installer builds from theirs, such as a check's."""
+        lock = stock_lock(package, image, revision)
+        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
+            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
+        return lock
+
     def kubectl(
         self, *args: str, stdin: bytes | None = None, timeout: float = 300, check: bool = True
     ) -> subprocess.CompletedProcess[bytes]:
@@ -3390,7 +3398,7 @@ class Installer(ClusterTools):
             detail["ca_sha256"] = sha256_bytes(ca)
         else:
             self.kubectl("-n", NAMESPACE, "delete", "secret", EMAIL_CA, "--ignore-not-found")
-        self.create_stock_lock()
+        self.create_stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
         path = self.paths.state_dir / "email-check-values.json"
         write_private(path, json.dumps(self.iki_values(), indent=2).encode())
         problem = self.check_email(self.package / self.release["chart"], path, self.settings,
@@ -3399,12 +3407,6 @@ class Installer(ClusterTools):
         if problem:
             raise InstallError(f"{problem} Fix this and run the install again.")
         return detail
-
-    def create_stock_lock(self) -> None:
-        """The stock plugins' lock, which Iki's pods mount: a check pod built from them too."""
-        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
-        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
-            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
 
     def has_secret(self, name: str) -> Callable[[], bool]:
         return lambda: self.get("secret", "-n", NAMESPACE, name) is not None
@@ -3442,7 +3444,7 @@ class Installer(ClusterTools):
         chart = self.package / self.release["chart"]
         if sha256_file(chart) != self.release["chart_sha256"]:
             raise InstallError("The packaged chart does not match the release. Verify the archive.")
-        self.create_stock_lock()
+        self.create_stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
         values = self.iki_values()
         path = self.paths.state_dir / "iki-values.json"
         write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())

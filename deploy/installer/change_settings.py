@@ -819,6 +819,9 @@ class ChangeSettings(install.ClusterTools):
         email = bool(settings.email_server) and bool(self.args.email_test_to)
         if not database and not files and not email:
             return
+        # The check's pod is built from Iki's, and mounts the same stock plugins' lock.
+        manifest = json.loads((self.package / "iki-release-manifest.json").read_bytes())
+        self.create_stock_lock(self.package, self.release["server_image"], manifest["commit"])
         path = self.directory / "values.json"
         install.write_private(path, json.dumps(self.values(candidate.state), indent=2).encode())
         proof = candidate.changed("database")

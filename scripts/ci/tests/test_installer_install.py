@@ -1796,6 +1796,26 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
     assert not (subject.paths.state_dir / "email-check-values.json").exists()
 
 
+def test_the_database_check_pod_mounts_only_the_databases_ca() -> None:
+    # The install and an upgrade check the database before the release's stock plugins'
+    # lock exists, so its pod mounts nothing else of the web pod's.
+    mounts = [{"name": n, "mountPath": f"/{n}"} for n in ("db-ca", "stock-lock", "email-ca")]
+    template = {
+        "metadata": {"labels": {"app.kubernetes.io/component": "web"}},
+        "spec": {
+            "securityContext": {},
+            "volumes": [{"name": m["name"], "emptyDir": {}} for m in mounts],
+            "containers": [
+                {"name": "web", "image": "iki", "imagePullPolicy": "IfNotPresent",
+                 "securityContext": {}, "env": [], "volumeMounts": mounts},
+            ],
+        },
+    }  # fmt: skip
+    pod = install.database_check_pod(template)
+    assert [v["name"] for v in pod["spec"]["volumes"]] == ["db-ca"]
+    assert [m["name"] for m in pod["spec"]["containers"][0]["volumeMounts"]] == ["db-ca"]
+
+
 def test_a_check_that_doesnt_ask_the_database_says_it_checked_the_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
