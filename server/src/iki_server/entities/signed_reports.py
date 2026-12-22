@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from iki_server.accounts.models import User
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, Revision
@@ -32,30 +33,27 @@ def snapshot(user: User, entity: Entity, number: int, export: ReportExport) -> d
     was done since, as verifying a signature reads them."""
     values = values_at(entity, number)
     names = FieldNames.for_type(entity.type)
-    revisions = iter(
-        Revision.objects.filter(
-            names.transitioning(export.review), entity=entity, number__lte=number
-        )
-        .order_by("-number")
-        .iterator()
-    )
-    issuance = next(revisions, None)
-    if (
-        issuance is None
-        or values.get(export.review) not in export.issued
-        or issuance.state_to != values[export.review]
-        or not issuance.signatures
-        or values.get(export.report) is None
-    ):
-        raise Unissued("This revision has no signed, issued report.")
+    steps = Revision.objects.filter(
+        names.transitioning(export.review), entity=entity, number__lte=number
+    ).order_by("-number")
+    with cursors.rows(steps) as revisions:
+        issuance = next(revisions, None)
+        if (
+            issuance is None
+            or values.get(export.review) not in export.issued
+            or issuance.state_to != values[export.review]
+            or not issuance.signatures
+            or values.get(export.report) is None
+        ):
+            raise Unissued("This revision has no signed, issued report.")
 
-    # An unsigned step or a verified reversal starts a new review cycle.
-    # Render the report at the issuance revision even if another field changed later.
-    carried = [issuance]
-    for earlier in revisions:
-        if not earlier.signatures or earlier.state_to != carried[-1].state_from:
-            break
-        carried.append(earlier)
+        # An unsigned step or a verified reversal starts a new review cycle.
+        # Render the report at the issuance revision even if another field changed later.
+        carried = [issuance]
+        for earlier in revisions:
+            if not earlier.signatures or earlier.state_to != carried[-1].state_from:
+                break
+            carried.append(earlier)
     signatures = Signature.objects.in_bulk([pk for step in carried for pk in step.signatures])
     trusted = signing_keys.trusted()
     report = values[export.report]

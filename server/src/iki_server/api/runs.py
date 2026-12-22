@@ -38,6 +38,7 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit.models import Via
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access, notebook_amendments, notebook_steps, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
@@ -2505,16 +2506,17 @@ def attempt_log(
     start = first.offset if first is not None else 0
     parts: list[bytes] = []
     taken, more, end = 0, False, params.offset
-    for chunk in chunks.filter(offset__gte=start).iterator(chunk_size=64):
-        data = chunk.text.encode()
-        if chunk.offset < params.offset:
-            data = data[params.offset - chunk.offset :]
-        if taken and taken + len(data) > LOG_PAGE_BYTES:
-            more = True
-            break
-        parts.append(data)
-        taken += len(data)
-        end = max(chunk.offset, params.offset) + len(data)
+    with cursors.rows(chunks.filter(offset__gte=start), chunk_size=64) as scan:
+        for chunk in scan:
+            data = chunk.text.encode()
+            if chunk.offset < params.offset:
+                data = data[params.offset - chunk.offset :]
+            if taken and taken + len(data) > LOG_PAGE_BYTES:
+                more = True
+                break
+            parts.append(data)
+            taken += len(data)
+            end = max(chunk.offset, params.offset) + len(data)
     return {
         "offset": params.offset,
         "text": b"".join(parts).decode(errors="replace"),

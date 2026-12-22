@@ -54,6 +54,7 @@ from django.db.models.functions import Greatest
 from iki_server.audit import log
 from iki_server.bundles import members, reading
 from iki_server.bundles.members._ledgers import ident, stamp
+from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity
 from iki_server.files import services
 from iki_server.files.collection_config import CollectionRuleConfig
@@ -89,7 +90,8 @@ ROWS = ("acquisition", "source", "collection", "flag")
 def _names(project: Project) -> Iterator[uuid.UUID]:
     """The files the project's rules collected, and the records and runs they're linked to."""
     collected = Collection.objects.filter(source__rule__project=project, file__isnull=False)
-    yield from collected.values_list("file_id", flat=True).iterator(BATCH)
+    with cursors.rows(collected.values_list("file_id", flat=True), BATCH) as ids:
+        yield from ids
     links = CollectionLink.objects.filter(collection__in=collected)
     yield from links.filter(entity__isnull=False).values_list("entity_id", flat=True)
     yield from links.filter(run__isnull=False).values_list("run_id", flat=True)
@@ -110,55 +112,59 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
                 "key_digest": a.key_digest,
                 "created_at": stamp(a.created_at),
             }
-        for s in CollectionSource.objects.filter(rule=rule).order_by("pk").iterator(BATCH):
-            yield {
-                "row": "source",
-                "rule": str(rule.pk),
-                "id": str(s.pk),
-                "path_key": s.path_key,
-                "folder": s.folder,
-                "relative_path": s.relative_path,
-                "observed_at": stamp(s.observed_at),
-                "current_sha256": s.current_sha256,
-                "missing": s.missing,
-            }
+        with cursors.rows(
+            CollectionSource.objects.filter(rule=rule).order_by("pk"), BATCH
+        ) as sources:
+            for s in sources:
+                yield {
+                    "row": "source",
+                    "rule": str(rule.pk),
+                    "id": str(s.pk),
+                    "path_key": s.path_key,
+                    "folder": s.folder,
+                    "relative_path": s.relative_path,
+                    "observed_at": stamp(s.observed_at),
+                    "current_sha256": s.current_sha256,
+                    "missing": s.missing,
+                }
         collected = (
             Collection.objects.filter(source__rule=rule, file__isnull=False)
             .select_related("link")
             .order_by("collected_at", "pk")
         )
-        for c in collected.iterator(BATCH):
-            link = getattr(c, "link", None)
-            if link is not None and link.entity_id is not None:
-                context.references.add(link.entity_id)
-            yield {
-                "row": "collection",
-                "rule": str(rule.pk),
-                "id": str(c.pk),
-                "source": str(c.source_id),
-                "edition": str(c.edition_id),
-                "worker": ident(c.worker_id),
-                "worker_name": c.worker_name,
-                "sha256": c.sha256,
-                "size": c.size,
-                "source_created_at": stamp(c.source_created_at),
-                "source_changed_at": stamp(c.source_changed_at),
-                "first_seen_at": stamp(c.first_seen_at),
-                "source_modified_at": stamp(c.source_modified_at),
-                "observed_at": stamp(c.observed_at),
-                "file": str(c.file_id),
-                "original": ident(c.original_id),
-                "collected_at": stamp(c.collected_at),
-                "acquisition": ident(c.acquisition_id),
-                "link": None
-                if link is None
-                else {
-                    "id": str(link.pk),
-                    "entity": ident(link.entity_id),
-                    "run": ident(link.run_id),
-                    "created_at": stamp(link.created_at),
-                },
-            }
+        with cursors.rows(collected, BATCH) as items:
+            for c in items:
+                link = getattr(c, "link", None)
+                if link is not None and link.entity_id is not None:
+                    context.references.add(link.entity_id)
+                yield {
+                    "row": "collection",
+                    "rule": str(rule.pk),
+                    "id": str(c.pk),
+                    "source": str(c.source_id),
+                    "edition": str(c.edition_id),
+                    "worker": ident(c.worker_id),
+                    "worker_name": c.worker_name,
+                    "sha256": c.sha256,
+                    "size": c.size,
+                    "source_created_at": stamp(c.source_created_at),
+                    "source_changed_at": stamp(c.source_changed_at),
+                    "first_seen_at": stamp(c.first_seen_at),
+                    "source_modified_at": stamp(c.source_modified_at),
+                    "observed_at": stamp(c.observed_at),
+                    "file": str(c.file_id),
+                    "original": ident(c.original_id),
+                    "collected_at": stamp(c.collected_at),
+                    "acquisition": ident(c.acquisition_id),
+                    "link": None
+                    if link is None
+                    else {
+                        "id": str(link.pk),
+                        "entity": ident(link.entity_id),
+                        "run": ident(link.run_id),
+                        "created_at": stamp(link.created_at),
+                    },
+                }
         for f in CollectionFlag.objects.filter(source__rule=rule).order_by("created_at", "pk"):
             yield {
                 "row": "flag",

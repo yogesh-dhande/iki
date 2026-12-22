@@ -8,6 +8,7 @@ from django.db import transaction
 
 from iki_server.amounts import stock
 from iki_server.amounts.models import LowStockAlert
+from iki_server.core.postgresql import cursors
 from iki_server.entities import access
 from iki_server.entities.models import Entity
 from iki_server.notifications import kinds
@@ -32,14 +33,15 @@ def send_alerts() -> int:
         return 0
     owners = Entity.objects.filter(type__in=configured).values("owner_project_id")
     total = 0
-    for project in Project.objects.filter(pk__in=owners, archived_at__isnull=True).iterator():
-        catalogue = stock.items(project).order_by("pk").values_list("pk", flat=True)
-        after: UUID | None = None
-        while ids := list(
-            (catalogue if after is None else catalogue.filter(pk__gt=after))[:ALERT_BATCH]
-        ):
-            total += _check(project, ids)
-            after = ids[-1]
+    with cursors.rows(Project.objects.filter(pk__in=owners, archived_at__isnull=True)) as scan:
+        for project in scan:
+            catalogue = stock.items(project).order_by("pk").values_list("pk", flat=True)
+            after: UUID | None = None
+            while ids := list(
+                (catalogue if after is None else catalogue.filter(pk__gt=after))[:ALERT_BATCH]
+            ):
+                total += _check(project, ids)
+                after = ids[-1]
     return total
 
 

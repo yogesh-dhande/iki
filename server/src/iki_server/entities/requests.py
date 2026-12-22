@@ -46,6 +46,7 @@ from psycopg import sql
 from iki_server.accounts.models import User
 from iki_server.audit import log
 from iki_server.audit.log import current_agent
+from iki_server.core.postgresql import cursors
 from iki_server.entities import registry
 from iki_server.entities.models import (
     Entity,
@@ -866,24 +867,27 @@ def delivery_refusal(request: Entity) -> str | None:
         signatures = Subquery(last_transition.values("signatures")[:1])
         material_field = [spec.material] if spec.material else []
         pin_fields = ["review_procedure", "review_flow"] if pinned else []
-        for state, returned, evidence, *rest in rows.values_list(
-            spec.released_field, Exists(links), signatures, *pin_fields, *material_field
-        ).iterator():
-            any_result = True
-            pin = (rest[0], rest[1]) if pinned else None
-            material = rest[2:] if pinned else rest
-            if pin not in signed:
-                field = pins.flow_field(name, pins.Pin(*pin)) if pin else release
-                signed[pin] = _signed(spec, field)
-            if (
-                state not in spec.released_states
-                or not returned
-                or evidence is None
-                or (state in signed[pin] and not evidence)
-            ):
-                pending = True
-            elif missing and material and not lined:
-                missing.difference_update(_covered_subjects(missing, material[0]))
+        with cursors.rows(
+            rows.values_list(
+                spec.released_field, Exists(links), signatures, *pin_fields, *material_field
+            )
+        ) as scan:
+            for state, returned, evidence, *rest in scan:
+                any_result = True
+                pin = (rest[0], rest[1]) if pinned else None
+                material = rest[2:] if pinned else rest
+                if pin not in signed:
+                    field = pins.flow_field(name, pins.Pin(*pin)) if pin else release
+                    signed[pin] = _signed(spec, field)
+                if (
+                    state not in spec.released_states
+                    or not returned
+                    or evidence is None
+                    or (state in signed[pin] and not evidence)
+                ):
+                    pending = True
+                elif missing and material and not lined:
+                    missing.difference_update(_covered_subjects(missing, material[0]))
     if missing:
         records = list(Entity.objects.filter(pk__in=missing).order_by("hrid", "pk"))
         values = services.current_values_of(records)

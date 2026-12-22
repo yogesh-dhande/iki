@@ -1,8 +1,11 @@
 """Expiry orders a short transaction per export against holds and standby drains."""
 
-from collections.abc import Callable, Iterable
+import subprocess
+import sys
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
 from threading import Barrier
 from typing import Any
 from unittest import mock
@@ -15,6 +18,7 @@ from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 from google.api_core import exceptions as google_errors
 from org_world import World, build_world
+from real_server import server_env
 
 from iki_server.bundles import exports
 from iki_server.bundles.models import BundleExport
@@ -147,6 +151,68 @@ def test_an_export_waits_for_retry_while_the_next_expires(world: World, kind: st
     assert second.state == "expired" and not storage.exists(other)
     assert expire(kind) == 1
     assert not storage.exists(blocked)
+
+
+def collect_during_query() -> None:
+    """Run in a child so a deadlock costs only this test."""
+    import faulthandler
+    import gc
+
+    from psycopg import Cursor
+    from psycopg.rows import TupleRow, tuple_row
+
+    def interrupt(
+        self: Cleanup,
+        kind: str,
+        candidates: Iterable[tuple[list[UUID], UUID]],
+        delete: Callable[[UUID], bool],
+    ) -> int:
+        # Keep the interrupted scan alive just as an exception traceback can.
+        stream = iter(candidates)
+        next(stream)
+        cycle: list[object] = [stream]
+        cycle.append(cycle)
+        raise OperationalError("Interrupted")
+
+    gc.disable()
+    with (
+        mock.patch.object(Cleanup, "singles", interrupt),
+        pytest.raises(OperationalError, match="Interrupted"),
+    ):
+        exports.expire()
+
+    def collect(cursor: Cursor[TupleRow]) -> Callable[[Sequence[Any]], TupleRow]:
+        # psycopg selects the row maker during execute, under its connection lock.
+        assert cursor.connection.lock.locked()
+        gc.collect()
+        return tuple_row(cursor)
+
+    with connection.connection.cursor(row_factory=collect) as cursor:
+        faulthandler.dump_traceback_later(5, exit=True)
+        cursor.execute("SELECT 1")
+        faulthandler.cancel_dump_traceback_later()
+        assert cursor.fetchone() == (1,)
+
+
+def test_interrupted_cleanup_releases_the_cursor_before_collection(
+    world: World, tmp_path: Path
+) -> None:
+    ready(world, "bundle")
+    db = connection.settings_dict
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); "
+            "from test_export_cleanup import collect_during_query; collect_during_query()",
+        ],
+        env=server_env((db["USER"], db["PASSWORD"]), tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_a_retry_finishes_when_the_delete_succeeded_but_commit_failed(

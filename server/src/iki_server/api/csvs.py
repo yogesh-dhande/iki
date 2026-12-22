@@ -17,13 +17,16 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Generator, Iterable, Iterator
+from contextlib import closing
 from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.core.handlers.asgi import ASGIRequest
 from django.http import HttpRequest, StreamingHttpResponse
 from django.utils.http import content_disposition_header
+
+from iki_server.core.postgresql import cursors
 
 __all__ = ["cell", "chunks", "lines", "streamed"]
 
@@ -41,25 +44,27 @@ def cell(value: object) -> str:
     return text
 
 
-def lines(rows: Iterable[Iterable[object]]) -> Iterator[str]:
+def lines(rows: Iterable[Iterable[object]]) -> Generator[str]:
     """Each row as a line of CSV, every cell quoted and safe."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, quoting=csv.QUOTE_ALL)
-    for row in rows:
-        writer.writerow([cell(v) for v in row])
-        yield buffer.getvalue()
-        buffer.seek(0)
-        buffer.truncate()
+    with cursors.consuming(rows) as source:
+        for row in source:
+            writer.writerow([cell(v) for v in row])
+            yield buffer.getvalue()
+            buffer.seek(0)
+            buffer.truncate()
 
 
-def chunks(rows: Iterable[Iterable[object]], size: int = 500) -> Iterator[str]:
+def chunks(rows: Iterable[Iterable[object]], size: int = 500) -> Generator[str]:
     """The rows as CSV, ``size`` lines at a time: each a chunk of a download."""
     batch: list[str] = []
-    for line in lines(rows):
-        batch.append(line)
-        if len(batch) == size:
-            yield "".join(batch)
-            batch = []
+    with closing(lines(rows)) as source:
+        for line in source:
+            batch.append(line)
+            if len(batch) == size:
+                yield "".join(batch)
+                batch = []
     if batch:
         yield "".join(batch)
 

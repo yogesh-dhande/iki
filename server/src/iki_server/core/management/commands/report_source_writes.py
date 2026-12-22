@@ -3,7 +3,8 @@
 import json
 import sys
 from argparse import ArgumentParser
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
+from contextlib import closing
 from datetime import datetime
 from itertools import batched
 from uuid import UUID
@@ -13,6 +14,7 @@ from django.db import DEFAULT_DB_ALIAS, connections
 from pydantic import AwareDatetime, BaseModel, ValidationError
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
 from iki_server.core.standby_transport import require_operator
 
@@ -25,15 +27,16 @@ class Receipt(BaseModel):
     target_id: str = ""
 
 
-def _audit_receipts(alias: str, since: datetime) -> Iterator[Receipt]:
-    for pk, at, action, kind, target in (
+def _audit_receipts(alias: str, since: datetime) -> Generator[Receipt]:
+    events = (
         AuditEvent.objects.using(alias)
         .filter(occurred_at__gte=since)
         .order_by("occurred_at", "pk")
         .values_list("pk", "occurred_at", "action", "target_type", "target_id")
-        .iterator(chunk_size=1000)
-    ):
-        yield Receipt(id=pk, occurred_at=at, action=action, target_type=kind, target_id=target)
+    )
+    with cursors.rows(events, chunk_size=1000) as scan:
+        for pk, at, action, kind, target in scan:
+            yield Receipt(id=pk, occurred_at=at, action=action, target_type=kind, target_id=target)
 
 
 def _missing(receipts: Iterable[Receipt], recovered: str) -> Iterator[Receipt]:
@@ -80,10 +83,8 @@ class Command(BaseCommand):
                         )
                     )
                 elif since is not None:
-                    with snapshot():
-                        report = self._emit_receipts(
-                            _missing(_audit_receipts(DEFAULT_DB_ALIAS, since), recovered)
-                        )
+                    with snapshot(), closing(_audit_receipts(DEFAULT_DB_ALIAS, since)) as source:
+                        report = self._emit_receipts(_missing(source, recovered))
         except ValidationError as error:
             raise CommandError("A receipt is missing its ID, timestamp or action.") from error
         except ValueError as error:
