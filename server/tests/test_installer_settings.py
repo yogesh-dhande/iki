@@ -260,11 +260,14 @@ def record(monkeypatch: pytest.MonkeyPatch, found: dict[str, Any]) -> str:
 def test_a_change_is_in_the_audit_log_with_who_made_it(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Recorded the settings change (changed)" in record(monkeypatch, report())
     event = AuditEvent.objects.get(action=installer_settings.CHANGED)
+    # The operator, from the report, as for an upgrade: no account ran the installer.
     assert event.actor_label == "priya with the Iki installer" and event.via == Via.CLI
+    assert event.actor is None and event.data["operator"] == event.actor_label
     assert event.data["changes"][0]["after"] == "pg2.institute.example.org:5432"
     assert event.data["unavailable_seconds"] == 41
     record(monkeypatch, report(result="rolled_back", message="Iki isn't ready."))
-    assert AuditEvent.objects.filter(action=installer_settings.ROLLED_BACK).count() == 1
+    (rolled_back,) = AuditEvent.objects.filter(action=installer_settings.ROLLED_BACK)
+    assert (rolled_back.actor_label, rolled_back.via) == ("priya with the Iki installer", Via.CLI)
 
 
 @pytest.mark.django_db
