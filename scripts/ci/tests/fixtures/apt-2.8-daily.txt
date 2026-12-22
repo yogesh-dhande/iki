@@ -1,0 +1,13 @@
+if [ "$1" = "lock_is_held" ]; then
+    shift
+else
+    eval $(apt-config shell StateDir Dir::State/d)
+    exec 3>${StateDir}/daily_lock
+    if ! flock -w 3600 3; then
+        echo "E: Could not acquire lock" >&2
+        exit 1
+    fi
+
+    "$0" lock_is_held "$@" 3>&-
+    exit $?
+fi

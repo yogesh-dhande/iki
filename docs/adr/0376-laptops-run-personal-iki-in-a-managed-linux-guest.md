@@ -32,6 +32,12 @@ guest is the Linux personal install of ADR 0360: k3s, the chart, the socket
 units on the guest's loopback, the passkey link. The host tool adds nothing
 the installer could do itself.
 
+If Ubuntu needs packages before Python is available, embed the same apt
+lock verifier as the installer. Hold the verified lock across the package
+index refresh and installation, with a bounded wait for dpkg. WSL hands
+the backup mount to the installed guest's service controller. The only
+direct systemd query on the laptop path checks guest boot readiness.
+
 Its commands are the installer's, run from the laptop: `preflight`,
 `install` (which resumes), `status`, `start`, `stop`, `restart`, `upgrade`,
 `backup configure|run|status`, `restore-test`, `owner-reset`, `samples load`

@@ -69,8 +69,8 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "server_image": image,
     }
     (directory / "release.json").write_text(json.dumps(release))
-    for name in ("dependencies.json", "install.py", "preflight.py", "systemd.py", "backup.py",
-                 "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
+    for name in ("dependencies.json", "install.py", "preflight.py", "systemd.py", "apt-lock.sh",
+                 "backup.py", "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     stock = INSTALLER.parent / "stock-plugins"
     for name in ("stock_package.py", "reconcile.py"):

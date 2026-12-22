@@ -718,6 +718,7 @@ def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
         "install.py",
         "preflight.py",
         "systemd.py",
+        "apt-lock.sh",
         "backup.py",
         "backup_pod.py",
         "upgrade.py",
@@ -1431,6 +1432,30 @@ def test_a_managed_guests_owner_opens_iki_on_the_laptop(
     monkeypatch.setenv("SUDO_USER", "root")
     monkeypatch.setenv("IKI_INSTALLER_OPERATOR", "priya")
     assert install.operator() == "priya"
+
+
+def test_only_the_installed_wsl_guest_can_enable_the_windows_backup_mount(tmp_path: Path) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def runner(*command: str, **_: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    for guest in ("lima", "wsl"):
+        subject = guest_installer(tmp_path / guest, guest)
+        install.State(
+            "i", "now", "f", asdict(subject.settings), subject.plan, completed_at="now"
+        ).save(subject.paths.state)
+        if guest == "lima":
+            with pytest.raises(install.InstallError, match="WSL"):
+                install.mount_backups(subject.paths, runner, io.StringIO())
+            assert not calls
+        else:
+            assert install.mount_backups(subject.paths, runner, io.StringIO()) == 0
+            assert calls == [
+                ("systemctl", "daemon-reload"),
+                ("systemctl", "enable", "--now", "mnt-backups.mount"),
+            ]
 
 
 def test_stop_powers_off_a_managed_guest_once_jobs_finish(tmp_path: Path) -> None:

@@ -553,6 +553,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "restart", help="restart k3s and Iki, once a running backup or restore test finishes"
     )
     commands.add_parser(
+        "mount-backups", help="mount the Windows backup folder chosen by iki-personal"
+    )
+    commands.add_parser(
         "stop",
         help="a laptop's managed guest: power it off once a running backup or restore test "
         "finishes (iki-personal stop)",
@@ -4233,6 +4236,22 @@ class TrustBundleKey(ClusterTools):
         return 0
 
 
+def mount_backups(paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout) -> int:
+    """Enable the single drvfs mount written by iki-personal on Windows."""
+    if os.geteuid() != 0 and paths.root == Path("/"):
+        raise InstallError("Run this command as root in Iki's WSL guest.")
+    with exclusive(paths.lock, out=out):
+        state = State.load(paths.state)
+        if not state or not state.completed_at or state.settings.get("managed_guest") != "wsl":
+            raise InstallError("Only Iki's installed WSL guest can mount a Windows backup folder.")
+        with systemd.changes(paths, runner, out) as control:
+            control("daemon-reload")
+            control("enable", "--now", "mnt-backups.mount", timeout=180)
+        state.event("backup_folder_mounted", operator=operator(), automatic_updates=control.receipt)
+        state.save(paths.state)
+    return 0
+
+
 def stop(paths: Paths, runner: Runner = run_command, out: IO[str] = sys.stdout) -> int:
     """`install.py stop`, for iki-personal: a laptop's managed guest powers off once no
     backup or restore test runs. None starts meanwhile, and shutting down stops Iki's
@@ -4326,6 +4345,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "restore-test": "Restore test",
         "restart": "Restart",
         "stop": "Stop",
+        "mount-backups": "Mounting the Windows backup folder",
         "upgrade": "Upgrade",
         "owner-reset": "Owner reset",
         "samples": "Loading the sample data",
@@ -4338,6 +4358,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return status(Paths(), as_json=args.json)
         if args.command == "restart":
             return Restart(Paths()).restart()
+        if args.command == "mount-backups":
+            return mount_backups(Paths())
         if args.command == "stop":
             return stop(Paths())
         if args.command == "trust-bundle-key":

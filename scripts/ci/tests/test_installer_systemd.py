@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import fcntl
 import io
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -13,20 +14,7 @@ import pytest
 from deploy.installer import install, preflight, systemd
 
 # Ubuntu 24.04, apt 2.8.4ubuntu0.1, /usr/lib/apt/apt.systemd.daily (comments omitted).
-DAILY = """if [ "$1" = "lock_is_held" ]; then
-    shift
-else
-    eval $(apt-config shell StateDir Dir::State/d)
-    exec 3>${StateDir}/daily_lock
-    if ! flock -w 3600 3; then
-        echo "E: Could not acquire lock" >&2
-        exit 1
-    fi
-
-    "$0" lock_is_held "$@" 3>&-
-    exit $?
-fi
-"""
+DAILY = (Path(__file__).parent / "fixtures/apt-2.8-daily.txt").read_text()
 
 
 def test_only_the_controller_calls_systemctl() -> None:
@@ -39,6 +27,18 @@ def test_only_the_controller_calls_systemctl() -> None:
         and node.value.rsplit("/", 1)[-1] == "systemctl"
     ]
     assert sites == [Path(systemd.__file__)] * 2
+    for script in Path(install.__file__).parent.rglob("*.sh"):
+        assert "systemctl" not in script.read_text()
+    # The only direct probe is read-only and precedes installation of the guest package.
+    laptop = Path(install.__file__).parents[2] / "worker/crates/iki-personal/src"
+    probes = [
+        (source.name, line.strip())
+        for source in laptop.rglob("*")
+        if source.suffix in {".rs", ".sh"}
+        for line in source.read_text().splitlines()
+        if "systemctl" in line
+    ]
+    assert probes == [("guest.rs", '&["systemctl", "is-system-running", "--wait"],')]
 
 
 @pytest.fixture
@@ -49,11 +49,14 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> install.Paths:
     script.write_text(DAILY)
     paths.at("custom").mkdir()
 
-    def config(*command: str) -> bytes:
-        assert command == ("apt-config", "shell", "StateDir", "Dir::State/d")
-        return b"StateDir='/custom/'\n"
-
-    monkeypatch.setattr(preflight, "run_readonly", config)
+    config = tmp_path / "apt-config"
+    config.write_text(
+        "#!/bin/sh\n"
+        '[ "$*" = "shell StateDir Dir::State/d" ] || exit 1\n'
+        """echo "StateDir='/custom/'"\n"""
+    )
+    config.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     return paths
 
 

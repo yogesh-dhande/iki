@@ -976,8 +976,9 @@ class Backups(install.ClusterTools):
     def install_package(self) -> None:
         """Copy this verified package where the timers run it from."""
         names = (
-            "install.py", "preflight.py", "systemd.py", "backup.py", "backup_pod.py", "upgrade.py",
-            "change_settings.py", "release.json", "dependencies.json", "iki-release-manifest.json",
+            "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py", "backup_pod.py",
+            "upgrade.py", "change_settings.py", "release.json", "dependencies.json",
+            "iki-release-manifest.json",
         )  # fmt: skip
         if self.copy.exists():
             shutil.rmtree(self.copy)

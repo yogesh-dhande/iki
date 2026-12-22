@@ -121,6 +121,10 @@ The install and upgrade receipts record coordination and the wait in
 seconds for each group of service changes. If the apt daily script is
 missing or its locking protocol differs, preflight and the record say
 “not coordinated”. In that case, run the installer between updates.
+If a new laptop guest needs packages before it can run the installer,
+`iki-personal` requires a verified daily lock and waits up to 15 minutes
+for dpkg. If verification fails, check the guest’s apt installation
+before trying again.
 
 If systemd loses a reply, Iki checks for a fresh, successful transition
 for up to 90 seconds. If it cannot confirm the result, check the named

@@ -9,7 +9,6 @@ import json
 import os
 import platform
 import re
-import shlex
 import shutil
 import socket
 import subprocess
@@ -416,35 +415,11 @@ UPDATE_WAIT = 15 * 60
 def daily_lock(root: Path = Path("/")) -> Path | None:
     """Discover apt's own exclusion protocol without running the job or taking its lock."""
     try:
-        script = (root / DAILY_SCRIPT).read_text()
-        lines = [
-            line.strip()
-            for line in script.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
-        start = lines.index('if [ "$1" = "lock_is_held" ]; then')
-        if lines[start + 1 : start + 12] != [
-            "shift",
-            "else",
-            "eval $(apt-config shell StateDir Dir::State/d)",
-            "exec 3>${StateDir}/daily_lock",
-            "if ! flock -w 3600 3; then",
-            'echo "E: Could not acquire lock" >&2',
-            "exit 1",
-            "fi",
-            '"$0" lock_is_held "$@" 3>&-',
-            "exit $?",
-            "fi",
-        ]:
+        verifier = Path(__file__).with_name("apt-lock.sh")
+        lock = run_readonly("/bin/sh", str(verifier), str(root / DAILY_SCRIPT)).decode().strip()
+        if not Path(lock).is_absolute():
             return None
-        # apt-config emits a shell assignment. Parse just its value, never execute it.
-        (assignment,) = shlex.split(
-            run_readonly("apt-config", "shell", "StateDir", "Dir::State/d").decode()
-        )
-        key, _, directory = assignment.partition("=")
-        if key != "StateDir" or not Path(directory).is_absolute():
-            return None
-        return root / directory.lstrip("/") / "daily_lock"
+        return root / lock.lstrip("/")
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
