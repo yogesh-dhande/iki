@@ -9,6 +9,7 @@ import test_bulk_imports as bulk
 import test_bundle_imports as bundles
 import test_moves as moves
 import test_triggers as firing
+from activity_csv import exported_csv
 from api_client import Api
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -272,5 +273,5 @@ def test_the_first_imported_checkpoint_is_recorded_content(
     assert (
         auditor.get("/admin/audit/", {"target": str(entry.pk)}).content.decode().count(reason) == 1
     )
-    exported = auditor.get("/admin/audit/export.csv", {"target": str(entry.pk)})
-    assert exported.getvalue().decode().count(reason) == 1
+    exported = exported_csv(auditor, {"target": str(entry.pk)})
+    assert exported.decode().count(reason) == 1

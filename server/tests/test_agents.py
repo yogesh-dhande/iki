@@ -248,7 +248,7 @@ def test_the_audit_log_finds_what_an_agent_or_a_grant_did(world: World) -> None:
     text = by_grant.content.decode()
     assert f"{admin.name} ({admin.email}), through {client.display_name()}" in text
     assert 'claude-opus-5-5 <span class="muted">(as the agent reports it)</span>' in text
-    assert f'href="?grant={grant}"' in text
+    assert f'href="/admin/audit/?grant={grant}"' in text
 
 
 def test_people_see_what_each_of_their_grants_did(world: World) -> None:

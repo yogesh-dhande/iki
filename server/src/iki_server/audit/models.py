@@ -10,6 +10,7 @@ so a SIEM keeps its own copy outside the database.
 from typing import ClassVar
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models.functions import Now
 from django.utils import timezone
@@ -123,3 +124,29 @@ class AuditEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.occurred_at:%Y-%m-%d %H:%M:%S} {self.actor_label or 'system'} {self.action}"
+
+
+ACTIVITY_BATCH = 1024
+
+
+class ActivityBatch(models.Model):
+    """One page of the merged stream, with each source's keys in display order."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    export = models.ForeignKey(
+        "iki_entities.RecordExport", on_delete=models.CASCADE, related_name="+", db_index=False
+    )
+    position = models.PositiveIntegerField()
+    events = ArrayField(models.UUIDField(), size=ACTIVITY_BATCH)
+    revisions = ArrayField(models.UUIDField(), size=ACTIVITY_BATCH)
+
+    class Meta:
+        db_table = "iki_activity_batch"
+        db_table_comment = "The activity selected for one private CSV until the writer finishes."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["export", "position"], name="iki_activity_batch_order"),
+            models.CheckConstraint(
+                condition=models.Q(events__len__lte=ACTIVITY_BATCH - models.F("revisions__len")),
+                name="iki_activity_batch_size",
+            ),
+        ]

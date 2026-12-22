@@ -24,6 +24,7 @@ _READ_POST = re.compile(
     r"starters/.+/preview|review-compositions/.+/check|plugins/.+/preflight|"
     r"teams/[^/]+/members/[^/]+/preview|"
     r"receipts/[^/]+/put-away/(?:preview|placeable))"
+    r"|/admin/audit/export\.csv"
     r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
 )
 # Sign-in and token refresh make it possible to carry on reading. The MCP

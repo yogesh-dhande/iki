@@ -204,6 +204,8 @@ ACTIONS: dict[str, str] = {
     "comment.resolved": "Resolved a comment thread",
     "comment.reopened": "Reopened a comment thread",
     "entity.trail_exported": "Downloaded a record’s audit trail as CSV, for inspection",
+    "audit.export_requested": "Requested the organization audit log as CSV",
+    "audit.export_ready": "Prepared the organization audit log as CSV",
     "audit.exported": "Downloaded the organization audit log as CSV",
     "lineage.exported": "Downloaded record lineage as CSV",
     "search.exported": "Downloaded a search’s results as CSV",

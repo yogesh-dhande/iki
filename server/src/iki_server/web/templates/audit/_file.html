@@ -1,0 +1,11 @@
+{# One of an Auditor's own activity CSVs in audit/log.html's list: a link to its state, and its file. #}
+<li class="row">
+  <div class="row-main">
+    <span class="row-title"><a href="{% url 'audit:export_status' file.pk %}">Activity up to {{ file.created_at|date:"j M Y, H:i:s T" }}</a></span>
+    {% if filters %}<span class="row-meta">{{ filters }}</span>{% endif %}
+    <span class="row-meta">{% if file.state == "ready" %}{{ file.done|floatformat:"0g" }} row{{ file.done|pluralize }}, {{ file.size|filesizeformat }} · {% if file.expires_at > now %}will be deleted on{% else %}was due to be deleted on{% endif %} {{ file.expires_at|date:"j M Y, H:i T" }}{% elif file.state == "failed" %}Couldn’t be made{% else %}Being prepared{% endif %}</span>
+  </div>
+  {% if file.state == "ready" %}
+  <div class="row-actions"><a class="button" href="{% url 'audit:export_download' file.pk %}">Download<span class="visually-hidden"> activity up to {{ file.created_at|date:"j M Y, H:i:s T" }}</span></a></div>
+  {% endif %}
+</li>

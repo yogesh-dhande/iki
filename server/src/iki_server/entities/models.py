@@ -1176,11 +1176,12 @@ class RecordExport(models.Model):
         "iki_audit.Agent", null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     via = models.CharField(max_length=16)
-    #: Iki's format, or a plugin's writer by its qualified ID (ADR 0230).
+    #: Iki's format, including the Auditor-only activity CSV (ADR 0025), or a
+    #: plugin's writer by its qualified ID (ADR 0230).
     format = models.CharField(max_length=200)
     #: What was picked, in words: "12 plasmids picked", or the search.
     selection = models.TextField()
-    #: The search it's from, as given, if it's a table's; None for records picked.
+    #: A table search or the activity filters with their time zone. None for records picked.
     search = models.JSONField(null=True, blank=True)
     #: Each record, in the file's order, at the revision it had when asked for:
     #: [[its UUID, its HRID, its revision], …].
@@ -1193,7 +1194,7 @@ class RecordExport(models.Model):
     #: see while they can read each of these (ADR 0152).
     read_in = ArrayField(models.UUIDField(), default=list, blank=True)
     #: Every record read to write it, its own and what they refer to: whoever downloads it
-    #: must still be able to read them all.
+    #: must still be able to read them all. For activity this lists discussion targets.
     references = ArrayField(models.UUIDField(), null=True, blank=True)
     #: The limits of the token it was asked for with (ADR 0152), which writing it keeps
     #: to in the background as it would while the request waited; None when it was asked

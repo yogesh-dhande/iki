@@ -42,6 +42,15 @@ RUNS = 3
 
 #: Observed on the test VM at the original 4× slowdown.
 NOTEBOOK_CPU_TARGET_MS = 104.0
+#: How far from the target a calibrated CPU may be, as a fraction of it.
+CPU_TOLERANCE = 0.1
+#: How many slowdowns a calibration tries, and the most it asks Chromium for.
+CALIBRATION_TRIES = 8
+MAX_CPU_RATE = 20.0
+#: How many times the notebook is timed on a CPU that has to match before and after it.
+CPU_ATTEMPTS = 6
+#: Allowed only on GitHub's hosted runners (scripts/ci/pytest_gate_skips.py).
+CPU_UNSTEADY = "This machine's CPU couldn't be held at the notebook check's reference speed"
 
 # Fixed work on the renderer thread with one warm-up and five timed rounds. Return
 # the state too, so the optimizer has to keep the work that produced it.
@@ -460,38 +469,50 @@ class CPUCalibration:
     rate: float
     effective_ms: float
 
+    @property
+    def slow_enough(self) -> bool:
+        """At least as slow as the target, so what's within its budget here is there too."""
+        return self.effective_ms >= NOTEBOOK_CPU_TARGET_MS * (1 - CPU_TOLERANCE)
+
+    @property
+    def too_slow(self) -> bool:
+        """Slower than the target, so what's over its budget here may not be there."""
+        return self.effective_ms > NOTEBOOK_CPU_TARGET_MS * (1 + CPU_TOLERANCE)
+
     def __str__(self) -> str:
         return (
             f"CPU calibration measured a median of {self.baseline_ms:.1f} ms at native speed "
             f"and {self.effective_ms:.1f} ms at {self.rate:.2f}× CDP slowdown "
-            f"(target {NOTEBOOK_CPU_TARGET_MS:.1f} ms, 5 rounds per sample)."
+            f"(target {NOTEBOOK_CPU_TARGET_MS:.1f} ms ± {CPU_TOLERANCE:.0%}, "
+            f"5 rounds per sample)."
         )
 
 
-def calibrate_notebook_cpu(browser: Browser) -> CPUCalibration:
-    """Choose and check a CPU slowdown on a blank page before opening the app."""
+def measure_cpu(browser: Browser, rate: float) -> float:
+    """The benchmark's median on a blank page of its own, slowed ``rate`` times."""
     page = browser.new_page()
     try:
-        cdp = page.context.new_cdp_session(page)
-
-        def measure() -> float:
-            times, _checksum = page.evaluate(_CPU_BENCHMARK)
-            return median_of(times)
-
-        baseline = measured = measure()
-        rate = 1.0
-        # Recheck the selected rate since emulation and load can make scaling
-        # approximate. A machine slower than the reference runs at native speed.
-        for _ in range(2):
-            corrected = max(1.0, rate * NOTEBOOK_CPU_TARGET_MS / measured)
-            if corrected == rate:
-                break
-            rate = corrected
-            cdp.send("Emulation.setCPUThrottlingRate", {"rate": rate})
-            measured = measure()
-        return CPUCalibration(baseline, rate, measured)
+        page.context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": rate})
+        times, _checksum = page.evaluate(_CPU_BENCHMARK)
+        return median_of(times)
     finally:
         page.close()
+
+
+def calibrate_cpu(measure: Callable[[float], float]) -> CPUCalibration:
+    """The slowdown at which ``measure`` takes the target time, or the last one tried.
+    Chromium's rate is nominal: a machine can slow down by less than it says, or by a
+    different amount each time, so each rate is measured and corrected until one holds."""
+    rate = 1.0
+    baseline = measured = measure(rate)
+    calibration = CPUCalibration(baseline, rate, measured)
+    for _ in range(CALIBRATION_TRIES):
+        if calibration.slow_enough and (rate == 1 or not calibration.too_slow):
+            break
+        rate = min(MAX_CPU_RATE, max(1.0, rate * NOTEBOOK_CPU_TARGET_MS / measured))
+        measured = measure(rate)
+        calibration = CPUCalibration(baseline, rate, measured)
+    return calibration
 
 
 def median_of(runs: list[float]) -> float:

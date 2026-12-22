@@ -29,7 +29,10 @@ class Command(ServiceCommand):
             "--concurrency",
             type=int,
             default=env.int("IKI_TASKS_CONCURRENCY", default=4),
-            help="Tasks run at once. Scale out with more runners, not just more threads.",
+            help=(
+                "Tasks run at once. At most half of them, but at least one, are long ones. "
+                "Scale out with more runners, not just more threads."
+            ),
         )
         parser.add_argument(
             "--grace",
