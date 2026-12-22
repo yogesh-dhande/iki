@@ -16,9 +16,6 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 
-#: The longest a label is: it's kept where a deployment's name was (100 characters).
-LABEL_LENGTH = 100
-
 
 @dataclass(frozen=True)
 class Identity:
@@ -39,7 +36,8 @@ def deployment_id() -> str:
 
 def label() -> str:
     """The organization's name, or a personal install's owner's, with the host it answers
-    at: what someone who has used it recognises."""
+    at: what someone who has used it recognises. Signed files keep it, so it's never cut:
+    the bundle format's ``deploymentLabel`` holds the longest name and host Iki accepts."""
     from iki_server.setup.models import Installation, PersonalPasskey
 
     installation = Installation.objects.filter(pk=1).first()
@@ -54,8 +52,7 @@ def label() -> str:
             who = f"{owner.owner.name}'s personal Iki"
     host = urlsplit(settings.IKI_PUBLIC_URL).netloc or "no address set"
     who = who or f"Iki {settings.IKI_ENVIRONMENT}"
-    host = host[:40]
-    return f"{who[: LABEL_LENGTH - len(host) - 3].rstrip()} ({host})"
+    return f"{who} ({host})"
 
 
 def current() -> Identity:

@@ -63,6 +63,17 @@ def test_invalid_bundle_keys_are_rejected(env: dict[str, str], expected: str) ->
     assert expected in result.stderr
 
 
+def test_the_public_hosts_length_is_one_a_signed_file_can_name() -> None:
+    from org_world import LONGEST_HOST
+
+    longest = run_manage("check", env={**PROD_ENV, "IKI_PUBLIC_URL": f"https://{LONGEST_HOST}/"})
+    assert longest.returncode == 0, longest.stderr
+    for host in ("a" + LONGEST_HOST, "admin:secret@iki.example.com", "iki.example.com:65536"):
+        result = run_manage("check", env={**PROD_ENV, "IKI_PUBLIC_URL": f"https://{host}"})
+        assert result.returncode != 0
+        assert "IKI_PUBLIC_URL's host is at most 253 characters" in result.stderr
+
+
 def test_cookies_use_host_prefixes_over_https() -> None:
     from django.conf import settings
 

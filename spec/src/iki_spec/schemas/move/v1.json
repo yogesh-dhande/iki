@@ -48,9 +48,7 @@
         },
         "label": {
           "description": "The deployment as people know it: its organization's or owner's name, with its host.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
+          "$ref": "https://ikisci.org/schemas/bundle/v1#/$defs/deploymentLabel"
         },
         "url": {
           "type": "string",
