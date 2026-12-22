@@ -1,7 +1,10 @@
 """Verify dependencies that keep the dev cluster's startup ordered."""
 
 import ast
+import re
 from pathlib import Path
+
+import yaml
 
 TILTFILE = Path(__file__).resolve().parents[3] / "Tiltfile"
 
@@ -55,3 +58,32 @@ def test_the_worker_image_builds_without_waiting_for_the_web_pod_given_the_cpus(
     ]
     assert ast.unparse(gate.test) == "build_cpus >= 16"
     assert "docker info --format '{{.NCPU}}'" in text
+
+
+def test_every_image_built_here_is_one_the_cluster_never_pulls() -> None:
+    # `kind load` can return before the kubelet sees the image. Only names the policy matches
+    # wait for it. Others go to docker.io, and `tilt ci` ends on the failed pull.
+    built = {
+        node.args[0].value
+        for node in ast.walk(ast.parse(TILTFILE.read_text()))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"docker_build", "custom_build"}
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert built == {"iki-server", "iki-worker", "iki-shibboleth"}
+    dev = TILTFILE.parent / "deploy/dev"
+    scripts = "\n".join(path.read_text() for path in dev.glob("**/*.sh"))
+    loaded = set(re.findall(r'kind load docker-image "?([^\s"]+)', scripts))
+    # A variable holds a reference assigned in the same scripts.
+    named = {
+        match[1] if (match := re.search(rf'^{ref[1:]}="([^"]+)', scripts, re.MULTILINE)) else ref
+        for ref in loaded
+    }
+    assert "iki-worker-base:dev" in named
+    assert all(isinstance(ref, str) and ref.startswith("iki-") for ref in built | named)
+    policy, binding = yaml.safe_load_all((dev / "manifests/local-images.yaml").read_text())
+    assert 'c.image.startsWith("iki-")' in policy["spec"]["variables"][0]["expression"]
+    assert binding["spec"]["policyName"] == policy["metadata"]["name"]
+    # up.sh applies it, and checks what the API server does to a pod before Tilt starts.
+    assert "manifests/local-images.yaml" in (dev / "up.sh").read_text()

@@ -52,6 +52,38 @@ helm upgrade --install cnpg "$CNPG_CHART" \
 
 kc apply -f "$HERE/manifests/namespace.yaml" >/dev/null
 
+# Images built on this machine are never pulled (manifests/local-images.yaml). The API server
+# takes a moment to start applying the policy, and nothing that runs one may be created before.
+log "Keeping locally built images from being pulled"
+kc apply -f "$HERE/manifests/local-images.yaml" >/dev/null
+pull_policies() {
+  kc -n "$NAMESPACE" create --dry-run=server -f - \
+    -o jsonpath='{.spec.initContainers[*].imagePullPolicy} {.spec.containers[*].imagePullPolicy}' <<'POD'
+apiVersion: v1
+kind: Pod
+metadata: { name: local-image-check }
+spec:
+  securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+  initContainers:
+    - &container
+      name: local-init
+      image: iki-check:dev
+      imagePullPolicy: IfNotPresent
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+  containers:
+    - { <<: *container, name: local }
+    - { <<: *container, name: published, image: registry.example.org/iki-check:dev }
+POD
+}
+policies=
+for _ in $(seq 60); do
+  policies=$(pull_policies 2>&1) || true
+  [[ "$policies" == "Never Never IfNotPresent" ]] && break
+  sleep 0.5
+done
+[[ "$policies" == "Never Never IfNotPresent" ]] ||
+  die "Pods would pull locally built images: expected pull policies 'Never Never IfNotPresent', got '$policies'"
+
 # The provisioner lists snapshots during each reconciliation, even with no setup builds.
 # Volume snapshots (the CSI host-path driver), for managed volumes: server-side
 # apply, since the CRDs are too big for the last-applied annotation.
