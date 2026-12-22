@@ -341,8 +341,10 @@ Where it's imported:
   here (see "Rows that wait for another project" below).
 
 **What moves, what stays, and what is rebuilt.** Every table with a
-foreign key to an entity, revision, run or project is classified in
-`bundles/coverage.py`, and a test fails when one isn't. The classes are:
+foreign key to an entity, revision, run, project or record export is classified
+in `bundles/coverage.py`. A record export lists its projects by UUID, so the
+inventory also starts there. Its selected activity stays on the deployment
+that writes the file. The classes are:
 
 - **carried**: entities, revisions and their parts, files and their uses,
   runs and their records, signatures, the audit events, comments,
@@ -673,9 +675,9 @@ Alternatives considered:
   happened.
 - `bundle/v1` grows in place, which is allowed before M1 (ADR 0096). The
   new members are optional, so a reader never needs them.
-- A new table with a foreign key to an entity, revision, run or project
-  has to be classified before its tests pass. That decides, deliberately,
-  whether it moves.
+- A new table with a foreign key to an entity, revision, run, project or
+  record export has to be classified before its tests pass. The class
+  determines whether it moves.
 - People mapping across identity providers, the `move` command, its
   manifest and the read-only source are later slices of 62am. _Amended by
   [ADR 0382](0382-people-move-by-what-their-identity-provider-vouched-for.md):

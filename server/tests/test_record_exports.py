@@ -409,9 +409,17 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     first = plasmid(world, name="pWaiting")
     body = {"format": "fasta", "entities": [first.hrid]}
     viewer = api_as(world, "viewer")
-    for _ in range(3):
-        assert ask(viewer, body).status_code == 202
-    refused = ask(viewer, body)
+    others = [
+        {"format": "fasta", "entities": [plasmid(world, BASES + "A" * i, name=f"Waiting {i}").hrid]}
+        for i in range(1, 4)
+    ]
+    pending = ask(viewer, body)
+    assert pending.status_code == 202
+    for different in others[:2]:
+        assert ask(viewer, different).status_code == 202
+    # Even at the limit, another click gets the same pending file and task.
+    assert ask(viewer, body).json()["id"] == pending.json()["id"]
+    refused = ask(viewer, others[2])
     said = problem(refused, 429, "too_many_exports")
     assert said["detail"].startswith("You have 3 exports waiting to be written.")
     assert refused["Retry-After"] == "60"
@@ -420,7 +428,7 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     # Someone else's are their own; but the project's records are in four at most.
     editor = api_as(world, "editor")
     assert ask(editor, body).status_code == 202
-    said = problem(ask(editor, body), 429, "too_many_exports")
+    said = problem(ask(editor, others[0]), 429, "too_many_exports")
     assert said["detail"].startswith(f"{world.project.name} has 4 exports waiting")
     # Once one is written, there's room again.
     assert run_tasks() == 4
@@ -429,8 +437,8 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     RecordExport.objects.filter(state="queued").update(
         created_at=timezone.now() - timedelta(days=2)
     )
-    for _ in range(3):
-        assert ask(viewer, body).status_code == 202
+    for different in others:
+        assert ask(viewer, different).status_code == 202
     # A few records, written while the request waits, are never refused for it.
     monkeypatch.setattr(record_exports, "INLINE", 100)
     assert ask(viewer, body).status_code == 201

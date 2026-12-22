@@ -114,6 +114,11 @@ class RecordExportOut(Schema):
     )
 
     @staticmethod
+    def resolve_writer(made: RecordExport) -> dict[str, str]:
+        # Pending exports hold private task and multipart IDs until the file is ready.
+        return {k: v for k, v in made.writer.items() if k not in {"task", "upload"}}
+
+    @staticmethod
     def resolve_count(made: RecordExport) -> int:
         return len(made.records)
 
