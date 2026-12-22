@@ -1618,8 +1618,10 @@ def result_page(
     prefix = text.upper()
     ids = Q(hrid__startswith=prefix)
     if search.sort == "hrid":
-        # LIKE uses the pattern index. Give the ordinary ordered index bounds
-        # too, so it can seek to either end. Only digits can follow the hyphen.
+        # In byte order (ADR 0103) the planner turns LIKE 'PRT-00%' into one range of
+        # the ordered indexes, but only for a literal: a generic plan of a prepared
+        # LIKE $1 has no range and walks the whole index. So the range is given too.
+        # Only digits can follow the hyphen: the last ID is the prefix padded with 9s.
         width = Entity._meta.get_field("hrid").max_length
         assert width is not None  # noqa: S101 - the HRID column has a fixed maximum length
         ids &= Q(hrid__gte=prefix, hrid__lte=prefix.ljust(width, "9"))
