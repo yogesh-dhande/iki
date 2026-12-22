@@ -9,6 +9,7 @@ import datetime as dt
 import math
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from decimal import Context, Decimal, InvalidOperation
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, cast
@@ -71,22 +72,23 @@ _BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
 
 
 #: The projection's layout. A document an older layout built keeps serving searches until
-#: the operator command rebuilds it (``iki-server index_notebook_search``).
+#: deployment rebuilds it before the new pods serve.
 VERSION = 4
 BATCH = 200
 
 
-def index(edits: Sequence[NotebookEdit]) -> None:
+def index(edits: Sequence[NotebookEdit]) -> dict[UUID, int]:
     """Replace the projections under the entries' locks in the checkpoint transaction."""
-    documents = []
+    documents = {}
     wanted = {}
     for edit in edits:
         if edit.revision is None:
             raise ValueError("Notebook search indexes numbered edits.")
-        documents.append(_document(edit.entity_id, edit.sequence, edit.revision))
+        documents[edit.entity_id] = (edit.sequence, edit.revision)
         wanted[edit.entity_id] = (edit.sequence, edit.body)
-    _publish(documents, {edit.entity_id: edit.body for edit in edits})
+    published = _publish(documents, {edit.entity_id: edit.body for edit in edits})
     _refresh_values(wanted)
+    return published
 
 
 def notes_change(plan: Plan) -> bool:
@@ -199,38 +201,60 @@ def _read_notes(bodies: Mapping[UUID, Sequence[Mapping[str, Any]]]) -> list[Note
     return notes
 
 
-def _document(entity_id: UUID, sequence: int, revision: int) -> NotebookSearchDocument:
-    return NotebookSearchDocument(
-        entity_id=entity_id, sequence=sequence, revision=revision, version=VERSION
-    )
+# The caller already knows every numbered key. Joining through the document
+# table can scan all the entries imported so far for each batch (ADR 0056).
+_PASSAGES = """
+    SELECT n.entity_id, p.block_order, p.part, p.block_id, p.passage, p.file_id
+    FROM unnest(%s::uuid[], %s::integer[]) AS n(entity_id, sequence)
+    CROSS JOIN LATERAL (
+        SELECT body FROM iki_notebook_edit
+        WHERE entity_id = n.entity_id AND sequence = n.sequence LIMIT 1
+    ) e
+    CROSS JOIN LATERAL iki_notebook_search_passages(e.body) AS p
+"""
 
 
 def _publish(
-    documents: Sequence[NotebookSearchDocument],
+    documents: Mapping[UUID, tuple[int, int]],
     bodies: Mapping[UUID, Sequence[Mapping[str, Any]]],
-) -> None:
-    """Point the projections at their numbered edits. Keep captured values at their pins."""
-    NotebookSearchDocument.objects.bulk_create(
-        documents,
-        update_conflicts=True,
-        unique_fields=["entity"],
-        update_fields=["sequence", "revision", "version"],
-    )
-    NotebookSearchPassage.objects.filter(document_id__in=list(bodies)).delete()
+) -> dict[UUID, int]:
+    """Publish only the latest numbered edits and return their stored revisions."""
+    # Compare RETURNING with the intended checkpoints. Reading the documents
+    # back can scan the entire uncommitted import for each key (ADR 0056).
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO iki_notebook_search_document (entity_id, sequence, revision, version)
+            SELECT b.id, e.sequence, e.revision, %s
+            FROM unnest(%s::uuid[]) AS b(id)
+            CROSS JOIN LATERAL (
+                SELECT sequence, revision FROM iki_notebook_edit
+                WHERE entity_id = b.id AND revision IS NOT NULL
+                ORDER BY sequence DESC LIMIT 1
+            ) e
+            ON CONFLICT (entity_id) DO UPDATE
+                SET sequence = excluded.sequence, revision = excluded.revision,
+                    version = excluded.version
+            RETURNING entity_id, sequence, revision
+            """,
+            [VERSION, list(documents)],
+        )
+        saved = {pk: (sequence, revision) for pk, sequence, revision in cursor}
+    for pk, (sequence, revision) in documents.items():
+        if saved.get(pk) != (sequence, revision):
+            raise RuntimeError(f"Notebook {pk} revision {revision} has no matching numbered edit.")
+    NotebookSearchPassage.objects.filter(document_id__in=list(saved)).delete()
     with connection.cursor() as cursor:
         cursor.execute(
             """
             INSERT INTO iki_notebook_search_passage
                 (document_id, block_order, part, block_id, passage, file_id)
-            SELECT e.entity_id, p.block_order, p.part, p.block_id, p.passage, p.file_id
-            FROM iki_notebook_search_document d
-            JOIN iki_notebook_edit e USING (entity_id, sequence)
-            CROSS JOIN LATERAL iki_notebook_search_passages(e.body) AS p
-            WHERE d.entity_id = ANY(%s)
-            """,
-            [list(bodies)],
+            """
+            + _PASSAGES,
+            [list(saved), [sequence for sequence, _ in saved.values()]],
         )
     _replace_notes(bodies)
+    return {pk: revision for pk, (_, revision) in saved.items()}
 
 
 def captured(entry: Entity) -> None:
@@ -297,12 +321,18 @@ def batches(after: UUID | None = None, size: int = BATCH) -> Iterator[list[UUID]
         after = ids[-1]
 
 
+@dataclass(frozen=True)
+class Rebuild:
+    outcomes: dict[UUID, Outcome]
+    published: dict[UUID, int]
+
+
 def rebuild(entity_id: UUID, *, force: bool = False) -> Outcome:
     """Build an entry's projection from its latest numbered snapshot and capture pins."""
-    return rebuild_many([entity_id], force=force)[entity_id]
+    return rebuild_many([entity_id], force=force).outcomes[entity_id]
 
 
-def rebuild_many(ids: Sequence[UUID], *, force: bool = False) -> dict[UUID, Outcome]:
+def rebuild_many(ids: Sequence[UUID], *, force: bool = False) -> Rebuild:
     """Build each entry's projection from its latest numbered snapshot and capture pins.
 
     The pinned values are read first, a batch at a time, without the entries' write locks.
@@ -317,9 +347,10 @@ def rebuild_many(ids: Sequence[UUID], *, force: bool = False) -> dict[UUID, Outc
         outcomes |= dict.fromkeys(_built(found), Outcome.CURRENT)
     wanted = {e: (sequence, body) for e, (sequence, _, body) in found.items() if e not in outcomes}
     read = _read_values_many(wanted)
-    if read:
-        outcomes.update(_publish_checked(found, read, force=force))
-    return {entity_id: outcomes[entity_id] for entity_id in ids}
+    if not read:
+        return Rebuild(outcomes, {})
+    rebuilt = _publish_checked(found, read, force=force)
+    return Rebuild(outcomes | rebuilt.outcomes, rebuilt.published)
 
 
 @transaction.atomic
@@ -328,7 +359,7 @@ def _publish_checked(
     read: Mapping[UUID, list[NotebookSearchValue]],
     *,
     force: bool,
-) -> dict[UUID, Outcome]:
+) -> Rebuild:
     entries = dict(
         Entity.objects.select_for_update(no_key=True)
         .filter(pk__in=list(read))
@@ -346,7 +377,7 @@ def _publish_checked(
         .values_list("entity_id", "sequence")
     )
     current = set() if force else _built(live)
-    documents = []
+    documents = {}
     wanted = {}
     for pk, (sequence, revision, body) in live.items():
         if latest.get(pk) != sequence:
@@ -354,11 +385,12 @@ def _publish_checked(
         elif pk in current:
             outcomes[pk] = Outcome.CURRENT
         else:
-            documents.append(_document(pk, sequence, revision))
+            documents[pk] = (sequence, revision)
             wanted[pk] = (sequence, body)
             outcomes[pk] = Outcome.INDEXED
+    published = {}
     if wanted:
-        _publish(documents, {pk: body for pk, (_, body) in wanted.items()})
+        published = _publish(documents, {pk: body for pk, (_, body) in wanted.items()})
         NotebookSearchValue.objects.filter(document_id__in=list(wanted)).delete()
         values = [value for pk in wanted for value in read[pk]]
         # Include rows captured into these snapshots since the read.
@@ -366,7 +398,7 @@ def _publish_checked(
         added = _read_values_many(wanted, skip=seen)
         values.extend(value for group in added.values() for value in group)
         NotebookSearchValue.objects.bulk_create(values, batch_size=1000)
-    return outcomes
+    return Rebuild(outcomes, published)
 
 
 def awaiting(ids: Iterable[UUID]) -> list[UUID]:
@@ -423,20 +455,15 @@ def differences(ids: Sequence[UUID]) -> set[UUID]:
         return changed
     with connection.cursor() as cursor:
         cursor.execute(
-            """
+            f"""
             WITH kept AS (
                 SELECT document_id, block_order, part, block_id, passage, file_id
                 FROM iki_notebook_search_passage WHERE document_id = ANY(%s)
-            ), extracted AS (
-                SELECT e.entity_id, p.block_order, p.part, p.block_id, p.passage, p.file_id
-                FROM unnest(%s::uuid[], %s::integer[]) AS n(entity_id, sequence)
-                JOIN iki_notebook_edit e USING (entity_id, sequence)
-                CROSS JOIN LATERAL iki_notebook_search_passages(e.body) AS p
-            )
+            ), extracted AS ({_PASSAGES})
             SELECT document_id FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM extracted) extra
             UNION
             SELECT entity_id FROM (SELECT * FROM extracted EXCEPT ALL SELECT * FROM kept) missing
-            """,
+            """,  # noqa: S608 - fixed passage query with bound parameters
             [list(found), list(found), [seq for seq, _, _ in found.values()]],
         )
         changed.update(row[0] for row in cursor)

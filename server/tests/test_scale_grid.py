@@ -24,7 +24,6 @@ from typing import Any, cast
 import pytest
 from api_client import Api
 from browser import Response
-from django.core.management import call_command
 from django.db import OperationalError, connection, models, transaction
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
@@ -398,9 +397,6 @@ def _prefix_pages(client: Api, grid: dict[str, Any]) -> None:
 )
 def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None:
     world: World = build_world()
-    # The preceding transactional test flushes the initial search state. Restore
-    # the completed index a new installation starts with, before loading copies.
-    call_command("index_notebook_search")
     made = entities.create(
         world.users["admin"],
         TYPE,

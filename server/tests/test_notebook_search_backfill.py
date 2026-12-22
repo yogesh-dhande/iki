@@ -110,7 +110,7 @@ def test_failures_are_reported_by_id_and_an_interrupted_rebuild_resumes(
     NotebookSearchDocument.objects.all().delete()
     actual = notebook_search.rebuild_many
 
-    def broken(wanted: list[UUID], **kw: Any) -> dict[UUID, notebook_search.Outcome]:
+    def broken(wanted: list[UUID], **kw: Any) -> notebook_search.Rebuild:
         if ids[1] in wanted:
             raise ValueError("Assay plate 1 notes cannot be read")
         return actual(wanted, **kw)
@@ -133,7 +133,7 @@ def test_failures_are_reported_by_id_and_an_interrupted_rebuild_resumes(
     assert NotebookSearchState.objects.get().rebuild_after == ids[0]
 
     # A rebuild stopped part way records where it got to, and resumes after it.
-    def stopped(wanted: list[UUID], **kw: Any) -> dict[UUID, notebook_search.Outcome]:
+    def stopped(wanted: list[UUID], **kw: Any) -> notebook_search.Rebuild:
         if ids[2] in wanted:
             raise KeyboardInterrupt
         return actual(wanted, **kw)
@@ -220,6 +220,7 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
 ) -> None:
     from django.db import connection
     from django.db.migrations.recorder import MigrationRecorder
+    from django.utils import timezone
 
     from iki_server.entities.models import NotebookSearchPassage
 
@@ -229,15 +230,13 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
     recorder = MigrationRecorder(connection)
     migration = ("iki_entities", "0064_retire_notebook_search_marker")
     # An old deployment may already have recorded the development release anchor.
-    from django.utils import timezone
-
     completed = timezone.now()
     NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": completed})
     recorder.record_unapplied(*migration)
     published: list[UUID] = []
     build = notebook_search.rebuild_many
 
-    def publish(ids: list[UUID], *, force: bool) -> dict[UUID, notebook_search.Outcome]:
+    def publish(ids: list[UUID], *, force: bool) -> notebook_search.Rebuild:
         assert force and not connection.in_atomic_block
         published.extend(ids)
         return build(ids, force=force)

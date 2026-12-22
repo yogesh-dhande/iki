@@ -642,9 +642,10 @@ class _Writer:
             r.entity_id for r in planned.values() if notebooks.is_entry(r.type)
         )
         for batch in batched(sorted(self.notebook_ids), notebook_search.BATCH):
-            notebook_search.rebuild_many(batch, force=True)
+            rebuilt = notebook_search.rebuild_many(batch, force=True)
             notebooks.require_checkpoints(
-                {pk: self.checkpoints[pk] for pk in batch if pk in self.checkpoints}
+                {pk: self.checkpoints[pk] for pk in batch if pk in self.checkpoints},
+                rebuilt.published,
             )
         # The rows its members left waiting for another project are kept, and every waiting
         # row whose ends are here now, an earlier import's or its own, is written (ADR 0378).

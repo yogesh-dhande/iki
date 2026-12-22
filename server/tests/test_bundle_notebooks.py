@@ -386,9 +386,7 @@ def test_a_later_bundle_changes_searchable_notes_without_a_new_checkpoint(
     calls: list[uuid.UUID] = []
     build = notebook_search.rebuild_many
 
-    def publishing(
-        ids: tuple[uuid.UUID, ...], *, force: bool
-    ) -> dict[uuid.UUID, notebook_search.Outcome]:
+    def publishing(ids: tuple[uuid.UUID, ...], *, force: bool) -> notebook_search.Rebuild:
         result = build(ids, force=force)
         calls.extend(ids)
         if fail:

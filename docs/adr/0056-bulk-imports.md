@@ -53,7 +53,13 @@ phases:
    as any result is. For a new notebook with content, the ordinary checkpoint
    writer records its first edit and search document in that transaction. The
    edit carries the revision's person, client and agent. Its run effect links
-   the entry to the run and the job that wrote the file.
+   the entry to the run and the job that wrote the file. The writer publishes from the
+   latest numbered edit of each entry in the batch. It checks the keys
+   returned by the document write against the expected entries, sequences
+   and revision numbers before committing, and extracts passages by those
+   edit keys. Reading the documents back can scan the whole import for each
+   entry if another connection's ANALYZE sees only a handful of committed
+   documents.
 
 The checks for holds and standing guards use the same resolved lines as
 the insert. Each newly created record appears once, along with any created

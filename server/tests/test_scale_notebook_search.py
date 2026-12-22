@@ -684,10 +684,11 @@ def test_notebook_search_at_a_labs_size(
     index = notebook_search.index
     indexing: list[float] = []
 
-    def timed_index(edits: Sequence[NotebookEdit]) -> None:
+    def timed_index(edits: Sequence[NotebookEdit]) -> dict[uuid.UUID, int]:
         began = time.perf_counter()
-        index(edits)
+        published = index(edits)
         indexing.append(time.perf_counter() - began)
+        return published
 
     monkeypatch.setattr(notebook_search, "index", timed_index)
     pool = cycle(entry_id(n) for n in range(1, entries + 1) if n % PROJECTS < 3)

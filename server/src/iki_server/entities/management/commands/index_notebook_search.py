@@ -118,7 +118,7 @@ class Command(ServiceCommand):
         wanted = ids if rebuilding else notebook_search.awaiting(ids)
         counts["current"] += len(ids) - len(wanted)
         try:
-            outcomes = notebook_search.rebuild_many(wanted, force=rebuilding)
+            outcomes = notebook_search.rebuild_many(wanted, force=rebuilding).outcomes
         except Exception:
             # One entry can fail a batch's reads: go through the batch an entry at a time.
             outcomes = {}

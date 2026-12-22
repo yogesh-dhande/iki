@@ -217,6 +217,55 @@ def test_history_membership_after_inserting_notebooks(lab: World, s3: Any) -> No
 
 
 @pytest.mark.django_db(transaction=True)
+def test_publishing_and_checking_a_late_notebook_batch_reads_only_its_keys(
+    lab: World, s3: Any
+) -> None:
+    from test_bundle_notebooks import entry
+    from test_imported_notebooks import uploaded
+    from test_notebook_entries import prose
+
+    for i in range(4):
+        entry(lab, [prose(f"Earlier {i}")])
+    # The first line and every extra line have a body. The second line is title only.
+    points = (480, 2048)
+    run = uploaded(lab, "person", extra=points[-1] - 1)
+    imported = RunImport.objects.get(run=run)
+    written = 0
+    work: dict[tuple[int, str], int] = {}
+
+    def explain(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        nonlocal written
+        statement = str(sql).strip()
+        if statement.startswith("INSERT INTO iki_notebook_search_document"):
+            size = len(params[1])
+            written += size
+            if written in points:
+                assert size == 32
+                assert _sample("iki_notebook_search_document") == 4
+                assert _sample("iki_notebook_edit") == 4
+                # Roll the plan's writes back so the actual statement returns its keys.
+                with transaction.atomic():
+                    work[written, "check"] = _work(statement, params)
+                    transaction.set_rollback(True)
+        elif written in points and statement.startswith("INSERT INTO iki_notebook_search_passage"):
+            # EXPLAIN ANALYZE itself publishes the passages.
+            result = execute(_EXPLAIN + statement, params, many, context)
+            work[written, "publish"] = _measured(context["cursor"])
+            return result
+        elif "iki_notebook_search_document" in statement and statement.startswith("SELECT"):
+            pytest.fail("Checkpoint checks must use the keys returned by the document write.")
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(explain):
+        assert imports._advance(imported.pk)
+    imported.refresh_from_db()
+    assert imported.job.state == JobState.SUCCEEDED
+    assert work.keys() == {(at, step) for at in points for step in ("publish", "check")}
+    # Include the intermediate rows discarded by a join, even if its input was cached.
+    assert max(work.values()) < 20 * 32, work
+
+
+@pytest.mark.django_db(transaction=True)
 def test_app_lookup_after_bundle_inserts(
     world: World, s3: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
