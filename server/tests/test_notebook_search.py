@@ -782,7 +782,9 @@ def test_text_pages_recheck_shares_and_still_apply_the_filter(
     # visibility check. Withhold it there, leaving the project link intact.
     visible = access.visible_of
     monkeypatch.setattr(
-        access, "visible_of", lambda user, model: visible(user, model).exclude(pk=notes[0]["id"])
+        access,
+        "visible_of",
+        lambda user, model, **kwargs: visible(user, model, **kwargs).exclude(pk=notes[0]["id"]),
     )
     denied = response(viewer.post("/entities/search", query))
     assert [row["id"] for row in denied["items"]] == [notes[2]["id"]]

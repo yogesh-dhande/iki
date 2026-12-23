@@ -117,9 +117,11 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     backup_copy = ("iki_core", "0011_backup_copy_health")
     authority = ("iki_core", "0012_recovery_authority")
     standby_health = ("iki_core", "0013_retire_replica_observations")
+    statistics = ("iki_core", "0014_analyze_import")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
+        editor.execute("DROP FUNCTION public.iki_analyze_import(regclass)")
         editor.delete_model(InstallerBackup)
         editor.delete_model(BackupAlert)
         for field in (
@@ -136,6 +138,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(RecoverySeedMarker)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*statistics)
     recorder.record_unapplied(*standby_health)
     recorder.record_unapplied(*authority)
     recorder.record_unapplied(*backup_copy)
@@ -161,6 +164,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         backup_copy,
         authority,
         standby_health,
+        statistics,
         anchor,
     }.issubset(recorder.applied_migrations())
     assert DeploymentMode.objects.count() == 0

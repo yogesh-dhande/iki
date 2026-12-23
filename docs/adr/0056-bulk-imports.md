@@ -142,6 +142,19 @@ rows on every read), and gives the cursor for `GET /runs/{ref}/effects` to go
 on. A new index on `(run, id)` keeps that a range scan. The run page shows the
 counts and pages with Show more. An attempt shows how far its import has got.
 
+**Refresh statistics after a large import commits.** Following
+[PostgreSQL's bulk loading guidance](https://www.postgresql.org/docs/17/populate.html#POPULATE-ANALYZE),
+a file import (including a spreadsheet) or a group of bundles uses the
+transaction's net inserts per table and the
+[default automatic analysis threshold](https://www.postgresql.org/docs/17/runtime-config-autovacuum.html#GUC-AUTOVACUUM-ANALYZE-THRESHOLD)
+of 50 plus 10% of the previous row estimate. Above it, the task runs
+`ANALYZE` once per qualifying table after commit and records the elapsed
+milliseconds and counts in the import's activity. It respects recovery,
+read-only and drain fences. Failures are logged and leave the import
+committed. Analysis keeps a reader from sorting an entire ID range while
+the planner still expects four rows. Key lookups keep that work linear
+even before analysis finishes (ADR 0103).
+
 ## Consequences
 
 - An import is still all or nothing. Its write is one long transaction:

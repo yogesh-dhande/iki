@@ -104,6 +104,9 @@ SHARED = (
     # check of the bucket, readiness, and the setup wizard.
     "server/src/iki_server/settings.py",
     "server/src/iki_server/core/postgresql/",
+    "server/src/iki_server/core/db_roles.py",
+    "server/src/iki_server/core/import_statistics.py",
+    "server/src/iki_server/core/migrations/0014_analyze_import.py",
     "server/src/iki_server/files/storage.py",
     "server/src/iki_server/files/gcs.py",
     "server/src/iki_server/files/services.py",
@@ -311,6 +314,7 @@ _STANDBY_MIGRATIONS = (
     ":(glob)server/src/**/migrations/**",
     # A and D use the small SQL fixture and never grant an application login.
     "server/src/iki_server/core/db_roles.py",
+    "server/src/iki_server/core/import_statistics.py",
     "server/src/iki_server/core/management/commands/grant_app_privileges.py",
     "server/src/iki_server/plugins/",
     "spec/src/iki_spec/migration_api.json",

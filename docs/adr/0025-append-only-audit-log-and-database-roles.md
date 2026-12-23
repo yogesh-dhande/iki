@@ -198,6 +198,12 @@ IDs. Separate columns marked current show how the directory names them
 when the export is read. An empty historical cell means no label was
 recorded. Renaming a person or project leaves the evidence unchanged.
 
+The migrator owns a function for refreshing statistics after bulk imports
+(ADR 0056). Only the application role needs an execute grant. The function
+checks the caller's insert privilege and accepts only the migrator's own
+permanent tables in the public schema. This leaves other maintenance
+operations with the owner.
+
 ## Consequences
 
 - Positive:

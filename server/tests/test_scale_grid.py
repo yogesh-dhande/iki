@@ -948,13 +948,23 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
                 assert [item["id"] for item in page["items"]] == [str(key) for _, key in earlier]
                 print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
                 if rows > SMALL:
-                    (plan,) = _plans_of(client, query, "WHERE v.past_cursor")
-                    # Only the lateral lookup. The ID branch should use the
-                    # ordered index, and the outer merge may also probe by key.
-                    (lookup,) = (n for n in _nodes(plan) if n.get("Alias") == "v")
-                    indexes = {
-                        n.get("Index Name")
-                        for n in _nodes(lookup)
-                        if n.get("Relation Name") == "iki_entity"
-                    }
-                    assert indexes == {"iki_entity_pkey"}, lookup
+                    (plan,) = _plans_of(client, query, "first_keys AS MATERIALIZED")
+                    # Check the whole page, including the lateral lookup and final
+                    # merge. An unchosen visibility subplan does no work. Each
+                    # lookup may probe at most once per matching notebook.
+                    scans = [
+                        n
+                        for n in _nodes(plan)
+                        if n.get("Relation Name") == "iki_entity" and n["Actual Loops"]
+                    ]
+                    assert scans, plan
+                    for scan in scans:
+                        assert scan["Node Type"] in {"Index Scan", "Index Only Scan"}, scan
+                        assert scan["Index Name"] in {
+                            "iki_entity_pkey",
+                            "iki_entity_hrid_id",
+                            "iki_entity_hrid_sorted",
+                        }, scan
+                        assert scan["Actual Loops"] <= len(entries), scan
+                        read = scan["Actual Rows"] + scan.get("Rows Removed by Filter", 0)
+                        assert read * scan["Actual Loops"] <= 32_768, scan

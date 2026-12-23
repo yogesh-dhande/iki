@@ -58,7 +58,7 @@ from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
-from iki_server.core import fence, standby_drain
+from iki_server.core import fence, import_statistics, standby_drain
 from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
@@ -1123,9 +1123,12 @@ def _finish(
         _progress(imported, 0.0, "Checking its creates again against the current schema.")
         return False
     document = RunOutput.objects.filter(job=job).values_list("document", flat=True)[0]
+    before = import_statistics.before_write()
     outcome = queue.outcome(run, lambda: _write(imported, run, document))
     state, status, error = outcome
     _end(imported, job, run, state, status, error)
+    if state == JobState.SUCCEEDED:
+        import_statistics.after_commit([run], before)
     return True
 
 

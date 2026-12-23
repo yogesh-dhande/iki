@@ -73,6 +73,51 @@ byte order (see the amendment) the planner finds that range in the
 prepared `LIKE $1` has none and walks the whole index (2 s at 10M
 records), so the search states the range as well.
 
+**Start an ID search with keys.** After a first large import, the
+planner can still expect four records. Joining the type's tables and
+project links before checking even one exact ID timed out at 20,000
+proteins. Read exact keys first. For a prefix ordered by HRID, seek
+to the range and cursor in `(hrid, id)` order, using the same 32,768
+key window as the name search below. Clip the range to the cursor's
+HRID and keep the strict pair comparison for ties. With only the pair
+comparison, a backward scan on the 10M copy read 80,521 index pages
+before reaching the cursor. Check the type and links of each
+candidate by key. Only a full window with too few visible hits continues
+from the reader's project links, beyond the last pair and inside the same
+range. A reader with 25 records can finish without walking millions of
+invisible IDs. A common sort column needs no inherited fields. Load the
+page by key and fetch its creators separately so the creator index
+cannot drive the search either.
+
+Bound the permission check to the candidate keys too. A second session
+can analyze a project's links during a first import and see two committed
+links in thousands of new pages. A correlated lookup then scanned 10,002
+links per key. Hashing the whole project instead took 676 MiB of private
+backend memory at five million links. A hashed subplan cannot spill to
+disk. Keep the key membership test inside the link lookup, as
+`= ANY (SELECT ...)`, so a sequential scan can check each link against
+one hash of the window and only matching keys enter the permission set.
+With current estimates the database can probe the unique index directly.
+Check each branch before its limit and load only those authorized keys
+in the same statement. Sort the final HRID page by the non-null pair
+`ROW(hrid, id)`. With separate order columns, PostgreSQL walked 103
+index buffers to fetch a single UUID in the tied-cursor test.
+
+For a small scope, start the window from the reader's links instead.
+For a large one, the window bounds visibility checks but an obsolete
+estimate of four rows can still turn the range into a bitmap scan and
+sort. On PostgreSQL 17 and 18 even a one-key limit read all 40,000
+matching keys. Following [PostgreSQL's guidance on bulk loads](https://www.postgresql.org/docs/17/populate.html#POPULATE-ANALYZE),
+the importer refreshes the affected tables after commit (ADR 0056).
+Until then the cost can grow with the range. Title matches start from
+the title fields and check the concrete type on a hit, so this work
+doesn't multiply by the number of records of a type. At one million
+proteins on a shared runner, a reader of every record searching
+`PRT-0` waited 1.2 to 2.0 seconds for the HTTP response with estimates
+from four rows, in both orders and scopes. After analysis those same
+requests took 120 to 180 ms. A successful post-commit analysis closes
+that window without waiting for autovacuum.
+
 Start the text branch from the distinct matching keys, including when
 searching one project. A lateral lookup checks each key against the
 filtered records. Its one-row limit keeps PostgreSQL from reversing the
