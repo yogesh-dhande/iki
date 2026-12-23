@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from api_client import Api
+from api_client import Api, seen
 from org_world import World
 from test_bundle_history import BASES, PREP, plasmid, two_bundles
 from test_bundle_imports import PUBLIC, SOURCE, applied, bundle_of, protein, ran, upload, world
@@ -27,7 +27,7 @@ from test_signatures import ready
 from test_states import roles
 
 from iki_server.bundles import members, reading
-from iki_server.entities import notebook_references, notebooks, services
+from iki_server.entities import notebook_references, notebook_search, notebooks, services
 from iki_server.entities.models import Entity, NotebookRunSnapshot
 from iki_server.org.models import Project, ProjectRole
 from iki_server.signatures import proof
@@ -348,6 +348,65 @@ def test_a_later_bundle_adds_the_edits_after_those_here(world: World, tmp_path: 
         (2, "autosave", None),
         (1, "checkpoint", 1),
     ]
+
+
+@pytest.mark.parametrize("fail", [False, True], ids=["published", "rolled-back"])
+def test_a_later_bundle_changes_searchable_notes_without_a_new_checkpoint(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail: bool
+) -> None:
+    from test_notebook_search_notes import lysis_run, matches, nowhere, with_protocols
+
+    with_protocols(world)
+    term = "held overnight"
+
+    def first() -> list[Any]:
+        entry, url, step = lysis_run(world)
+        return [Entity.objects.get(pk=entry["id"]), url, step]
+
+    def later(made: list[Any]) -> None:
+        _, url, step = made
+        editor = Api(world.browser("editor"))
+        before = response(editor.get(url))
+        response(
+            editor.put(
+                f"{url}/steps/{step}",
+                {"status": "skipped", "reason": "Lysate held overnight at 4 °C instead."},
+                headers=seen(before["revision"]),
+            )
+        )
+
+    one, two = two_bundles(world, tmp_path, first, later)
+    api = Api(world.browser("admin"))
+    assert applied(api, upload(api, world.project, one))["state"] == "applied"
+    entry = Entity.objects.get(type=notebooks.ENTRY)
+    initial = entry.revision
+    assert nowhere(api, world, term)
+    made = upload(api, world.project, two)
+    assert made["plan"]["sections"]["edits"]["edits"] == 0
+    calls: list[uuid.UUID] = []
+    build = notebook_search.rebuild_many
+
+    def publishing(ids: tuple[uuid.UUID, ...], *, force: bool) -> notebook_search.Rebuild:
+        result = build(ids, force=force)
+        calls.extend(ids)
+        if fail:
+            raise RuntimeError("Interrupted after writing the search notes")
+        return result
+
+    monkeypatch.setattr(notebook_search, "rebuild_many", publishing)
+    done = applied(api, made)
+    assert calls == [entry.pk]
+    entry.refresh_from_db()
+    assert notebook_search.verify(entry.pk)
+    if fail:
+        assert done["state"] == "failed"
+        assert entry.revision == initial
+        assert nowhere(api, world, term)
+    else:
+        assert done["state"] == "applied"
+        assert entry.revision == initial + 1
+        [match] = matches(api, world, term, {"id": str(entry.pk)})
+        assert match["note"] == "skip"
 
 
 @pytest.mark.usefixtures("lab")

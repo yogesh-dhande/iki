@@ -362,7 +362,7 @@ def checkpoint(
         )
 
 
-def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> None:
+def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> dict[UUID, int]:
     """Record ordinary body writes too, alongside their entity revision."""
     field = body_field()
     if BODY in plan.values:
@@ -370,7 +370,7 @@ def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> 
         after = to_json(field, plan.values[BODY])
     else:
         before = after = _current(plan.entity)
-    write_checkpoints(
+    return write_checkpoints(
         [Checkpoint(plan.entity, revision, after, before, plan.notebook_checkpoint or "checkpoint")]
     )
 
@@ -384,7 +384,7 @@ class Checkpoint:
     kind: str = "checkpoint"
 
 
-def write_checkpoints(entries: Sequence[Checkpoint]) -> None:
+def write_checkpoints(entries: Sequence[Checkpoint]) -> dict[UUID, int]:
     """Publish one numbered edit per entry, under its revision's authority and lock."""
     existing = [item.entity.pk for item in entries if item.revision.number > 1]
     previous = dict(
@@ -410,33 +410,14 @@ def write_checkpoints(entries: Sequence[Checkpoint]) -> None:
     NotebookEdit.objects.bulk_create(edits)
     from iki_server.entities import notebook_search
 
-    notebook_search.index(edits)
+    return notebook_search.index(edits) or {}
 
 
-def require_checkpoints(expected: Mapping[UUID, int]) -> None:
-    """Check the latest numbered body and its index together before the writer commits."""
-    if not expected:
-        return
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT b.id, b.number, e.revision
-            FROM unnest(%s::uuid[], %s::integer[]) AS b(id, number)
-            LEFT JOIN LATERAL (
-                SELECT sequence, revision FROM iki_notebook_edit
-                WHERE entity_id = b.id AND revision IS NOT NULL
-                ORDER BY sequence DESC LIMIT 1
-            ) e ON true
-            LEFT JOIN iki_notebook_search_document d
-              ON (d.entity_id, d.sequence, d.revision) = (b.id, e.sequence, b.number)
-            WHERE e.revision IS DISTINCT FROM b.number OR d.entity_id IS NULL
-            LIMIT 1
-            """,
-            [list(expected), list(expected.values())],
-        )
-        if row := cursor.fetchone():
-            entity_id, revision, saved = row
-            missing = "numbered edit" if revision != saved else "search document"
+def require_checkpoints(expected: Mapping[UUID, int], published: Mapping[UUID, int] | None) -> None:
+    """Every required checkpoint must have published its numbered edit in this batch."""
+    for entity_id, revision in expected.items():
+        if published is None or published.get(entity_id) != revision:
+            missing = "numbered edit" if published is None else "search document"
             raise RuntimeError(f"Notebook {entity_id} revision {revision} has no {missing}.")
 
 

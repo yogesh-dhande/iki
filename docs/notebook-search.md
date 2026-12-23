@@ -23,22 +23,22 @@ kubectl -n iki exec deploy/iki-web -c web -- iki-server index_notebook_search --
 kubectl -n iki exec deploy/iki-web -c web -- iki-server index_notebook_search --all
 ```
 
-## When to run it
+## Deployment and recovery
 
-- **After upgrading to a release that adds notebook search to existing
-  entries.** Until a run finishes, searches read entries that have no
-  projection through a slower fallback over their snapshots. The fallback
-  finds sections but not captured values. Run the command soon after the
-  upgrade. On a new deployment there is nothing to backfill.
-- **After a release changes what the projection holds.** The release notes
-  say so. Projections built by the older layout still answer searches until
-  they are rebuilt. Layout 3 adds the notes above: until a plain run rebuilds
-  an entry built by an earlier layout, its deviations and reasons aren't found.
-- **After an import or repair that wrote notebook history directly**, without
-  Iki's ordinary writer. Use `--all`.
+Iki builds and verifies notebook search automatically. The upgrade to
+indexed search rebuilds every notebook in batches after plugin migrations. A fresh installation
+has no entries to build.
 
-A database restore brings back the projection with the rest of the
-database, so a restore doesn't need a rebuild.
+Later deployments and restores check the index, repair differences and
+check the affected batches again. A failed check after repair stops the
+deployment. Use the reported entry ID to check its numbered edits and
+capture pins, then retry. A saved body without a numbered source needs
+its history restored first.
+
+## When to run the command
+
+Use `--verify` to check the index at any time and `--all` to rebuild it
+after a manual repair that wrote notebook history directly.
 
 ## What it does
 
@@ -48,7 +48,7 @@ behind their entry's latest numbered snapshot, or built by an older layout.
 
 It works through entries in ID order, 200 at a time (`--batch-size`). For each
 entry, it first reads the pinned result values without holding the entry's
-write lock. Then it takes the lock and checks the snapshot again. If a
+write lock. Then it locks the batch in ID order and checks each snapshot again. If a
 checkpoint numbered a later snapshot in the meantime, that checkpoint has
 already indexed it, so the command keeps the newer projection. People can keep
 editing while the command runs.
@@ -56,7 +56,7 @@ editing while the command runs.
 You can stop the command and run it again at any time:
 
 - A plain run skips entries that are already built.
-- An unfinished `--all` run records the last entry it reached and resumes
+- An unfinished `--all` run records the last successful batch and resumes
   after it. Add `--restart` to start from the first entry.
 
 The command pauses while Iki is in recovery mode. It runs in read-only mode
@@ -88,5 +88,4 @@ Outcomes:
 A failure is reported by entry ID and error class, never with document text.
 Logs may be shared with people who can't read the entries. The run continues
 with the next entry and exits with an error at the end. Run the command again
-to retry the failed entries. The fallback stays on until a run finishes
-without failures.
+to retry the failed entries. A full rebuild resumes at the first incomplete batch.

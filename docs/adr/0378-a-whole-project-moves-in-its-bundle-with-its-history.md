@@ -115,7 +115,10 @@ author is.
     plugin's procedures go by name.
 - **`edits.ndjson`, `snapshots.ndjson`: the notebook ledgers.**
   - Edits: every saved edit and checkpoint of the bundle's notebook
-    entries.
+    entries. The import transaction refreshes search once per affected
+    notebook after applying signatures, edits and captures. This includes
+    a later bundle that changes only a step outcome or adds a return for
+    correction (ADR 0363).
   - Snapshots: the content-addressed run snapshots their checkpoints
     name.
 - **Records a notebook body names are followed.** Its mentions, record

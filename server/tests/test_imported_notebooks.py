@@ -1,6 +1,7 @@
 """A notebook written by a run has the same first checkpoint as one written by hand."""
 
-from collections.abc import Sequence
+import uuid
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -175,10 +176,11 @@ def test_a_batch_writes_many_first_checkpoints_with_the_queries_of_one(
     write = notebooks.write_checkpoints
     batches: list[tuple[int, int]] = []
 
-    def count(entries: Sequence[notebooks.Checkpoint]) -> None:
+    def count(entries: Sequence[notebooks.Checkpoint]) -> dict[uuid.UUID, int]:
         with CaptureQueriesContext(connection) as queries:
-            write(entries)
+            published = write(entries)
         batches.append((len(entries), len(queries)))
+        return published
 
     monkeypatch.setattr(notebooks, "write_checkpoints", count)
     assert bulk.finished(world, {"id": str(run.pk)})["status"] == "succeeded"
@@ -202,11 +204,12 @@ def test_skipping_a_checkpoint_step_rolls_back_the_file(
     target = (
         (notebooks, "write_checkpoints") if step == "numbered edit" else (notebook_search, "index")
     )
-    original = getattr(*target)
+    original: Callable[[Sequence[Any]], dict[uuid.UUID, int]] = getattr(*target)
 
-    def skip_last(entries: Sequence[Any]) -> None:
+    def skip_last(entries: Sequence[Any]) -> dict[uuid.UUID, int] | None:
         if len(entries) > 1:
-            original(entries)
+            return original(entries)
+        return None
 
     monkeypatch.setattr(*target, skip_last)
     with pytest.raises(RuntimeError, match=f"Notebook .* revision 1 has no {step}"):

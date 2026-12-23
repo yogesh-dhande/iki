@@ -7,7 +7,7 @@ projects: their snapshots, history, capture pins and samples, each copy with wor
 values of its own. That is about a million sections and, at three scalar fields a row, 1.2
 million captured scalar values.
 
-Nothing indexes the copies as they load. The operator's backfill builds every projection
+Nothing indexes the copies as they load. The deployment rebuilds and verifies every projection
 while people checkpoint entries beside it, and a sample of the projections is checked
 against their snapshots and pins. Then readers search: phrases in one entry, in a hundred
 and in all of them; a captured number, a date and a label; values that only unreadable
@@ -23,14 +23,12 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from functools import partial
-from io import StringIO
 from itertools import cycle
 from typing import Any
 
 import pytest
 from api_client import Api, seen
 from browser import Response
-from django.core.management import call_command
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
@@ -56,9 +54,9 @@ from iki_server.entities.models import (
     NotebookCaptureRow,
     NotebookEdit,
     NotebookSearchDocument,
-    NotebookSearchState,
 )
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_server.plugins import deploy
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -519,43 +517,28 @@ def test_notebook_search_at_a_labs_size(
     fill(template, results, projects, hidden, entries)
     took: dict[str, float] = {}
 
-    # Before the backfill, the rollout fallback reads each unindexed snapshot.
-    NotebookSearchState.objects.update(backfilled_at=None)
     viewer = Api(world.browser("viewer"))
     sparse = entries // 2 + 1
-    began = time.perf_counter()
-    early = viewer.call(
-        "POST",
-        "/entities/search",
-        {"q": reference(sparse), "type": notebooks.ENTRY, "limit": LIMIT},
-    )
-    took["one entry's reference, through the rollout fallback"] = time.perf_counter() - began
-    print(f"the rollout fallback answered {early.status_code}")  # noqa: T201 - the report
-    if early.status_code == 200:
-        assert _ids(early.json()["items"]) == [entry_id(sparse)]
 
     # The backfill, beside people checkpointing entries in three projects.
     written = [entry_id(n) for n in range(1, entries + 1) if n % PROJECTS < 3][
         :: max(1, entries // 3000)
     ]
     writer = Writer(world, written)
-    out = StringIO()
     began = time.monotonic()
     writer.start()
     try:
-        call_command("index_notebook_search", "--batch-size", "500", stdout=out)
+        deploy._check_notebook_search(rebuild=True)
     finally:
         writer.stop.set()
         writer.join()
     elapsed = time.monotonic() - began
-    print(out.getvalue().splitlines()[-1])  # noqa: T201 - the report
     assert not writer.errors, writer.errors[:3]
-    assert NotebookSearchState.objects.get().backfilled_at is not None
     assert NotebookSearchDocument.objects.count() == entries + 1
     rate = (entries + 1) / elapsed
     beside = statistics.median(writer.took or [0]) * 1000
     print(  # noqa: T201 - the report
-        f"backfill: {entries + 1:,} entries in {elapsed:.0f}s ({rate:.0f} a second), beside "
+        f"rebuild and verify: {entries + 1:,} entries in {elapsed:.0f}s ({rate:.0f}/s), beside "
         f"{len(writer.written)} checkpoints taking {beside:.0f} ms at the median"
     )
     ((sections, values, scalars),) = _sql(
@@ -701,10 +684,11 @@ def test_notebook_search_at_a_labs_size(
     index = notebook_search.index
     indexing: list[float] = []
 
-    def timed_index(edits: Sequence[NotebookEdit]) -> None:
+    def timed_index(edits: Sequence[NotebookEdit]) -> dict[uuid.UUID, int]:
         began = time.perf_counter()
-        index(edits)
+        published = index(edits)
         indexing.append(time.perf_counter() - began)
+        return published
 
     monkeypatch.setattr(notebook_search, "index", timed_index)
     pool = cycle(entry_id(n) for n in range(1, entries + 1) if n % PROJECTS < 3)

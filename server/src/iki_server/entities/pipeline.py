@@ -423,8 +423,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
         if notebooks.is_entry(plan.type_name) and (
             notebooks.BODY in plan.values or plan.notebook_checkpoint
         ):
-            notebooks.capture(plan, revision, was)
-            notebooks.require_checkpoints({entity.pk: revision.number})
+            published = notebooks.capture(plan, revision, was)
+            notebooks.require_checkpoints({entity.pk: revision.number}, published)
         elif notebooks.is_entry(plan.type_name) and notebook_search.notes_change(plan):
             # A step's outcome, an amendment or a return, written beside the document.
             notebook_search.noted(entity.pk)

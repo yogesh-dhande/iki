@@ -24,7 +24,7 @@ from test_notebook_entries import (
 )
 
 from iki_server.entities import access, notebooks, search
-from iki_server.entities.models import NotebookSearchDocument, NotebookSearchState, ProjectLink
+from iki_server.entities.models import NotebookSearchDocument, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
 __all__ = ["world"]
@@ -136,13 +136,9 @@ def test_a_match_names_its_block_and_the_section_it_is_in(world: World) -> None:
         assert group["results"] == [], term
 
 
-def rollout() -> None:
-    """As before the backfill has finished: entries without a projection use the fallback."""
-    NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": None})
+def test_search_reads_only_indexed_passages(world: World) -> None:
+    from django.test.utils import CaptureQueriesContext
 
-
-def test_unindexed_snapshots_use_the_same_literal_passages_and_anchors(world: World) -> None:
-    rollout()
     api = Api(world.browser("editor"))
     item = make(
         world,
@@ -155,9 +151,11 @@ def test_unindexed_snapshots_use_the_same_literal_passages_and_anchors(world: Wo
     assert section_results(api, world, "heading notes") == [[], [], [], []]
 
     NotebookSearchDocument.objects.filter(entity_id=item["id"]).delete()
-    for results in section_results(api, world, term):
-        [found] = results
-        assert found["notebook_matches"] == indexed["notebook_matches"]
+    with CaptureQueriesContext(connection) as queries:
+        assert section_results(api, world, term) == [[], [], [], []]
+    for query in queries:
+        assert "iki_notebook_search_passages(" not in query["sql"]
+        assert "iki_notebook_search_state" not in query["sql"]
     assert section_results(api, world, "heading notes") == [[], [], [], []]
 
 
@@ -220,10 +218,9 @@ def test_file_name_requires_read_access_even_with_a_visible_block(
 ) -> None:
     from test_notebook_entries import fixture_file
 
-    rollout()
     file = fixture_file(world, "text/plain", "c")
     api = Api(world.browser("viewer"))
-    entry = make(
+    make(
         world,
         title="Bench notes",
         body=[{"kind": "file", "file": str(file.pk), "caption": "Public detector trace"}],
@@ -236,18 +233,15 @@ def test_file_name_requires_read_access_even_with_a_visible_block(
     monkeypatch.setattr(access, "readable_files", lambda user: actual(user).exclude(pk=file.pk))
     assert api.get(file_path).status_code == 404
     term = "Public detector trace"
-    for indexed in (True, False):
-        if not indexed:
-            NotebookSearchDocument.objects.filter(entity_id=entry["id"]).delete()
-        assert section_results(api, world, file.name) == [[], [], [], []]
-        [group] = response(api.get("/search", q=file.name, kind="entities"))["groups"]
-        assert group["total"] == 0
-        [found] = section_results(api, world, term)[1]
-        [match] = found["notebook_matches"]
-        assert match["excerpt"]["match"] == term
-        # Its place says it's a file block, and nothing of the file it can't read.
-        assert (match["block_kind"], match["section"]) == ("file", None)
-        assert file.name not in str(found["notebook_matches"])
+    assert section_results(api, world, file.name) == [[], [], [], []]
+    [group] = response(api.get("/search", q=file.name, kind="entities"))["groups"]
+    assert group["total"] == 0
+    [found] = section_results(api, world, term)[1]
+    [match] = found["notebook_matches"]
+    assert match["excerpt"]["match"] == term
+    # Its place says it's a file block, and nothing of the file it can't read.
+    assert (match["block_kind"], match["section"]) == ("file", None)
+    assert file.name not in str(found["notebook_matches"])
 
 
 def test_bounded_search_uses_the_connections_jit_setting() -> None:

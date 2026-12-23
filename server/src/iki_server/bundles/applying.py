@@ -37,6 +37,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,7 @@ from iki_server.entities import (
     identity,
     lists,
     notebook_references,
+    notebook_search,
     notebooks,
     registry,
     requests,
@@ -603,6 +605,9 @@ class _Writer:
     #: The rows its members leave waiting for another project (ADR 0378).
     waits: list[members.Wait] = field(default_factory=list)
 
+    notebook_ids: set[uuid.UUID] = field(default_factory=set)
+    checkpoints: dict[uuid.UUID, int] = field(default_factory=dict)
+
     def write(self) -> dict[str, Any]:
         self.writing = True
         self._people()
@@ -631,6 +636,17 @@ class _Writer:
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
         brought = {**before, **self._members(first=False)}
+        # A later bundle can change a step or add a signed return without another edit.
+        # Include those revisions alongside edits and captures, once per notebook.
+        self.notebook_ids.update(
+            r.entity_id for r in planned.values() if notebooks.is_entry(r.type)
+        )
+        for batch in batched(sorted(self.notebook_ids), notebook_search.BATCH):
+            rebuilt = notebook_search.rebuild_many(batch, force=True)
+            notebooks.require_checkpoints(
+                {pk: self.checkpoints[pk] for pk in batch if pk in self.checkpoints},
+                rebuilt.published,
+            )
         # The rows its members left waiting for another project are kept, and every waiting
         # row whose ends are here now, an earlier import's or its own, is written (ADR 0378).
         waiting.keep(self.made, self.waits, self.people, self.agents)
@@ -688,6 +704,8 @@ class _Writer:
                 user=self._user,
                 agent=self._agent,
                 renamed=self.renamed,
+                notebooks=self.notebook_ids,
+                checkpoints=self.checkpoints,
             )
             written[m.name] = m.apply(context)
             self.waits.extend(context.waits)
