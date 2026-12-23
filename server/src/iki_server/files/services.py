@@ -28,12 +28,13 @@ from uuid import UUID, uuid4
 import structlog
 from botocore.exceptions import ClientError
 from django.conf import settings
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log
+from iki_server.core import fence
 from iki_server.core.sizes import human_size
 from iki_server.entities import access, registry
 from iki_server.files import acquired, scan_state, scanner, storage
@@ -342,29 +343,12 @@ def cancel(upload: Upload) -> Upload:
 def _scan_lock(source: Blob | Upload) -> Iterator[None]:
     """At most one scan streams a source at a time, without a database transaction."""
     lock = f"iki.scan:{source._meta.db_table}:{source.pk}"
-    with connection.cursor() as cursor:
-        physical = connection.connection
-        reusable = False
-        try:
-            cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", [lock])
-            locked = cursor.fetchone()
-            if not locked or not locked[0]:
-                from iki_server.tasks.backend import Retry
+    with fence.try_background(lock) as acquired:
+        if not acquired:
+            from iki_server.tasks.backend import Retry
 
-                reusable = True
-                raise Retry("Another task is scanning this object.")
-            try:
-                yield
-            finally:
-                cursor.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", [lock])
-                reusable = True
-        finally:
-            if not reusable:
-                # A failed operation can leave ownership unknown. Disconnect the physical
-                # session so a lock cannot follow a connection back into Django's pool.
-                if physical is not None:
-                    physical.close()
-                connection.close()
+            raise Retry("Another task is scanning this object.")
+        yield
 
 
 def _pinned_source(blob: Blob) -> bool:
