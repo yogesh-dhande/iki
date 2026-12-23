@@ -14,9 +14,8 @@ content but says nothing about what a malware scanner found in it.
 
 Keep scan decisions beside the immutable blob. All names for that blob
 share its current decision. A registered object is identified by its pinned version
-and scanned from the approved bucket. Temporary worker artifacts, checkpoints
-and uploaded bundle archives have a decision on their own upload, preserving
-their existing retention periods. Worker results take the ordinary file path.
+and scanned from the approved bucket. Temporary worker artifacts and checkpoints
+have a decision on their own upload and keep their existing retention periods. Worker results take the ordinary file path.
 
 Until a decision exists the state is pending, including for older data.
 The task runner streams the verified object to the deployment's scanner.
@@ -61,8 +60,22 @@ waits for the decision. Metadata stays visible while content is held.
 Downloads, viewer URLs, file fields, run inputs and results, parsers, restored
 checkpoints and bundle exports require a usable decision. The same rule applies
 when reading earlier revisions or preparing an already queued job.
-Check a bundle archive before opening it and establish local evidence for
-its individual files before applying records that use them.
+
+**Signed bundle imports.** Iki treats each incoming bundle as private input to
+the bundle reader. The bundle limit applies to the uploaded archive and to
+the total size of its expanded members. Iki checks the upload size and digest,
+the member names, sizes and digests, the manifest signature and the trust
+placed in its source. It bounds and validates the structured data it reads.
+The signed manifest, signature and source audit lines are private evidence
+for verification. Readers and exports use the parsed data.
+
+The destination applies its scan ceiling to each file, including a nested
+archive. Before a direct import or move group commits, every distinct file
+blob needs a usable local scan decision. This includes reused blobs and
+registered versions. The plan names files above the ceiling and distinguishes
+a blocker from a permitted exception. A failed import can keep staged bytes
+and findings for retry. Only a committed import publishes the new files and
+records.
 
 Run clamd in its own Deployment behind a cluster-internal service. Only the
 components that perform scans may connect. FreshClam can use the deployment's

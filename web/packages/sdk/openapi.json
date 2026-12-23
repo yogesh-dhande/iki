@@ -18375,7 +18375,7 @@
             "$ref": "#/components/schemas/ImportOutside"
           },
           "problems": {
-            "description": "What keeps it from being applied.",
+            "description": "What blocks this import, including files that exceed the destination's scan limit under its refusal policy.",
             "items": {
               "type": "string"
             },
@@ -18414,7 +18414,7 @@
             ]
           },
           "warnings": {
-            "description": "What to know before applying it, which doesn't keep it from being applied.",
+            "description": "What to review before applying, including files above the destination's scan limit that its policy permits. Warnings allow the import to proceed.",
             "items": {
               "type": "string"
             },

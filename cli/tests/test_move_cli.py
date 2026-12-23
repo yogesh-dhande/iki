@@ -235,7 +235,14 @@ def test_importing_a_move_sends_its_bundles_and_shows_each_plan(
             ]
             return {**incoming("importing"), "uploads": uploads}
         assert (method, path) == ("GET", f"/move-imports/{MOVE}")
-        return incoming()
+        move = incoming()
+        plan = move["projects"][0]["bundle_import"]["plan"]
+        plan["problems"] = ["plate.zip exceeds the destination scan limit."]
+        plan["applicable"] = False
+        move["projects"][1]["bundle_import"]["plan"]["warnings"] = [
+            "reads.bam has an existing scan decision."
+        ]
+        return move
 
     sent: list[str] = []
     monkeypatch.setattr(Client, "request", request)
@@ -257,6 +264,8 @@ def test_importing_a_move_sends_its_bundles_and_shows_each_plan(
     assert len(sent) == 2
     out = capsys.readouterr().out
     assert "Plasmid preps -> Plasmid preps: pending" in out
+    assert "Problem: plate.zip exceeds the destination scan limit." in out
+    assert "Note: reads.bam has an existing scan decision." in out
     assert "Outside references: 1 (0 here, 1 arriving with the move)" in out
     assert f"iki move apply {MOVE} --plan {PLAN}" in out
 
@@ -367,6 +376,7 @@ def test_importing_a_bundle_shows_its_plan_and_how_to_apply_it(
     planned = {
         **incoming()["projects"][0]["bundle_import"],
         "planned_at": "2026-12-11T17:02:03.123456+00:00",
+        "plan": {**plan(), "warnings": ["plate.zip may be used without a scan."]},
     }
 
     def request(client: Client, method: str, path: str, **kwargs: Any) -> Any:
@@ -381,6 +391,7 @@ def test_importing_a_bundle_shows_its_plan_and_how_to_apply_it(
     out = capsys.readouterr().out
     assert "Entities: 4 new, 0 updated, 0 here already, 0 in conflict; 9 revisions added" in out
     assert f"--planned-at {planned['planned_at']}" in out
+    assert "Note: plate.zip may be used without a scan." in out
 
 
 GUIDE = (

@@ -388,10 +388,14 @@ class ImportPlan(Schema):
         "importing trusts each for the signatures it brings, and records it in the audit log. "
         "None can sign for this deployment.",
     )
-    problems: list[str] = Field(description="What keeps it from being applied.")
+    problems: list[str] = Field(
+        description="What blocks this import, including files that exceed the destination's "
+        "scan limit under its refusal policy."
+    )
     warnings: list[str] = Field(
         default_factory=list,
-        description="What to know before applying it, which doesn't keep it from being applied.",
+        description="What to review before applying, including files above the destination's "
+        "scan limit that its policy permits. Warnings allow the import to proceed.",
     )
     applicable: bool = Field(description="Whether it can be applied as planned.")
 

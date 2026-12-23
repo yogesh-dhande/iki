@@ -17197,7 +17197,7 @@ export interface components {
             outside: components["schemas"]["ImportOutside"];
             /**
              * Problems
-             * @description What keeps it from being applied.
+             * @description What blocks this import, including files that exceed the destination's scan limit under its refusal policy.
              */
             problems: string[];
             /**
@@ -17219,7 +17219,7 @@ export interface components {
             waiting?: components["schemas"]["ImportWaiting"];
             /**
              * Warnings
-             * @description What to know before applying it, which doesn't keep it from being applied.
+             * @description What to review before applying, including files above the destination's scan limit that its policy permits. Warnings allow the import to proceed.
              */
             warnings?: string[];
         };

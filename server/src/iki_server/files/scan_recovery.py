@@ -25,7 +25,6 @@ def _retained() -> QuerySet[Upload]:
     return Upload.objects.filter(state=UploadState.READY).filter(
         Q(run_artifact__deleted_at__isnull=True, run_artifact__isnull=False)
         | Q(run_checkpoint__deleted_at__isnull=True, run_checkpoint__isnull=False)
-        | Q(bundle_import__isnull=False) & ~Q(bundle_import__state="discarded")
     )
 
 

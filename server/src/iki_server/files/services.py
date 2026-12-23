@@ -229,7 +229,8 @@ def start(
     if size > limit:
         what = "Bundles" if kind == UploadKind.BUNDLE else "Files"
         raise Refused(f"{what} can be at most {human_size(limit)} here.", field="size")
-    _require_scan_size(size, field="size")
+    if kind != UploadKind.BUNDLE:
+        _require_scan_size(size, field="size")
     upload = Upload(
         project=project,
         created_by=user,
@@ -425,7 +426,7 @@ def scan_source(source: Blob | Upload) -> scan_state.ScanStatus:
 
 
 def check(upload_id: str) -> str:
-    """Verify staged bytes, then scan the retained object. Either step can be retried."""
+    """Verify staged bytes, then send a bundle to its reader or scan an ordinary upload."""
     upload = Upload.objects.filter(pk=upload_id).first()
     if upload is None or upload.state not in (UploadState.CHECKING, UploadState.SCANNING):
         return "nothing to check"
@@ -445,12 +446,15 @@ def check(upload_id: str) -> str:
         if upload.kind == UploadKind.FILE
         else upload
     )
-    status = scan_source(source)
-    # Only a permitted object's format may be parsed. A held file keeps just the
-    # acquisition information supplied by its uploader.
+    # A bundle is private input to the signed reader. Its files go through scan_source
+    # individually in prepare_files, including archives brought in as ordinary files.
     facts = None
-    if isinstance(source, Blob):
-        facts = _file_facts(upload, source, status)
+    if upload.kind != UploadKind.BUNDLE:
+        status = scan_source(source)
+        # Only a permitted object's format may be parsed. A held file keeps just the
+        # acquisition information supplied by its uploader.
+        if isinstance(source, Blob):
+            facts = _file_facts(upload, source, status)
     with transaction.atomic():
         locked = Upload.objects.select_for_update().get(pk=upload.pk)
         if locked.state != UploadState.SCANNING:
@@ -458,7 +462,7 @@ def check(upload_id: str) -> str:
         if isinstance(source, Blob) and facts is not None:
             _add_file(locked, source, facts)
         _end(locked, UploadState.READY)
-        if locked.kind == UploadKind.BUNDLE and scan_state.status_for(locked).usable:
+        if locked.kind == UploadKind.BUNDLE:
             from iki_server.bundles import imports
 
             imports.uploaded(locked)

@@ -362,3 +362,92 @@ def test_a_whole_project_carries_every_event_recorded_in_it(world: World, tmp_pa
     assert ordered == sorted(
         ordered, key=lambda e: (dt.datetime.fromisoformat(e["occurred_at"]), e["id"])
     )
+
+
+def test_import_routes_only_offer_rendered_data() -> None:
+    """Review any new way to retrieve an import, including a redirect to object storage."""
+    from iki_server.api.v1 import api
+
+    schema = api.get_openapi_schema()
+    reads = set()
+    for path, operations in schema["paths"].items():
+        if not {"imports", "move-imports", "imported-history", "origins"}.intersection(
+            path.split("/")
+        ):
+            continue
+        if "get" in operations:
+            reads.add(path.removeprefix("/api/v1"))
+        for operation in operations.values():
+            for code, response in operation["responses"].items():
+                if str(code).startswith(("2", "3")):
+                    assert str(code) in {"200", "201", "202", "204"}, path
+                    expected = set() if str(code) == "204" else {"application/json"}
+                    assert set(response.get("content", {})) == expected, path
+    assert reads == {
+        "/projects/{project_id}/imports",
+        "/imports/{import_id}",
+        "/imports/{import_id}/entities",
+        "/imports/{import_id}/people",
+        "/entities/{ref}/imported-history",
+        "/entities/{ref}/origins",
+        "/move-imports",
+        "/move-imports/{move_id}",
+        "/move-imports/{move_id}/receipt",
+    }
+    for name in ("ImportOut", "ImportedEventOut"):
+        fields = schema["components"]["schemas"][name]["properties"]
+        assert {"manifest", "signature", "line"}.isdisjoint(fields)
+
+
+def test_routes_and_exports_render_history_without_reading_the_signed_bytes(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def made_there() -> list[Any]:
+        prep = plasmid(world)
+        discussed(world, prep)
+        return [prep]
+
+    done = moved(world, tmp_path, made_there)
+    record = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
+    made = BundleImport.objects.get(pk=done["id"])
+    assert made.manifest and made.signature
+    event = ImportedEvent.objects.get(bundle_import=made, action="comment.opened")
+    assert event.line
+
+    # Guard the sources themselves, including a conversion to e.g. base64 before serving.
+    def guard(model: type[Any], fields: set[str]) -> None:
+        def checked(instance: Any, name: str) -> Any:
+            assert name not in fields, f"Only verification needs {model.__name__}.{name}"
+            return object.__getattribute__(instance, name)
+
+        monkeypatch.setattr(model, "__getattribute__", checked)
+
+    guard(BundleImport, {"manifest", "signature"})
+    guard(ImportedEvent, {"line"})
+    api = Api(world.browser("admin"))
+    for path in (
+        f"/projects/{world.project.pk}/imports",
+        f"/imports/{made.pk}",
+        f"/imports/{made.pk}/people",
+        f"/imports/{made.pk}/entities",
+        f"/entities/{record.pk}/origins",
+        f"/entities/{record.pk}/imported-history",
+    ):
+        response = api.get(path)
+        assert response.status_code == 200, path
+        assert response["Content-Type"].startswith("application/json")
+        assert "Content-Disposition" not in response
+    for path in (
+        f"/bundles/{made.pk}/content",
+        f"/files/{made.upload_id}/content",
+        f"/files/{made.upload_id}/content-url",
+        f"/uploads/{made.upload_id}",
+    ):
+        assert api.get(path).status_code == 404, path
+    out = tmp_path / "next.tar.gz"
+    export.write(world.project, None, out, by=world.users["admin"], reason="Move", selection="All")
+    bundle = reading.read(out, {}, limit=1024**3)
+    assert any(
+        row["id"] == str(event.event_id) and row.get("deployment") == SOURCE
+        for row in bundle.lines("audit.ndjson")
+    )

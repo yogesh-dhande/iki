@@ -28,6 +28,10 @@ is `https://iki.institute.example.org`.
   of, such as the Ramirez lab's.
 - **The server needs this release of Iki or a later one.** Iki refuses
   bundles from a release it doesn't know.
+- **Check the server's limits.** Each project bundle must fit the server's
+  bundle limit both as uploaded and when expanded. The scan limit applies
+  to each file in the bundle. Ask the administrator whether the server can
+  scan your largest files before starting the move.
 - **The command line.** You need the `iki` command line (`iki-cli`) and its
   Python SDK. Sign in to each Iki with the `admin` scope:
 
@@ -112,7 +116,8 @@ prints each project's plan:
 
 - how many records are new, here already or in conflict;
 - who the people are on the server;
-- which files are carried;
+- which files are carried and which exceed the server's scan limit, with
+  their names, sizes and the limit;
 - which references point to another project of the move. These arrive with
   the move and aren't missing.
 
@@ -153,6 +158,10 @@ iki move people 0193a3f2-7c1e-7d42-9a51-3c6f0b2d8e41 --mapping people.csv
 Iki plans every project that isn't applied again, and prints the new plans.
 
 ## 4. Review, then apply
+
+Check the file warnings in each plan. The server can reuse a scan decision
+for the same bytes. If your lab permits oversized files without a scan, the
+plan explains that policy and Iki records each exception.
 
 Open **Admin → Moves** on the server, or run `iki move status`. Review each
 project's plan, then apply them all with the move's plan, which
@@ -199,6 +208,9 @@ its audit log records the move and its end.
 - **A bundle didn't arrive, or the connection dropped.** Run
   `iki move retry MOVE alex-move` on the server. It sends what's missing and
   plans again whatever isn't applied. What's applied stays applied.
+- **A file exceeds the server's scan limit.** For a blocked file, ask the
+  administrator to provide scanning for files of that size. Run
+  `iki move retry MOVE alex-move` and review the new plans before applying.
 - **A project conflicts with something on the server.** Only that project
   stops, and so do the projects that refer to it. **Admin → Moves** says
   why. Fix the cause, for example by renaming a clashing record on the
