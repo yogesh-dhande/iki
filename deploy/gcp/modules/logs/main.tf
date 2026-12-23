@@ -61,3 +61,39 @@ resource "google_project_iam_audit_config" "data_access" {
     log_type = "DATA_WRITE"
   }
 }
+
+# ADR 0025. Only containers that publish committed windows in this cluster.
+resource "google_logging_project_bucket_config" "audit" {
+  project        = var.project_id
+  location       = var.region
+  bucket_id      = "${var.name}-audit"
+  description    = "Iki committed events and window checkpoints"
+  retention_days = var.retention_days
+  locked         = var.audit_archive.locked
+  cmek_settings {
+    kms_key_name = var.kms_key
+  }
+}
+
+resource "google_logging_project_sink" "audit" {
+  project                = var.project_id
+  name                   = "${var.name}-audit"
+  destination            = "logging.googleapis.com/${google_logging_project_bucket_config.audit.id}"
+  unique_writer_identity = true
+  filter                 = <<-FILTER
+    resource.type="k8s_container"
+    resource.labels.cluster_name="${var.name}"
+    resource.labels.location="${var.region}"
+    resource.labels.namespace_name="iki"
+    (resource.labels.container_name="tasks" OR resource.labels.container_name="migrate")
+    jsonPayload.logger="iki.audit"
+  FILTER
+}
+
+resource "google_logging_project_exclusion" "audit" {
+  count       = var.audit_archive.verified ? 1 : 0
+  project     = var.project_id
+  name        = "${var.name}-audit"
+  description = "Read the committed stream in the locked audit bucket."
+  filter      = google_logging_project_sink.audit.filter
+}

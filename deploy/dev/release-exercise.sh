@@ -225,6 +225,9 @@ jq -e --arg attempt "$attempt" --arg marker "$marker" --arg v1 "$v1_digest" --ar
   "$work/recorded.json" >/dev/null || fail "the deploy record isn't the upgrade's: $(cat "$work/recorded.json")"
 pass "the upgrade to 1.1.0 started from the verified point, with no override, and recorded it"
 
+# Retain any windows the outgoing tasks runners published before their pods go.
+kc logs -l app.kubernetes.io/component=tasks -c tasks --since-time="$upgrade_at" --tail=-1 >"$work/outgoing.log"
+
 # Every Iki workload on the server image moves to 1.1.0's, as Helm's upgrade would.
 kc get deployments,cronjobs -o json >"$work/workloads.json"
 moved=$(jq -r --arg old "$v1_ref" '.items[]
@@ -269,21 +272,25 @@ PY
 pass "under 1.1.0 a scientist entered $later, and a check found 1.1.0's defect"
 kc delete pod "$OPS2" --wait=false >/dev/null
 
-# The audit stream, as the deployment's log archive keeps it: the migration Job's, the
-# server's and the scientist's commands' lines. Nothing in it is read back from the database.
-{
-  cat "$work/upgrade.log" "$work/use.log" "$work/defect.log"
-  for name in $moved; do
-    if [[ "$name" == deployment/* ]]; then
-      kc logs "$name" --all-containers --since-time="$upgrade_at" 2>/dev/null || true
-    fi
-  done
-} >"$work/audit-stream.jsonl"
+# Wait for the new task runners to publish the scientist's receipt as well.
+certificate=$(jq -r .certificate_id "$work/entered.json")
+deadline=$((SECONDS + 120))
+while true; do
+  kc logs -l app.kubernetes.io/component=tasks -c tasks --since-time="$upgrade_at" --tail=-1 >"$work/incoming.log"
+  cat "$work/upgrade.log" "$work/outgoing.log" "$work/incoming.log" >"$work/audit-stream.jsonl"
+  if jq -Rse --arg id "$certificate" '
+    [split("\n")[] | fromjson? | select(.logger == "iki.audit")] as $lines |
+    [$lines[] | select(.event == "stream.checkpoint") | .window_id] as $sealed |
+    any($lines[]; .event == "file.added" and .target_id == $id and (.window_id | IN($sealed[])))
+  ' "$work/audit-stream.jsonl" >/dev/null; then break; fi
+  ((SECONDS < deadline)) || fail "the archived stream lacks the certificate window"
+  sleep 1
+done
 
 # 5. Roll back. What to recover, from the archived stream alone.
 server "$OPS" iki rollback_point --audit-stream - --output - <"$work/audit-stream.jsonl" |
   report schema_version >"$work/point.json"
-cmp -s <(jq -S 'del(.attempted_at)' "$work/point.json") <(jq -S 'del(.attempted_at)' "$work/recorded.json") ||
+cmp -s <(jq -S '.' "$work/point.json") <(jq -S '.' "$work/recorded.json") ||
   fail "the archived stream's deploy record differs from the database's"
 [[ "$(jq -r .recovery.backup "$work/point.json")" == "$backup" ]] || fail "the record names another backup"
 restorable_at=$(jq -r .recovery.restorable_at "$work/point.json")

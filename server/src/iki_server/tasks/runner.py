@@ -39,6 +39,7 @@ from django.utils.json import normalize_json
 from opentelemetry import metrics, trace
 
 from iki_server import health
+from iki_server.audit import delivery
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
 from iki_server.core.shutdown import stop_signals
 from iki_server.files import instrument_collection
@@ -405,6 +406,18 @@ class Runner:
                 with self._wake:
                     self._wake.wait(POLL_EVERY)
 
+    def _audit(self) -> None:
+        # Keep backpressure from the log collector off the lease renewal thread.
+        while not self.stopping.is_set():
+            try:
+                if delivery.drain():
+                    continue
+            except Exception:
+                logger.exception("audit_delivery_failed")
+            finally:
+                close_old_connections()
+            self.stopping.wait(2)
+
     def _housekeep(self) -> None:
         while not self.stopping.wait(HOUSEKEEPING_EVERY):
             try:
@@ -495,6 +508,7 @@ class Runner:
         targets: list[tuple[Callable[[], None], str]] = [
             (self._listen, "listen"),
             (self._housekeep, "housekeep"),
+            (self._audit, "audit"),
         ]
         targets += [
             (partial(self._work, long=n < self.long_threads), f"work-{n}")

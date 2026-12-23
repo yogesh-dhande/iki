@@ -21,7 +21,7 @@ from org_world import World, build_world, post
 from iki_server import health
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.audit.models import AuditEvent
+from iki_server.audit.models import AuditEvent, Pending
 from iki_server.core import db_roles
 
 pytestmark = pytest.mark.django_db
@@ -118,22 +118,13 @@ def test_unknown_actions_are_programming_errors() -> None:
         audit.record("project.teleported")
 
 
-def test_events_reach_the_log_stream_only_once_committed(
-    caplog: pytest.LogCaptureFixture,
-    django_capture_on_commit_callbacks: Callable[..., object],
-) -> None:
-    with django_capture_on_commit_callbacks(execute=True):  # type: ignore[attr-defined]
-        event = audit.record("encryption.rotated", data={"secrets": 2})
-    (logged,) = [r.msg for r in caplog.records if r.name == "iki.audit"]
-    assert logged["event"] == "encryption.rotated"  # type: ignore[index]
-    assert logged["audit_id"] == str(event.id)  # type: ignore[index]
-    assert logged["data"] == {"secrets": 2}  # type: ignore[index]
-
-    caplog.clear()
+def test_events_reach_the_log_stream_only_once_committed() -> None:
+    event = audit.record("encryption.rotated", data={"secrets": 2})
+    assert Pending.objects.filter(pk=event.pk).exists()
     with pytest.raises(RuntimeError), transaction.atomic():
-        audit.record("encryption.rotated")
+        undone = audit.record("encryption.rotated")
         raise RuntimeError
-    assert not [r for r in caplog.records if r.name == "iki.audit"]
+    assert not Pending.objects.filter(pk=undone.pk).exists()
 
 
 # --- Append-only ------------------------------------------------------------------

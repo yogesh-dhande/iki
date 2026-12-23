@@ -84,6 +84,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "systemd.py": (INSTALLER / "systemd.py").read_bytes(),
         "apt-lock.sh": (INSTALLER / "apt-lock.sh").read_bytes(),
         "backup.py": (INSTALLER / "backup.py").read_bytes(),
+        "audit_file.py": (INSTALLER / "audit_file.py").read_bytes(),
         "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
         "upgrade.py": (INSTALLER / "upgrade.py").read_bytes(),
         "change_settings.py": (INSTALLER / "change_settings.py").read_bytes(),

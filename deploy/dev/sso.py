@@ -1576,6 +1576,60 @@ def in_a_browser(user: str, ports: tuple[int, int]) -> None:
     ok("in Chromium, they created a project in the web app, with no errors or CSP violations")
 
 
+def audit_archive() -> None:
+    """Rehearse the exec path, CRI framing and offline verification in kind."""
+    from iki_server.audit import archive, transport
+
+    key = (
+        kubectl(
+            "exec",
+            "-i",
+            OPS["target"],
+            "-c",
+            "web",
+            "--",
+            "iki-server",
+            "shell",
+            stdin=(
+                "from iki_server.audit import log\n"
+                "with log.cli(operator='iki-dev'):\n"
+                "    event = log.record('entities.exported', data={'fixture': ['ä'*42]*10000})\n"
+                "print(event.pk)\n"
+            ),
+        )
+        .strip()
+        .splitlines()[-1]
+    )
+    deadline = time.monotonic() + 90
+    while True:
+        logs = kubectl(
+            "logs",
+            "-l",
+            "app.kubernetes.io/component=tasks",
+            "-c",
+            "tasks",
+            "--since=3m",
+            "--tail=-1",
+        )
+        lines = [line for line in logs.split("\n") if line.startswith("{")]
+        seal = next((json.loads(line)["window_id"] for line in lines if key in line), None)
+        if seal:
+            window = [line for line in lines if json.loads(line).get("window_id") == seal]
+            if any(json.loads(line).get("event") == transport.CHECKPOINT for line in window):
+                if max(len(line.encode()) + 1 for line in window) > transport.MAX_LINE:
+                    fail("a published audit line exceeds the common transport limit")
+                rows = [
+                    item for item in archive.events(reversed(window)) if item.get("audit_id") == key
+                ]
+                if len(rows) != 1 or rows[0]["data"]["fixture"] != ["ä" * 42] * 10000:
+                    fail("the archived export differs from the committed fixture")
+                ok("the tasks runner archives a large exec receipt in one verifiable window")
+                return
+        if time.monotonic() >= deadline:
+            fail("the tasks runner did not publish a complete window for the exec receipt")
+        time.sleep(1)
+
+
 def check(user: str, admin: requests.Session, ports: tuple[int, int]) -> dict[str, Any]:
     session = browser()
     login = session.get(f"{IKI}/login/")
@@ -1619,8 +1673,6 @@ def check(user: str, admin: requests.Session, ports: tuple[int, int]) -> dict[st
     ok("sign-out ends the session")
 
     logs = kubectl("logs", WEB["target"], "-c", "web", "--since=5m")
-    events = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
-    names = {e.get("event") for e in events}
     expected = {
         "setup.completed",
         "user.signed_in",
@@ -1628,8 +1680,27 @@ def check(user: str, admin: requests.Session, ports: tuple[int, int]) -> dict[st
         "team.created",
         "project.created",
     }
-    if not expected <= names:
-        fail(f"expected sign-in events in the web logs, found {sorted(n for n in names if n)}")
+    deadline = time.monotonic() + 90
+    while True:
+        published = kubectl(
+            "logs",
+            "-l",
+            "app.kubernetes.io/component=tasks",
+            "-c",
+            "tasks",
+            "--since=15m",
+            "--tail=-1",
+        )
+        events = [json.loads(line) for line in published.splitlines() if line.startswith("{")]
+        names = {e.get("event") for e in events if e.get("logger") == "iki.audit"}
+        if expected | {"stream.checkpoint"} <= names:
+            break
+        if time.monotonic() >= deadline:
+            fail(
+                f"expected sign-in events in the tasks logs, found {sorted(n for n in names if n)}"
+            )
+        time.sleep(1)
+    logs += published
     if any("code=" in line or "state=" in line for line in logs.splitlines()):
         fail("OAuth code or state leaked into the web logs")
     ok("audit events reach the log stream for a SIEM; no OAuth codes in the logs")
@@ -8590,6 +8661,8 @@ def main() -> None:
         admin = set_up(args.admin)
     if args.check:
         check("alice", admin, (args.iki_port, args.keycloak_port))
+        if args.fixtures:
+            audit_archive()
         scim = provisioning(admin)
         rest_api(admin)
         webhooks(admin)

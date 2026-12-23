@@ -815,6 +815,18 @@ tests it there. If anything fails, the earlier configuration keeps running
 unchanged. Earlier backups stay where they were, readable with the earlier
 kit, until you delete them.
 
+### Audit evidence in every point
+
+`iki-audit.service` follows the k3s tasks and migration containers and
+saves their committed windows in `/var/lib/iki-installer/audit/audit.jsonl`.
+Keep this root-owned directory private. Budget space for retained history
+and a second copy while a point is taken. A point waits for its marker
+and a covering checkpoint, then includes the stable prefix with its byte
+count and hash. The restore test checks the hash. A local administrator
+controls these files, so choose an off-machine repository and protect
+its retention independently. [Extract the audit file](disaster-recovery.md#read-the-independent-audit-stream)
+without starting PostgreSQL or changing the live file.
+
 ### Read the backups on another machine
 
 The backups are a [restic](https://restic.net) repository. With restic

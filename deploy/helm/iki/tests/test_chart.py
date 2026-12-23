@@ -654,7 +654,7 @@ def test_task_runners_have_probes_a_grace_period_and_enough_connections() -> Non
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env["IKI_TASKS_CONCURRENCY"] == "6"
     assert env["IKI_TASKS_GRACE_SECONDS"] == "40"
-    assert env["IKI_DB_POOL_MAX_SIZE"] == "8"
+    assert env["IKI_DB_POOL_MAX_SIZE"] == "9"
     assert container["ports"] == [{"name": "health", "containerPort": 8001, "protocol": "TCP"}]
     assert container["livenessProbe"]["httpGet"] == {"path": "/healthz/live", "port": "health"}
     assert container["readinessProbe"]["httpGet"] == {"path": "/healthz/ready", "port": "health"}

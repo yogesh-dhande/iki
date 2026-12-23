@@ -1,0 +1,111 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iki-audit
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: iki-audit
+  namespace: iki-audit
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iki-audit
+  namespace: iki-audit
+data:
+  parsers.conf: |
+    [PARSER]
+        Name cri_stdout
+        Format regex
+        Regex ^[^ ]+ stdout F (?<raw>\{.*\})$
+    [PARSER]
+        Name payload
+        Format json
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush 1
+        Grace 30
+        Parsers_File /config/parsers.conf
+        storage.path /state/input
+        storage.sync full
+        storage.checksum on
+    [INPUT]
+        Name tail
+        Path /var/log/pods/iki_*/tasks/*.log,/var/log/pods/iki_*/migrate/*.log
+        Parser cri_stdout
+        DB /state/tail.db
+        DB.sync Full
+        Read_from_Head On
+        Refresh_Interval 1
+        Rotate_Wait 30
+        storage.type filesystem
+    [FILTER]
+        Name parser
+        Match *
+        Key_Name raw
+        Parser payload
+        Preserve_Key On
+    [FILTER]
+        Name grep
+        Match *
+        Regex logger ^iki\.audit$
+    [OUTPUT]
+        Name s3
+        Match *
+        bucket ${bucket}
+        region ${region}
+        log_key raw
+        s3_key_format /windows/%Y/%m/%d/%H/%M/%S-$UUID.jsonl
+        store_dir /state/upload
+        store_dir_limit_size 1G
+        use_put_object On
+        send_content_md5 On
+        total_file_size 5M
+        upload_timeout 1m
+        retry_limit False
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: iki-audit
+  namespace: iki-audit
+spec:
+  selector:
+    matchLabels: {app: iki-audit}
+  template:
+    metadata:
+      labels: {app: iki-audit}
+      annotations:
+        iki.ikisci.org/archive: "${region}/${bucket}"
+    spec:
+      serviceAccountName: iki-audit
+      terminationGracePeriodSeconds: 60
+      nodeSelector: {kubernetes.io/os: linux}
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: collector
+          image: cr.fluentbit.io/fluent/fluent-bit:5.2.2@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa
+          args: ["-c", "/config/fluent-bit.conf"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: logs, mountPath: /var/log/pods, readOnly: true}
+            - {name: state, mountPath: /state}
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: logs
+          hostPath: {path: /var/log/pods, type: Directory}
+        - name: state
+          hostPath: {path: /var/lib/iki-audit, type: DirectoryOrCreate}
+        - name: config
+          configMap: {name: iki-audit}

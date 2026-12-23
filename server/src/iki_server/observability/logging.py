@@ -85,6 +85,10 @@ def build_logging_config(level: str, fmt: str, stream: IO[str] | None = None) ->
             },
         },
         "handlers": {
+            "audit": {
+                "class": "iki_server.audit.transport.AuditHandler",
+                "stream": stream if stream is not None else "ext://sys.stdout",
+            },
             "stdout": {
                 "class": "logging.StreamHandler",
                 "stream": stream if stream is not None else "ext://sys.stdout",
@@ -93,6 +97,7 @@ def build_logging_config(level: str, fmt: str, stream: IO[str] | None = None) ->
         },
         "root": {"handlers": ["stdout"], "level": level.upper()},
         "loggers": {
+            "iki.audit": {"handlers": ["audit"], "level": "INFO", "propagate": False},
             # Uvicorn installs its own handlers; route its loggers to ours instead.
             # The access log is off: RequestLogMiddleware logs requests once,
             # without query strings, which may carry secrets.

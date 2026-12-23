@@ -399,3 +399,16 @@ variable "security_policy" {
   type        = string
   default     = null
 }
+
+variable "audit_archive" {
+  description = "Keep Iki's audit stream in its own locked log bucket. Use unlocked only for disposable rehearsals. Set verified after reading a checkpoint and confirming the lock."
+  type = object({
+    locked   = optional(bool, true)
+    verified = optional(bool, false)
+  })
+  default = {}
+  validation {
+    condition     = !var.audit_archive.verified || var.audit_archive.locked
+    error_message = "Keep the default copy until the locked route is verified."
+  }
+}

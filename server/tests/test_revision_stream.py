@@ -19,7 +19,7 @@ from test_oauth import bearer, signed_in_token
 from test_runs import world
 from test_workers import keep_connection
 
-from iki_server.audit import views
+from iki_server.audit import delivery, transport, views
 from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql import clock
 from iki_server.entities import services
@@ -31,8 +31,11 @@ __all__ = ["keep_connection", "world"]
 pytestmark = pytest.mark.django_db
 
 
-def messages(caplog: pytest.LogCaptureFixture) -> list[Any]:
-    return [r.msg for r in caplog.records if r.name == "iki.audit"]
+@pytest.fixture
+def messages(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    logged: list[Any] = []
+    monkeypatch.setattr(transport, "emit", lambda message, *args: logged.append(message))
+    return logged
 
 
 @pytest.mark.parametrize("rollback", [True, False])
@@ -40,7 +43,7 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[Any]:
 def test_only_committed_revisions_reach_the_stream(
     world: World,
     s3: Any,
-    caplog: pytest.LogCaptureFixture,
+    messages: list[Any],
     django_capture_on_commit_callbacks: Any,
     operation: str,
     rollback: bool,
@@ -61,7 +64,8 @@ def test_only_committed_revisions_reach_the_stream(
         record = services.create(
             user, "acme/protein.Protein", world.project, {"sequence": "MKV", "name": "First"}
         ).entity
-    caplog.clear()
+    delivery.drain()
+    messages.clear()
     before = clock.now()
     with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
         if operation == "edit":
@@ -87,9 +91,10 @@ def test_only_committed_revisions_reach_the_stream(
                 migration.database_forwards("acme__protein", editor, state, state)
         else:
             assert bulk.finished(world, run)["status"] == "succeeded"
-        assert not messages(caplog)
+        assert not messages
         transaction.set_rollback(rollback)
-    logged = messages(caplog)
+    delivery.drain()
+    logged = [m for m in messages if m["event"] != transport.CHECKPOINT]
     if rollback:
         assert not logged
     elif operation == "states":
@@ -268,7 +273,7 @@ def test_the_audit_log_names_people_and_projects_as_they_were_then(world: World)
 
 @pytest.mark.usefixtures("s3")
 def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
-    world: World, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
+    world: World, messages: list[Any], django_capture_on_commit_callbacks: Any
 ) -> None:
     import json
 
@@ -284,14 +289,16 @@ def test_each_correction_explains_one_revision_in_activity_stream_and_csv(
         "Duplicate sample number": {"archived": True},
         "Sample number verified": {"archived": False},
     }
-    caplog.clear()
+    delivery.drain()
+    messages.clear()
     with django_capture_on_commit_callbacks(execute=True):
         for reason, change in changes.items():
             given = patch(
                 api, ref, {**change, "reason": f" {reason} "}, api.get(f"/entities/{ref}")["ETag"]
             )
             assert given.status_code == 200, given.content
-    logged = messages(caplog)
+    delivery.drain()
+    logged = [m for m in messages if m["event"] != transport.CHECKPOINT]
     author = world.users["editor"]
     recorded = author.name
     author.name = "Renamed editor"

@@ -48,10 +48,14 @@ class Command(BaseCommand):
             if stream is None:
                 point = rollback.point_from_database(options["attempt"])
             elif str(stream) == "-":
-                point = rollback.point_from_stream(sys.stdin, options["attempt"])
+                point = rollback.point_from_stream(
+                    sys.stdin, options["attempt"], report=self.stderr.write
+                )
             else:
                 with stream.open(encoding="utf-8") as lines:
-                    point = rollback.point_from_stream(lines, options["attempt"])
+                    point = rollback.point_from_stream(
+                        lines, options["attempt"], report=self.stderr.write
+                    )
         except (rollback.RollbackError, OSError) as error:
             raise CommandError(str(error)) from None
         output = options["output"]

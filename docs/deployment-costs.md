@@ -68,3 +68,40 @@ For Google Cloud rates, see [GKE](https://cloud.google.com/kubernetes-engine/pri
 See the [AWS production runbook](../deploy/aws/production/README.md) or the
 [Google Cloud production runbook](../deploy/gcp/production/README.md) for the
 managed installation steps.
+
+## Independent audit archive
+
+Budget by monthly log volume after framing and collector metadata. These
+illustrative sizes use the regions above, a full year of steady traffic and
+365 days of retention. Reprice with actual bytes and uploads. The estimates
+exclude credits, free allowances, taxes, transfers, reads, key rotations
+and S3 access logs.
+
+| Monthly archive volume | Google Cloud locked log bucket | AWS S3 Standard storage | EKS nodes | Fluent Bit requests across nodes |
+| ---------------------- | -----------------------------: | ----------------------: | --------: | -------------------------------- |
+| 1 GiB                  |                          $0.61 |                   $0.28 |         2 | 100 millicores, 128 MiB          |
+| 10 GiB                 |                          $6.10 |                   $2.76 |         4 | 200 millicores, 256 MiB          |
+| 100 GiB                |                         $61.00 |                  $27.60 |         8 | 400 millicores, 512 MiB          |
+
+[Cloud Logging](https://cloud.google.com/stackdriver/pricing) charges
+$0.50/GiB into each bucket and $0.01/GiB-month beyond 30 days. Allow
+about eleven months of extra storage. During route verification, add
+another $0.50/GiB for the copy in `_Default`. After verification, exclude
+only the routed stream there. GKE uses the managed workload collector and
+the deployment's existing logs key.
+
+[S3 Standard in us-east-1](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.csv)
+costs $0.023/GB-month in the first 50 TB. Allow twelve months of objects,
+plus lifecycle processing time. Add $0.005 per thousand PUTs, and for
+[the dedicated KMS key](https://aws.amazon.com/kms/pricing/), $1 per
+month plus $0.03 per 10,000 key requests. At one upload a minute for one
+busy publisher, 43,800 uploads and data key requests add about $0.35 a
+month. Check actual batch counts across nodes. The collector flushes at
+5 MiB or one minute. Each eligible Linux node needs another 50 millicores,
+64 MiB requested memory, room for a 256 MiB limit, a 1 GiB S3 buffer and
+space for its input queue. Node prices stay the same where those fit.
+
+For the single-server installer allow the archive's cumulative bytes on
+local disk, a temporary copy during backup, and retained encrypted
+snapshots. Restic deduplicates unchanged content. At 1 GiB a month, after
+a year allow about 24 GiB locally during a backup plus repository space.

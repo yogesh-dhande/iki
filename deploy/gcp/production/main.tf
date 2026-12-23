@@ -68,6 +68,7 @@ module "network" {
 }
 
 module "logs" {
+  audit_archive  = var.audit_archive
   source         = "../modules/logs"
   name           = var.name
   project_id     = var.project_id

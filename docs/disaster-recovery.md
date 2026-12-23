@@ -293,6 +293,78 @@ contents. If the check says the rebuild's contents differ, the upstream release 
 changed, or the setup isn't deterministic: decide with the data's owner whether runs
 may use the new version, and record that decision with the build's reason.
 
+## Read the independent audit stream
+
+Keep a recovery identity with read access to the archive and its decryption
+key, independent of the database and application. Restrict the working
+directory and temporary disk to that identity. Allow space for the inputs
+and the reader's temporary SQLite tables of parts and complete bodies.
+Collect one deployment at a time. Include the original and promoted
+destinations after a move or restore. Use a broad collection interval,
+including complete windows before and after the point, to allow late
+delivery. A log timestamp can be far from the database event time.
+
+**Google Cloud.** Grant the recovery identity access to the log bucket's
+view. Set `PROJECT`, `REGION` and `NAME` from the production configuration.
+Confirm a recent `stream.checkpoint` and the bucket lock before setting
+`audit_archive.verified`. Keep operational queries on that view.
+
+```console
+umask 077
+gcloud logging buckets describe "$NAME-audit" --location="$REGION" --project="$PROJECT"
+gcloud logging read 'jsonPayload.logger="iki.audit"' --project="$PROJECT" \
+  --bucket="$NAME-audit" --location="$REGION" --view=_AllLogs --freshness=7d \
+  --format=json | jq -c '.[] | .jsonPayload' > audit-stream.jsonl
+```
+
+**AWS.** Use the bucket and key from the production `audit_archive`
+output. Grant the reader `s3:ListBucketVersions`, `s3:GetObjectVersion`
+and `kms:Decrypt` for that archive. Check default retention separately.
+Fetch the retained versions, including those under a delete marker.
+Run in an empty directory. Narrow the prefix to complete UTC days when
+needed and include the adjacent days.
+
+```bash
+set -euo pipefail
+umask 077
+aws s3api get-object-lock-configuration --bucket "$BUCKET"
+aws s3api list-object-versions --bucket "$BUCKET" --prefix windows/ --output json |
+  jq -r '.Versions[] | [.Key,.VersionId] | @tsv' > versions.tsv
+while IFS=$'\t' read -r key version; do
+  aws s3api get-object --bucket "$BUCKET" --key "$key" --version-id "$version" part.jsonl >/dev/null
+  cat part.jsonl
+done < versions.tsv > audit-stream.jsonl
+```
+
+**Installer.** On a separate machine, use the recovery kit to
+[open the backup](installer.md#read-the-backups-on-another-machine).
+Set `POINT` to the point snapshot ID. Compare the size and hash with
+the point manifest before use.
+
+```console
+umask 077
+restic dump "$POINT" /var/lib/iki-installer/audit/point.jsonl > audit-stream.jsonl
+restic dump "$POINT" /run/iki-backup/point/point.json | jq .audit
+wc -c audit-stream.jsonl
+sha256sum audit-stream.jsonl
+```
+
+**Check completeness.** Expect a checkpoint at least once a minute
+while the publisher is active. Check that the interval covers the known
+deployment receipt and extends to a recent checkpoint. A lost tail needs
+that external check. Use `rollback_point --audit-stream` below to verify
+the links, counts, IDs, parts and digests offline. It reports superseded
+windows on stderr. Preserve them for the Auditor. To investigate an
+abandoned branch, use an archive cut ending before the recovery fork.
+The reader chooses by database `occurred_at`, then event ID. Name
+`--attempt` explicitly for a legacy receipt without database time.
+
+On a gap, stop and widen the interval. Check Backup health, the tasks
+runner, collector buffers, disk and archive access. The publisher reports
+a local flush. Confirm the actual copy by reading the destination.
+Recover missing lines from retained pod logs or another archive and
+check again. Never discard an incomplete window to select an older point.
+
 ## Prepare a recovery point for an upgrade
 
 Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and

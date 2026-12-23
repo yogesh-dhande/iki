@@ -166,7 +166,7 @@ resource "aws_s3_bucket_ownership_controls" "files" {
 }
 
 data "aws_iam_policy_document" "tls_only" {
-  for_each = { files = local.bucket_arn, logs = aws_s3_bucket.logs.arn }
+  for_each = { files = local.bucket_arn, logs = aws_s3_bucket.logs.arn, audit = aws_s3_bucket.audit.arn }
   statement {
     sid       = "DenyWithoutTLS"
     effect    = "Deny"
@@ -263,7 +263,7 @@ data "aws_iam_policy_document" "logs" {
   statement {
     sid       = "S3DeliversAccessLogs"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.logs.arn}/files/*"]
+    resources = ["${aws_s3_bucket.logs.arn}/files/*", "${aws_s3_bucket.logs.arn}/audit/*"]
     principals {
       type        = "Service"
       identifiers = ["logging.s3.amazonaws.com"]
@@ -271,7 +271,7 @@ data "aws_iam_policy_document" "logs" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = [local.bucket_arn]
+      values   = [local.bucket_arn, aws_s3_bucket.audit.arn]
     }
     condition {
       test     = "StringEquals"

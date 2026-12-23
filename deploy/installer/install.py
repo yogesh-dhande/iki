@@ -2981,6 +2981,21 @@ class Installer(ClusterTools):
                 detail["host_guard_sha256"] = sha256_bytes(HOST_GUARD.encode())
         return detail
 
+    def install_audit(self) -> None:
+        """Start the independent collector before the first migration Job."""
+        from . import audit_file
+
+        directory = self.paths.state_dir / "audit"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with systemd.changes(self.paths, self.run, self.out) as control:
+            self.owned_file(
+                directory / "collector.py", Path(audit_file.__file__).read_bytes(), 0o600
+            )
+            self.owned_file(self.paths.units / "iki-audit.service", audit_file.UNIT.encode())
+            control("daemon-reload")
+            control("enable", "iki-audit.service")
+            control("restart", "iki-audit.service")
+
     def install_k3s(self) -> dict[str, Any]:
         k3s = self.dependencies["k3s"]
         binary = k3s["binaries"][self.architecture]
@@ -3018,6 +3033,7 @@ class Installer(ClusterTools):
             self.owned_file(self.paths.k3s_unit, K3S_UNIT.encode())
             control("daemon-reload")
             control("enable", "--now", "k3s.service", timeout=900)
+        self.install_audit()
 
         def node_ready() -> bool:
             node = self.get("node", NODE)

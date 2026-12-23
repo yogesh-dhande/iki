@@ -48,7 +48,7 @@ def test_collection_freshness_and_independent_alerts(
         "restore_drill_due",
     }
     assert status.observation == "stale"
-    assert {check.state for check in status.checks} == {"unknown", "warning"}
+    assert {check.state for check in status.checks} == {"good", "unknown", "warning"}
     settings.IKI_BACKUP_HEALTH = {"provider": "aws", "database": "other", "rule": "rule"}
     assert backup_health.status().observed_at is None
 
@@ -327,6 +327,8 @@ def test_a_deployment_whose_protection_isnt_reported_says_each_part_cant_be_read
     assert status.source == "unknown"
     assert status.observation == "not_collected"
     assert _checks(status) == {
+        "audit_drain": ("unknown", None),
+        "audit_backlog": ("good", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
         "file_replication": ("unknown", "file_replication_unknown"),
@@ -341,6 +343,8 @@ def test_a_deployment_without_pitr_fails_rather_than_passing_quietly(settings: A
     status = backup_health.status()
     assert status.pitr == "disabled"
     assert _checks(status) == {
+        "audit_drain": ("unknown", None),
+        "audit_backlog": ("good", None),
         "database": ("failing", "pitr_disabled"),
         "file_replication": ("unknown", "file_replication_unknown"),
         "restore_drill": ("warning", "restore_drill_due"),
@@ -357,6 +361,8 @@ def test_the_single_machine_installer_says_it_has_no_backups_yet(settings: Any) 
     assert status.source == "installer"
     assert status.observation == "not_collected"
     assert _checks(status) == {
+        "audit_drain": ("unknown", None),
+        "audit_backlog": ("good", None),
         "database": ("failing", "backups_not_configured"),
         "restore_drill": ("warning", "restore_drill_due"),
     }
@@ -377,6 +383,8 @@ def test_readings_the_provider_cant_give_are_unknown_not_good(
     status = backup_health.status()
     assert status.observation == "current"
     assert _checks(status) == {
+        "audit_drain": ("unknown", None),
+        "audit_backlog": ("good", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
         "file_replication": ("unknown", "file_replication_unknown"),

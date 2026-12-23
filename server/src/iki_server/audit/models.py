@@ -1,6 +1,6 @@
 """The audit log: who did what, when, from where. Append-only.
 
-Rows are never updated or deleted. The app's database role may only INSERT
+Event rows are never updated or deleted. The app's database role may only INSERT
 and SELECT them (``iki-server grant_app_privileges``), and a trigger refuses
 UPDATE, DELETE and TRUNCATE from any role, including the table's owner
 (ADR 0025). Every event is also written to the ``iki.audit`` log stream,
@@ -150,3 +150,32 @@ class ActivityBatch(models.Model):
                 name="iki_activity_batch_size",
             ),
         ]
+
+
+class Pending(models.Model):
+    """The transactional queue for the independent stream. Only unacknowledged rows."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    queued_at = models.DateTimeField(db_default=Now(), db_index=True)
+    # Audit events are immutable and already stored under this ID. Revision receipts
+    # include the context that was available to the operation, even during migrations.
+    receipt = models.JSONField(null=True)
+
+    class Meta:
+        db_table = "iki_audit_pending"
+
+
+class StreamCursor(models.Model):
+    """One active window. A retry sees exactly its original membership and number."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    number = models.BigIntegerField(default=0)
+    window_id = models.UUIDField(null=True)
+    predecessor = models.UUIDField(null=True)
+    recovery_point = models.UUIDField(null=True)
+    members = ArrayField(models.UUIDField(), default=list)
+    sealed_at = models.DateTimeField(null=True)
+    acknowledged_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_audit_stream_cursor"

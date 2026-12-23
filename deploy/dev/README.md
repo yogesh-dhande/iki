@@ -20,6 +20,7 @@ make dev-sso         # set up sign-in through Keycloak (bob becomes the admin)
 make dev-e2e         # seed and check the running product cluster
 make dev-product-ci  # headless product cluster, science seed and restore check
 make dev-ci          # headless fixture cluster, science and integration checks, then restore
+deploy/dev/audit-archive-test.sh  # verify the node collector against a local S3 stand-in in kind
 make dev-recovery-ci # headless fixture cluster, its checks, then the release exercise
 make dev-release-exercise  # upgrade a fixture plugin, find its defect, roll back (fixture cluster)
 make dev-journeys    # the nightly lab journeys in Chromium, against the running cluster

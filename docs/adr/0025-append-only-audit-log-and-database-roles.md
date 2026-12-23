@@ -65,16 +65,82 @@ Every table declared `APPEND_ONLY` has both row and truncate triggers.
 Amount movements allow one specific update under ADR 0378. An import can
 fill an empty link once when its target arrives. All other values stay fixed.
 
-**Events and revisions reach the `iki.audit` log stream on commit.**
-This includes plugin data migrations. A set-based SQL insert emits one
-summary with the count and SHA-256 of the inserted revision IDs in UUID
-order, each in its 16-byte binary representation. A run summary identifies
-the run, person, agent, project, type and whether it wrote registry entries.
-Rolling back a transaction or savepoint discards its pending messages.
+### Independent audit stream
 
-A SIEM fed from the logs keeps its own copy outside the
-database, which is what makes tampering by a database administrator
-detectable.
+**The write commits its receipt with the history.** An insert trigger queues
+the ID of each immutable event. Revision writers queue attribution, changed
+fields, reason and revision ID, including during plugin migrations. A set-based
+insert queues one receipt for the statement, with the count, first and last
+database times and SHA-256 of the revision IDs in UUID order, each in its
+16-byte binary representation. A run receipt identifies the run, person,
+agent, project, type and whether it wrote registry entries. Rollback of a
+transaction or savepoint removes its receipts too.
+
+**One publisher drains the deployment.** A tasks thread takes an exclusive
+PostgreSQL advisory lock across sealing, output and acknowledgement.
+Every writer, including a command run with `kubectl exec`, uses this queue.
+The migration Job uses the same drain through its committed deployment
+receipt before changing the schema, and drains through the last visible
+receipt after success. This covers first installation before tasks start.
+On adoption from a schema without the queue, the committed deployment
+receipt alone makes up bootstrap window zero.
+
+Ordinary read-only maintenance allows publication. A recovery session,
+a configured recovery fence, a deposed source or a final standby drain
+holds it. Shared admission locks let an in-flight publisher finish before
+the fence closes. A standby replicates the queue and cursor and runs no
+publisher until promoted and reconciled. The queue holds receipts while
+tasks are absent. The web process reads the cursor and oldest queued time
+directly for Backup health and `iki_audit_lag_seconds`. Five minutes is the
+target for both readings. Check collector delivery separately.
+
+**Delivery to the container log is at least once.** Seal up to 256 visible
+committed IDs in a durable window. A late commit can enter a later window
+even when its database time is earlier. Each window ends with a
+`stream.checkpoint` giving its ID, predecessor, number, count and SHA-256
+of the sorted binary receipt IDs. Idle publishers emit an empty window
+every minute. Delete the pending rows and acknowledge the cursor together
+after flushing the checkpoint. A crash can repeat a whole window or a
+prefix. Recovery verifies every part and checkpoint, deduplicates by ID
+and refuses contradictory copies, interior gaps and incomplete windows.
+A missing prefix or tail needs an independently known boundary, such as
+a recovery marker or a recent heartbeat. Keep the archive under separate
+access control. The digest alone cannot authenticate its writer.
+
+After a restore the first new checkpoint links to the last acknowledged
+window in the restored database. It records the verified rollback marker
+or installer marker as `recovery_point`. For a point-in-time restore or
+standby promotion without a prepared marker, the recovery session ID
+identifies the point. Unacknowledged receipts are sealed again. At a fork
+the declared recovery succeeds the common predecessor. The reader reports
+the other branch and its descendants as superseded, preserves the archived
+evidence and selects attempts from the current branch. Repeated restores
+from the same point are ordered by database seal time and then window ID.
+
+**The wire format is common to all targets.** A dedicated `iki.audit`
+handler writes UTF-8 JSON regardless of service verbosity or renderer.
+`occurred_at` comes from PostgreSQL. Recovery orders by that time and ID,
+including when collectors deliver out of order. Count the newline and
+envelope against 15 KiB. That leaves 1 KiB below
+[containerd's 16 KiB line split](https://github.com/containerd/containerd/blob/main/docs/cri/config.md)
+and ample space for collector metadata under
+[Cloud Logging's entry limit](https://cloud.google.com/logging/quotas).
+A large body travels as numbered `stream.part` lines with ID, byte length,
+part count and whole-body SHA-256. Each 10,944-byte piece becomes 14,592
+base64 bytes, leaving 768 bytes for headers and newline. An 840,375-byte
+body takes 77 parts. The archive alone can reconstruct it during an outage.
+
+| Deployment    | Collection                                                                                                                                                                   | Independent retention and recovery                                                                                                                                                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Cloud  | GKE workload logs from the tasks and migrate containers in the deployment cluster and namespace, filtered by `jsonPayload.logger`                                            | A dedicated Cloud Logging sink and CMEK bucket, locked for 365 days by default. Verify the route and lock before excluding the same entries from `_Default`. Operators read the archive view. The production infrastructure log bucket retains its separate `locked=false` setting. |
+| AWS           | An EKS Fluent Bit DaemonSet tails those CRI streams with persistent node offsets and buffered writes. Pod Identity allows uploads to one prefix and generation of data keys. | Private versioned S3, a dedicated KMS key and Object Lock compliance retention for 365 days by default. A separate reader retrieves specific retained versions.                                                                                                                     |
+| Single server | A root service follows k3s CRI files, with rotation tracking, private local storage and durable offsets.                                                                     | Each encrypted restic point includes the audit prefix through a checkpoint covering its marker and records its size and hash. The restore test verifies that hash. Host protection and off-machine backup retention determine durability.                                           |
+
+Use unlocked, disposable destinations only for rehearsals. Restrict all
+archive reads to authorized recovery staff and auditors. Follow the
+[recovery runbook](../disaster-recovery.md#read-the-independent-audit-stream).
+
+### Reading the activity log
 
 **Auditors read the log** on an audit page with filters (action, person,
 project, channel, dates) and stable keyset pagination. Other roles, Org

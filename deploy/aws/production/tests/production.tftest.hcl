@@ -350,3 +350,14 @@ run "refuses_shorter_recovery_copy_window" {
   }
   expect_failures = [var.recovery_copies]
 }
+
+run "collector_writes_only_windows" {
+  assert {
+    condition     = aws_eks_pod_identity_association.audit.namespace == "iki-audit" && toset(flatten([for s in data.aws_iam_policy_document.audit_write.statement : tolist(s.actions)])) == toset(["s3:PutObject", "kms:GenerateDataKey"])
+    error_message = "Only grant the collector write access."
+  }
+  assert {
+    condition     = alltrue([for part in [module.storage.audit.bucket, "send_content_md5 On", "/windows/", "storage.type filesystem", "iki_*/tasks/", "iki_*/migrate/", "readOnly: true"] : strcontains(output.audit_collector, part)])
+    error_message = "Send checksummed windows from the two publishers to the archive."
+  }
+}

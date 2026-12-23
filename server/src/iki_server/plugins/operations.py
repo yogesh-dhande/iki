@@ -220,7 +220,7 @@ class MigrateValues(migrations.operations.base.Operation):
         from django.db.models import F
         from django.db.models.functions import Now
 
-        from iki_server.audit import log, stream
+        from iki_server.audit import stream
         from iki_server.entities.fields import StateField
         from iki_spec import naming
 
@@ -308,7 +308,7 @@ class MigrateValues(migrations.operations.base.Operation):
                     )
                 entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
                 stream.revision(revision, using=alias, project_id=entity.owner_project_id)
-                event = events.create(
+                events.create(
                     action="entity.migrated",
                     **(
                         {"project_name": entity.project_label or ""}
@@ -322,7 +322,6 @@ class MigrateValues(migrations.operations.base.Operation):
                     project_id=entity.owner_project_id,
                     data={"revision": number, "changed_fields": changed, "reason": reason},
                 )
-                log.on_commit(event, using=alias)
         editor.connection.check_constraints()
 
     def describe(self) -> str:
@@ -433,9 +432,7 @@ class _StateOperation(migrations.operations.base.Operation):
                         record_type=model._meta.label,
                         field=field,
                     )
-                    cursor.execute(event_sql + " RETURNING id", [field])
-                    while rows := cursor.fetchmany(1000):
-                        stream.migration_events([row[0] for row in rows], using=db.alias)
+                    cursor.execute(event_sql, [field])
             schema_editor.execute(
                 "UPDATE iki_entity e SET revision = e.revision + 1,"
                 " updated_at = statement_timestamp()"

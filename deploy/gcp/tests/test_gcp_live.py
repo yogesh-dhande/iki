@@ -1052,6 +1052,7 @@ def variables(s: Settings, gcp: Gcp, state_key: str, writers: list[str]) -> dict
         "database_tier": "db-perf-optimized-N-2",
         "data_access_services": list(s.data_access),
         "log_retention_days": 30,
+        "audit_archive": {"locked": False},
         "optional_secrets": ["backend-worker-token"],
         "image_writers": writers,
         # The VM tier, its machines reaching Iki at publicUrl: the internal load balancer.

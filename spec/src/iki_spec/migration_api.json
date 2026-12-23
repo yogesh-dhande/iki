@@ -8,7 +8,7 @@
         "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
         "iki_accounts": "0012_whole_deployment_labels",
         "iki_amounts": "0006_project_calendar",
-        "iki_audit": "0010_activity_batches",
+        "iki_audit": "0011_stream_queue",
         "iki_bundles": "0018_whole_deployment_labels",
         "iki_core": "0014_analyze_import",
         "iki_entities": "0065_retire_notebook_search_marker",

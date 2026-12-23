@@ -41,6 +41,7 @@ def _freeze_startup_objects() -> None:
 
 
 async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI callables
+    from iki_server.core import backup_health
     from iki_server.mcp import runtime
     from iki_spec import wasm
 
@@ -50,6 +51,7 @@ async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI cal
             if message["type"] == "lifespan.startup":
                 try:
                     # A portable install can spend seconds compiling the shared module.
+                    backup_health.observe_audit()
                     wasm.preload()
                     await stack.enter_async_context(runtime.running())
                     # `serve` has loaded the URLs by now, but a worker process of its own hasn't.

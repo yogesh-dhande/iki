@@ -24,7 +24,7 @@ import hashlib
 import hmac
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -33,6 +33,7 @@ from django.conf import settings
 from django.db import connection, transaction
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from iki_server.audit import archive, transport
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import recovery, restore
@@ -44,8 +45,6 @@ SCHEMA: Literal["iki.rollback-point/v1"] = "iki.rollback-point/v1"
 VERIFIED = "deployment.rollback_verified"
 #: Recorded when :func:`restore_versions` made a manifest's version current again.
 FILES_RESTORED = "recovery.file_versions_restored"
-#: The logger the audit stream is written under (:mod:`iki_server.audit.log`).
-STREAM = "iki.audit"
 
 
 class RollbackError(Exception):
@@ -130,42 +129,45 @@ def _chosen(found: dict[str, Any], attempt: UUID | None, where: str) -> str:
             "emergency override has no recovery point to return to."
         )
     earliest = datetime.min.replace(tzinfo=UTC)
-    return max(found, key=lambda key: found[key][1] or earliest)
+    return max(found, key=lambda key: (found[key][1] or earliest, key))
 
 
-def stream_events(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
-    """The audit events among a log stream's lines. Other loggers' lines, and lines that
-    aren't JSON (a command's own output), are skipped: a log archive holds both."""
-    for line in lines:
-        text = line.strip()
-        if not text.startswith("{"):
-            continue
-        try:
-            event = json.loads(text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(event, dict) and event.get("logger") == STREAM and event.get("audit_id"):
-            yield event
+def stream_events(
+    lines: Iterable[str], *, report: Callable[[str], None] | None = None
+) -> Iterator[dict[str, Any]]:
+    """Read committed events once, after checking every retained window."""
+    try:
+        for item in archive.events(lines, report=report):
+            if "audit_id" in item:
+                yield item
+    except transport.StreamError as error:
+        raise RollbackError(str(error)) from error
 
 
-def point_from_stream(lines: Iterable[str], attempt: UUID | None = None) -> Point:
+def point_from_stream(
+    lines: Iterable[str],
+    attempt: UUID | None = None,
+    *,
+    report: Callable[[str], None] | None = None,
+) -> Point:
     """The rollback point from the external audit stream, as a log archive keeps it: one
     JSON object per line. A line shipped twice is one event; two different events with one
     audit ID mean the archive can't be trusted for this."""
     started: dict[str, tuple[dict[str, Any], datetime | None]] = {}
     finished: set[str] = set()
-    seen: dict[str, str] = {}
-    for event in stream_events(lines):
+    for event in stream_events(lines, report=report):
         identity = str(event["audit_id"])
-        canonical = json.dumps(
-            {k: event.get(k) for k in ("event", "data", "actor", "via")}, sort_keys=True
-        )
-        if seen.setdefault(identity, canonical) != canonical:
-            raise RollbackError(f"The audit stream holds two different events with ID {identity}.")
         data = event.get("data") or {}
         if event.get("event") == recovery.STARTED:
-            stamp = event.get("timestamp")
-            at = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+            stamp = event.get("occurred_at")
+            try:
+                at = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+            except ValueError as error:
+                raise RollbackError("Invalid deployment event time.") from error
+            if (at is None or at.tzinfo is None) and attempt is None:
+                raise RollbackError(
+                    "A deployment lacks database time. Name the --attempt explicitly."
+                )
             started[identity] = (data, at)
         elif event.get("event") == recovery.FINISHED and data.get("started"):
             finished.add(str(data["started"]))

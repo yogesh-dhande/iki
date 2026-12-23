@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import install, preflight, systemd
+from . import audit_file, install, preflight, systemd
 
 InstallError = install.InstallError
 
@@ -51,6 +51,8 @@ MOUNTPOINT = Path("/mnt/iki-backup")
 KEYS = ("iki-secret-key", "iki-encryption-keys", "iki-bundle-key")
 #: Where each point's small files are gathered, in memory, before restic stores them.
 POINT_DIR = "/run/iki-backup/point"
+# The audit archive can outgrow /run (tmpfs). Only the keys and small manifests go there.
+AUDIT_FILE = "/var/lib/iki-installer/audit/point.jsonl"
 EVIDENCE_DIR = "/run/iki-backup/evidence"
 #: k3s's pod and service networks: the restore test's verifier never reaches them.
 CLUSTER_NETWORKS = ("10.42.0.0/16", "10.43.0.0/16")
@@ -976,7 +978,8 @@ class Backups(install.ClusterTools):
     def install_package(self) -> None:
         """Copy this verified package where the timers run it from."""
         names = (
-            "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py", "backup_pod.py",
+            "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py",
+            "audit_file.py", "backup_pod.py",
             "upgrade.py", "change_settings.py", "release.json", "dependencies.json",
             "iki-release-manifest.json",
         )  # fmt: skip
@@ -1378,7 +1381,10 @@ class Backups(install.ClusterTools):
         if directory.exists():
             shutil.rmtree(directory)
         directory.mkdir(parents=True, mode=0o700)
+        snapshot = self.at(AUDIT_FILE)
+        snapshot.unlink(missing_ok=True)
         try:
+            point["audit"] = audit_file.snapshot(self.paths.root, snapshot, point["marker"])
             install.write_private(directory / "point.json", json.dumps(point, indent=2).encode())
             install.write_private(directory / "keys.json", json.dumps(keys).encode())
             install.write_private(
@@ -1399,12 +1405,13 @@ class Backups(install.ClusterTools):
             found = summary(
                 self.restic(
                     configuration, "backup", "--json", "--tag", "iki-part=point", *tags,
-                    str(directory), timeout=3600,
+                    str(snapshot), str(directory), timeout=3600,
                 ).stdout
             )  # fmt: skip
             point["snapshot"] = found["snapshot_id"]
             self.remember_point(configuration, point)
         finally:
+            snapshot.unlink(missing_ok=True)
             shutil.rmtree(directory, ignore_errors=True)
 
     # -- the local caches: rebuilt from the repository when they don't match it --
@@ -1731,11 +1738,24 @@ class Backups(install.ClusterTools):
                 f"{gib(free)} is free. Free space there for the test."
             )
 
+    def verify_audit(
+        self, configuration: Configuration, snapshot: str, point: dict[str, Any]
+    ) -> None:
+        found = self.pipe(
+            self.restic_command(configuration, "dump", snapshot, AUDIT_FILE),
+            ["/usr/bin/sha256sum"],
+            producer_env=self.restic_env(configuration),
+        )
+        if found.split()[:1] != [point["audit"]["sha256"].encode()]:
+            raise InstallError("The audit archive does not match this recovery point.")
+
     def restore_and_verify(
         self, configuration: Configuration, snapshot: str, point: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         capacity = install.capacity_of(self.data)
         with stage("keys"):
+            if "audit" in point:
+                self.verify_audit(configuration, snapshot, point)
             keys = json.loads(self.dump(configuration, snapshot, f"{POINT_DIR}/keys.json"))
             if install.secret_fingerprints(keys) != point["keys"]["versions"]:
                 raise InstallError("The keys in the recovery point don't match its record.")

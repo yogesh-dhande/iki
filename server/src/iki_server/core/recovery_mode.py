@@ -150,6 +150,15 @@ def enable(
             previous.save(update_fields=["restored", "restored_at", "reason"])
             session = previous
         if restored:
+            from iki_server.audit import delivery
+
+            # PITR and standby promotion have a recovery session even when there
+            # was no pre-upgrade marker. A verified rollback has that marker too.
+            verified = AuditEvent.objects.filter(
+                action="deployment.rollback_verified",
+                data__restorable_at=restored_at.isoformat() if restored_at else "",
+            ).first()
+            delivery.restored(UUID(verified.data["marker"]) if verified else session.pk)
             recovery_reconcile.capture(session)
         evidence: dict[str, object] = {**data, "restored": restored}
         if promotion is not None:

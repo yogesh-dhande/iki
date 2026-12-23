@@ -306,6 +306,24 @@ def audit_lines(texts: Iterable[str]) -> list[str]:
     return found
 
 
+def retained_windows(entries: list[dict[str, Any]], attempt: str, certificate: str) -> list[str]:
+    """Wait through out-of-order delivery, then read the deploy point from this copy only."""
+    from iki_server.audit import archive, transport
+
+    lines = audit_lines(json.dumps(item.get("jsonPayload")) for item in entries)
+    try:
+        current = [json.dumps(item) for item in archive.events(lines)]
+    except transport.StreamError:
+        return []
+    if not any(e.get("audit_id") == attempt for e in map(json.loads, current)):
+        return []
+    try:
+        failed_upgrade_events(current, attempt, certificate)
+    except AssertionError:
+        return []
+    return lines
+
+
 def failed_upgrade_events(stream: Iterable[str], attempt: str, certificate: str) -> list[str]:
     """The IDs, in the archived stream, of the failed upgrade's deploy record, its finish,
     and the certificate uploaded under 1.1.0: what the restored history must not hold."""
@@ -338,11 +356,8 @@ def check_defect(seeded: Iterable[str], wrong: Mapping[str, Mapping[str, float]]
 
 
 def same_point(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
-    """Whether two rollback points are the same deploy record's, but for when the stream
-    and the database each say it was attempted."""
-    return {k: v for k, v in a.items() if k != "attempted_at"} == {
-        k: v for k, v in b.items() if k != "attempted_at"
-    }
+    """The archive and the database must agree on the event time too."""
+    return a == b
 
 
 def unresolved(status: Mapping[str, Any]) -> list[str]:
@@ -1080,19 +1095,21 @@ class _Exercise:
 
         # 5. The deploy record, from the archived audit stream alone.
         started = time.monotonic()
-        migrate = self.k("logs", "job/iki-migrate", "--all-containers")
-        logs = self.k(
-            "logs",
-            "-l",
-            "app.kubernetes.io/instance=iki",
-            "--all-containers",
-            f"--since-time={upgrade_at}",
-            "--tail=-1",
-            "--max-log-requests=50",
-            "--ignore-errors",
-            timeout=600,
+
+        def retained() -> list[str]:
+            entries = self.gcp.gcloud_json(
+                "logging",
+                "read",
+                f'jsonPayload.logger="iki.audit" AND timestamp>="{upgrade_at}"',
+                f"--bucket={self.s.name}-audit",
+                f"--location={self.s.region}",
+                "--view=_AllLogs",
+            )
+            return retained_windows(entries or [], attempt, str(entered["certificate_id"]))
+
+        stream = until(
+            "verified deployment and certificate windows in the audit bucket", retained, 300, 10
         )
-        stream = audit_lines([migrate, use, defect, logs])
         stream_path = self.work / "audit-stream.jsonl"
         stream_path.write_text("\n".join(stream) + "\n")
         point_json = json_report(
@@ -1212,7 +1229,11 @@ class _Exercise:
         assert after["lockfile_sha256"] == point_json["source"]["plugin_lockfile_sha256"], after
         assert after["stocks"] == before["stocks"], (before["stocks"], after["stocks"])
         assert after["history"] == before["history"], (before["history"], after["history"])
-        ids = failed_upgrade_events(stream, attempt, str(entered["certificate_id"]))
+        from iki_server.audit import archive
+
+        ids = failed_upgrade_events(
+            [json.dumps(e) for e in archive.events(stream)], attempt, str(entered["certificate_id"])
+        )
         held = self.gcp.shell(
             "from iki_server.audit.models import AuditEvent; "
             f"print(AuditEvent.objects.filter(pk__in={ids!r}).count())"
