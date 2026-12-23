@@ -10,7 +10,7 @@
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0010_activity_batches",
         "iki_bundles": "0018_whole_deployment_labels",
-        "iki_core": "0013_retire_replica_observations",
+        "iki_core": "0014_analyze_import",
         "iki_entities": "0065_retire_notebook_search_marker",
         "iki_files": "0018_collection_worker_names",
         "iki_graph": "0004_used_edges",

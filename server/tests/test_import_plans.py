@@ -370,3 +370,100 @@ def test_app_lookup_after_bundle_inserts(
         with connection.execute_wrapper(explain):
             writer._rename_in_apps()
         assert visits and sum(visits) < 20 * count, visits
+
+
+@pytest.mark.django_db(transaction=True)
+def test_first_import_refreshes_statistics_before_the_next_id_search(
+    world: World, s3: Any, subtests: pytest.Subtests
+) -> None:
+    from iki_server.audit.models import AuditEvent
+    from iki_server.entities import access, search
+
+    count = 20_000
+    _four_records(world)
+    run, _ = started(
+        world,
+        lambda file: lines(*(protein(sequence(i), f"Protein {i}", file) for i in range(count))),
+    )
+    imported = RunImport.objects.get(run_id=run["id"])
+    sampled = False
+
+    def sample(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        nonlocal sampled
+        if not sampled and str(sql).startswith("INSERT INTO iki_run_effect"):
+            assert _sample("iki_entity") == 4
+            _sample("iki_entity_project")
+            sampled = True
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(sample):
+        while imports._advance(imported.pk) is False:
+            pass
+    assert sampled
+    assert imported.job.state == JobState.SUCCEEDED
+    event = AuditEvent.objects.get(action="import.statistics", target_id=run["id"])
+    assert event.data["analyzed"] >= 2 and event.data["failed"] == 0
+    assert event.data["elapsed_ms"] >= 0
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT reltuples FROM pg_class WHERE oid = 'iki_entity'::regclass")
+        assert cursor.fetchone()[0] >= count
+    reader = world.users["viewer"]
+    with access.projects_read_now(reader), search.time_limit(ms=1000):
+        for typed in (True, False):
+            for descending in (False, True):
+                with subtests.test(typed=typed, descending=descending):
+                    request = search.Search(
+                        q="PRT-0",
+                        sort="hrid",
+                        descending=descending,
+                        type="acme/protein.Protein" if typed else None,
+                        project=world.project.pk if typed else None,
+                    )
+                    page, more = search.result_page(reader, request, None, 100)
+                    assert more and len(page) == 100
+                    ids = [row.hrid for row in page]
+                    assert ids == sorted(set(ids), reverse=descending)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_only_a_committed_bulk_load_asks_for_statistics_and_a_failure_leaves_it_committed(
+    world: World,
+) -> None:
+    from test_workers import queued
+
+    from iki_server.audit.models import AuditEvent
+    from iki_server.core import import_statistics
+    from iki_server.runs.models import ActionRun
+
+    run = ActionRun.objects.get(pk=queued(world)["id"])
+    events = AuditEvent.objects.filter(action="import.statistics", target_id=str(run.pk))
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE public.import_threshold (n int)")
+        try:
+            cursor.execute("INSERT INTO public.import_threshold SELECT generate_series(1,100)")
+            cursor.execute("ANALYZE public.import_threshold")
+            with transaction.atomic():
+                before = import_statistics.before_write()
+                cursor.execute("INSERT INTO public.import_threshold SELECT generate_series(1,60)")
+                import_statistics.after_commit([run], before)
+            assert not events.exists()
+            with transaction.atomic():
+                before = import_statistics.before_write()
+                cursor.execute("INSERT INTO public.import_threshold SELECT generate_series(1,61)")
+                import_statistics.after_commit([run], before)
+                transaction.set_rollback(True)
+            assert not events.exists()
+            with transaction.atomic():
+                before = import_statistics.before_write()
+                cursor.execute("INSERT INTO public.import_threshold SELECT generate_series(1,61)")
+                cursor.execute("CREATE TABLE public.import_remaining (n int)")
+                cursor.execute("INSERT INTO public.import_remaining SELECT generate_series(1,61)")
+                import_statistics.after_commit([run], before)
+                assert not events.exists()
+                # One relation goes away before maintenance. The next still gets analyzed.
+                cursor.execute("DROP TABLE public.import_threshold")
+            assert events.get().data["failed"] == events.get().data["analyzed"] == 1
+            cursor.execute("SELECT count(*) FROM public.import_remaining")
+            assert cursor.fetchone()[0] == 61
+        finally:
+            cursor.execute("DROP TABLE IF EXISTS public.import_remaining, public.import_threshold")

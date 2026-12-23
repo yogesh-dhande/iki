@@ -86,6 +86,21 @@ invisible IDs. A common sort column needs no inherited fields. Load the
 page by key and fetch its creators separately so the creator index
 cannot drive the search either.
 
+For a small scope, start the window from the reader's links instead.
+For a large one, the window bounds visibility checks but an obsolete
+estimate of four rows can still turn the range into a bitmap scan and
+sort. On PostgreSQL 17 and 18 even a one-key limit read all 40,000
+matching keys. Following [PostgreSQL's guidance on bulk loads](https://www.postgresql.org/docs/17/populate.html#POPULATE-ANALYZE),
+the importer refreshes the affected tables after commit (ADR 0056).
+Until then the cost can grow with the range. Title matches start from
+the title fields and check the concrete type on a hit, so this work
+doesn't multiply by the number of records of a type. At one million
+proteins on a shared runner, a reader of every record searching
+`PRT-0` waited 1.2 to 2.0 seconds for the HTTP response with estimates
+from four rows, in both orders and scopes. After analysis those same
+requests took 120 to 180 ms. A successful post-commit analysis closes
+that window without waiting for autovacuum.
+
 Start the text branch from the distinct matching keys, including when
 searching one project. A lateral lookup checks each key against the
 filtered records. Its one-row limit keeps PostgreSQL from reversing the

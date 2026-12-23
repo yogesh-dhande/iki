@@ -154,6 +154,7 @@ ACTIONS: dict[str, str] = {
     "bundle.import_discarded": "Discarded a bundle from another deployment, unimported",
     "bundle.import_confirmed": "Confirmed a bundle import",
     "bundle.imported": "Imported a bundle’s entities, with their history, from another deployment",
+    "import.statistics": "Checked database statistics after an import",
     "bundle.import_failed": "Tried to import a bundle from another deployment, and nothing changed",
     "bundle.signing_key_trusted": "Trusted another deployment’s signing key that a bundle brought",
     "move.retried": "Retried importing a move",

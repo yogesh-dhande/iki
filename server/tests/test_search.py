@@ -181,8 +181,9 @@ def test_an_id_search_can_continue_after_the_cursor_record_disappears(
 
 
 @pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("text", ["PRT", "PRT-"])
 def test_text_hits_page_through_tied_hrids_and_changes_in_access(
-    world: World, descending: bool, monkeypatch: pytest.MonkeyPatch
+    world: World, descending: bool, text: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The window ends within a tied pair, and so does the first page.
     monkeypatch.setattr(search, "_LINK_LIMIT", 0)
@@ -198,7 +199,7 @@ def test_text_hits_page_through_tied_hrids_and_changes_in_access(
     )
     kind = "acme/protein.Protein"
     for residue in "ACDE":
-        values = {"sequence": f"MKVL{residue}", "name": f"PRT screen {residue}"}
+        values = {"sequence": f"MKVL{residue}", "name": f"PRT-screen {residue}"}
         # The same registry entry has a record in each project. Each record
         # matches both its HRID and its title.
         first = made(editor, world.project, values, kind)
@@ -206,14 +207,14 @@ def test_text_hits_page_through_tied_hrids_and_changes_in_access(
         assert first["hrid"] == second["hrid"] and first["id"] != second["id"]
 
     query: dict[str, Any] = {
-        "q": "PRT",
+        "q": text,
         "sort": {"field": "hrid", "descending": descending},
     }
     user = world.users["viewer"]
 
     def reference() -> list[str]:
         sign = "-" if descending else ""
-        found = search.queryset(user, search.Search(q="PRT"))
+        found = search.queryset(user, search.Search(q=text))
         return [
             str(k) for k in found.order_by(sign + "hrid", sign + "pk").values_list("pk", flat=True)
         ]

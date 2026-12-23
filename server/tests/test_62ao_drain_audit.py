@@ -14,6 +14,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from subprocess import CompletedProcess
 from threading import Event
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -957,3 +958,74 @@ def test_kind_driver_controls_the_owner_guard(
     assert standby_drain.current() is None
     with _application():
         assert client.get("/api/v1/new-write/", secure=True).status_code == 200
+
+
+def test_the_app_can_only_analyze_writable_public_tables_owned_by_the_migrator() -> None:
+    login = sql.Identifier(str(conninfo_to_dict(os.environ["IKI_APP_DATABASE_URL"])["user"]))
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE public.import_probe (n integer)")
+        cursor.execute("INSERT INTO public.import_probe SELECT generate_series(1, 57)")
+        cursor.execute("CREATE VIEW public.import_view AS SELECT n FROM public.import_probe")
+        cursor.execute("CREATE TEMP TABLE import_temp (n integer)")
+        cursor.execute("CREATE SCHEMA import_elsewhere")
+        cursor.execute("CREATE TABLE import_elsewhere.records (n integer)")
+        cursor.execute("CREATE TABLE public.import_other_owner (n integer)")
+        cursor.execute(sql.SQL("ALTER TABLE public.import_other_owner OWNER TO {}").format(login))
+        cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA import_elsewhere TO {}").format(login))
+        cursor.execute(
+            sql.SQL(
+                "GRANT INSERT ON public.import_probe, public.import_view, import_temp, "
+                "import_elsewhere.records TO {}"
+            ).format(login)
+        )
+        cursor.execute(
+            "SELECT proowner = current_user::regrole, prosecdef,"
+            " has_function_privilege('public', oid, 'EXECUTE')"
+            " FROM pg_proc WHERE oid = 'public.iki_analyze_import(regclass)'::regprocedure"
+        )
+        assert cursor.fetchone() == (True, True, False)
+        cursor.execute(sql.SQL("SET LOCAL ROLE {}").format(login))
+        cursor.execute("SELECT has_table_privilege('public.import_probe', 'MAINTAIN')")
+        assert not cursor.fetchone()[0]
+        cursor.execute("SELECT public.iki_analyze_import('public.import_probe')")
+        cursor.execute("SELECT reltuples FROM pg_class WHERE oid = 'public.import_probe'::regclass")
+        assert cursor.fetchone()[0] == 57
+        for table in (
+            "public.django_migrations",
+            "public.import_view",
+            "pg_temp.import_temp",
+            "import_elsewhere.records",
+            "public.import_other_owner",
+        ):
+            with pytest.raises(DatabaseError, match="writable import tables"), transaction.atomic():
+                cursor.execute("SELECT public.iki_analyze_import(%s::regclass)", [table])
+        transaction.set_rollback(True)
+
+
+def test_import_statistics_observe_the_drain_and_both_write_fences() -> None:
+    from iki_server.core import import_statistics
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 'public.iki_entity'::regclass::oid")
+        oid = cursor.fetchone()[0]
+    calls = []
+
+    def watch(execute: Any, statement: str, params: Any, many: bool, context: Any) -> Any:
+        if "iki_analyze_import" in str(statement):
+            calls.append(params)
+        return execute(statement, params, many, context)
+
+    def refresh() -> None:
+        with _application(), connection.execute_wrapper(watch):
+            import_statistics._refresh([oid], [])
+
+    with standby_drain.window(EXPLANATION):
+        refresh()
+    with override_settings(IKI_RECOVERY_MODE_REASON=EXPLANATION):
+        refresh()
+    read_only.set_mode(enabled=True, operator=OPERATOR, explanation=EXPLANATION)
+    refresh()
+    read_only.set_mode(enabled=False, operator=OPERATOR, explanation=EXPLANATION)
+    assert not calls
+    refresh()
+    assert calls == [[oid]]

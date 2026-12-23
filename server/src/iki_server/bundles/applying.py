@@ -64,7 +64,7 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan, Settled
-from iki_server.core import standby_drain
+from iki_server.core import import_statistics, standby_drain
 from iki_server.entities import (
     breaches,
     computing,
@@ -472,6 +472,7 @@ def _apply(
             if stale:
                 # Nothing is written: each that changed is planned again, as said.
                 return CHANGED
+            before = import_statistics.before_write()
             for index, (made, bundle, writer, prepared) in enumerate(ready):
                 found = locked[made.pk]
                 if index:
@@ -484,6 +485,7 @@ def _apply(
                         raise _Changed(found, difference or "It can't be applied as planned.")
                 writer.made = found
                 _written(found, writer.write())
+            import_statistics.after_commit(list(locked.values()), before)
     except (reading.BundleError, DatabaseError, psycopg.Error) as error:
         culprit = _culprit(ready)
         logger.warning("bundle_import_failed", import_id=str(culprit.pk), error=_said(error))
