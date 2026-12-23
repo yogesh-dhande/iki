@@ -594,6 +594,111 @@ describe("starting a run", () => {
     );
   });
 
+  it("reuses an identical run's results unless asked to run again", async () => {
+    onProject();
+    const first = { id: "00000000-0000-7000-8000-00000000a001", hrid: "RUN-000001" };
+    // As Iki answers: a run that may reuse one that succeeded does, and runs nothing.
+    answer(`POST /api/v1/actions/${ACTION.name}/runs`, (r: { body: { reuse: boolean } }) =>
+      r.body.reuse
+        ? run({
+            hrid: "RUN-000002",
+            status: "succeeded",
+            reused: true,
+            reused_from: { ...first, action: ACTION.name },
+          })
+        : run({ hrid: "RUN-000003" }),
+    );
+    for (const hrid of ["RUN-000002", "RUN-000003"]) {
+      answer(`GET /api/v1/runs/${hrid}`, run({ hrid }));
+      answer(`GET /api/v1/runs/${hrid}/attempts`, page([]));
+    }
+    const { user, router } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${ACTION.name}`,
+    );
+    const again = await screen.findByRole("checkbox", {
+      name: "Run even if an identical run succeeded",
+    });
+    expect(again).not.toBeChecked();
+    expect(again).toHaveAccessibleDescription(
+      "Otherwise Iki reuses that run’s results, and runs nothing.",
+    );
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/runs/RUN-000002/");
+    });
+    expect(await screen.findByText("RUN-000002 reused the results of RUN-000001.")).toBeVisible();
+
+    // Asked to run again, on the same inputs: it does, and says it started.
+    await router.navigate({
+      to: "/projects/$slug/runs/new/",
+      params: { slug: "kinase-atlas" },
+      search: { entities: "PRT-000001", action: ACTION.name },
+    });
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Run even if an identical run succeeded" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/runs/RUN-000003/");
+    });
+    expect(await screen.findByText("Started RUN-000003.")).toBeVisible();
+    expect(
+      calls("POST", `/api/v1/actions/${ACTION.name}/runs`).map(
+        (c) => (c.body as { reuse: boolean }).reuse,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("runs each of several again when asked, even where an identical run succeeded", async () => {
+    onProject();
+    answer(`POST /api/v1/actions/${ACTION.name}/runs/batch`, () => ({
+      batch: batch({ size: 2, statuses: { queued: 2 } }),
+      runs: [run(), run({ hrid: "RUN-000002" })],
+    }));
+    answer("GET /api/v1/batches/BAT-000001", batch({ size: 2, statuses: { queued: 2 } }));
+    answer("GET /api/v1/runs", page([]));
+    const { user } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001,PRT-000002&action=${ACTION.name}`,
+    );
+    const again = await screen.findByRole("checkbox", {
+      name: "Run each even if an identical run succeeded",
+    });
+    expect(again).toHaveAccessibleDescription(
+      "Otherwise a run with an identical one reuses its results, and runs nothing.",
+    );
+    await user.click(again);
+    await user.click(screen.getByRole("button", { name: "Start 2 runs" }));
+    // None reused anything, so it says only that they started.
+    expect(
+      await screen.findByText("Started 2 runs of Compute properties, as BAT-000001."),
+    ).toBeVisible();
+    expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs/batch`).at(-1)?.body).toMatchObject({
+      each: "protein",
+      entities: [PROTEIN_ID, SECOND_ID],
+      reuse: false,
+    });
+  });
+
+  it("doesn't offer to run again for an action whose runs are never reused", async () => {
+    onProject();
+    answer("GET /api/v1/actions", page([{ ...COMPUTE, deterministic: false }]));
+    answer(`POST /api/v1/actions/${ACTION.name}/runs`, () => run());
+    answer("GET /api/v1/runs/RUN-000001", run());
+    answer("GET /api/v1/runs/RUN-000001/attempts", page([]));
+    const { user, router } = await renderApp(
+      `/projects/kinase-atlas/runs/new/?entities=PRT-000001&action=${ACTION.name}`,
+    );
+    const start = await screen.findByRole("button", { name: "Start run" });
+    expect(screen.queryByRole("checkbox", { name: /identical run/ })).toBeNull();
+    await user.click(start);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/runs/RUN-000001/");
+    });
+    expect(calls("POST", `/api/v1/actions/${ACTION.name}/runs`).at(-1)?.body).toMatchObject({
+      reuse: true,
+    });
+  });
+
   it("says what a run may cost, from its recent runs and its timeout", async () => {
     onProject({ run: ["self_hosted", "backend", "container"] });
     const RELAX: Schemas["ActionOut"] = {
