@@ -1490,12 +1490,20 @@ def _window_sql(
     """
     direction, reverse, past = ("DESC", "ASC", "<") if descending else ("ASC", "DESC", ">")
     conditions = []
-    if names.bounds:
+    bounds = names.bounds
+    if bounds:
+        # A backward index scan can start at the prefix ceiling even with the
+        # pair in its index condition. Seek to the cursor's HRID on either
+        # scan, keeping the strict pair comparison to resume within a tie.
+        if position:
+            low, high = bounds
+            key = position[0]
+            bounds = (low, min(high, key)) if descending else (max(low, key), high)
         conditions.append("hrid BETWEEN %s AND %s")
     if position:
         conditions.append(f"(hrid, id) {past} (%s, %s)")
     where = "WHERE " + " AND ".join(conditions) if conditions else ""
-    within = "AND v.hrid BETWEEN %s AND %s" if names.bounds else ""
+    within = "AND v.hrid BETWEEN %s AND %s" if bounds else ""
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
     check, check_args = head.values("pk")[:1].query.sql_with_params()
     indexed, index_args = names.indexed.query.sql_with_params()
@@ -1527,7 +1535,7 @@ def _window_sql(
     ORDER BY v.hrid {direction}, v.id {direction} LIMIT %s)"""  # noqa: S608
     return sql, (
         *(index_args if names.linked_first else ()),
-        *(names.bounds or ()),
+        *(bounds or ()),
         *(position or ()),
         _NAME_WINDOW,
         *check_args,
@@ -1537,7 +1545,7 @@ def _window_sql(
         *params,
         count,
         _NAME_WINDOW,
-        *(names.bounds or ()),
+        *(bounds or ()),
         count,
     )
 

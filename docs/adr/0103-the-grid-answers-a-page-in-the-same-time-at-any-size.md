@@ -78,7 +78,10 @@ planner can still expect four records. Joining the type's tables and
 project links before checking even one exact ID timed out at 20,000
 proteins. Read exact keys first. For a prefix ordered by HRID, seek
 to the range and cursor in `(hrid, id)` order, using the same 32,768
-key window as the name search below. Check the type and links of each
+key window as the name search below. Clip the range to the cursor's
+HRID and keep the strict pair comparison for ties. With only the pair
+comparison, a backward scan on the 10M copy read 80,521 index pages
+before reaching the cursor. Check the type and links of each
 candidate by key. Only a full window with too few visible hits continues
 from the reader's project links, beyond the last pair and inside the same
 range. A reader with 25 records can finish without walking millions of

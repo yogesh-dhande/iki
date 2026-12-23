@@ -966,6 +966,46 @@ def _prefix_range(typed: bool, descending: bool) -> None:
     assert [e.hrid for e in found if e.entry_id is None] == sorted(expected, reverse=descending)
 
 
+@pytest.mark.django_db(transaction=True)
+def test_an_id_window_starts_at_the_cursor_even_with_ties(
+    world: World, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
+) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 8)
+    # Three projects share one registry entry. Resume at its middle record.
+    editor = api_as(world)
+    projects = [world.project]
+    for name in ("East", "West"):
+        project = Project.objects.create(team=world.team, name=name)
+        for user, role in (("editor", ProjectRole.EDITOR), ("viewer", ProjectRole.VIEWER)):
+            ProjectMembership.objects.create(project=project, user=world.users[user], role=role)
+        projects.append(project)
+    rows = [made(editor, p, {"sequence": "MKVL"}, PROTEIN) for p in projects]
+    assert len({row["hrid"] for row in rows}) == 1
+    boundary = "PRT-810001"
+    records = Entity.objects.filter(pk__in=[r["id"] for r in rows])
+    low, middle, high = records.order_by("pk").values_list("pk", flat=True)
+    Entity.objects.filter(hrid=rows[0]["hrid"]).update(hrid=boundary)
+    _load_ids(world, 0)
+    with connection.cursor() as cursor:
+        cursor.execute("ANALYZE iki_entity")
+        for descending in (False, True):
+            with subtests.test(descending=descending):
+                after = search._encode(("hrid", descending), boundary, middle)
+                query = search.Search(type=PROTEIN, q="PRT-8", sort="hrid", descending=descending)
+                with CaptureQueriesContext(connection) as ran:
+                    page, more = search.result_page(world.users["viewer"], query, after, 1)
+                assert [e.pk for e in page] == [low if descending else high]
+                assert more is None
+                (statement,) = (q["sql"] for q in ran if "WITH first_keys" in q["sql"])
+                cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}")
+                plan = cursor.fetchone()[0][0]["Plan"]
+                (scan,) = [s for s in _index_scans(plan) if s["Index Name"] == "iki_entity_hrid_id"]
+                # A row comparison alone can still read from the end of the prefix.
+                op = "<=" if descending else ">="
+                assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]
+
+
 def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:
     user = world.users["viewer"]
     request = search.Search(type="acme/protein.Protein", project=world.project.pk, q="PRT-000123")
