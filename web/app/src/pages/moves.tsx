@@ -15,6 +15,7 @@ import {
   incomingMovesQuery,
   MOVE_STATE,
   outgoingMovesQuery,
+  toCheck,
   type IncomingMove,
 } from "../moves";
 import {
@@ -24,6 +25,7 @@ import {
   OUTGOING_MOVE_STATE,
 } from "../status-words";
 import { Badge, PageHeader, RelativeTime } from "../ui";
+import { PlanWarnings } from "./project-imports";
 
 export function MovesPage() {
   usePageTitle("Moves");
@@ -120,6 +122,7 @@ export function MovePage() {
   const move = useSuspenseQuery(incomingMoveQuery(moveId)).data;
   const title = `Move from ${move.source.label}`;
   usePageTitle(title);
+  const checks = toCheck(move.projects);
   return (
     <>
       <PageHeader
@@ -180,6 +183,16 @@ export function MovePage() {
         <h2 className="section-title" id="move-projects">
           Projects, in the order they're applied
         </h2>
+        {checks.length ? (
+          <PlanWarnings
+            heading="h3"
+            lead="These don't keep the move from being applied:"
+            items={checks.map(({ project, warning }) => ({
+              key: `${project.source_project}:${warning}`,
+              text: `${project.name}: ${warning}`,
+            }))}
+          />
+        ) : null}
         <div className="table-scroll">
           <table className="table" aria-labelledby="move-projects">
             <thead>

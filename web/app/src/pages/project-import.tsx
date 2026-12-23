@@ -31,6 +31,7 @@ import {
   PlanReplaced,
   planResponse,
   plannedQuery,
+  PlanWarnings,
   type Action,
   type Import,
 } from "./project-imports";
@@ -197,6 +198,8 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
   const c = plan.counts;
   // Once applied, the plan is what it did: the same counts, said in the past.
   const done = made.state === "applied";
+  // What to check first, said apart from what keeps it from being applied: never a blocker.
+  const warnings = plan.warnings ?? [];
   const get = (n: number) =>
     done ? `${n.toLocaleString()} of them got` : plural(n, "of them gets", "of them get");
   return (
@@ -217,6 +220,13 @@ function Plan({ made, plan }: { made: Import; plan: Schemas["ImportPlan"] }) {
             <p>Nothing in it conflicts with what’s here: it can be imported as planned.</p>
           </div>
         )}
+        {!done && warnings.length ? (
+          <PlanWarnings
+            heading="h4"
+            lead="These don’t keep it from being imported:"
+            items={warnings.map((w) => ({ key: w, text: w }))}
+          />
+        ) : null}
         <ul className="plain-list">
           <li>
             {plural(c.new, "new entity", "new entities")}
