@@ -168,7 +168,8 @@ def _sql(statement: str, params: list[Any] | None = None) -> list[tuple[Any, ...
 def _secondary(tables: list[str]) -> tuple[list[str], list[str]]:
     """The tables' indexes and unique constraints, all but primary keys and those another
     table's foreign key refers to (a folder placement's to its record's project link, say),
-    which stay, as the key can't be dropped without it: (drop, create)."""
+    which stay, as the key can't be dropped without it: (drop, create). An index comes
+    back with its comment, as a word index's says ``sync_plugins`` owns it."""
     drop, create = [], []
     for table, name, definition in _sql(
         "SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid) "
@@ -179,14 +180,18 @@ def _secondary(tables: list[str]) -> tuple[list[str], list[str]]:
     ):
         drop.append(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"')
         create.append(f'ALTER TABLE {table} ADD CONSTRAINT "{name}" {definition}')
-    for name, definition in _sql(
-        "SELECT i.indexrelid::regclass::text, pg_get_indexdef(i.indexrelid) FROM pg_index i "
+    for name, definition, comment in _sql(
+        "SELECT i.indexrelid::regclass::text, pg_get_indexdef(i.indexrelid), "
+        "'COMMENT ON INDEX ' || i.indexrelid::regclass::text || ' IS ' "
+        "|| quote_literal(obj_description(i.indexrelid, 'pg_class')) FROM pg_index i "
         "WHERE i.indrelid::regclass::text = ANY(%s) AND NOT i.indisprimary "
         "AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)",
         [tables],
     ):
         drop.append(f"DROP INDEX {name}")
         create.append(definition)
+        if comment is not None:  # NULL when the index has no comment
+            create.append(comment)
     return drop, create
 
 
