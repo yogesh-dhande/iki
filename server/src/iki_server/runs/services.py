@@ -262,7 +262,7 @@ def launch(
     :class:`OutsideProject` for inputs that aren't in the project.
     """
     may_launch(user, action, project)
-    output_reviews.check(project, action.creates)
+    reviews = output_reviews.check(project, action.creates)
     wanted = launch_labels(action, labels)
     entities, values, pins, outside = _launch_inputs(
         user,
@@ -285,6 +285,7 @@ def launch(
             values,
             setups.pin_for(action),
             settings=plugin_settings(action),
+            reviews=reviews,
             reuse_results=reuse_results,
             pins=pins,
         )
@@ -338,7 +339,7 @@ def launch_each(
     entities under ``entities``. A workflow's step names its `workflow` run and
     `workflow_step` (ADR 0079)."""
     may_launch(user, action, project)
-    output_reviews.check(project, action.creates)
+    reviews = output_reviews.check(project, action.creates)
     wanted = launch_labels(action, labels)
     errors: dict[str, list[str]] = {}
     put = action.inputs.get(each)
@@ -393,6 +394,7 @@ def launch_each(
                 values,
                 volumes,
                 settings=settings,
+                reviews=reviews,
                 reuse_results=reuse_results,
                 pins=included.of_each(pins, each, position),
             )
@@ -754,6 +756,7 @@ def _made(
     volumes: dict[str, Any] | None,
     *,
     settings: dict[str, Any],
+    reviews: output_reviews.Choices,
     reuse_results: bool,
     pins: list[included.Pin],
 ) -> _Made:
@@ -770,6 +773,7 @@ def _made(
         values,
         settings,
         pins,
+        reviews=reviews,
         entry_revisions=entry_revisions,
         reference_mask=mask,
         volumes=volumes,

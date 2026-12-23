@@ -2,10 +2,10 @@
 
 A deterministic action's run gets a :func:`key`: a hash of everything its results
 depend on. That's its plugin's commit, its params (a file param by its content), its
-plugin's settings, and each input's entity at the revision it reads, with that type's
-schema version, and the setup build pinned for each managed volume. If an earlier run
-with that key succeeded and the launcher can read it, the new run reuses its results
-(:func:`find`, :func:`reuse`). It ends at once,
+plugin's settings, each input's entity at the revision it reads with its type's schema
+version, each output type's project review choice, and the setup build pinned for each
+managed volume. If an earlier run with that key succeeded and the launcher can read
+it, the new run reuses its results (:func:`find`, :func:`reuse`). It ends at once,
 links the entities that run made into its own project, and runs nothing.
 
 A reproduction runs a run again with all of that the same, and its seed too. It writes
@@ -43,6 +43,7 @@ from iki_server.runs.models import (
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.org.models import Project
+    from iki_server.runs import output_reviews
     from iki_server.runs.models import RunBatch, WorkflowRun
     from iki_spec.model import Action
 
@@ -72,6 +73,7 @@ def key(
     settings: Mapping[str, Any],
     pins: Sequence[included.Pin] = (),
     *,
+    reviews: output_reviews.Choices,
     entry_revisions: Mapping[UUID, int | None],
     reference_mask: list[str],
     volumes: dict[str, Any] | None,
@@ -131,6 +133,11 @@ def key(
             for name, chosen in sorted(entities.items())
         },
     }
+    if reviews:
+        # Records keep these two values. Roles are resolved live (ADR 0304).
+        document["output_reviews"] = {
+            name: [pin.procedure, pin.flow] for name, pin in reviews.items()
+        }
     if pins:
         # Only when there are any, so keys made before inputs could include stay the same.
         document["included"] = included.keyed(pins)

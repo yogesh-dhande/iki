@@ -9,6 +9,8 @@ from iki_server.org.services import Refused
 from iki_server.reviews import pins
 from iki_spec.model import Creates
 
+Choices = dict[str, pins.Pin]
+
 
 class Blocker(TypedDict):
     type: str
@@ -17,17 +19,24 @@ class Blocker(TypedDict):
 
 def blockers(project: Project, creates: Iterable[Creates]) -> list[Blocker]:
     """One problem for each declared output type whose new records need a review choice."""
+    return _resolve(project, creates)[1]
+
+
+def _resolve(project: Project, creates: Iterable[Creates]) -> tuple[Choices, list[Blocker]]:
+    choices: Choices = {}
     found: list[Blocker] = []
     for type_name in dict.fromkeys(effect.type for effect in creates):
         try:
-            pins.check_creation_choice(project, type_name)
+            pin = pins.creation_choice(project, type_name)
+            if pin is not None:
+                choices[type_name] = pin
         except (pins.ProcedureNotChosen, pins.ProcedureUnfit) as error:
             detail = str(error)
             label = registry.types()[type_name].label
             if not detail.startswith(f"{label} "):
                 detail = f"{label}: {detail}"
             found.append({"type": type_name, "detail": detail})
-    return found
+    return choices, found
 
 
 class Unready(Refused):
@@ -38,7 +47,9 @@ class Unready(Refused):
         self.extensions = {"output_review_blockers": problems}
 
 
-def check(project: Project, creates: Iterable[Creates]) -> None:
-    problems = blockers(project, creates)
+def check(project: Project, creates: Iterable[Creates]) -> Choices:
+    """Return the choices checked at launch, once for the whole batch."""
+    choices, problems = _resolve(project, creates)
     if problems:
         raise Unready(problems)
+    return choices

@@ -47,8 +47,8 @@ __all__ = [
     "at_send",
     "binding",
     "bound",
-    "check_creation_choice",
     "chosen",
+    "creation_choice",
     "field_of",
     "flow_field",
     "followers",
@@ -261,15 +261,16 @@ def _project_pin(project: Project, type_name: str, found: tuple[str, ReviewSpec]
     return pin
 
 
-def check_creation_choice(project: Project, type_name: str) -> None:
-    """Check a new record's review procedure before its values are available.
+def creation_choice(project: Project, type_name: str) -> Pin | None:
+    """Check and return the project pin available before a new record has values.
 
     A procedure inherited from a reference needs the actual record, so it is checked
     when the record is created. Requests are checked as they are sent.
     """
     found = review_of(type_name)
     if found is not None and found[1].by is None and not at_send(type_name):
-        _project_pin(project, type_name, found)
+        return _project_pin(project, type_name, found)
+    return None
 
 
 def stamp(
