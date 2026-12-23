@@ -226,6 +226,21 @@ def test_a_whole_project_is_bounded_by_the_archive_size(world: World, settings: 
     assert not AuditEvent.objects.filter(action="bundle.exported").exists()
 
 
+def test_an_oversize_manifest_fails_the_export_before_publication(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reading, "MANIFEST_LIMIT", 1)
+    started = exports.start(
+        world.users["admin"], world.project, reason="Moving labs", whole_project=True
+    )
+    run_tasks()
+    started.refresh_from_db()
+    assert started.state == "failed"
+    assert "bundle.json" in started.error and world.project.name in started.error
+    assert started.size is None and not started.sha256
+    assert not AuditEvent.objects.filter(action="bundle.exported").exists()
+
+
 def test_a_sample_project_isnt_exported_whole(world: World) -> None:
     from iki_server.audit import log as audit
     from iki_server.samples import loading

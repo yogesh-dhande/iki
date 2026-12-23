@@ -25,7 +25,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import coverage, keys, members
+from iki_server.bundles import coverage, keys, members, reading
 from iki_server.core import identity
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
@@ -235,6 +235,20 @@ def _archive(
     signing: Ed25519PrivateKey,
 ) -> None:
     document = json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n"
+    if len(document) > reading.MANIFEST_LIMIT:
+        raise ExportError(
+            f"bundle.json for {manifest['project']['name']} (bundle {manifest['id']}) "
+            f"would be {len(document):,} bytes. The limit is {reading.MANIFEST_LIMIT:,} bytes."
+        )
+    signature = keys.sign(signing, document)
+    # The reader counts every uncompressed member, including both control files.
+    size = sum(m["size"] for m in manifest["members"]) + len(document) + len(signature)
+    if size > settings.IKI_BUNDLE_MAX_BYTES:
+        raise ExportError(
+            f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
+            "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). "
+            "Ask your administrator to raise the limit."
+        )
     try:
         with tarfile.open(out, "w:gz") as tar:
             for name, path in paths.items():
@@ -243,7 +257,6 @@ def _archive(
             for blob in blobs:
                 _add_blob(tar, blob)
             tar.addfile(_info("bundle.json", len(document)), io.BytesIO(document))
-            signature = keys.sign(signing, document)
             tar.addfile(_info("bundle.json.sig", len(signature)), io.BytesIO(signature))
     except BaseException:
         out.unlink(missing_ok=True)
@@ -416,13 +429,6 @@ def _collect(
     blobs = sorted(
         {f.blob for f in files if not f.blob.registered_external}, key=lambda b: b.sha256
     )
-    size = sum(m["size"] for m in listed) + sum(b.size for b in blobs)
-    if size > settings.IKI_BUNDLE_MAX_BYTES:
-        raise ExportError(
-            f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
-            "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). Export fewer records at a time, "
-            "or ask your administrator to raise the limit."
-        )
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
@@ -1498,6 +1504,18 @@ def _write_lines(path: Path, name: str, rows: Iterable[dict[str, Any]]) -> dict[
     return _write_counted(path, name, rows)[0]
 
 
+def _line(row: dict[str, Any]) -> bytes:
+    return json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+
+
+def _line_record(row: dict[str, Any]) -> str:
+    """Identify a row without including its contents in a failed export or move."""
+    for key in ("hrid", "record", "entity", "id", "qualified", "sha256", "app"):
+        if isinstance(value := row.get(key), str) and value:
+            return f" for {value}"
+    return ""
+
+
 def _write_counted(
     path: Path, name: str, rows: Iterable[dict[str, Any]]
 ) -> tuple[dict[str, Any], int]:
@@ -1506,7 +1524,12 @@ def _write_counted(
     size = count = 0
     with cursors.consuming(rows) as source, path.open("wb") as stream:
         for row in source:
-            line = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+            line = _line(row)
+            if len(line) > reading.LINE_LIMIT:
+                raise ExportError(
+                    f"Line {count + 1:,} of {name}{_line_record(row)} would be "
+                    f"{len(line):,} bytes. The limit is {reading.LINE_LIMIT:,} bytes."
+                )
             sha.update(line)
             size += len(line)
             count += 1

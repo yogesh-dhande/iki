@@ -52,9 +52,10 @@ class ExportIn(Schema):
     whole_project: bool = Field(
         False,
         description="Or the whole project (ADR 0378): every record it owns that isn't purged, "
-        "as it is when the bundle is written, with what they refer to. No pick limit applies, "
-        "only the archive's size (IKI_BUNDLE_MAX_BYTES). A sample project can't be exported "
-        "whole.",
+        "as it is when the bundle is written, with what they refer to. No pick limit applies. "
+        "The bundle must fit the uncompressed size limit (IKI_BUNDLE_MAX_BYTES), with up to "
+        "16 MiB for bundle.json and 64 MiB per NDJSON line. A sample project can't be "
+        "exported whole.",
     )
 
 

@@ -82,6 +82,12 @@ The matching MCP tools are `export_inspection`, `get_inspection_export`, and
 A pack also requires its admin scope. A ready download stays available for
 seven days unless held under the project's retention policy.
 
+A pack can hold up to 512 MiB of evidence, including its PDFs and one
+copy of each included file by content. The deployment's bundle limit
+also applies to the expanded pack including its manifest and signature.
+If the evidence exceeds the limit, the failed export names the record
+or, for a group, the record with the most evidence.
+
 ## Verify a pack offline
 
 Run `iki bundle verify FILE --trust DEPLOYMENT=KEY` using the deployment's
