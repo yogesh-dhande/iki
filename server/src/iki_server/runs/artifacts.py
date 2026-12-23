@@ -17,14 +17,16 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
+from django.db.models import QuerySet
+from django.db.models.functions import Now
 
 from iki_server.audit import log as audit
+from iki_server.core.postgresql import clock
 from iki_server.files import services as files
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, project_batches
@@ -40,7 +42,7 @@ from iki_spec.globs import matches, valid_path
 if TYPE_CHECKING:
     from iki_server.runs.models import Worker
 
-__all__ = ["MAX_ARTIFACTS", "delete_expired", "retention", "start"]
+__all__ = ["MAX_ARTIFACTS", "deadline", "delete_expired", "retention", "start"]
 
 #: Artifacts one attempt may keep.
 MAX_ARTIFACTS = 1_000
@@ -49,10 +51,17 @@ _BATCH = 20
 
 
 def retention(run: ActionRun) -> timedelta:
-    """How long the run's artifacts are kept: as its action says, or the deployment's
-    default, and never less than its minimum."""
+    """Initial retention at upload, including any minimum already in force."""
     declared = run.spec.get("artifact_retention") or settings.IKI_FILES_ARTIFACT_RETENTION
     return timedelta(seconds=max(declared, settings.IKI_FILES_ARTIFACT_MIN_RETENTION))
+
+
+def deadline(artifact: RunArtifact) -> datetime:
+    """Only artifacts still present are subject to the current minimum."""
+    if artifact.deleted_at is not None:
+        return artifact.expires_at
+    minimum = timedelta(seconds=settings.IKI_FILES_ARTIFACT_MIN_RETENTION)
+    return max(artifact.expires_at, artifact.created_at + minimum)
 
 
 def start(
@@ -105,18 +114,30 @@ def start(
             job=job,
             upload=upload,
             path=path,
-            expires_at=timezone.now() + retention(run),
+            # The same statement timestamp as created_at's database default.
+            expires_at=Now() + retention(run),
         )
     upload.refresh_from_db()
     return upload
 
 
+def _due(minimum: int) -> QuerySet[RunArtifact]:
+    # Both deadlines must have passed. Keep the indexed expiry bare so the sweep
+    # can start at the oldest rows and stop at the limit.
+    return RunArtifact.objects.filter(
+        deleted_at__isnull=True,
+        expires_at__lte=Now(),
+        created_at__lte=Now() - timedelta(seconds=minimum),
+    )
+
+
 def delete_expired(limit: int = 5_000, *, cleanup: Cleanup | None = None) -> int:
     """Delete expired artifacts in short, independently committed batches per project."""
     candidates = (
-        RunArtifact.objects.filter(deleted_at__isnull=True, expires_at__lte=timezone.now())
+        _due(settings.IKI_FILES_ARTIFACT_MIN_RETENTION)
         .exclude(run__project__in=holds.held_projects())
-        .order_by("expires_at", "pk")
+        # Ties can wait for the next sweep. Match the index order up to the limit.
+        .order_by("expires_at")
         .values_list("run__project_id", "pk")[:limit]
     )
     return (cleanup or Cleanup()).run(
@@ -129,20 +150,17 @@ def _delete_batch(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
     holds.lock_projects([project], shared=True)
     if holds.on().filter(project_id=project).exists():
         return 0
+    minimum = settings.IKI_FILES_ARTIFACT_MIN_RETENTION
     due = list(
-        RunArtifact.objects.select_for_update(skip_locked=True, of=("self",))
+        _due(minimum)
+        .select_for_update(skip_locked=True, of=("self",))
         .select_related("upload", "run__project")
-        .filter(
-            pk__in=batch,
-            run__project_id=project,
-            deleted_at__isnull=True,
-            expires_at__lte=timezone.now(),
-        )
+        .filter(pk__in=batch, run__project_id=project)
         .order_by("expires_at", "pk")
     )
     if not due:
         return 0
-    now = timezone.now()
+    now = clock.now()
     per_run: dict[uuid.UUID, list[RunArtifact]] = defaultdict(list)
     for artifact in due:
         artifact.deleted_at = now
@@ -159,15 +177,16 @@ def _delete_batch(project: uuid.UUID, batch: tuple[uuid.UUID, ...]) -> int:
             "run.artifacts_deleted",
             target=run,
             project=run.project,
-            data=_deleted(run, artifacts),
+            data=_deleted(artifacts, minimum),
         )
     return len(due)
 
 
-def _deleted(run: ActionRun, artifacts: list[RunArtifact]) -> dict[str, Any]:
+def _deleted(artifacts: list[RunArtifact], minimum: int) -> dict[str, Any]:
     return {
         "count": len(artifacts),
         "bytes": sum(a.upload.size for a in artifacts),
-        "retention_days": retention(run).days,
-        "paths": [a.path for a in artifacts[:20]],
+        "minimum_retention_seconds": minimum,
+        "stored_expiries": {str(a.pk): a.expires_at.isoformat() for a in artifacts},
+        "paths": [a.path for a in artifacts],
     }

@@ -264,12 +264,12 @@ files:
       updaterResources:
         requests: { cpu: 50m, memory: 128Mi }
         limits: { memory: 2Gi }
-  # How long runs' artifacts are kept (ADR 0068), for actions that don't
-  # say, such as 90d. Then Iki deletes them, every version, so the pods'
+  # Default for new artifacts when the action omits retention (ADR 0068).
+  # Iki deletes every version after retention ends, so the pods'
   # IAM role needs s3:DeleteObjectVersion and s3:ListBucketVersions.
   artifactRetention: 90d
-  # The least time any artifact is kept, whatever its action says, such as
-  # 3650d where records must be kept ten years. Empty: as the action says.
+  # Applies from upload to all artifacts still present. Lowering or clearing
+  # this minimum cannot shorten the expiry stored at upload.
   artifactMinRetention: ""
   # How long an unused draft attachment remains in Files once discarded.
   draftGrace: 30d

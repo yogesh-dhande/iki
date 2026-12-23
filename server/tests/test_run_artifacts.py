@@ -15,6 +15,7 @@ from cleanup_fixtures import place_during_cleanup, refused_cleanup
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
+from django.db.models import F
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -212,11 +213,80 @@ def test_the_deployment_sets_how_long_unless_the_action_says(world: World) -> No
     pod, _, job = aligning(world)
     kept(pod, job, "alignment.txt")
     stored = RunArtifact.objects.get()
-    assert stored.expires_at - stored.created_at < timedelta(days=7, minutes=1)
+    assert stored.expires_at - stored.created_at == timedelta(days=7)
     with override_settings(IKI_FILES_ARTIFACT_MIN_RETENTION=3650 * 86400):
         assert artifacts.retention(stored.run) == timedelta(days=3650)
     stored.run.spec["artifact_retention"] = 365 * 86400
     assert artifacts.retention(stored.run) == timedelta(days=365)
+
+
+def assert_deadline(world: World, run: dict[str, Any], expected: datetime) -> None:
+    # Django's JSON encoder sends milliseconds.
+    expected = expected.replace(microsecond=expected.microsecond // 1000 * 1000)
+    page = api_as(world).get(f"/runs/{run['hrid']}/page")
+    for records in (listed(world, run).json(), page.json()["artifacts"]):
+        (item,) = records["items"]
+        assert datetime.fromisoformat(item["expires_at"]) == expected
+
+
+def test_a_raised_minimum_protects_existing_artifacts_even_after_selection(world: World) -> None:
+    pod, run, job = aligning(world)
+    key = storage.artifact_key(kept(pod, job, "alignment.txt"))
+    done(pod, job, output(metrics={"score": 1.0}))
+    # The original 90 days have passed, but the new minimum hasn't.
+    RunArtifact.objects.update(
+        created_at=F("created_at") - timedelta(days=91),
+        expires_at=F("expires_at") - timedelta(days=91),
+    )
+    artifact = RunArtifact.objects.get()
+    with override_settings(IKI_FILES_ARTIFACT_MIN_RETENTION=100 * 86400):
+        assert_deadline(world, run, artifact.created_at + timedelta(days=100))
+        with mock.patch.object(artifacts, "_delete_batch") as delete:
+            assert artifacts.delete_expired() == 0
+            delete.assert_not_called()
+        # An earlier sweep could already have picked this key under the old minimum.
+        assert artifacts._delete_batch(world.project.pk, (artifact.pk,)) == 0
+        assert storage.exists(key)
+        assert not AuditEvent.objects.filter(action="run.artifacts_deleted").exists()
+
+    # Removing the extension makes the original, elapsed deadline apply again.
+    assert_deadline(world, run, artifact.expires_at)
+    assert artifacts.delete_expired() == 1
+    assert not storage.exists(key)
+    with override_settings(IKI_FILES_ARTIFACT_MIN_RETENTION=200 * 86400):
+        assert_deadline(world, run, artifact.expires_at)
+
+
+def test_lowering_the_minimum_cannot_shorten_the_stored_deadline(world: World) -> None:
+    pod, run, job = aligning(world)
+    with override_settings(IKI_FILES_ARTIFACT_MIN_RETENTION=120 * 86400):
+        key = storage.artifact_key(kept(pod, job, "alignment.txt"))
+    done(pod, job, output(metrics={"score": 1.0}))
+    RunArtifact.objects.update(
+        created_at=F("created_at") - timedelta(days=100),
+        expires_at=F("expires_at") - timedelta(days=100),
+    )
+    artifact = RunArtifact.objects.get()
+    assert artifact.expires_at == artifact.created_at + timedelta(days=120)
+    with override_settings(IKI_FILES_ARTIFACT_RETENTION=86400, IKI_FILES_ARTIFACT_MIN_RETENTION=60):
+        assert_deadline(world, run, artifact.expires_at)
+        assert artifacts.delete_expired() == 0
+        assert storage.exists(key)
+
+
+def test_one_deletion_event_preserves_each_stored_expiry_and_the_live_minimum(world: World) -> None:
+    expired_pair(world)
+    RunArtifact.objects.update(created_at=F("expires_at") - timedelta(days=90))
+    stored = {str(a.pk): a.expires_at.isoformat() for a in RunArtifact.objects.all()}
+    minimum = 90 * 86400 + 3600
+    with override_settings(
+        IKI_FILES_ARTIFACT_RETENTION=365 * 86400, IKI_FILES_ARTIFACT_MIN_RETENTION=minimum
+    ):
+        assert artifacts.delete_expired() == 2
+    data = AuditEvent.objects.get(action="run.artifacts_deleted").data
+    assert data["minimum_retention_seconds"] == minimum
+    assert data["stored_expiries"] == stored
+    assert "retention_days" not in data
 
 
 def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: World) -> None:
@@ -254,15 +324,67 @@ def test_retention_over_deletes_their_bytes_every_version_and_records_it(world: 
         f"/runs/{run['hrid']}/artifacts/{items['alignment.txt']['id']}/content"
     )
     assert gone.status_code == 410 and gone.json()["code"] == "artifact_deleted"
+    artifact = RunArtifact.objects.get(upload_id=upload_id)
     event = AuditEvent.objects.get(action="run.artifacts_deleted")
     assert str(event.target_id) == run["id"] and event.project_id == world.project.pk
     assert event.actor is None
     assert event.data == {
         "count": 1,
         "bytes": len(ALIGNMENT),
-        "retention_days": 90,
+        "minimum_retention_seconds": 0,
+        "stored_expiries": {str(artifact.pk): artifact.expires_at.isoformat()},
         "paths": ["alignment.txt"],
     }
+
+
+@override_settings(IKI_FILES_ARTIFACT_MIN_RETENTION=86400)
+def test_the_sweep_reads_an_index_range_with_10000_expired_and_100000_live(world: World) -> None:
+    from test_preflight_records import nodes
+
+    pod, _, job = aligning(world)
+    kept(pod, job, "alignment.txt")
+    seed = RunArtifact.objects.get()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH uploads AS (
+                INSERT INTO iki_upload
+                    (id, project_id, created_by_id, name, media_type, size, sha256, part_size,
+                     state, kind, staging_key, multipart_id, error, expires_at)
+                SELECT gen_random_uuid(), project_id, created_by_id, n::text, media_type, size,
+                       sha256, part_size, state, kind, staging_key, '', '', expires_at
+                FROM iki_upload CROSS JOIN generate_series(1, 109999) n WHERE id = %s
+                RETURNING id, name
+            )
+            INSERT INTO iki_run_artifact
+                (id, upload_id, run_id, job_id, path, created_at, expires_at)
+            SELECT gen_random_uuid(), id, %s, %s, name, expiry - interval '90 days', expiry
+            FROM (
+                SELECT id, name, statement_timestamp() + (name::int - 10000) * interval '1 minute'
+                    AS expiry FROM uploads
+            ) data
+            """,
+            [seed.upload_id, seed.run_id, seed.job_id],
+        )
+        cursor.execute("ANALYZE iki_run_artifact, iki_action_run")
+
+    # Exercise the real candidate query, without touching the store for the synthetic rows.
+    with (
+        mock.patch.object(artifacts, "_delete_batch", return_value=0) as delete,
+        CaptureQueriesContext(connection) as queries,
+    ):
+        artifacts.delete_expired()
+    assert sum(len(call.args[1]) for call in delete.call_args_list) == 5000
+    (statement,) = [q["sql"] for q in queries if 'FROM "iki_run_artifact"' in q["sql"]]
+    with connection.cursor() as cursor:
+        cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement)
+        plan = cursor.fetchone()[0][0]["Plan"]
+    (scan,) = [node for node in nodes(plan) if node.get("Relation Name") == "iki_run_artifact"]
+    assert scan.get("Index Name") == "iki_run_artifact_to_delete", plan
+    assert "expires_at" in scan["Index Cond"]
+    assert scan["Actual Loops"] == 1
+    assert scan["Actual Rows"] == 5000, plan
+    assert scan.get("Rows Removed by Filter", 0) == 0, plan
 
 
 def test_a_legal_hold_keeps_them_past_their_retention(world: World) -> None:
