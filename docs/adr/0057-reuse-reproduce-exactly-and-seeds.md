@@ -68,7 +68,10 @@ are linked into the new run's project (each link is audited) and listed as
 the new run's effects, as `reused`. It shows that run's metrics and
 messages. This is like Nextflow's `-resume` and Bazel's action cache, so
 it's on by default, and nothing needs approving or counts against quotas.
-`reuse: false` on a launch (the run page's **Run again**) runs it anyway.
+`reuse: false` on a launch runs it anyway. The run page's **Run again** sends
+it, and so does the run form when **Run even if an identical run succeeded**
+is checked. That box is off by default and shows only for deterministic
+actions.
 
 Only runs the launcher can read count. Someone in another project gets a
 run of their own, so no reuse tells them that an identical run happened
