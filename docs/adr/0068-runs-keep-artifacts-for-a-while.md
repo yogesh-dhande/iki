@@ -47,17 +47,29 @@ can't refer to it. A result an entity needs is a file field, as before.
 
 **Each is kept for its retention, then deleted for good.**
 
-- Retention is the action's `retention`, or the deployment's default
-  (`files.artifactRetention`, 90 days), and never less than the
-  deployment's minimum (`files.artifactMinRetention`). A deployment that
-  must keep records for ten years sets the minimum to `3650d`.
+- At the start of the upload Iki stores an expiry using the action's
+  `retention` or, if omitted, the deployment's `files.artifactRetention`.
+  Its initial value of 90 days is an operational default. Changing the
+  default affects future uploads only. The expiry includes any longer
+  minimum in force at upload. Creation and expiry use the same database
+  timestamp.
+- `files.artifactMinRetention` is a live lower bound for every artifact
+  still present. The run page and API show the later of the stored expiry
+  and the start of the upload plus the current minimum. Raising the minimum
+  can extend an existing deadline, even if the stored expiry has passed.
+  Lowering it can remove that extension but never shortens the stored
+  expiry. A legal hold keeps the bytes beyond either deadline (ADR 0092).
+- Maintenance selects by indexed stored expiry and also checks the age
+  against the minimum before taking its limit. It checks both again when
+  it locks the artifacts for deletion.
 - `iki-server maintain` deletes artifacts whose retention is over, every
   version of each object, so a versioned bucket keeps none of them. The
   pods' role needs `s3:DeleteObjectVersion` and `s3:ListBucketVersions`.
 - Each batch covers one project and up to 20 artifacts. It records
   `run.artifacts_deleted` once per run in the batch, with the number of
-  artifacts, their size in bytes and their paths. Each batch commits
-  independently. If storage fails, maintenance retries each artifact
+  artifacts, their size in bytes, their paths, each artifact's stored
+  expiry by ID and the minimum in seconds used at deletion. Each batch
+  commits independently. If storage fails, maintenance retries each artifact
   in its own transaction. An object the store refuses stays due for
   retry while the rest go ahead. After three consecutive connection
   failures, timeouts, rate limits or server errors on individual items,

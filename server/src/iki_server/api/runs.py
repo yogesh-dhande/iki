@@ -49,6 +49,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.runs import (
     approvals,
+    artifacts,
     catalog,
     costs,
     grants,
@@ -2600,7 +2601,7 @@ def _artifact_out(artifact: RunArtifact, scan: scan_state.ScanStatus | None) -> 
         "state": _artifact_state(artifact, scan),
         "scan": scan,
         "created_at": artifact.created_at,
-        "expires_at": artifact.expires_at,
+        "expires_at": artifacts.deadline(artifact),
         "deleted_at": artifact.deleted_at,
     }
 
