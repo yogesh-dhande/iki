@@ -49,6 +49,7 @@ import {
 import {
   Button,
   buttonClass,
+  CheckboxField,
   ConfirmDialog,
   Loading,
   SelectField,
@@ -478,6 +479,9 @@ function RunForm({
   const [reason, setReason] = useState("");
   const [labels, setLabels] = useState("");
   const [agreed, setAgreed] = useState(false);
+  // Whether to run even where an identical run succeeded (ADR 0057): by default its results
+  // are reused, and nothing runs. Only a deterministic action's runs are ever reused.
+  const [fresh, setFresh] = useState(false);
   const sending = useSending(project.id, action.apis);
   const selfHosted = action.tier === "self_hosted";
   const batch = each?.cardinality === "one" && entities.length > 1;
@@ -514,7 +518,7 @@ function RunForm({
       project: project.id,
       params: body.params,
       reason: reason.trim(),
-      reuse: true,
+      reuse: !(action.deterministic && fresh),
       add_to_project: body.addToProject,
       labels: selfHosted ? parseLabels(labels) : [],
       consent: agreed ? consentFor(action.apis) : [],
@@ -885,6 +889,22 @@ function RunForm({
             : "Why, for the record. It’s kept with the run, and with what it changes."
         }
       />
+      {action.deterministic ? (
+        <CheckboxField
+          label={
+            batch
+              ? "Run each even if an identical run succeeded"
+              : "Run even if an identical run succeeded"
+          }
+          checked={fresh}
+          onChange={setFresh}
+          help={
+            batch
+              ? "Otherwise a run with an identical one reuses its results, and runs nothing."
+              : "Otherwise Iki reuses that run’s results, and runs nothing."
+          }
+        />
+      ) : null}
       <SendsOutside
         projectName={project.name}
         statements={action.apis}

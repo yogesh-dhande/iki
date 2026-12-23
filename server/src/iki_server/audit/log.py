@@ -83,6 +83,7 @@ ACTIONS: dict[str, str] = {
     "deployment.time_zone_changed": "Changed the deployment time zone",
     "project.time_zone_changed": "Changed the project time zone",
     "project.notification_policy_changed": "Turned a plugin’s notification on or off in a project",
+    "run.import_stopped": "Stopped importing records after three attempts without progress",
     "run.import_date_rules_checked": "Checked date rules on imported records",
     "entity.date_rules_checked": "Checked date rules on a saved record",
     "project.created": "Created a project",

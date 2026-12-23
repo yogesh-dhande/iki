@@ -114,8 +114,8 @@ or explicitly allow larger objects with the audited exception in
 [ADR 0216](0216-files-wait-for-a-scan.md). A deployment that needs a custom
 scanner adapter supplies its own server image through the Helm chart.
 
-Install one k3s server and the production Iki Helm chart. The installer sets
-a 512 MiB memory request and a 1 GiB limit for the tasks pod so issuing
+Install one k3s server and the production Iki Helm chart. The tasks pod
+inherits the chart's 512 MiB memory request and 1 GiB limit so issuing
 an owner invitation can run alongside the task worker. Use a durable
 local volume for a single CloudNativePG PostgreSQL instance, or accept a
 reachable external PostgreSQL in Iki's qualified window. Use the chart's

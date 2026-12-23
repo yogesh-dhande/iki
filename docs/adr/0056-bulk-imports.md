@@ -31,6 +31,16 @@ The DNA plugin's import switches to one past a thousand records (or a
 megabyte of them), reading its file a line at a time, so it imports up to 10
 million records in one run.
 
+**Each line holds at most 32 MiB**, measured in bytes before parsing and
+excluding the newline. The same reader checks a spreadsheet's intermediate
+rows during preview and when writing its creates file. An oversized line
+stops the whole import and identifies the line, including at end of file.
+
+This limit assumes the task container's default 1 GiB memory limit. Two
+imports with a maximum-size line each, four short uploads and an invitation
+command together peaked at 833 MiB with swap off. The 512 MiB Scale check
+below covers many smaller lines. Attach large data to the run as a file.
+
 **The job stays `committing` while the task runner imports the file**, in two
 phases:
 
@@ -38,8 +48,14 @@ phases:
    line is checked as an item of `creates` is: against the action as
    launched, then against its type's fields and rules as the launcher, with
    the same code as a create (`entities.prepare`). A line's problems point at
-   `#/creates_file/<line>`. Checked lines are staged with COPY in
-   `iki_import_line`, and each chunk commits with how far it got (the byte
+   `#/creates_file/<line>`. As the runner checks the JSON, it keeps the
+   original lines and collects all the reference IDs for one lookup across
+   the chunk. It decodes up to 512 lines or 512 KiB at a time for field
+   checks, rules and COPY into `iki_import_line`. A larger line forms a batch
+   of its own. This bounds how many expanded notebook bodies and staging
+   rows are in memory together. A problem in a later batch rolls back the
+   chunk's earlier copies. Problems keep their order by stage and line.
+   Each chunk commits with how far it got (the byte
    offset and line count). A task works for 30 seconds, then enqueues the next,
    so a long import doesn't hold a runner while it's checked. An import interrupted for any reason
    (its runner's pod evicted, the database restarted) goes on from its last
@@ -90,10 +106,20 @@ task does in one go, leaves the runner's other threads to short tasks.
 If a plugin changes after checking began, the lines may no longer fit, so the
 import checks them all again. It records a hash of the installed plugins and
 starts a new round when they differ. Cancelling stops it at its next chunk,
-writing nothing. A step that fails unexpectedly is retried with backoff, and
-after five in a row the run fails `import_failed`. The task runner's
-housekeeping gives a stalled import another step. Staged lines are deleted
-50,000 at a time once an import ends.
+writing nothing.
+
+**Three starts without progress stop the import.** A worker commits the
+start before checking a chunk or writing the records. Committing progress
+resets the count in the same transaction as that progress. A lost worker
+leaves its start counted. Neither waiting for a file scan nor requesting
+cancellation charges a start.
+
+An expired lease and housekeeping can both schedule the next step. Only the
+worker holding the import's session lock (ADR 0393) can start work. After
+three lost attempts the next worker records the count in the run's history
+and ends the run with `import_failed` before trying the work again. A worker
+that catches an exception on the last attempt can report the reason itself.
+Staged lines are deleted 50,000 at a time once an import ends.
 
 An import's errors never copy record content into logs or history. When
 PostgreSQL identifies a row it cannot store, Iki reports the original file
@@ -138,8 +164,9 @@ even before analysis finishes (ADR 0103).
   Foreign keys are checked after each statement, not all at commit, so their
   checks don't queue in memory.
 - `make check-scale` imports 10 million proteins, interrupted halfway, and
-  checks every one was written once. CI runs it nightly and on demand. It
-  takes too long for every push.
+  checks every one was written once. It also runs a 100 MiB notebook
+  import in a task container capped at 512 MiB with swap off and records
+  its peak memory usage. CI runs both checks nightly and on demand.
 - Checking is one task at a time per import, about 28,000 lines a second. If
   imports need to go faster, the file's byte ranges could be checked by
   several runners at once, since each chunk is already independent.
