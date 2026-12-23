@@ -518,12 +518,13 @@ def synced_objects() -> dict[str, list[str]]:
     """What ``sync_plugins`` made beyond migrations that a migration can take away: rules'
     triggers (ADR 0127), unique fields' among them (ADR 0082), vendor barcodes' checks,
     locked records' guards (ADR 0125), references' edges' triggers (ADR 0123), requests'
-    guards (ADR 0132), references' types' triggers (ADR 0136) and analysts' views."""
+    guards (ADR 0132), references' types' triggers (ADR 0136), analysts' views, and word
+    indexes with the comment that marks them as its own."""
     from django.db import connection
 
     from iki_server.entities import constraints, requests, states, targets, unique
     from iki_server.graph import edges
-    from iki_server.plugins import sync
+    from iki_server.plugins import physical, sync
 
     with connection.cursor() as cursor:
         cursor.execute(
@@ -551,7 +552,17 @@ def synced_objects() -> dict[str, list[str]]:
             "SELECT viewname FROM pg_views WHERE schemaname = %s ORDER BY 1", [sync.VIEWS_SCHEMA]
         )
         views = [row[0] for row in cursor.fetchall()]
-    return {"triggers": triggers, "views": views}
+        # An index rebuilt without its comment is one a deploy would adopt, not one it made.
+        cursor.execute(
+            "SELECT idx.relname || ' ' || coalesce(obj_description(idx.oid, 'pg_class'), '-') "
+            "FROM pg_index i JOIN pg_class idx ON idx.oid = i.indexrelid "
+            "JOIN pg_namespace ns ON ns.oid = idx.relnamespace "
+            "WHERE ns.nspname = %s AND (strpos(idx.relname, '_fts_') > 0 "
+            "OR obj_description(idx.oid, 'pg_class') IN (%s, %s)) ORDER BY 1",
+            [physical.SCHEMA, physical.OWNER, physical.SIDE_OWNER],
+        )
+        word_indexes = [row[0] for row in cursor.fetchall()]
+    return {"triggers": triggers, "views": views, "word_indexes": word_indexes}
 
 
 def _procedures_installed() -> bool:
