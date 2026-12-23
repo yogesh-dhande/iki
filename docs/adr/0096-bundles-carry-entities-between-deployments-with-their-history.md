@@ -75,6 +75,13 @@ listed with its SHA-256 and size, and limits what it unpacks
 (`IKI_BUNDLE_MAX_BYTES`). `iki-server verify_bundle` runs these checks
 alone.
 
+The writer enforces the same byte limits before a bundle is ready.
+`bundle.json` can occupy up to 16 MiB and each NDJSON line up to 64 MiB,
+counting the UTF-8 bytes through the final newline. The uncompressed
+total includes the manifest and its signature. These checks also apply
+to project moves and signed inspection packs. An oversized line names
+its member, line number and record so the exporter can locate it.
+
 A registered file (ADR 0036) goes as its address, object version and
 SHA-256, not its bytes: it stays where it was registered, and the importing
 deployment must be able to read it there.
