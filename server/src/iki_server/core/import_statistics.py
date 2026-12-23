@@ -30,6 +30,7 @@ def _counts() -> dict[int, tuple[int, float]] | None:
                 FROM pg_stat_xact_user_tables s JOIN pg_class c ON c.oid = s.relid
                 WHERE s.schemaname = 'public' AND c.relkind = 'r' AND c.relpersistence = 'p'
                   AND (s.n_tup_ins > 0 OR s.n_tup_del > 0)
+                  AND has_table_privilege(s.relid, 'INSERT')
                 ORDER BY s.relid
             """)
             return {oid: (net, estimate) for oid, net, estimate in cursor.fetchall()}

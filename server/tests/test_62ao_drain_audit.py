@@ -1026,6 +1026,17 @@ def test_import_statistics_observe_the_drain_and_both_write_fences() -> None:
     read_only.set_mode(enabled=True, operator=OPERATOR, explanation=EXPLANATION)
     refresh()
     read_only.set_mode(enabled=False, operator=OPERATOR, explanation=EXPLANATION)
+    with connection.cursor() as cursor:
+        # A logical standby has a subscription even though PostgreSQL itself
+        # accepts writes there. This fixture never connects to a publisher.
+        cursor.execute(
+            "CREATE SUBSCRIPTION import_replica CONNECTION 'dbname=unused' "
+            "PUBLICATION unused WITH (connect=false, slot_name=NONE)"
+        )
+        try:
+            refresh()
+        finally:
+            cursor.execute("DROP SUBSCRIPTION import_replica")
     assert not calls
     refresh()
     assert calls == [[oid]]
