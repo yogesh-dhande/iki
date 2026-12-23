@@ -1,6 +1,6 @@
 # 0350. Deployment preflight checks one upgrade hop
 
-- Status: Accepted
+- Status: Accepted (amended by [0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md): one hop from an LTS line to the next)
 - Date: 2026-12-03
 - Builds on [0296](0296-plugin-migrations-use-ikis-operations-and-depend-on-release-anchors.md) and
   [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md)
@@ -23,8 +23,10 @@ version and source revision from the verified image. New migration records
 retain those build identifiers for comparison.
 
 A hop can stay within a known release anchor or advance to the next anchor.
-A jump over anchors requires the named final release at each intervening
-anchor. A development build reaches its own final release before advancing
+It can also go from a release of an LTS line to the next LTS line, whose
+upgrade carries every anchor between them ([ADR 0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
+Any other jump over anchors requires the named final release at each
+intervening anchor. A development build reaches its own final release before advancing
 to another anchor. A move to an earlier version or from an unknown anchor is unsupported.
 For matching declared development versions the immutable image digest and
 source revision identify the builds. Their migration graphs determine whether

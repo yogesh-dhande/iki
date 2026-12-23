@@ -3761,7 +3761,10 @@ documents, component events, migration operations and writer ABIs. These
 contracts have separate version identifiers. Within `iki/v1`, forms
 remain readable and stable declarations keep their meaning. Incompatible
 source changes go in `iki/v2`. Iki keeps the preceding reader through
-the end of the first LTS line that ships the successor. The longer
+the end of the first LTS line that ships the successor. An LTS line is
+supported for 24 months from its first release
+([ADR 0394](../docs/adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)),
+so both readers are available for at least 24 months. The longer
 windows for retained records and migrations are in the ADR.
 
 The published schemas say how each key is versioned, and the validator
