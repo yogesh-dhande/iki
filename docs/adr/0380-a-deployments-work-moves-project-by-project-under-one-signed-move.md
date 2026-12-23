@@ -160,6 +160,15 @@ as any import is (ADR 0096). One difference: a reference to one of the
 move's other projects' records, listed in `refers_to`, is **arriving**, not
 missing.
 
+**File scanning.** The destination checks the size of each project archive
+and its expanded contents against its bundle limit (ADR 0216). Each plan
+names files above the destination's scan ceiling, including files registered
+in place. Problems block that project. Warnings explain an existing usable
+decision or the lab's explicit permission to accept oversized files without
+a scan. Before a group commits, every file needs a usable local decision on
+its immutable bytes. Retry checks each outstanding project again and keeps
+the projects already applied.
+
 The operator reviews the plans together. The move's `plan` token is a hash
 of each import's ID and plan revision. Applying sends it back. If any plan
 changed since the review, nothing is applied (`stale_plan`).

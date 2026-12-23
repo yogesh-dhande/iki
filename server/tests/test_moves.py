@@ -341,6 +341,9 @@ def test_a_move_is_imported_planned_together_and_applied_in_order(
     assert not Entity.objects.filter(owner_project__in=[world.project, elisa]).exists()
     trust(settings, moved)
     api = Api(world.browser("admin"))
+    # The archive carries the project. The destination's scanner checks its individual files.
+    settings.IKI_FILES_SCAN_MAX_BYTES = len(PDB)
+    assert all(len(data) > len(PDB) for data in moved.bundles.values())
     status = import_move(api, world, moved, names={elisa.slug: "IL-6 ELISA (from Alex)"})
     assert status["state"] == "review", status
     assert status["source"]["deployment_id"] == moved.source_id

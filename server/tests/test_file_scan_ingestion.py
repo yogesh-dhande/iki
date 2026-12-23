@@ -333,6 +333,10 @@ def test_a_held_bundle_is_not_opened_until_its_finding_is_released(world: World,
         sha256=hashlib.sha256(EICAR).hexdigest(),
     )
     send({"parts": services.parts(made.upload)}, EICAR)
+    # A retained finding on a verified upload, with its completion task still to run.
+    scan_state.record_result(
+        made.upload, state="infected", scanner="test", signature_version="1", reason="test finding"
+    )
     services.complete(made.upload)
     run_tasks()
     made.refresh_from_db()
