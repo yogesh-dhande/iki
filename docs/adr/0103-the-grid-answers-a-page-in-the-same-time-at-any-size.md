@@ -99,7 +99,9 @@ disk. Keep the key membership test inside the link lookup, as
 one hash of the window and only matching keys enter the permission set.
 With current estimates the database can probe the unique index directly.
 Check each branch before its limit and load only those authorized keys
-in the same statement.
+in the same statement. Sort the final HRID page by the non-null pair
+`ROW(hrid, id)`. With separate order columns, PostgreSQL walked 103
+index buffers to fetch a single UUID in the tied-cursor test.
 
 For a small scope, start the window from the reader's links instead.
 For a large one, the window bounds visibility checks but an obsolete

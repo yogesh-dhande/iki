@@ -961,6 +961,7 @@ def _prefix_range(typed: bool, descending: bool) -> None:
     assert ">= 'PRT-805'" in bounds and "< 'PRT-806'" in bounds, bounds
     expected = [f"PRT-{n}" for n in range(805000, 806000) if not typed or n % 20 in (0, 1)]
     expected.extend(["PRT-8051000", "PRT-8057000"])
+    assert scan["Actual Loops"] == 1, scan
     assert scan["Actual Rows"] == len(expected) + 2, scan
     assert not scan.get("Rows Removed by Filter") and not scan.get("Rows Removed by Index Recheck")
     assert [e.hrid for e in found if e.entry_id is None] == sorted(expected, reverse=descending)
@@ -1001,6 +1002,11 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                 cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}")
                 plan = cursor.fetchone()[0][0]["Plan"]
                 (scan,) = [s for s in _index_scans(plan) if s["Index Name"] == "iki_entity_hrid_id"]
+                # Only the window can use this index. The final UUID lookup
+                # must not walk it again just to return the page in order.
+                assert scan["Actual Loops"] == 1
+                assert scan["Actual Rows"] <= search._NAME_WINDOW
+                assert str(middle) in scan["Index Cond"]
                 # A row comparison alone can still read from the end of the prefix.
                 op = "<=" if descending else ">="
                 assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]

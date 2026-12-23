@@ -96,6 +96,7 @@ from django.db.models import (
     Value,
     When,
 )
+from django.db.models import Field as ModelField
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
@@ -1771,8 +1772,14 @@ def _take(
     # back into the scan. As an index condition the cursor can make it walk
     # the HRID range once per hit instead of looking each one up by key.
     visible = visible.annotate(past_cursor=after if after is not None else Value(True))
+    final = ordered
     try:
         if matches.window is not None:
+            # Sort just the authorized keys. With separate ORDER BY columns
+            # PostgreSQL can walk the entire HRID index for one final ID.
+            # Both parts of the pair are non-null and hrid is in byte order.
+            pair = Func(F("hrid"), F("pk"), function="ROW", output_field=ModelField())
+            final = ordered.order_by(pair.desc() if order[-1][1] else pair.asc())
             # Continuation keys already come from readable links.
             continuation = ordered
             if (
@@ -1793,7 +1800,7 @@ def _take(
         else:
             id_sql, id_args = ids.values("pk").query.sql_with_params()
         if matches.titles is None:
-            return ordered.filter(access.by_keys(RawSQL(f"ARRAY({id_sql})", id_args)))[:count]  # noqa: S611
+            return final.filter(access.by_keys(RawSQL(f"ARRAY({id_sql})", id_args)))[:count]  # noqa: S611
         hit_sql, hit_args = matches.titles.query.sql_with_params()
         row_sql, row_args = visible.values(
             *(field for field, _ in order), "past_cursor"
@@ -1824,7 +1831,7 @@ def _take(
     )
     # Both branches checked links before their cut in this same statement.
     # Only their authorized keys reach this final lookup.
-    return ordered.filter(access.by_keys(keys))[:count]
+    return final.filter(access.by_keys(keys))[:count]
 
 
 def _page(
