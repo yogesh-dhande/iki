@@ -1239,6 +1239,49 @@ def test_an_import_committed_while_maintenance_expires_it_is_imported(
     assert list(records(world)) == ["ABL1-KD-001", "ABL1-KD-002", "EGFR-KD-001"]
 
 
+@pytest.mark.parametrize(("during_preview", "block"), [(True, 8192), (True, 128), (False, 128)])
+def test_an_oversized_spreadsheet_line_refuses_the_whole_import(
+    world: World, monkeypatch: pytest.MonkeyPatch, during_preview: bool, block: int
+) -> None:
+    from iki_server.runs import imports
+    from iki_server.spreadsheets import services as sheets
+    from iki_server.tasks.runner import Runner
+
+    proteins(world)
+    data = [row.copy() for row in MANIFEST]
+    data[2][4] = "; ".join(f"fraction{i}" for i in range(150))
+    imported = started(world, xlsx(("Samples", data)))
+    if not during_preview:
+        # A workbook previewed before the limit changed still needs a complete
+        # export. Stopping early would silently import just the first record.
+        imported = previewed(world, imported)
+    monkeypatch.setattr(imports, "MAX_LINE", 1024)
+    monkeypatch.setattr(imports, "READ_BLOCK", block)
+    monkeypatch.setattr(sheets, "CHUNK_ROWS", 1)
+    if during_preview:
+        # Limit each task to one chunk and bound the number of tasks. A
+        # preview stuck retrying the same offset must fail this test quickly.
+        monkeypatch.setattr(sheets, "STEP_FOR", 0)
+        response = api_as(world).post(
+            f"/spreadsheet-imports/{imported['id']}/preview", headers=seen(imported)
+        )
+        assert response.status_code == 202, response.content
+        Runner(queues=["default"]).run_ready(limit=8)
+    else:
+        committed(world, imported)
+    found = SpreadsheetImport.objects.get(pk=imported["id"])
+    assert found.state == ("mapping" if during_preview else "failed")
+    assert found.error == (
+        "Line 2 is over the 32 MiB limit for one line. "
+        "Attach large data to the run as a file instead."
+    )
+    assert not found.failures
+    if during_preview:
+        assert not found.phase
+    assert found.creates_id is None and found.run_id is None
+    assert not records(world)
+
+
 def test_a_preview_whose_runner_went_away_goes_on(world: World) -> None:
     from datetime import timedelta
 

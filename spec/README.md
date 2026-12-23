@@ -4656,7 +4656,10 @@ attach files, refer to one another, give `fills`, or refer to a create in their
 identity fields (give those in `creates`), and a job that runs several runs at
 once can't give a creates file. Webhooks hear of an import once, as
 `entity.imported`, not `entity.created` for each entity. A file holds at most
-100 million lines, each at most 256 MiB.
+100 million lines. Each line can be up to 32 MiB before parsing, excluding
+the newline. This assumes the task container's default 1 GiB memory limit.
+A longer line stops the whole import, even at the end of the file. For large
+data, attach a file to the run using an inline `creates` item.
 
 ### Batches and packing
 
