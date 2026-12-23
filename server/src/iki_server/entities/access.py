@@ -247,11 +247,12 @@ class PageLinks:
             links = links.filter(Case(When(entity_id__in=keys, then=True), default=False))
 
         def linked_to(scope: tuple[UUID, ...]) -> Q:
-            exists = Exists(links.filter(project_id__in=scope))
+            projects = Q(project_id__in=scope)
             if keys is None:
-                return Q(exists)
-            # A candidate can probe the index or use that bounded set.
-            return Q(Case(When(exists, then=True), default=False))
+                return Q(Exists(links.filter(projects)))
+            # CASE keeps project membership a filter on each key, avoiding a probe per project.
+            allowed = Case(When(projects, then=True), default=False)
+            return Q(Case(When(Exists(links.filter(allowed)), then=True), default=False))
 
         if self.project is None:
             return linked_to(self.projects)
