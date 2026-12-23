@@ -119,6 +119,8 @@ def test_preview_and_apply_send_the_selected_version_scope_flow_and_members(
     }
     # Applying sends the plan its preview printed: what was reviewed.
     payload = {**setup, "plan": PLAN} if command == "apply" else setup
+    if flow == "regulated_qc":
+        payload["reason"] = "Release testing"
     response = {
         **setup,
         "plan": PLAN,
@@ -152,6 +154,7 @@ def test_preview_and_apply_send_the_selected_version_scope_flow_and_members(
         "--url",
         "https://other.example",
         *(["--plan", PLAN] if command == "apply" else []),
+        *(["--reason", "Release testing"] if flow == "regulated_qc" else []),
     ]
     assert main(args) == 0
     out = capsys.readouterr().out

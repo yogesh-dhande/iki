@@ -386,6 +386,9 @@ class TeamMemberOut(Schema):
 
 
 class ProjectCan(Schema):
+    change_regulated: bool = Field(
+        description="Turn on regulated corrections as Project Admin, or turn them off as Org Admin."
+    )
     read: bool = Field(description="Read the project's data.")
     edit: bool = Field(description="Add entities and files, and change its entities.")
     manage: bool = Field(
@@ -422,6 +425,9 @@ class CalendarDateOut(Schema):
 
 
 class ProjectOut(Schema):
+    regulated: bool = Field(description="Require reasons for corrections across the project.")
+    regulated_changed_by: PersonRef | None
+    regulated_changed_at: datetime | None
     time_zone: str = Field(description="The IANA time zone used to judge dates in this project.")
     id: UUID
     name: str
@@ -460,13 +466,14 @@ class ProjectOut(Schema):
 
     @staticmethod
     def resolve_can(project: Project, context: dict[str, Any]) -> dict[str, Any]:
-        from iki_server.org import permissions
+        from iki_server.org import permissions, services
         from iki_server.org.permissions import Action
         from iki_server.runs.models import SERVER_TIER
         from iki_server.runs.services import TIER_PERMISSIONS
 
         user = context["request"].auth
         return {
+            "change_regulated": services.can_change_regulated(project, user),
             "read": permissions.can(user, Action.PROJECT_READ, project),
             "edit": permissions.can(user, Action.PROJECT_EDIT, project),
             "manage": permissions.can(user, Action.PROJECT_MANAGE, project),
@@ -509,6 +516,12 @@ class ProjectIn(Schema):
 
 
 class ProjectPatch(Schema):
+    regulated: bool | None = Field(
+        None,
+        description="Require reasons for corrections across this project. "
+        "Only an Org Admin can turn this off.",
+    )
+    reason: str = Field("", max_length=2000, description="Required when changing regulated.")
     time_zone: str | None = Field(None, description="The IANA time zone for future date decisions.")
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=2000)

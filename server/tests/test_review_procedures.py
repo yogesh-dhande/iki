@@ -97,7 +97,7 @@ def exercise_procedures() -> None:
         }
         args = (project, qualified, "1.0.0", flow, assignments)
         plan = starters.preview(*args, by=admin)
-        assert starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
+        assert starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")["changed"]
 
     def pin(where: Project, kind: str) -> tuple[str, str] | None:
         chosen = pins.chosen(where, kind)

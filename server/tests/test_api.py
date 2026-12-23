@@ -707,6 +707,7 @@ def test_projects_say_what_you_may_do_with_them(world: World) -> None:
         "manage_webhooks": False,
         "export": False,
         "import_bundles": False,
+        "change_regulated": False,
         "change_registry": False,
         "run": [],
     }
@@ -718,6 +719,7 @@ def test_projects_say_what_you_may_do_with_them(world: World) -> None:
         "manage_webhooks": False,
         "export": False,
         "import_bundles": False,
+        "change_regulated": False,
         "change_registry": False,
         "run": ["self_hosted", "backend"],
     }
@@ -729,6 +731,7 @@ def test_projects_say_what_you_may_do_with_them(world: World) -> None:
         "manage_webhooks": True,
         "export": True,
         "import_bundles": False,
+        "change_regulated": True,
         "change_registry": False,
         "run": ["self_hosted", "backend", "container", "vm"],
     }
@@ -741,6 +744,7 @@ def test_projects_say_what_you_may_do_with_them(world: World) -> None:
         "manage_webhooks": False,
         "export": False,
         "import_bundles": False,
+        "change_regulated": False,
         "change_registry": True,
         "run": [],
     }

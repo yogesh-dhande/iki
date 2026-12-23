@@ -25187,6 +25187,11 @@ export interface components {
              */
             change_registry: boolean;
             /**
+             * Change Regulated
+             * @description Turn on regulated corrections as Project Admin, or turn them off as Org Admin.
+             */
+            change_regulated: boolean;
+            /**
              * Edit
              * @description Add entities and files, and change its entities.
              */
@@ -25549,6 +25554,14 @@ export interface components {
             name: string;
             /** @description Its registry (ADR 0115): what it registers is one entry, with one ID, with the same identity in every other project there. */
             registry: components["schemas"]["RegistryRef"];
+            /**
+             * Regulated
+             * @description Require reasons for corrections across the project.
+             */
+            regulated: boolean;
+            /** Regulated Changed At */
+            regulated_changed_at: string | null;
+            regulated_changed_by: components["schemas"]["PersonRef"] | null;
             /** Slug */
             slug: string;
             team: components["schemas"]["TeamRef"];
@@ -25624,10 +25637,21 @@ export interface components {
             /** Name */
             name?: string | null;
             /**
+             * Reason
+             * @description Required when changing regulated.
+             * @default
+             */
+            reason: string;
+            /**
              * Registry
              * @description Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
              */
             registry?: string | null;
+            /**
+             * Regulated
+             * @description Require reasons for corrections across this project. Only an Org Admin can turn this off.
+             */
+            regulated?: boolean | null;
             /**
              * Time Zone
              * @description The IANA time zone for future date decisions.
@@ -32397,6 +32421,12 @@ export interface components {
              */
             project: string;
             /**
+             * Reason
+             * @description Required when this setup turns on regulated corrections.
+             * @default
+             */
+            reason: string;
+            /**
              * Role Assignments
              * @description Each qualified lab role and the project membership IDs receiving it.
              */
@@ -32619,6 +32649,37 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** StarterReplacementOut */
+        StarterReplacementOut: {
+            /**
+             * Choice Id
+             * Format: uuid
+             */
+            choice_id: string;
+            /** Flow */
+            flow: string;
+            /**
+             * Procedure
+             * @description The qualified procedure including its version.
+             */
+            procedure: string;
+            /** Slots */
+            slots: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "project" | "deployment";
+            /** Starter */
+            starter: string | null;
+            /**
+             * Type
+             * @description The governed type or ancestor supplying the choice.
+             */
+            type: string;
+        };
         /** StarterRoleOut */
         StarterRoleOut: {
             /**
@@ -32687,17 +32748,21 @@ export interface components {
              */
             plan: string;
             /**
+             * Procedure
+             * @description The proposed procedure including its version.
+             */
+            procedure: string;
+            /**
              * Project
              * Format: uuid
              */
             project: string;
-            /**
-             * Replaces
-             * @description The project's current choice for the type, which applying replaces, where another starter or the API made it.
-             */
-            replaces?: {
-                [key: string]: unknown;
-            } | null;
+            /** Regulated After */
+            regulated_after: boolean;
+            /** Regulated Before */
+            regulated_before: boolean;
+            /** @description The effective choice replaced by this plan, including an inherited choice. */
+            replaces?: components["schemas"]["StarterReplacementOut"] | null;
             /** Result Type */
             result_type: string;
             /** Role Assignments */

@@ -325,6 +325,12 @@ class Project(models.Model):
         default=True,
         db_comment="Whether its entities may be shared with other projects (ADR 0067).",
     )
+    #: Project-wide correction reasons, independent of a record's review pin (ADR 0392).
+    regulated = models.BooleanField(default=False, db_default=False)
+    regulated_changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    regulated_changed_at = models.DateTimeField(null=True, blank=True)
     #: The stable kinds from type extensions that its Admins have enabled (ADR 0387).
     enabled_extension_notifications = models.JSONField(default=list, blank=True)
     #: Its identity boundary (ADR 0115): what it registers is one entry with every other

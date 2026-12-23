@@ -38086,6 +38086,11 @@
             "title": "Change Registry",
             "type": "boolean"
           },
+          "change_regulated": {
+            "description": "Turn on regulated corrections as Project Admin, or turn them off as Org Admin.",
+            "title": "Change Regulated",
+            "type": "boolean"
+          },
           "edit": {
             "description": "Add entities and files, and change its entities.",
             "title": "Edit",
@@ -38137,6 +38142,7 @@
           }
         },
         "required": [
+          "change_regulated",
           "read",
           "edit",
           "manage",
@@ -38882,6 +38888,33 @@
             "$ref": "#/components/schemas/RegistryRef",
             "description": "Its registry (ADR 0115): what it registers is one entry, with one ID, with the same identity in every other project there."
           },
+          "regulated": {
+            "description": "Require reasons for corrections across the project.",
+            "title": "Regulated",
+            "type": "boolean"
+          },
+          "regulated_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regulated Changed At"
+          },
+          "regulated_changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -38896,6 +38929,9 @@
           }
         },
         "required": [
+          "regulated",
+          "regulated_changed_by",
+          "regulated_changed_at",
           "time_zone",
           "id",
           "name",
@@ -39132,6 +39168,13 @@
             ],
             "title": "Name"
           },
+          "reason": {
+            "default": "",
+            "description": "Required when changing regulated.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
           "registry": {
             "anyOf": [
               {
@@ -39144,6 +39187,18 @@
             ],
             "description": "Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).",
             "title": "Registry"
+          },
+          "regulated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Require reasons for corrections across this project. Only an Org Admin can turn this off.",
+            "title": "Regulated"
           },
           "time_zone": {
             "anyOf": [
@@ -54836,6 +54891,13 @@
             "title": "Project",
             "type": "string"
           },
+          "reason": {
+            "default": "",
+            "description": "Required when this setup turns on regulated corrections.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
           "role_assignments": {
             "additionalProperties": {
               "items": {
@@ -55313,6 +55375,66 @@
         ],
         "type": "object"
       },
+      "StarterReplacementOut": {
+        "properties": {
+          "choice_id": {
+            "format": "uuid",
+            "title": "Choice Id",
+            "type": "string"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "description": "The qualified procedure including its version.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "project",
+              "deployment"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "starter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starter"
+          },
+          "type": {
+            "description": "The governed type or ancestor supplying the choice.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "type",
+          "choice_id",
+          "procedure",
+          "flow",
+          "starter",
+          "slots"
+        ],
+        "title": "StarterReplacementOut",
+        "type": "object"
+      },
       "StarterRoleOut": {
         "properties": {
           "id": {
@@ -55419,23 +55541,34 @@
             "title": "Plan",
             "type": "string"
           },
+          "procedure": {
+            "description": "The proposed procedure including its version.",
+            "title": "Procedure",
+            "type": "string"
+          },
           "project": {
             "format": "uuid",
             "title": "Project",
             "type": "string"
           },
+          "regulated_after": {
+            "title": "Regulated After",
+            "type": "boolean"
+          },
+          "regulated_before": {
+            "title": "Regulated Before",
+            "type": "boolean"
+          },
           "replaces": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/StarterReplacementOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The project's current choice for the type, which applying replaces, where another starter or the API made it.",
-            "title": "Replaces"
+            "description": "The effective choice replaced by this plan, including an inherited choice."
           },
           "result_type": {
             "title": "Result Type",
@@ -55470,6 +55603,9 @@
           }
         },
         "required": [
+          "regulated_before",
+          "regulated_after",
+          "procedure",
           "starter",
           "version",
           "project",
