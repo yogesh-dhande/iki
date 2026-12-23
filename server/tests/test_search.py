@@ -1006,6 +1006,36 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                 assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]
 
 
+def test_id_batches_need_a_readable_link_and_the_requested_project(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The reader can see only the shares from the source project. One
+    # readable key from a different project must not pass the project filter.
+    reader = world.users["outsider"]
+    shared = Project.objects.create(team=world.other_team, name="Shared")
+    ProjectMembership.objects.create(project=shared, user=reader, role=ProjectRole.VIEWER)
+    other = Project.objects.create(team=world.other_team, name="Other")
+    visible = Entity.objects.get(pk=lab["src"]["id"])
+    hidden = Entity.objects.get(pk=lab["lacz"]["id"])
+    extra = Entity.objects.create(type=PROTEIN, hrid="PRT-99999", owner_project=other)
+    for row in (extra, visible):
+        ProjectLink.objects.create(project=shared, entity=row)
+    ProjectLink.objects.create(project=other, entity=extra)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 1)
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    with access.projects_read_now(reader):
+        keys = (visible.pk, hidden.pk, extra.pk)
+        source = world.project.pk
+        assert not access.visible_of(reader, Entity, by_key=()).exists()
+        assert set(access.visible_of(reader, Entity, by_key=keys)) == {visible, extra}
+        assert list(access.visible_of(reader, Entity, by_key=keys, project=source)) == [visible]
+        for text in ("PRT-", visible.hrid, hidden.hrid):
+            wanted = search.Search(q=text, project=source, sort="hrid")
+            rows, more = search.result_page(reader, wanted, None, 10)
+            assert rows == ([] if text == hidden.hrid else [visible])
+            assert more is None
+
+
 def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: World) -> None:
     user = world.users["viewer"]
     request = search.Search(type="acme/protein.Protein", project=world.project.pk, q="PRT-000123")

@@ -68,7 +68,7 @@ import json
 import math
 import re
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -1049,7 +1049,8 @@ def _queryset(
     search: Search,
     *,
     validating: bool = False,
-    by_key: bool = False,
+    by_key: Sequence[uuid.UUID] | None = None,
+    page_links: access.PageLinks | None = None,
     templated: Callable[[Any], bool] | None = None,
 ) -> QuerySet[Entity]:
     if search.type is not None and search.type not in registry.types():
@@ -1069,12 +1070,12 @@ def _queryset(
         or (search.sort is not None and search.sort not in _INDEXED_BUILT_IN)
         or bool(search.then)
     )
-    found = access.visible_of(
-        user,
-        form.model if form is not None and typed else Entity,
-        by_key=by_key,
-        project=search.project,
-    )
+    model = form.model if form is not None and typed else Entity
+    if page_links is not None:
+        found = access.page_candidates(user, model)
+    else:
+        found = access.visible_of(user, model, by_key=by_key, project=search.project)
+    keyed = by_key is not None or page_links is not None
     types = Q()
     if search.type is not None and search.exact_type:
         types = Q(type=search.type)
@@ -1088,7 +1089,7 @@ def _queryset(
     if types:
         # For a key lookup, test type on the row. Even a correlated equality on
         # the primary key can otherwise scan the whole type for each hit.
-        found = found.filter(Case(When(types, then=True), default=False) if by_key else types)
+        found = found.filter(Case(When(types, then=True), default=False) if keyed else types)
 
     if search.project is None and access.resolved_projects(user) is None:
         # Otherwise visible_of already uses the project IDs directly.
@@ -1128,7 +1129,7 @@ def _queryset(
     if errors:
         raise SearchError(errors)
     # A join to the creator can drive a stale plan from the whole created_by index.
-    return found.prefetch_related("created_by") if by_key else found.select_related("created_by")
+    return found.prefetch_related("created_by") if keyed else found.select_related("created_by")
 
 
 def _sort_problems(form: Shape | None, name: str, pointer: str) -> list[tuple[str, str]]:
@@ -1291,19 +1292,7 @@ def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | 
         return Q()
     # One array for the statement. ANY lets the primary-key index look up the
     # linked rows once each, including records shared into several projects.
-    return _by_keys(ArraySubquery(links.values("entity_id")))
-
-
-def _by_keys(keys: ArraySubquery | RawSQL) -> Q:
-    return Q(
-        Func(
-            F("pk"),
-            keys,
-            template="%(expressions)s)",
-            arg_joiner=" = ANY(",
-            output_field=BooleanField(),
-        )
-    )
+    return access.by_keys(ArraySubquery(links.values("entity_id")))
 
 
 def matching(
@@ -1442,6 +1431,7 @@ class _Matches:
     ids: Q
     titles: QuerySet[Any] | None
     window: _Window | None
+    links: access.PageLinks
 
 
 @dataclass(frozen=True)
@@ -1464,6 +1454,14 @@ _HIT_BATCH = 128
 # 4,096 missed the first matching name after the notebooks. Even 16,384
 # left some one-in-a-hundred searches doing a full index lookup (ADR 0103).
 _NAME_WINDOW = 32_768
+
+
+def _key_batches(keys: str) -> str:
+    """Group distinct hits into arrays. The batch size precedes the hit parameters."""
+    return f"""SELECT array_agg(key) AS ids FROM (
+            SELECT (row_number() OVER () - 1) / %s AS number, key
+            FROM ({keys}) distinct_hits(key)
+        ) g GROUP BY number"""  # noqa: S608 - compiled key query
 
 
 def _batch_sql(ordered: QuerySet[Entity], *fields: str) -> tuple[str, tuple[Any, ...]]:
@@ -1524,10 +1522,7 @@ def _window_sql(
         SELECT hrid, id FROM first_keys ORDER BY hrid {reverse}, id {reverse} LIMIT 1
     ) SELECT id FROM early
     UNION ALL (SELECT v.id FROM (
-        SELECT array_agg(key) AS ids FROM (
-            SELECT (row_number() OVER () - 1) / %s AS number, key
-            FROM ({indexed}) distinct_hits(key)
-        ) g GROUP BY number
+        {_key_batches(indexed)}
     ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v(hrid, id)
     WHERE (SELECT count(*) FROM early) < %s
       AND (SELECT count(*) FROM first_keys) = %s
@@ -1613,7 +1608,7 @@ def _text_page(
         (*title_params, _HIT_BATCH, *args, list(hits.projects), *params, count),
         output_field=ArrayField(UUIDField()),
     )
-    return ordered.filter(_by_keys(page_ids))[:count]
+    return ordered.filter(access.by_keys(page_ids))[:count]
 
 
 _SALT = "iki.entities.search"
@@ -1679,7 +1674,8 @@ def result_page(
     if projects is None:
         with access.projects_read_now(user):
             return result_page(user, search, cursor, limit)
-    candidates = _queryset(user, replace(search, q=None), by_key=True)
+    scope = access.PageLinks(projects, search.project)
+    candidates = _queryset(user, replace(search, q=None), page_links=scope)
     prefix = text.upper()
     window = None
     ids = Q(hrid__startswith=prefix)
@@ -1699,12 +1695,15 @@ def result_page(
             if search.project in projects:
                 linked = linked.filter(project_id=search.project)
             window = _Window(
-                Q(), linked.values("entity_id").distinct(), (prefix, upper), _few_links(linked)
+                scope.check(RawSQL("SELECT id FROM first_keys", ())),
+                linked.values("entity_id").distinct(),
+                (prefix, upper),
+                _few_links(linked),
             )
     # Even one project may hold millions of rows. Start from text hits, including
     # notebook passages, and check the project on each key in _take.
     _, parts = _titles(user, text, _text_types(search), None, scoped_type=False)
-    matches = _Matches(ids, _union(parts) if parts else None, window)
+    matches = _Matches(ids, _union(parts) if parts else None, window, scope)
     return page(candidates, search, cursor, limit, matches=matches)
 
 
@@ -1727,7 +1726,11 @@ def page(
     rest = found.exclude(named)
     if cursor:
         return _page(rest, search, cursor, limit, matches)
-    first = list(found.filter(named).order_by("pk")[: limit - 1])
+    exact = found.filter(named)
+    if isinstance(matches, _Matches):
+        # An empty exact match should never sort a whole project’s links.
+        exact = exact.filter(matches.links.check(Entity.objects.filter(named).values("pk")))
+    first = list(exact.order_by("pk")[: limit - 1])
     if not first:
         return _page(found, search, cursor, limit, matches)
     rows, after = _page(rest, search, None, limit - len(first), matches)
@@ -1755,25 +1758,42 @@ def _take(
     remaining = ordered.filter(after) if after is not None else ordered
     if matches is None:
         return remaining[:count]
-    ids = remaining.filter(matches.ids)[:count]
+    ids = remaining.filter(matches.ids, matches.links.check())[:count]
     if matches.titles is None and matches.window is None:
         return ids
-    # The last column in order is always the entity's primary key.
-    visible = ordered.filter(pk=RawSQL("hit.id", (), output_field=UUIDField())).order_by()
+    # Keep the link check bounded even if the prefix occurs in many
+    # titles. The last column in order is the entity's primary key.
+    visible = ordered.filter(
+        matches.links.check(RawSQL("SELECT id FROM title_keys", ())),
+        pk=RawSQL("hit.id", (), output_field=UUIDField()),
+    ).order_by()
     # The lookup's LIMIT 1 prevents PostgreSQL from pushing this boolean
     # back into the scan. As an index condition the cursor can make it walk
     # the HRID range once per hit instead of looking each one up by key.
     visible = visible.annotate(past_cursor=after if after is not None else Value(True))
     try:
         if matches.window is not None:
-            lookup, params = _batch_sql(ordered, "hrid", "pk")
+            # Continuation keys already come from readable links.
+            continuation = ordered
+            if (
+                matches.links.project is not None
+                and matches.links.project not in matches.links.projects
+            ):
+                continuation = continuation.filter(matches.links.check())
+            lookup, params = _batch_sql(continuation, "hrid", "pk")
             id_sql, id_args = _window_sql(
-                ordered, matches.window, count, order[-1][1], position, lookup, params
+                ordered,
+                matches.window,
+                count,
+                order[-1][1],
+                position,
+                lookup,
+                params,
             )
         else:
             id_sql, id_args = ids.values("pk").query.sql_with_params()
         if matches.titles is None:
-            return ordered.filter(_by_keys(RawSQL(f"ARRAY({id_sql})", id_args)))[:count]  # noqa: S611
+            return ordered.filter(access.by_keys(RawSQL(f"ARRAY({id_sql})", id_args)))[:count]  # noqa: S611
         hit_sql, hit_args = matches.titles.query.sql_with_params()
         row_sql, row_args = visible.values(
             *(field for field, _ in order), "past_cursor"
@@ -1786,18 +1806,25 @@ def _take(
     sort = ", ".join(
         f"v.k{i} DESC NULLS LAST" if down else f"v.k{i} ASC" for i, (_, down) in enumerate(order)
     )
+    title_ids = f"SELECT DISTINCT id FROM ({hit_sql}) titles(id)"  # noqa: S608
     keys = RawSQL(  # noqa: S611 - query fragments above
         f"""ARRAY(({id_sql}) UNION ALL (
-            SELECT v.k{len(order) - 1}
-            FROM (SELECT DISTINCT id FROM ({hit_sql}) titles(id)) hit
-            CROSS JOIN LATERAL ({row_sql} LIMIT 1) v({columns}, past_cursor)
-            WHERE v.past_cursor
+            SELECT v.k{len(order) - 1} FROM (
+                {_key_batches(title_ids)}
+            ) batch CROSS JOIN LATERAL (
+                WITH title_keys AS MATERIALIZED (SELECT unnest(batch.ids) AS id)
+                SELECT r.* FROM title_keys hit
+                CROSS JOIN LATERAL ({row_sql} LIMIT 1) r({columns}, past_cursor)
+                WHERE r.past_cursor OFFSET 0
+            ) v
             ORDER BY {sort} LIMIT %s
         ))""",  # noqa: S608 - generated identifiers and compiled queries
-        (*id_args, *hit_args, *row_args, count),
+        (*id_args, _NAME_WINDOW, *hit_args, *row_args, count),
         output_field=ArrayField(UUIDField()),
     )
-    return ordered.filter(_by_keys(keys))[:count]
+    # Both branches checked links before their cut in this same statement.
+    # Only their authorized keys reach this final lookup.
+    return ordered.filter(access.by_keys(keys))[:count]
 
 
 def _page(

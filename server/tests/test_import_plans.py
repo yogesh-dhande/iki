@@ -52,11 +52,15 @@ def _sample(table: str) -> int:
 _EXPLAIN = "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "
 
 
-def _measured(cursor: Any) -> int:
+def _plan(cursor: Any) -> dict[str, Any]:
     (plan,) = cursor.fetchone()
     if isinstance(plan, str):
         plan = json.loads(plan)
-    return _visits(plan[0]["Plan"])
+    return dict(plan[0]["Plan"])
+
+
+def _measured(cursor: Any) -> int:
+    return _visits(_plan(cursor))
 
 
 def _work(sql: str, params: Any) -> int:
@@ -467,3 +471,79 @@ def test_only_a_committed_bulk_load_asks_for_statistics_and_a_failure_leaves_it_
             assert cursor.fetchone()[0] == 61
         finally:
             cursor.execute("DROP TABLE IF EXISTS public.import_remaining, public.import_threshold")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_committed_links_during_a_first_import(world: World, subtests: pytest.Subtests) -> None:
+    from dataclasses import replace
+
+    from test_scale_grid import _nodes
+    from test_scale_notebook_search import ENTRY, entry_id
+
+    from iki_server.entities import access, search
+
+    def load(lo: int, hi: int) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                WITH records AS (
+                    INSERT INTO iki_entity (id, type, hrid, owner_project_id, revision)
+                    SELECT {ENTRY}, 'acme/protein.Protein', 'PRT-' || lpad(n::text, 7, '0'), %s, 1
+                    FROM generate_series(%s::bigint, %s::bigint) n RETURNING id
+                )
+                INSERT INTO iki_entity_project (id, entity_id, project_id)
+                SELECT gen_random_uuid(), id, %s FROM records
+                """,  # noqa: S608 - fixed UUID expression
+                [world.project.pk, lo, hi, world.project.pk],
+            )
+
+    work: list[int] = []
+
+    def capture(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        if "iki_entity_project" in str(sql) and str(sql).startswith("SELECT"):
+            execute(_EXPLAIN + sql, params, many, context)
+            plan = _plan(context["cursor"])
+            work.append(_visits(plan))
+            if "WITH first_keys" in sql:
+                # One pass can still fill a hash table with the whole project.
+                # This project has one link per key. Only the window may pass.
+                for node in _nodes(plan):
+                    if node.get("Relation Name") == "iki_entity_project":
+                        assert node["Actual Rows"] <= search._NAME_WINDOW, node
+        return execute(sql, params, many, context)
+
+    user = world.users["viewer"]
+    query = search.Search(type="acme/protein.Protein", project=world.project.pk, sort="hrid")
+
+    def measure(size: int, *, fresh: bool) -> None:
+        ids = tuple(entry_id(i) for i in range(size - 199, size + 1))
+        with access.projects_read_now(user), search.time_limit():
+            with subtests.test(lookup="200 keys", size=size, fresh=fresh):
+                found = search._queryset(user, query, by_key=ids).values_list("pk", flat=True)
+                assert set(found) == set(ids)
+                visits = _work(*found.query.sql_with_params())
+                # Each input can be scanned once with stale estimates. Fresh
+                # estimates should only need indexed probes for the supplied keys.
+                assert visits < (0 if fresh else 2 * size) + 20 * len(ids), visits
+            with subtests.test(lookup="page", size=size, fresh=fresh):
+                work.clear()
+                with connection.execute_wrapper(capture):
+                    page, more = search.result_page(user, replace(query, q="PRT-0"), None, 100)
+                assert more and [record.pk for record in page] == [
+                    entry_id(i) for i in range(1, 101)
+                ]
+                # Include the link probe, window and all rejected pairs.
+                assert work and sum(work) < 20 * size, work
+
+    load(1, 2)
+    with transaction.atomic():
+        start = 3
+        for size in (10_002, 60_002):
+            load(start, size)
+            start = size + 1
+            assert _sample("iki_entity") < 10  # Also includes the registry entries.
+            assert _sample("iki_entity_project") == 2
+            measure(size, fresh=False)
+        with connection.cursor() as cursor:
+            cursor.execute("ANALYZE iki_entity, iki_entity_project")
+        measure(size, fresh=True)

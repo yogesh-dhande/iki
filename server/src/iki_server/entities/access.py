@@ -38,11 +38,13 @@ read a project reads its registry's lists.
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.db.models import BooleanField, Case, Exists, F, Func, OuterRef, Q, QuerySet, When
+from django.db.models.expressions import RawSQL
 
 from iki_server.entities import registry
 from iki_server.entities.models import Entity, ProjectLink
@@ -216,39 +218,85 @@ def held_entries(project: Project) -> QuerySet[Entity]:
     )
 
 
+def by_keys(keys: ArraySubquery | RawSQL) -> Q:
+    """Drive the lookup from a UUID array evaluated once per statement (ADR 0103)."""
+    return Q(
+        Func(
+            F("pk"),
+            keys,
+            template="%(expressions)s)",
+            arg_joiner=" = ANY(",
+            output_field=BooleanField(),
+        )
+    )
+
+
+@dataclass(frozen=True)
+class PageLinks:
+    """The project checks for candidate keys, including shares (ADR 0103)."""
+
+    projects: tuple[UUID, ...]
+    project: UUID | None
+
+    def check(self, keys: RawSQL | QuerySet[Any] | None = None) -> Q:
+        links = ProjectLink.objects.filter(entity=OuterRef("pk"))
+        if keys is not None:
+            # CASE keeps the key test out of the join order. If the index
+            # looks too expensive, hash the batch once and reject other
+            # links before building the set of readable keys (ADR 0103).
+            links = links.filter(Case(When(entity_id__in=keys, then=True), default=False))
+
+        def linked_to(scope: tuple[UUID, ...]) -> Q:
+            exists = Exists(links.filter(project_id__in=scope))
+            if keys is None:
+                return Q(exists)
+            # A candidate can probe the index or use that bounded set.
+            return Q(Case(When(exists, then=True), default=False))
+
+        if self.project is None:
+            return linked_to(self.projects)
+        here = linked_to((self.project,))
+        return here if self.project in self.projects else here & linked_to(self.projects)
+
+
 def visible_of[E: Entity](
     user: Any,  # noqa: ANN401 - User or AnonymousUser
     model: type[E],
     *,
-    by_key: bool = False,
+    by_key: Sequence[UUID] | None = None,
     project: UUID | None = None,
 ) -> QuerySet[E]:
     """The entities of a type's model (its subtypes' included) the user can read. A purged
     entity's tombstone isn't one (ADR 0092): see :func:`tombstones`."""
+    # Give Postgres resolved project IDs when available. A join to Project
+    # hides the link counts and can group millions of rows for a single hit.
+    ids = resolved_projects(user)
+    rows = page_candidates(user, model)
+    if by_key is not None:
+        assert ids is not None  # noqa: S101 - projects_read_now wraps the search
+        if not by_key:
+            return rows.none()
+        keys = RawSQL("SELECT unnest(%s::uuid[])", [list(by_key)])
+        array = RawSQL("ARRAY(SELECT unnest(%s::uuid[]))", [list(by_key)])
+        return rows.filter(by_keys(array), PageLinks(ids, project).check(keys))
+    projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
+    links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
+    rows = rows.filter(Exists(links))
+    if project is not None:
+        rows = rows.filter(links__project_id=project)
+    return rows
+
+
+def page_candidates[E: Entity](
+    user: Any,  # noqa: ANN401 - User or AnonymousUser
+    model: type[E],
+) -> QuerySet[E]:
+    """Still needs the reader's project links checked before taking any page."""
     from iki_server.entities import notebook_templates
 
-    # Give Postgres the actual project IDs when the caller already resolved them.
-    # Looking them up again through Project hides the link counts by project and
-    # can make it group millions of links before checking a single matching record.
     ids = resolved_projects(user)
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
-    links = ProjectLink.objects.filter(entity=OuterRef("pk"))
     rows = model._default_manager.all()
-    if by_key:
-        # A page driven by candidate IDs must check the key's own links. With stale
-        # statistics a join can walk every link in the project per candidate (ADR 0103).
-        assert ids is not None  # noqa: S101 - projects_read_now wraps the search
-        linked = rows.alias(_linked=ArraySubquery(links.values("project_id")))
-        if project is not None and project in ids:
-            rows = linked.filter(_linked__overlap=[project])
-        else:
-            if project is not None:
-                linked = linked.filter(_linked__overlap=[project])
-            rows = linked.filter(_linked__overlap=list(ids))
-    else:
-        rows = rows.filter(Exists(links.filter(project__in=projects)))
-        if project is not None:
-            rows = rows.filter(links__project_id=project)
     return cast(
         "QuerySet[E]",
         rows.filter(

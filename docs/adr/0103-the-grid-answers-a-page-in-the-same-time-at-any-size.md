@@ -89,6 +89,18 @@ invisible IDs. A common sort column needs no inherited fields. Load the
 page by key and fetch its creators separately so the creator index
 cannot drive the search either.
 
+Bound the permission check to the candidate keys too. A second session
+can analyze a project's links during a first import and see two committed
+links in thousands of new pages. A correlated lookup then scanned 10,002
+links per key. Hashing the whole project instead took 676 MiB of private
+backend memory at five million links. A hashed subplan cannot spill to
+disk. Keep the key membership test inside the link lookup, as
+`= ANY (SELECT ...)`, so a sequential scan can check each link against
+one hash of the window and only matching keys enter the permission set.
+With current estimates the database can probe the unique index directly.
+Check each branch before its limit and load only those authorized keys
+in the same statement.
+
 For a small scope, start the window from the reader's links instead.
 For a large one, the window bounds visibility checks but an obsolete
 estimate of four rows can still turn the range into a bitmap scan and
