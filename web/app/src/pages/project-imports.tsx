@@ -36,6 +36,35 @@ export type Import = Schemas["ImportOut"];
 export type Planned = Schemas["ImportEntityOut"];
 export type Action = Planned["action"];
 
+/**
+ * A plan's warnings, apart from its problems: a note, never a blocker. An import's page shows
+ * its plan's, and a move's page each project's, before they're applied.
+ */
+export function PlanWarnings({
+  heading: Heading,
+  lead,
+  items,
+}: {
+  heading: "h3" | "h4";
+  lead: string;
+  items: { key: string; text: string }[];
+}) {
+  const id = useId();
+  return (
+    <div className="alert alert-info" role="note" aria-labelledby={id}>
+      <Heading className="alert-title" id={id}>
+        Worth checking first
+      </Heading>
+      <p>{lead}</p>
+      <ul>
+        {items.map((item) => (
+          <li key={item.key}>{item.text}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function importQuery(id: string) {
   return queryOptions({
     queryKey: [IMPORTS, id],
