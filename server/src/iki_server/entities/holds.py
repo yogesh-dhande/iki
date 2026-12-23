@@ -168,10 +168,8 @@ def hold_data(made: RuleHold) -> dict[str, Any]:
         "label": made.label,
         "reviewed_by": list(made.roles),
         "revision": made.revision,
-        "reason": made.reason,
         "held_at": made.held_at.isoformat() if hasattr(made.held_at, "isoformat") else None,
         "reviewed_at": made.reviewed_at.isoformat() if made.reviewed_at else None,
-        "review_reason": made.review_reason or None,
     }
 
 
@@ -197,7 +195,6 @@ def _emit(
             "id": str(occurrence.pk),
             "revision": occurrence.revision,
             "entry_revision": occurrence.entry_revision,
-            "reason": occurrence.reason,
         }
     emit(event, data, project=entity.owner_project)
 

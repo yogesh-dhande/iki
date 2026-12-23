@@ -411,6 +411,7 @@ def test_a_registrar_supersedes_and_holders_move_their_records(
         assert successor["by"]["hrid"] == successor["by"]["title"] == right["hrid"]
     assert outsider.get(f"/entries/{right['entry']['id']}").status_code == 404
     data = Delivery.objects.get(webhook=hook, event="entry.superseded").payload["data"]
+    assert data["revision"]["reason"] == replacing["reason"]
     assert data["replacement"] == {"id": right["entry"]["id"], "hrid": right["hrid"]}
     assert right["id"] not in str(data) and SEQUENCE not in str(data)
     notice = Notification.objects.get(

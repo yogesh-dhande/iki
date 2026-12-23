@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from datetime import timedelta
-from unittest.mock import patch
 
 import pytest
 from api_client import problem
@@ -16,10 +15,8 @@ from test_workers import keep_connection, queued
 
 from iki_server.bundles import applying, imports
 from iki_server.bundles.models import BundleImport, ImportState
-from iki_server.files import services as files
 from iki_server.files.models import Blob, File, Upload, UploadKind, UploadState
 from iki_server.files.scan_state import record_result, release
-from iki_server.files.scanner import ScanResult
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.runs import checkpoints
 from iki_server.runs.models import Job, RunArtifact, RunCheckpoint
@@ -117,10 +114,9 @@ def test_a_workbook_is_checked_before_staging_or_opening_it(world: World) -> Non
         (ImportState.APPLYING, applying.apply_import.func),
     ],
 )
-@pytest.mark.parametrize("infected", [False, True])
 @override_settings(IKI_FILES_BUCKET="test")
-def test_an_in_flight_archive_waits_until_the_backfill_or_release_resumes_it(
-    world: World, state: str, task: Callable[[str], str], infected: bool
+def test_a_retained_archive_finding_waits_for_release_before_resuming(
+    world: World, state: str, task: Callable[[str], str]
 ) -> None:
     upload = received(world, UploadKind.BUNDLE)
     admin = world.users["admin"]
@@ -139,10 +135,7 @@ def test_an_in_flight_archive_waits_until_the_backfill_or_release_resumes_it(
     if made.planned_at is not None:
         planned_at = made.planned_at
         OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
-        # The operator confirmed before scanning was enabled. Only the scan check
-        # was absent then. Keep the real confirmation and run its task below.
-        with patch.object(applying, "require_usable"):
-            made = applying.apply(admin, made, "Move the archive", planned_at=planned_at)
+        made = applying.apply(admin, made, "Move the archive", planned_at=planned_at)
         args.append(planned_at.isoformat())
         original = TaskRecord.objects.get(args=args).pk
         assert made.confirmation is not None and made.confirmation.actor == admin
@@ -150,20 +143,13 @@ def test_an_in_flight_archive_waits_until_the_backfill_or_release_resumes_it(
     scheduled = TaskRecord.objects.filter(args=args)
     if original is not None:
         scheduled = scheduled.exclude(pk=original)
-    assert task(str(made.pk)) == "scanning"
-    assert not scheduled.exists()
-    outcome = (
-        ScanResult("infected", "test", "1", "test finding")
-        if infected
-        else ScanResult("clean", "test", "1")
+    decision = record_result(
+        upload, state="infected", scanner="test", signature_version="1", reason="test finding"
     )
-    with patch("iki_server.files.scanner.scan_object", return_value=outcome):
-        decision = files.scan_source(upload)
-    if infected:
-        assert task(str(made.pk)) == "quarantined"
-        assert not scheduled.exists()
-        assert decision.decision_id is not None
-        release(decision.decision_id, actor=world.users["quarantine_admin"], reason="Reviewed")
+    assert task(str(made.pk)) == "quarantined"
+    assert not scheduled.exists()
+    assert decision.decision_id is not None
+    release(decision.decision_id, actor=world.users["quarantine_admin"], reason="Reviewed")
     made.refresh_from_db()
     assert made.state == state and made.error == ""
     assert made.confirmation_id == confirmation

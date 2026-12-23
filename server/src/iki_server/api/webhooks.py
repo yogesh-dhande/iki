@@ -150,6 +150,10 @@ class DeliverySummary(Schema):
 class DeliveryOut(DeliverySummary):
     payload: dict[str, Any] = Field(description="The body sent, exactly.")
 
+    @staticmethod
+    def resolve_payload(delivery: Delivery) -> dict[str, Any]:
+        return services.message_payload(delivery.event, delivery.payload)
+
 
 class DeliveryFilters(PageParams):
     status: Literal["pending", "succeeded", "failed"] | None = None

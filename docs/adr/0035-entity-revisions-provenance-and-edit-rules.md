@@ -108,18 +108,21 @@ An entity the caller can't read answers 404, wherever it's named: as a path,
 a filter, a reference or a duplicate. An owner project the caller can't see
 shows as null.
 
-**Webhooks hear of changes, but not values.** Each revision sends
-`entity.created`, `entity.updated`, `entity.archived` or `entity.restored` to
-the owner project's webhooks and the organization's. Linking and unlinking
-send `entity.linked` and `entity.unlinked` to that project's webhooks, by way
-of the audit log (ADR 0031). Payloads hold identifiers: the entity's ID,
-HRID, type and revision, its owner project's ID, the changed field names,
-who made the change, how and why. They never hold values. A receiver reads
-the values through the API with its own token, and that token's access
-decides what it sees. So a webhook can't send a project's sequences out of
-Iki, and revoking a token stops the data. This differs from ADR 0031's
-before-and-after payloads for projects and teams, whose fields aren't
-research data.
+**Webhooks identify the revision.** Project and organization webhooks
+receive events such as `entity.created`, `entity.updated`, `entity.archived`
+and `entity.restored`. Revision notifications identify the entity by ID,
+HRID and type, name its owner project by ID and give the revision number,
+changed field names, who made the change and how. Linking and unlinking
+send `entity.linked` and `entity.unlinked` to that project's webhooks
+(ADR 0031).
+
+`entity.*` payloads never carry the text of a change's reason. A receiver
+reads the reason and field values through
+`GET /api/v1/entities/{ref}/revisions/{number}` with its own token.
+Iki checks that token's access when it reads the revision. This applies to
+both webhook scopes regardless of the project's sharing settings.
+Registry notifications (`entry.*`) include a registrar's public reason
+for curating or superseding an entry.
 
 ## Consequences
 

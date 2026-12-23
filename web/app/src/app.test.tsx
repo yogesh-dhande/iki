@@ -1404,6 +1404,87 @@ describe("an import", () => {
     expect(screen.queryByRole("heading", { name: "Signing keys it brings" })).toBeNull();
   });
 
+  describe("what its plan says to check first", () => {
+    const OLD_BUNDLE =
+      "It was made before deployments had IDs, so Iki tells where it's from by its name alone, staging, which other deployments may have too (every personal install is personal).";
+    const UNSCANNED =
+      "files/sequencing/run-0412.fastq.gz is 6.2 GB, more than this deployment scans (5 GB): it's imported unscanned, as its oversize policy allows, and the audit log says so.";
+
+    type Plan = NonNullable<Schemas["ImportOut"]["plan"]>;
+
+    /** planned()'s plan, changed; one that can be applied has no conflict. */
+    function planWith(change: Partial<Plan>): Schemas["ImportOut"] {
+      const plan = planned().plan;
+      if (!plan) throw new Error("planned() has a plan");
+      const counts = change.applicable ? { ...plan.counts, conflict: 0 } : plan.counts;
+      return planned({ plan: { ...plan, counts, ...change } });
+    }
+
+    function noted() {
+      return screen.queryByRole("note", { name: "Worth checking first" });
+    }
+
+    it("lists its warnings, and it can still be imported", async () => {
+      onImport(planWith({ problems: [], applicable: true, warnings: [OLD_BUNDLE, UNSCANNED] }));
+      await renderApp(PATH);
+      const note = await screen.findByRole("note", { name: "Worth checking first" });
+      expect(note).toHaveTextContent("These don’t keep it from being imported:");
+      expect(
+        within(note)
+          .getAllByRole("listitem")
+          .map((li) => li.textContent),
+      ).toEqual([OLD_BUNDLE, UNSCANNED]);
+      expect(within(card("The plan")).getByText(/it can be imported as planned/)).toBeVisible();
+      expect(await screen.findByRole("button", { name: "Import" })).toBeEnabled();
+    });
+
+    it("lists its warnings apart from what keeps it from being applied", async () => {
+      onImport(planWith({ warnings: [UNSCANNED] }));
+      await renderApp(PATH);
+      const note = await screen.findByRole("note", { name: "Worth checking first" });
+      expect(within(note).getByRole("listitem")).toHaveTextContent(UNSCANNED);
+      const blocking = screen.getByText("It can’t be imported as it is:").closest("div");
+      if (!blocking) throw new Error("the problems are a notice");
+      expect(within(blocking).getByRole("listitem")).toHaveTextContent(
+        "1 entity is in conflict: see each one’s reason.",
+      );
+      expect(within(blocking).queryByText(UNSCANNED)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    });
+
+    it("says nothing to check when its plan has no warnings field", async () => {
+      // planned()'s plan has problems and no warnings field, as a plan made before them.
+      expect(planned().plan).not.toHaveProperty("warnings");
+      onImport();
+      await renderApp(PATH);
+      expect(
+        await screen.findByText("1 entity is in conflict: see each one’s reason."),
+      ).toBeVisible();
+      expect(noted()).toBeNull();
+    });
+
+    it("says nothing to check for an empty list", async () => {
+      onImport(planWith({ problems: [], applicable: true, warnings: [] }));
+      await renderApp(PATH);
+      expect(await screen.findByText(/it can be imported as planned/)).toBeVisible();
+      expect(noted()).toBeNull();
+    });
+
+    it("leaves them out once it's imported", async () => {
+      const made = planWith({ problems: [], applicable: true, warnings: [UNSCANNED] });
+      onImport({
+        ...made,
+        state: "applied",
+        applied_by: { id: ME.id, name: ME.name },
+        reason: "Moving the kinase work",
+        applied_at: "2026-11-15T11:00:00Z",
+      });
+      await renderApp(PATH);
+      await screen.findByRole("heading", { name: "What it imported" });
+      expect(noted()).toBeNull();
+    });
+  });
+
   it("shows only the entities of one kind when asked", async () => {
     onImport();
     const { user } = await renderApp(PATH);

@@ -61,3 +61,15 @@ export function grouped(
     together: index > 0 && projects[index - 1]?.group === project.group,
   }));
 }
+
+/** What the plans of the projects not applied yet say to check first, project by project.
+ * None keeps the move from being applied. */
+export function toCheck(
+  projects: IncomingProject[],
+): { project: IncomingProject; warning: string }[] {
+  return projects.flatMap((project) =>
+    project.state === "applied"
+      ? []
+      : (project.bundle_import?.plan?.warnings ?? []).map((warning) => ({ project, warning })),
+  );
+}

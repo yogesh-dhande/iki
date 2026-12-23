@@ -90,7 +90,7 @@ from iki_server.files import drafts, storage
 from iki_server.files import metadata as stated
 from iki_server.files import services as file_services
 from iki_server.files.models import Blob, File
-from iki_server.files.scan_state import require_usable
+from iki_server.files.scan_state import statuses_for_blobs
 from iki_server.files.scanner import ScannerError
 from iki_server.org.calendar import deployment_zone, project_date
 from iki_server.org.models import registry_of
@@ -157,7 +157,8 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
             raise StalePlan("The plan changed. Review the current plan before applying it.")
         if not locked.plan.get("applicable"):
             raise Refused("Resolve what keeps it from being applied first, then import it again.")
-        require_usable(locked.upload)
+        if archive_hold(locked):
+            raise Refused("The bundle is still being checked or held for review.")
         locked.state = ImportState.APPLYING
         locked.confirmation = audit.record(
             "bundle.import_confirmed",
@@ -276,6 +277,8 @@ def _prepared(made: BundleImport, writer: _Writer) -> set[uuid.UUID]:
 
 def _read_archive(made: BundleImport, path: Path) -> reading.Bundle:
     try:
+        if archive_hold(made):
+            raise _Failed(made, "The bundle is still being checked or held for review.")
         storage.download_file(storage.imported_key(made.upload_id), path)
         bundle = reading.read(
             path, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=settings.IKI_BUNDLE_MAX_BYTES
@@ -485,6 +488,16 @@ def _apply(
                         raise _Changed(found, difference or "It can't be applied as planned.")
                 writer.made = found
                 _written(found, writer.write())
+            # Preparation can take a long time. Check current decisions for the whole
+            # group again while every project write can still roll back.
+            owners = {
+                b.pk: made for made, _, writer, _ in ready for b in writer.file_blobs.values()
+            }
+            for pk, status in statuses_for_blobs(owners).items():
+                try:
+                    status.require_usable()
+                except Problem as error:
+                    raise _Failed(owners[pk], error.detail) from error
             import_statistics.after_commit(list(locked.values()), before)
     except (reading.BundleError, DatabaseError, psycopg.Error) as error:
         culprit = _culprit(ready)

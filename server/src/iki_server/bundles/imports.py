@@ -48,6 +48,7 @@ from iki_server.bundles.models import (
 )
 from iki_server.core import standby_drain
 from iki_server.core.identity import deployment_id
+from iki_server.core.sizes import human_size
 from iki_server.entities import access, identity, notebooks, registry, requests, unique
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity, Revision
@@ -111,8 +112,10 @@ def start(by: User, project: Project, *, name: str, size: int, sha256: str) -> B
 
 
 def uploaded(upload: Upload) -> None:
-    """Resume work after a usable scan, including an archive in flight during an upgrade."""
+    """Plan a verified upload or resume work after release of a retained finding."""
     made = BundleImport.objects.select_for_update().get(upload=upload)
+    if archive_hold(made):
+        return
     if made.state == ImportState.UPLOADING:
         made.state = ImportState.PLANNING
         made.save(update_fields=["state"])
@@ -126,7 +129,7 @@ def uploaded(upload: Upload) -> None:
 
 def archive_hold(made: BundleImport) -> str | None:
     """The hold that keeps an archive from being opened, including pre-upgrade archives."""
-    if made.upload.state == "scanning":
+    if made.upload.state != "ready":
         return "scanning"
     prefetched = getattr(made.upload, "_current_scan", None)
     scan = (
@@ -134,10 +137,8 @@ def archive_hold(made: BundleImport) -> str | None:
         if prefetched is None
         else scan_state.status_from_decision(next(iter(prefetched), None))
     )
-    if scan.usable:
+    if scan.decision_id is None or scan.usable:
         return None
-    if scan.state == "pending":
-        return "scanning"
     return "quarantined" if scan.state == "infected" else "not_scanned"
 
 
@@ -407,6 +408,7 @@ class _Planner:
     bundle: reading.Bundle
     prepared_blobs: set[uuid.UUID] = field(default_factory=set)
     problems: list[str] = field(default_factory=list)
+    file_warnings: list[str] = field(default_factory=list)
     counts: _Counts = field(default_factory=_Counts)
     #: Each file's SHA-256, by its ID, for identities that name a file.
     file_sha: dict[str, str] = field(default_factory=dict)
@@ -491,7 +493,7 @@ class _Planner:
             # What the source project had that no bundle carries yet: it stays there.
             "not_carried": self.bundle.manifest.get("not_carried", {}),
             "signing_keys": listed.new,
-            "warnings": self._warnings(),
+            "warnings": [*self._warnings(), *self.file_warnings],
             "problems": self.problems,
             "applicable": not self.problems,
         }
@@ -650,7 +652,7 @@ class _Planner:
     def _files(self) -> dict[str, int]:
         lines = list(self.bundle.lines("files.ndjson"))
         carried = {
-            m["path"].rsplit("/", 1)[1]
+            m["path"].rsplit("/", 1)[1]: m["size"]
             for m in self.bundle.manifest["members"]
             if m["path"].startswith("blobs/")
         }
@@ -682,6 +684,8 @@ class _Planner:
                 label = files.clean_name(f["name"])
             except Refused:
                 label = source_id
+            if sha in carried and carried[sha] != f["size"]:
+                raise reading.BundleError(f"{label} differs from its declared size.")
             if f["registered"]:
                 registered += 1
                 if f["registered"]["version"].strip() in ("", "null"):
@@ -713,12 +717,60 @@ class _Planner:
                 else:
                     member.update(storage="share_blob", source_file=first)
             self.members["files"][source_id] = member
+        self._file_limits(lines, carried)
         return {
             "files": len(lines),
             "here": len(existing),
             "carried": len(carried),
             "registered": registered,
         }
+
+    def _file_limits(self, lines: list[dict[str, Any]], carried: dict[str, int]) -> None:
+        """Review oversized sources once, with the names the importer knows them by."""
+        limit = settings.IKI_FILES_SCAN_MAX_BYTES
+        files_here = self.members["files"]
+        names: dict[str, list[str]] = {}
+        sizes: dict[str, int] = {}
+        for f in lines:
+            if f["size"] > limit:
+                sizes[f["sha256"]] = f["size"]
+                names.setdefault(f["sha256"], []).append(f["id"])
+        local = {
+            uuid.UUID(files_here[i]["blob"])
+            for ids in names.values()
+            for i in ids
+            if "blob" in files_here[i]
+        }
+        # An existing scan or a reviewed release stays valid when the ceiling changes.
+        # An exception for size always depends on the current policy.
+        inspected = {
+            str(pk)
+            for pk, status in scan_state.statuses_for_blobs(local).items()
+            if status.usable and not status.allow_unscanned
+        }
+        for sha, ids in names.items():
+            labels = ", ".join(dict.fromkeys(files_here[i]["label"] for i in ids))
+            description = (
+                f"{labels} ({human_size(sizes[sha])}, SHA-256 {sha[:12]}…) exceeds "
+                f"this deployment's scan limit of {human_size(limit)}."
+            )
+            if all(files_here[i].get("blob") in inspected for i in ids):
+                self.file_warnings.append(f"{description} Iki can use its existing scan decision.")
+            elif settings.IKI_FILES_SCAN_OVERSIZE_POLICY == "allow":
+                self.file_warnings.append(
+                    f"{description} This deployment permits files of this size without a scan "
+                    "and records the exception."
+                )
+            else:
+                self.problems.append(
+                    f"{description} Ask the administrator to set up scanning for larger files."
+                )
+        for sha, size in carried.items():
+            if size > limit and sha not in names:
+                self.file_warnings.append(
+                    f"Unused blob {sha} ({human_size(size)}) exceeds the scan limit of "
+                    f"{human_size(limit)}. Iki skips it."
+                )
 
     # Registry entries ---------------------------------------------------------------------
 

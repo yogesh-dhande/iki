@@ -4,11 +4,12 @@
  * plasmid preps it refers to, and the command to go on with.
  */
 
+import type { Schemas } from "@ikisci/sdk";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderApp } from "./entity-fixtures";
-import { grouped, type IncomingMove, type IncomingProject } from "./moves";
+import { grouped, toCheck, type IncomingMove, type IncomingProject } from "./moves";
 import { answer, ME, signedIn } from "./test-server";
 
 const MOVE = "0193a3f2-7c1e-7d42-9a51-3c6f0b2d8e41";
@@ -29,6 +30,63 @@ function project(over: Partial<IncomingProject> & { name: string }): IncomingPro
     ...over,
   };
 }
+
+type Plan = NonNullable<Schemas["ImportOut"]["plan"]>;
+
+/** A project's planned import, with what its plan says. */
+function planned(slug: string, plan: Partial<Plan> = {}): Schemas["ImportOut"] {
+  return {
+    id: `0193a3f2-1111-7000-8000-${slug.length.toString().padStart(12, "0")}`,
+    project: `p-${slug}`,
+    state: "planned",
+    error: "",
+    requested_by: { id: ME.id, name: ME.name },
+    name: `${slug}.iki-bundle.tar.gz`,
+    sha256: "cd".repeat(32),
+    size: 48_213,
+    upload: "0193a3f2-2222-7000-8000-000000000001",
+    source: null,
+    trusted_as: "personal",
+    plan: {
+      counts: {
+        entities: 4,
+        new: 4,
+        update: 0,
+        skip: 0,
+        conflict: 0,
+        renumbered: 0,
+        revisions: 4,
+        people: 1,
+        placeholders: 0,
+        mapped: 1,
+        suggested: 0,
+        files: 2,
+        runs: 0,
+        runs_here: 0,
+        runs_renumbered: 0,
+      },
+      types: [],
+      files: { files: 2, here: 0, carried: 2, registered: 0 },
+      outside: { count: 0, here: 0, arriving: 0, first: [] },
+      signing_keys: [],
+      problems: [],
+      applicable: true,
+      ...plan,
+    },
+    created_at: "2026-12-11T17:06:00Z",
+    planned_at: "2026-12-11T17:07:00Z",
+    applied_by: null,
+    reason: "",
+    applied_at: null,
+    people_mapping: null,
+    move: MOVE,
+  };
+}
+
+const UNSCANNED =
+  "files/gels/western-2026-12-03.tif is 6.2 GB, more than this deployment scans (5 GB): it's imported unscanned, as its oversize policy allows, and the audit log says so.";
+const OLD_BUNDLE =
+  "It was made before deployments had IDs, so Iki tells where it's from by its name alone, personal, which other deployments may have too (every personal install is personal).";
 
 function move(over: Partial<IncomingMove> = {}): IncomingMove {
   return {
@@ -83,6 +141,34 @@ describe("grouped", () => {
   });
 });
 
+describe("toCheck", () => {
+  it("lists each warning of the plans not applied yet, by project", () => {
+    const gels = project({
+      name: "Gels",
+      bundle_import: planned("gels", { warnings: [UNSCANNED] }),
+    });
+    const blocked = project({
+      name: "Assays",
+      bundle_import: planned("assays", {
+        warnings: [OLD_BUNDLE],
+        problems: ["1 entity is in conflict: see each one’s reason."],
+        applicable: false,
+      }),
+    });
+    const older = project({ name: "Primers", bundle_import: planned("primers") });
+    const done = project({
+      name: "Cell lines",
+      state: "applied",
+      bundle_import: planned("cell-lines", { warnings: [OLD_BUNDLE] }),
+    });
+    const unsent = project({ name: "Plasmids" });
+    expect(toCheck([gels, blocked, older, done, unsent])).toEqual([
+      { project: gels, warning: UNSCANNED },
+      { project: blocked, warning: OLD_BUNDLE },
+    ]);
+  });
+});
+
 describe("Admin → Moves", () => {
   it("shows a move's projects in order, what stopped and what waits for it", async () => {
     answer(`GET /api/v1/move-imports/${MOVE}`, move());
@@ -110,6 +196,70 @@ describe("Admin → Moves", () => {
     expect(
       await screen.findByText(`iki move apply ${MOVE} --plan ${PLAN} --reason "…"`),
     ).toBeVisible();
+  });
+
+  it("says what each plan not applied yet says to check first, apart from what stopped", async () => {
+    const projects = move().projects;
+    answer(
+      `GET /api/v1/move-imports/${MOVE}`,
+      move({
+        projects: [
+          project({
+            name: "Plasmid preps",
+            state: "failed",
+            why: "Its plan can't be applied: 1 entity is in conflict.",
+            bundle_import: planned("plasmid-preps", {
+              problems: ["1 entity is in conflict."],
+              applicable: false,
+              warnings: [OLD_BUNDLE],
+            }),
+          }),
+          project({
+            name: "IL-6 ELISA",
+            group: 1,
+            bundle_import: planned("il-6-elisa", { warnings: [UNSCANNED] }),
+          }),
+          ...projects.slice(2),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp(`/admin/moves/${MOVE}/`);
+    const note = await screen.findByRole("note", { name: "Worth checking first" });
+    expect(note).toHaveTextContent("These don't keep the move from being applied:");
+    expect(
+      within(note)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([`Plasmid preps: ${OLD_BUNDLE}`, `IL-6 ELISA: ${UNSCANNED}`]);
+    // What stopped is still said on its row, as it was.
+    const table = screen.getByRole("table", { name: "Projects, in the order they're applied" });
+    expect(
+      within(table).getByText("Its plan can't be applied: 1 entity is in conflict."),
+    ).toBeVisible();
+  });
+
+  it("says nothing to check when no plan has warnings", async () => {
+    answer(
+      `GET /api/v1/move-imports/${MOVE}`,
+      move({
+        state: "review",
+        plan: PLAN,
+        projects: [
+          // A plan made before warnings, with no field for them, and one with none.
+          project({ name: "Plasmid preps", bundle_import: planned("plasmid-preps") }),
+          project({
+            name: "IL-6 ELISA",
+            group: 1,
+            bundle_import: planned("il-6-elisa", { warnings: [] }),
+          }),
+        ],
+      }),
+    );
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp(`/admin/moves/${MOVE}/`);
+    expect(await screen.findAllByRole("link", { name: "Review its plan" })).toHaveLength(2);
+    expect(screen.queryByRole("note", { name: "Worth checking first" })).toBeNull();
   });
 
   it("lists moves here and out", async () => {

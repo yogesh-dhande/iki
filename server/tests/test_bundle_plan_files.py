@@ -324,3 +324,16 @@ def test_a_file_arrives_with_what_it_states(world: World, tmp_path: Path) -> Non
     found = api.get("/files", q="fsn4015").json()["items"]
     assert [f["name"] for f in found] == ["LOT-0042_intact.mzML"]
     assert found[0]["facts"]["serial"]["value"] == "FSN40152"
+
+
+def test_a_registered_file_above_the_scan_limit_is_named_in_the_plan(
+    world: World, tmp_path: Path, lab: dict[str, Any], settings: Any
+) -> None:
+    uri, version = put(lab, "source.pdb", PDB)
+    path = registered_bundle(world, tmp_path, uri, version)
+    settings.IKI_FILES_SCAN_MAX_BYTES = 1
+    plan = upload(Api(world.browser("admin")), world.project, path)["plan"]
+    assert not plan["applicable"]
+    [problem] = plan["problems"]
+    assert "registered.pdb" in problem and "scan limit of 1 byte" in problem
+    assert uri not in problem
