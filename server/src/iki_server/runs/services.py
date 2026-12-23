@@ -780,7 +780,9 @@ def _made(
         image_digest=launches.image_digest(image),
         calendar=calendar,
     )
-    original = reuse.find(user, key, project) if reuse_results and volumes is not None else None
+    original = (
+        reuse.find(user, key, project, reviews) if reuse_results and volumes is not None else None
+    )
     if original is not None and included.still_scanning(
         action, entities, entry_revisions, pins, values
     ):

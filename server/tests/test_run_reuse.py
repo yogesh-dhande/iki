@@ -107,11 +107,15 @@ def test_an_identical_run_reuses_the_results_instead_of_running(world: World) ->
     assert launched.data["reused_from"] == first["hrid"]
 
 
-def ran_purity_check(world: World, file_id: str) -> dict[str, Any]:
+def ran_purity_check(
+    world: World, file_id: str, *, change_before_write: str = ""
+) -> dict[str, Any]:
     run: dict[str, Any] = importing(world, file_id).json()
     assert run["status"] == "queued" and not run["reused"], run
     worker_ = pod(world, name=f"pod-{ActionRun.objects.count()}")
     job = worker_.lease().json()
+    if change_before_write:
+        chosen(world, change_before_write)
     record = {"type": PURITY, "values": {"purity": 98.2}, "origin": origin(file_id)}
     answer = done(worker_, job, output(creates=[record]))
     assert answer["run_status"] == "succeeded", answer
@@ -132,6 +136,21 @@ def test_changing_the_output_flow_or_procedure_version_runs_again(
     second = ran_purity_check(world, file_id)
     assert pin(first["effects"][0]["entity"]) == (CORE, "research")
     assert pin(second["effects"][0]["entity"]) == (procedure, flow)
+    assert importing(world, file_id).json()["reused_from"]["id"] == second["id"]
+
+
+def test_a_choice_changed_during_the_run_can_leave_its_results_with_a_different_pin(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_outputs(monkeypatch, IMPORT, PURITY)
+    chosen(world, "research")
+    file_id = stored(world)
+    first = ran_purity_check(world, file_id, change_before_write="regulated_qc")
+    assert pin(first["effects"][0]["entity"]) == (CORE, "regulated_qc")
+
+    chosen(world, "research")
+    second = ran_purity_check(world, file_id)
+    assert pin(second["effects"][0]["entity"]) == (CORE, "research")
     assert importing(world, file_id).json()["reused_from"]["id"] == second["id"]
 
 

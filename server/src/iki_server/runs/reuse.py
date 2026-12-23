@@ -26,7 +26,7 @@ from iki_server.audit import log as audit
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.files.models import File
-from iki_server.runs import approvals, endings, included, input_files, live
+from iki_server.runs import approvals, endings, included, input_files, live, output_reviews
 from iki_server.runs.input_files import is_file_list
 from iki_server.runs.models import (
     ActionRun,
@@ -43,7 +43,6 @@ from iki_server.runs.models import (
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.org.models import Project
-    from iki_server.runs import output_reviews
     from iki_server.runs.models import RunBatch, WorkflowRun
     from iki_spec.model import Action
 
@@ -158,11 +157,13 @@ def with_volumes(launch_key: str, volumes: dict[str, Any] | None) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-def find(user: User, reuse_key: str, project: Project) -> ActionRun | None:
+def find(
+    user: User, reuse_key: str, project: Project, reviews: output_reviews.Choices
+) -> ActionRun | None:
     """The newest run with this key that succeeded, ran (didn't reuse another), that `user`
     can read, and whose entities are all still there to reuse in `project`: none archived,
-    none whose project keeps it to itself (ADR 0067), and no more than
-    :data:`MAX_EFFECTS` of them."""
+    none whose project keeps it to itself (ADR 0067), all with matching review pins,
+    and no more than :data:`MAX_EFFECTS` of them."""
     if not reuse_key:
         return None
     candidates = (
@@ -182,9 +183,16 @@ def find(user: User, reuse_key: str, project: Project) -> ActionRun | None:
         )
         if RunEffect.objects.filter(run=candidate)[: MAX_EFFECTS + 1].count() > MAX_EFFECTS:
             continue
-        if made.filter(entity__archived_at__isnull=False).exists():
-            continue
         if made.exclude(entity__in=access.shareable_into(user, project).values("pk")).exists():
+            continue
+        records = list(
+            Entity.objects.filter(pk__in=made.values("entity_id")).only(
+                "type", "registry_id", "archived_at"
+            )
+        )
+        if any(record.archived_at for record in records):
+            continue
+        if not output_reviews.match(project, records, reviews):
             continue
         return candidate
     return None

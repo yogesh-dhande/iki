@@ -66,7 +66,11 @@ inputs and build can reuse it.
 - have succeeded;
 - have run, rather than reused another run;
 - be one the launcher can read;
-- have made at most 10,000 entities, none of them archived.
+- have made at most 10,000 entities, none of them archived,
+- have the procedure version and flow this project would give each
+  project-pinned result today. Iki checks the records themselves because
+  the choice can change while a run is in progress and a result can be a
+  subtype with its own choice.
 
 If one does, the new run doesn't queue. It ends at once as succeeded, with
 `reused_from` naming that run, and no attempts. The entities that run made
