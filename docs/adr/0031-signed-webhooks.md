@@ -30,7 +30,10 @@ shouldn't (server-side request forgery, or SSRF).
 - **Libraries.** Receivers verify with the standard's libraries, in most
   languages, rather than code of ours.
 - **Body.** It is `{type, timestamp, data}`. `data` holds what changed, with
-  before and after for updates, and who did it.
+  before and after for project and team updates, and who did it.
+  `entity.*` payloads never carry the text of a change's reason. Receivers
+  read it through the API with their own access (ADR 0035). Registry
+  notifications include the public reason for curation or supersession.
 - **Redelivery.** Sending a message again keeps its `webhook-id`, so
   receivers can drop duplicates.
 

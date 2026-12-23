@@ -7,6 +7,7 @@ import pytest
 from api_client import Api, problem
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
+from test_webhooks import make
 
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
@@ -465,6 +466,32 @@ def test_linking_and_unlinking(world: World, other: Project) -> None:
 # --- Webhooks ----------------------------------------------------------------------------------
 
 
+def test_webhooks_identify_the_revision_of_a_non_sharing_project(world: World) -> None:
+    world.project.allow_sharing = False
+    world.project.save(update_fields=["allow_sharing"])
+    project = make(world, "https://hooks.example.com/project", ["entity.updated"])
+    org = make(world, "https://hooks.example.com/org", ["entity.updated"], org_level=True)
+    api = api_as(world)
+    ref = create(api, world.project, {"bases": "ACGT", "name": "pUC19"}).json()["id"]
+    reason = "Corrected the label after checking the freezer log"
+    response = patch(api, ref, {"values": {"name": "pUC19c"}, "reason": reason}, '"1"')
+    assert response.status_code == 200, response.content
+
+    for hook in (project, org):
+        delivery = Delivery.objects.get(webhook=hook, event="entity.updated")
+        data = delivery.payload["data"]
+        assert data["entity"]["id"] == ref
+        assert data["revision"]["number"] == 2
+        assert "reason" not in data["revision"]
+        assert reason not in str(delivery.payload)
+        assert reason.encode() not in webhooks.body(delivery)
+
+    path = f"/entities/{ref}/revisions/2"
+    _, tokens = signed_in_token(world, scope="read", projects=[world.project])
+    assert bearer(tokens["access_token"], "GET", path).json()["reason"] == reason
+    problem(api_as(world, "outsider").get(path), 404, "not_found")
+
+
 def test_changes_reach_webhooks_without_their_values(world: World, other: Project) -> None:
     webhooks.create(
         project=world.project,
@@ -494,7 +521,6 @@ def test_changes_reach_webhooks_without_their_values(world: World, other: Projec
         "kind": "edited",
         "changed_fields": ["name"],
         "via": "web",
-        "reason": "R",
     }
     assert data["actor"]["email"] == "editor@example.com"
     assert "secret" not in str([d.payload for d in sent])

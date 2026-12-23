@@ -621,7 +621,9 @@ def test_state_changes_are_told_to_webhooks_and_fire_triggers(world: World) -> N
         "from": {"name": "received", "label": "Received"},
         "to": {"name": "in_testing", "label": "In testing"},
     }
-    assert (data["revision"]["kind"], data["revision"]["reason"]) == ("state_changed", "Bench 4")
+    assert data["revision"]["kind"] == "state_changed"
+    assert "reason" not in data["revision"]
+    assert "Bench 4" not in str(data)
     assert data["revision"]["changed_fields"] == ["status"]
     assert data["actor"]["name"] == "Editor"
     (firing,) = TriggerFiring.objects.all()

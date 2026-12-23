@@ -24,7 +24,7 @@ import copy
 import json
 import uuid
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import structlog
@@ -251,6 +251,25 @@ def _payload(event: str, data: dict[str, Any]) -> dict[str, Any]:
     return {"type": event, "timestamp": timezone.now().isoformat(), "data": data}
 
 
+def _without_reasons(value: object) -> object:
+    if isinstance(value, dict):
+        return {
+            key: _without_reasons(item)
+            for key, item in value.items()
+            if key != "reason" and not key.endswith("_reason")
+        }
+    if isinstance(value, list):
+        return [_without_reasons(item) for item in value]
+    return value
+
+
+def message_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply ADR 0035 to both new messages and deliveries already in the queue."""
+    if event.startswith("entity."):
+        return cast("dict[str, Any]", _without_reasons(payload))
+    return payload
+
+
 def _queue(
     webhook: Webhook,
     event: str,
@@ -265,7 +284,7 @@ def _queue(
         message_id=message_id or f"msg_{uuid.uuid4().hex}",
         webhook=webhook,
         event=event,
-        payload=payload,
+        payload=message_payload(event, payload),
         redelivered_by=redelivered_by,
     )
     if webhook.project_id is None and event in {"storage.moved", "entity.amount_moved"}:
@@ -361,7 +380,8 @@ def secrets_for(webhook: Webhook) -> list[str]:
 
 
 def body(delivery: Delivery) -> bytes:
-    return json.dumps(delivery.payload, separators=(",", ":"), ensure_ascii=False).encode()
+    payload = message_payload(delivery.event, delivery.payload)
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
 
 
 def record_attempt(delivery_id: str, result: sender.Result, *, final: bool) -> Delivery:

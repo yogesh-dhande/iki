@@ -1024,7 +1024,6 @@ def _announce(
             "kind": revision.kind,
             "changed_fields": revision.changed_fields,
             "via": revision.via,
-            "reason": revision.reason,
         },
         **state,
         "actor": events.actor_data(user),

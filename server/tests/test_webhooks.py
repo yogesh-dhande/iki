@@ -32,6 +32,7 @@ from iki_server.setup.models import Installation
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
 from iki_server.webhooks import maintenance, sender, services, signing
+from iki_server.webhooks.events import EVENTS
 from iki_server.webhooks.models import Delivery, DeliveryStatus, DisabledReason, Webhook
 from iki_server.webhooks.tasks import ATTEMPTS, SCHEDULE
 
@@ -388,6 +389,25 @@ def test_an_internal_ca_can_be_trusted(
 
 def deliveries(hook: Webhook) -> list[Delivery]:
     return list(hook.deliveries.exclude(event="ping").order_by("id"))
+
+
+@pytest.mark.parametrize("event", [key for key in EVENTS if key.startswith("entity.")])
+def test_entity_deliveries_keep_change_reasons_in_iki(event: str) -> None:
+    data = {
+        "reason": "Counted twice",
+        "revision": {"number": 2, "changed_fields": ["reason"], "reason": "Corrected label"},
+        "hold": {"review_reason": "Repeat measurement"},
+        "occurrences": [{"revision": 2, "reason": "As measured"}],
+    }
+    delivery = Delivery(event=event, payload={"type": event, "data": data})
+    assert json.loads(services.body(delivery)) == {
+        "type": event,
+        "data": {
+            "revision": {"number": 2, "changed_fields": ["reason"]},
+            "hold": {},
+            "occurrences": [{"revision": 2}],
+        },
+    }
 
 
 def test_project_changes_reach_the_projects_webhooks_and_the_orgs(world: World) -> None:

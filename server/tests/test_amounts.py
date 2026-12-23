@@ -143,6 +143,7 @@ def test_a_records_amount_is_recorded_and_drawn(world: World) -> None:
     ]
     assert ledger[1]["reason"] == "SEC" and ledger[1]["user"]["email"]
     assert [m["purpose"] for m in ledger] == ["routine", "qa_sampling", None]
+    assert all("reason" not in d.payload["data"] for d in deliveries(hook))
     assert [d.payload["data"]["purpose"] for d in deliveries(hook)] == [
         None,
         "qa_sampling",

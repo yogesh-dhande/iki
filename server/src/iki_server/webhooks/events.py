@@ -122,13 +122,13 @@ _register(
     EventType(
         "entity.put_on_hold",
         "Someone puts a record on hold (ADR 0321), or a run extends a hold to what was made "
-        "from a held record: the revision, with its reason.",
+        "from a held record. Includes the revision number.",
         project=True,
         org=True,
     ),
     EventType(
         "entity.hold_lifted",
-        "Someone lifts a record's hold (ADR 0321): the revision, with its reason.",
+        "Someone lifts a record's hold (ADR 0321). Includes the revision number.",
         project=True,
         org=True,
     ),
@@ -136,13 +136,13 @@ _register(
         "entity.held",
         "A save, a run's results or a deploy's check breaks a rule that holds records for "
         "review, such as a result outside its specification (ADR 0127): `hold`, with the "
-        "rule and the reason it was saved anyway.",
+        "rule and the revision it applies to.",
         project=True,
         org=True,
     ),
     EventType(
         "entity.hold_reviewed",
-        "Someone reviews a record's hold (ADR 0127), with why it may stand: `hold`.",
+        "Someone reviews a record's hold (ADR 0127). Includes the hold and review time.",
         project=True,
         org=True,
     ),
@@ -150,7 +150,7 @@ _register(
         "entity.amount_moved",
         "A record's amount changes (ADR 0139). Organization webhooks identify the record, "
         "movement kind, actor and agent. Project webhooks also give the change and balance "
-        "in the record's unit, the requested amount, purpose, reason, operation and "
+        "in the record's unit, the requested amount, purpose, operation and "
         "counterpart. A counterpart outside the project is `unreadable`.",
         project=True,
         org=True,
@@ -544,7 +544,6 @@ def _amount_moved(
         "given",
         "counterpart",
         "operation",
-        "reason",
     )
     return event.action, {"entity": entity_data(target), **{k: event.data.get(k) for k in keys}}
 
