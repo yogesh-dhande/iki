@@ -23,8 +23,8 @@ from test_notebook_entries import (
     world,
 )
 
-from iki_server.entities import access, notebooks, search
-from iki_server.entities.models import NotebookSearchDocument, ProjectLink
+from iki_server.entities import access, notebook_search, notebooks, search
+from iki_server.entities.models import Entity, NotebookSearchDocument, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
 __all__ = ["world"]
@@ -756,6 +756,12 @@ def test_text_pages_recheck_shares_and_still_apply_the_filter(
     viewer = Api(world.browser("viewer"))
     for i in (0, 1, 3):
         ProjectLink.objects.create(entity_id=notes[i]["id"], project=world.project)
+    # Even when the page contains a shared record, its excerpt must be
+    # readable in the requested project at the time we prepare the page.
+    reader = world.users["viewer"]
+    shared = Entity.objects.get(pk=notes[1]["id"])
+    assert notebook_search.previews(reader, "Inositol", [shared], project=world.project.pk)
+    assert not notebook_search.previews(reader, "Inositol", [shared], project=private.pk)
     # All four match the text. A link can keep a key in consideration, but
     # the normal access and filter query must still exclude the fourth note.
     query = {
@@ -774,6 +780,7 @@ def test_text_pages_recheck_shares_and_still_apply_the_filter(
 
     ProjectLink.objects.filter(entity_id=notes[1]["id"], project=world.project).delete()
     ProjectLink.objects.create(entity_id=notes[2]["id"], project=world.project)
+    assert not notebook_search.previews(reader, "Inositol", [shared])
     after = response(viewer.post("/entities/search", next_page))
     assert [row["id"] for row in after["items"]] == [notes[2]["id"]]
     assert after["next_cursor"] is None

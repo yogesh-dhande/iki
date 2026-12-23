@@ -12,7 +12,8 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, QuerySet
+from django.db.models import OuterRef, QuerySet, Subquery
+from django.db.models.lookups import Exact
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
@@ -508,10 +509,16 @@ def authors_at(
 
 def children(parent_ids: Iterable[UUID]) -> QuerySet[NotebookEntry]:
     """Current children in their parent's project, including archived children."""
+    # Compare both owners by key after the part_of_id seek. Even one bare
+    # owner column can drive a scan of the whole owner index during an import.
+    parent = Entity.objects.filter(pk=OuterRef("part_of_id"))
+    child = Entity.objects.filter(pk=OuterRef("pk"), purged_at__isnull=True)
     return NotebookEntry.objects.filter(
+        Exact(
+            Subquery(child.values("owner_project_id")[:1]),
+            Subquery(parent.values("owner_project_id")[:1]),
+        ),
         part_of_id__in=parent_ids,
-        part_of__owner_project_id=F("owner_project_id"),
-        purged_at__isnull=True,
     ).order_by("created_at", "pk")
 
 
