@@ -44,8 +44,8 @@ The flows are core's result review (`iki/core.result_review@1`):
 | **Regulated QC**         | An analyst signs the submission, a reviewer independent of the creator, submitter and editors signs the review, and QA signs release. | Analyst, reviewer and QA |
 | **Record only**          | Nothing: the summary is kept as evidence and offers no sign-off.                                                                      | None                     |
 
-To review a summary recorded under Record only, summarize the read set again once the project
-chooses a flow with review.
+To have a result reviewed, choose a flow with review for the project, then
+summarize the read set again and review the new summary. The earlier one stays under Record only.
 When the files are in an INSDC archive, give the read set its run accession
 (SRR, ERR or DRR). An archived run belongs to one library, so each read set from a
 multiplexed instrument run names its own; read sets for the lanes of one library

@@ -37,6 +37,12 @@ results depend on:
 - its plugin's settings;
 - each input's entity, at the revision it reads, with its type's schema
   version;
+- for each output type that takes its review choice from the project at
+  creation, the effective procedure version and flow at launch
+  ([ADR 0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)).
+  Changing either starts a fresh run with the usual budget and approval
+  checks. Role bindings stay out of the key because Iki resolves them
+  when someone acts ([ADR 0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md));
 - each managed volume's name and the ID of the setup build that filled it
   ([ADR 0075](0075-environment-setup-builds-and-managed-volumes.md)). Build
   IDs distinguish snapshots even when two builds report the same data
@@ -60,7 +66,11 @@ inputs and build can reuse it.
 - have succeeded;
 - have run, rather than reused another run;
 - be one the launcher can read;
-- have made at most 10,000 entities, none of them archived.
+- have made at most 10,000 entities, none of them archived,
+- have the procedure version and flow this project would give each
+  project-pinned result today. Iki checks the records themselves because
+  the choice can change while a run is in progress and a result can be a
+  subtype with its own choice.
 
 If one does, the new run doesn't queue. It ends at once as succeeded, with
 `reused_from` naming that run, and no attempts. The entities that run made

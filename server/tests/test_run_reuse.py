@@ -11,6 +11,8 @@ from org_world import World
 from test_api_entities import api_as, patch
 from test_files import run_tasks
 from test_oauth import bearer, signed_in_token
+from test_output_reviews import set_outputs
+from test_review_pins import BINDING, CORE, PURITY, chosen, pin
 from test_run_imports import IMPORT, importing, origin, stored
 from test_run_results import done, output, weight
 from test_runs import launch, launch_each, protein, world
@@ -103,6 +105,72 @@ def test_an_identical_run_reuses_the_results_instead_of_running(world: World) ->
     assert run["seed"] == seen(world, first)["seed"]
     launched = AuditEvent.objects.get(action="run.launched", target_id=run["id"])
     assert launched.data["reused_from"] == first["hrid"]
+
+
+def ran_purity_check(
+    world: World, file_id: str, *, change_before_write: str = ""
+) -> dict[str, Any]:
+    run: dict[str, Any] = importing(world, file_id).json()
+    assert run["status"] == "queued" and not run["reused"], run
+    worker_ = pod(world, name=f"pod-{ActionRun.objects.count()}")
+    job = worker_.lease().json()
+    if change_before_write:
+        chosen(world, change_before_write)
+    record = {"type": PURITY, "values": {"purity": 98.2}, "origin": origin(file_id)}
+    answer = done(worker_, job, output(creates=[record]))
+    assert answer["run_status"] == "succeeded", answer
+    return seen(world, run)
+
+
+@pytest.mark.parametrize(
+    ("procedure", "flow"), [(CORE, "regulated_qc"), ("iki/core.result_review@2", "research")]
+)
+def test_changing_the_output_flow_or_procedure_version_runs_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, procedure: str, flow: str
+) -> None:
+    set_outputs(monkeypatch, IMPORT, PURITY)
+    chosen(world, "research", project=False, reason="Site default.")
+    file_id = stored(world)
+    first = ran_purity_check(world, file_id)
+    chosen(world, flow, procedure=procedure)
+    second = ran_purity_check(world, file_id)
+    assert pin(first["effects"][0]["entity"]) == (CORE, "research")
+    assert pin(second["effects"][0]["entity"]) == (procedure, flow)
+    assert importing(world, file_id).json()["reused_from"]["id"] == second["id"]
+
+
+def test_a_choice_changed_during_the_run_can_leave_its_results_with_a_different_pin(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_outputs(monkeypatch, IMPORT, PURITY)
+    chosen(world, "research")
+    file_id = stored(world)
+    first = ran_purity_check(world, file_id, change_before_write="regulated_qc")
+    assert pin(first["effects"][0]["entity"]) == (CORE, "regulated_qc")
+
+    chosen(world, "research")
+    second = ran_purity_check(world, file_id)
+    assert pin(second["effects"][0]["entity"]) == (CORE, "research")
+    assert importing(world, file_id).json()["reused_from"]["id"] == second["id"]
+
+
+def test_the_same_effective_choice_reuses_even_if_the_roles_change(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_outputs(monkeypatch, IMPORT, PURITY)
+    chosen(world, "research", project=False, reason="Site default.")
+    file_id = stored(world)
+    first = ran_purity_check(world, file_id)
+    chosen(world, "research", binding={**BINDING, "reviewer": BINDING["qa"]})
+    assert importing(world, file_id).json()["reused_from"]["id"] == first["id"]
+
+
+def test_an_unreviewed_output_ignores_other_types_review_choices(world: World) -> None:
+    chosen(world, "research")
+    file_id = stored(world)
+    first, _ = ran_import(world, file_id)
+    chosen(world, "regulated_qc")
+    assert importing(world, file_id).json()["reused_from"]["id"] == first["id"]
 
 
 def test_a_file_param_counts_by_its_content(world: World) -> None:
