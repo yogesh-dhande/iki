@@ -3996,7 +3996,7 @@ class ImportPlan(TypedDict):
     #: For a whole project's bundle (ADR 0378): how many rows the source project had of each table no bundle carries yet, by the table's model label. They stay there.
     not_carried: NotRequired[dict[str, int]]
     outside: ImportOutside
-    #: What keeps it from being applied.
+    #: What blocks this import, including files that exceed the destination's scan limit under its refusal policy.
     problems: list[str]
     #: What each of the bundle's optional members (ADR 0378) adds, and what conflicts, by the member's name.
     sections: NotRequired[dict[str, dict[str, Any]]]
@@ -4004,7 +4004,7 @@ class ImportPlan(TypedDict):
     signing_keys: list[ImportSigningKey]
     types: list[ImportType]
     waiting: NotRequired[ImportWaiting]
-    #: What to know before applying it, which doesn't keep it from being applied.
+    #: What to review before applying, including files above the destination's scan limit that its policy permits. Warnings allow the import to proceed.
     warnings: NotRequired[list[str]]
 
 
