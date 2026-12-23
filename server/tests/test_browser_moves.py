@@ -62,12 +62,13 @@ OLD_BUNDLE = (
 
 def on_each_screen(page: Page, name: str, browser_name: str) -> None:
     """Clean, and no wider than the screen, on a phone and then on a desktop; shot for review
-    when a run asks (IKI_IMPORT_SCREENSHOTS)."""
+    when a run asks (IKI_IMPORT_SCREENSHOTS), except in WebKit."""
     for width, height in ((390, 844), (1440, 900)):
         page.set_viewport_size({"width": width, "height": height})
         assert page.evaluate(NO_SIDEWAYS_SCROLL), (name, width)
         assert_clean(page)
-        if IMPORT_SHOTS:
+        # WebKit's full-page shot adds an inline style the CSP refuses, as in test_browser.py.
+        if IMPORT_SHOTS and browser_name != "webkit":
             Path(IMPORT_SHOTS).mkdir(parents=True, exist_ok=True)
             shot = Path(IMPORT_SHOTS) / f"{name}-{width}-{browser_name}.png"
             page.screenshot(path=str(shot), full_page=True)
@@ -79,10 +80,12 @@ def test_a_move_here_says_what_its_plans_say_to_check_first(
     # An Org Admin who administers the project, so its import's page opens too.
     admin = world.users["admin"]
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
+    there = str(uuid.uuid4())
     move = Move.objects.create(
         id=uuid.uuid4(),
         source={
             "deployment": "personal",
+            "deployment_id": there,
             "label": "Alex Rivera's personal Iki (localhost:8000)",
             "url": "http://localhost:8000",
             "iki": "0.1.0",
@@ -90,7 +93,7 @@ def test_a_move_here_says_what_its_plans_say_to_check_first(
             "created_at": "2026-12-11T17:00:00+00:00",
             "reason": "Joining the Ramirez lab at the institute",
         },
-        source_deployment="personal",
+        source_deployment=there,
         trusted_as="personal",
         manifest=b"{}",
         signature=b"-",
