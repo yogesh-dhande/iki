@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import requests
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from org_world import World
@@ -25,6 +25,7 @@ from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import shape
 from iki_server.files import scan_state
 from iki_server.files import services as files
+from iki_server.files import storage as file_storage
 from iki_server.files.models import Blob, Upload
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import imports
@@ -351,9 +352,12 @@ def facts(entry: Entity) -> dict[str, Any]:
     return {n: values[n] for n in ("ec_number", "hazard")}
 
 
-def test_every_line_of_an_identity_fills_what_its_entry_hasnt_got(world: World) -> None:
+def test_every_line_of_an_identity_fills_what_its_entry_hasnt_got(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A fact a later line of the same identity gives is kept, as a second registration's
     would be, whether this import registers the identity or it's registered already."""
+    monkeypatch.setattr(imports, "BATCH_LINES", 1)
     editor = api_as(world, "editor")
     create(editor, world.project, {"name": "Old", "sequence": KINASES[1]}, "acme/protein.Protein")
     run, _ = started(
@@ -666,7 +670,10 @@ def test_a_line_that_doesnt_fit_fails_the_run_and_writes_nothing(world: World) -
     assert not _staged_tables()
 
 
-def test_two_lines_with_one_unique_value_fail_the_import(world: World) -> None:
+def test_two_lines_with_one_unique_value_fail_the_import(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imports, "BATCH_LINES", 1)
     run, _ = started(
         world,
         lambda f: lines(
@@ -954,6 +961,23 @@ def test_lines_claim_the_same_entities_without_a_record(world: World) -> None:
     assert one["hrid"] == claimed.hrid
 
 
+def test_a_reference_to_a_later_file_line_is_still_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imports, "BATCH_LINES", 1)
+    run, _ = started(
+        world,
+        lambda f: lines(
+            protein(KINASES[0], "A", f, organism={"$create": "taxon:9606"}),
+            HUMAN,
+        ),
+    )
+    body = finished(world, run)
+    assert body["status"] == "failed"
+    assert "#/creates_file/2/key" in {e["pointer"] for e in body["error"]["errors"]}
+    assert not Entity.objects.filter(type="acme/protein.Protein").exists()
+
+
 def test_a_creates_files_lines_cant_refer_to_one_another(world: World) -> None:
     run, _ = started(
         world,
@@ -984,9 +1008,12 @@ HUMAN = {
 }
 
 
-def test_a_creates_files_lines_refer_to_the_creates_written_before_them(world: World) -> None:
+def test_a_creates_files_lines_refer_to_the_creates_written_before_them(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A million sequences from a few organisms (ADR 0140): the organisms go in `creates`,
     and each line refers to its own by key."""
+    monkeypatch.setattr(imports, "BATCH_LINES", 1)
     mouse = {"type": "iki/core.Organism", "key": "taxon:10090", "values": {"taxon_id": 10090}}
     run, _ = started(
         world,
@@ -1077,6 +1104,93 @@ def _staged_tables() -> list[Any]:
     return list(ImportLine.objects.values_list("line", flat=True))
 
 
+def test_twenty_batches_share_the_chunks_lookups(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.runs.models import ImportLine
+
+    organisms = [
+        services.create(
+            world.users["editor"], "iki/core.Organism", world.project, {"taxon_id": 9606 + i}
+        ).entity
+        for i in range(20)
+    ]
+    run, _ = started(
+        world,
+        lambda f: lines(
+            *(
+                protein("MKVLEIC" + letter, f"K{i}", f, organism=str(organism.pk))
+                for i, (letter, organism) in enumerate(
+                    zip("ACDEFGHIKLMNPQRSTVWY", organisms, strict=True)
+                )
+            )
+        ),
+    )
+
+    def stage(batch_size: int) -> tuple[int, list[tuple[Any, ...]]]:
+        monkeypatch.setattr(imports, "BATCH_LINES", batch_size)
+        with transaction.atomic():
+            imported = RunImport.objects.get(run_id=run["id"])
+            with (
+                contextlib.closing(imports.Reader.of(imported.file, 0)) as reader,
+                CaptureQueriesContext(connection) as queries,
+            ):
+                imports._check_chunk(imported, imported.run, reader)
+            assert imported.staged == imported.lines == 20, imported.errors
+            lookups = sum(q["sql"].startswith("SELECT") for q in queries)
+            # Everything except the new UUID assigned on each attempt.
+            rows: list[tuple[Any, ...]] = list(
+                ImportLine.objects.order_by("line").values_list(
+                    "line",
+                    "type",
+                    "identity_hash",
+                    "parts",
+                    "changed",
+                    "origin",
+                    "parents",
+                    "made_with",
+                    "date_rules",
+                )
+            )
+            transaction.set_rollback(True)
+        return lookups, rows
+
+    assert stage(1) == stage(20)
+
+
+def test_a_late_error_undoes_the_chunks_copies_and_keeps_problem_order(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imports, "BATCH_BYTES", 1)
+    run, _ = started(
+        world,
+        lambda f: lines(
+            protein(KINASES[0], "Good", f),
+            b"",
+            plasmid("AAGTCG", "Bad annotation", f, (1, 7)),
+            protein("not a protein!", "Bad sequence", f),
+        ),
+    )
+    imported = RunImport.objects.get(run_id=run["id"])
+    copied: list[int] = []
+    original = imports._copy
+
+    def copy(batch: RunImport, rows: list[tuple[Any, ...]]) -> None:
+        original(batch, rows)
+        copied.extend(_staged_tables())
+
+    monkeypatch.setattr(imports, "_copy", copy)
+    with contextlib.closing(imports.Reader.of(imported.file, 0)) as reader:
+        imports._check_chunk(imported, imported.run, reader)
+    assert copied == [1]
+    assert imported.lines == 4 and imported.staged == 0 and not _staged_tables()
+    # Field errors precede rule errors, even when their lines come later.
+    assert [e["pointer"] for e in imported.errors] == [
+        "#/creates_file/4/values/sequence",
+        "#/creates_file/3/values/features",
+    ]
+
+
 def test_an_import_goes_on_from_where_it_was_interrupted(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1160,6 +1274,124 @@ def test_a_staged_import_waits_for_its_first_scan(
     else:
         assert body["status"] == "succeeded", body
         assert len(body["effects"]) == len(KINASES)
+
+
+class WorkerStopped(BaseException):
+    """Leave the lease behind without passing through the exception handler."""
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stage", ["_check_chunk", "_insert"])
+def test_three_stops_without_progress_end_the_import(
+    world: World, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    from iki_server.audit.models import AuditEvent
+    from iki_server.tasks.runner import Runner
+
+    run, _ = started(world, lambda f: lines(protein(KINASES[0], "A", f)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    attempts = 0
+    work = getattr(imports, stage)
+
+    def stopped(*args: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        work(*args)
+        raise WorkerStopped
+
+    monkeypatch.setattr(imports, stage, stopped)
+    for number in (1, 2, 3):
+        with pytest.raises(WorkerStopped):
+            run_tasks()
+        imported.refresh_from_db()
+        assert imported.failures == number
+        assert imported.staged == (0 if stage == "_check_chunk" else 1)
+        assert not Entity.objects.filter(type="acme/protein.Protein").exists()
+        task = TaskRecord.objects.get(args=[str(imported.pk)], status="RUNNING")
+        TaskRecord.objects.filter(pk=task.pk).update(lease_expires_at=timezone.now())
+        assert Runner.recover_expired() == 1
+        if number == 2:
+            # This time the task disappears. Housekeeping has to enqueue a new one.
+            task.delete()
+            RunImport.objects.filter(pk=imported.pk).update(
+                updated_at=timezone.now() - imports.STALLED_AFTER
+            )
+            assert imports.recover() == 1
+        else:
+            TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())
+        imported.refresh_from_db()
+        assert imported.failures == number
+
+    body = finished(world, run)
+    assert attempts == 3
+    assert body["status"] == "failed"
+    assert body["error"]["message"] == (
+        "Iki stopped importing these records: its worker stopped three times without saving "
+        "any progress. Try a smaller file, or ask whoever runs Iki to check the worker's memory."
+    )
+    assert not body["effects"] and not _staged_tables()
+    # A duplicate delivery cannot charge a fourth attempt or record another stop.
+    imports.step(str(imported.pk))
+    event = AuditEvent.objects.get(action="run.import_stopped", target_id=run["id"])
+    assert event.data["starts_without_progress"] == 3
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_duplicate_delivery_between_start_and_work_costs_no_attempt(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    run, _ = started(world, lambda f: lines(protein(KINASES[0], "A", f)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    save = RunImport.save
+    deliveries: list[str] = []
+
+    def duplicate() -> str:
+        try:
+            return imports.step(str(imported.pk))
+        finally:
+            connection.close()
+
+    def deliver() -> None:
+        # The start has committed, so the row lock alone cannot exclude this worker.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            deliveries.append(pool.submit(duplicate).result(timeout=15))
+
+    def after_start(self: RunImport, *args: Any, **kwargs: Any) -> None:
+        save(self, *args, **kwargs)
+        if self.failures == 1 and self.phase == ImportPhase.CHECKING and not self.lines:
+            transaction.on_commit(deliver)
+
+    monkeypatch.setattr(RunImport, "save", after_start)
+    assert finished(world, run)["status"] == "succeeded"
+    assert deliveries == ["busy"]
+    imported.refresh_from_db()
+    assert imported.failures == 0 and imported.created == 1
+
+
+def test_a_committed_chunk_resets_the_stop_count(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _ = started(world, lambda f: lines(*(protein(s, s, f) for s in KINASES)))
+    imported = RunImport.objects.get(run_id=run["id"])
+    monkeypatch.setattr(imports, "CHUNK_LINES", 1)
+
+    def stopped(*args: Any) -> None:
+        raise WorkerStopped
+
+    for staged in (1, 2):
+        with monkeypatch.context() as crash:
+            crash.setattr(imports, "_check_chunk", stopped)
+            for _ in range(2):
+                with pytest.raises(WorkerStopped):
+                    imports.step(str(imported.pk))
+        with monkeypatch.context() as single:
+            single.setattr(imports, "STEP_FOR", 0)
+            assert imports.step(str(imported.pk)) == "continues"
+        imported.refresh_from_db()
+        assert (imported.staged, imported.failures) == (staged, 0)
+    assert finished(world, run)["status"] == "succeeded"
 
 
 @pytest.mark.parametrize("after_insert", [False, True])
@@ -1301,6 +1533,52 @@ def test_a_line_is_plainly_a_create_only_when_the_schema_says_so() -> None:
             assert not schemas.check("run-output", case, part="create"), case
 
 
+def test_the_last_line_can_fill_the_limit_without_a_newline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from io import BytesIO
+
+    assert imports.MAX_LINE == 32 * 1024**2
+    monkeypatch.setattr(imports, "MAX_LINE", 4)
+    monkeypatch.setattr(imports, "READ_BLOCK", 3)
+    # Four bytes of UTF-8 across two blocks.
+    data = "a\nµµ".encode()
+    monkeypatch.setattr(file_storage, "open_object", lambda *_: BytesIO(data))
+    with contextlib.closing(imports.Reader("rows", "", len(data), 0)) as reader:
+        assert list(reader.lines()) == [(1, b"a"), (2, "µµ".encode())]
+        assert reader.offset == len(data)
+
+
+@pytest.mark.parametrize("ending", [b"\n", b""])
+@pytest.mark.parametrize("block", [64, 512, 4096])
+def test_an_oversized_line_is_refused_before_parsing(
+    world: World, monkeypatch: pytest.MonkeyPatch, ending: bytes, block: int
+) -> None:
+    monkeypatch.setattr(imports, "MAX_LINE", 512)
+    monkeypatch.setattr(imports, "READ_BLOCK", block)
+    monkeypatch.setattr(imports, "CHUNK_LINES", 1)
+
+    def data(file_id: str) -> bytes:
+        # Accept exactly the limit. The blank line still counts after resuming.
+        first = json.dumps(protein(KINASES[0], "A", file_id)).encode().ljust(512)
+        assert len(first) == 512
+        # Invalid JSON would give a different problem if the parser saw it.
+        return first + b"\n\n" + b"!" * 513 + ending
+
+    run, _ = started(world, data)
+    body = finished(world, run)
+    assert body["status"] == "failed"
+    assert body["error"]["errors"] == [
+        {
+            "pointer": "#/creates_file/3",
+            "detail": "Line 3 is over the 32 MiB limit for one line. "
+            "Attach large data to the run as a file instead.",
+        }
+    ]
+    assert not Entity.objects.filter(type="acme/protein.Protein").exists()
+    assert not _staged_tables()
+
+
 def test_lines_split_across_reads_and_chunks_arrive_whole(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1323,16 +1601,20 @@ def test_lines_split_across_reads_and_chunks_arrive_whole(
     assert (imported.lines, imported.offset) == (9, imported.size)
 
 
-def test_a_record_too_large_to_store_reports_its_file_line_only(world: World) -> None:
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_a_record_too_large_to_store_reports_its_file_line_only(
+    world: World, monkeypatch: pytest.MonkeyPatch, batch_size: int
+) -> None:
     from structlog.testing import capture_logs
 
+    monkeypatch.setattr(imports, "BATCH_LINES", batch_size)
     marker = "LAB-PRIVATE-SAMPLE"
     run, _ = started(
         world,
         lambda f: lines(protein(KINASES[0], "First", f), b"", protein(KINASES[1], marker, f)),
     )
     # Exercise a real COPY with PostgreSQL's size error at a small threshold.
-    # Its second row is the third line of the file.
+    # The third file line can land first or second in a COPY.
     with connection.cursor() as cursor:
         cursor.execute("""
             CREATE FUNCTION pg_temp.limit_parts() RETURNS trigger LANGUAGE plpgsql AS $$

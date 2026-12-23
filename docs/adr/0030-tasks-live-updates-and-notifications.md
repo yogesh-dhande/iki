@@ -54,8 +54,12 @@ is already backed up, monitored and qualified.
   - Priority and due time still order what each thread may take. A long task
     at the head of the queue starts as soon as one of the threads that take
     long tasks is free, however much short work keeps arriving.
-  - By default a runner has four threads, so two long tasks at once share its
-    512 MiB in Kubernetes. Before this, four could.
+  - By default a runner has four threads, so at most two long tasks run at
+    once. The chart requests 512 MiB for the pod and limits it to 1 GiB.
+    On the test VM two 100 MiB notebook imports and four short uploads
+    peaked at 419 MiB with swap off. Issuing an owner invitation alongside
+    the imports brought the peak to 673 MiB. The installer inherits the
+    chart's settings so there is room for that second Django process.
   - A runner with one thread runs everything, in order. A long task there
     holds up what's behind it.
 - **At least once.** Each attempt holds a 60-second lease, renewed every 15

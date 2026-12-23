@@ -649,6 +649,8 @@ def test_task_runners_have_probes_a_grace_period_and_enough_connections() -> Non
     assert spec["terminationGracePeriodSeconds"] == 55
     (container,) = spec["containers"]
     assert container["args"] == ["tasks"]
+    assert container["resources"]["requests"]["memory"] == "512Mi"
+    assert container["resources"]["limits"]["memory"] == "1Gi"
     env = {e["name"]: e.get("value") for e in container["env"]}
     assert env["IKI_TASKS_CONCURRENCY"] == "6"
     assert env["IKI_TASKS_GRACE_SECONDS"] == "40"

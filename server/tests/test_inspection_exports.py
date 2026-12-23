@@ -14,6 +14,7 @@ import pytest
 import requests
 from api_client import Api, problem, seen
 from django.conf import settings
+from django.utils import timezone
 from org_world import World
 from PIL import Image
 from pypdf import PdfReader
@@ -32,7 +33,7 @@ from test_signatures import signed
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import reading
+from iki_server.bundles import export, inspection_evidence, reading
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
@@ -297,6 +298,39 @@ def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
         heading["block_id"],
     ):
         assert key not in text, key
+
+
+def test_inspection_counts_the_last_byte_of_evidence() -> None:
+    evidence = inspection_evidence.Evidence(timezone.now(), withheld=0)
+    members = [{"size": 512 * 1024**2 - 1}, {"size": 1}]
+    evidence._check_size([], members)
+    members[1]["size"] += 1
+    with pytest.raises(export.ExportError, match="536,870,913"):
+        evidence._check_size([], members)
+
+
+@pytest.mark.parametrize("group", [False, True])
+def test_an_oversize_pack_identifies_the_record_with_its_files(
+    world: World, s3: Any, monkeypatch: pytest.MonkeyPatch, group: bool
+) -> None:
+    file = _file(world, s3, b"x" * 100_000, "measurements.txt", "text/plain")
+    large = make(
+        world,
+        title="Raw readings",
+        body=[section(), {"kind": "file", "file": str(file.pk), "caption": "Readings"}],
+    )
+    records = [{"record": large["id"]}]
+    if group:
+        records.insert(0, {"record": make(world, title="Summary")["id"]})
+    monkeypatch.setattr(inspection_evidence, "MAX_EVIDENCE_BYTES", 99_999)
+    api, url = start(world, records)
+    assert run_tasks() == 1
+    failed = response(api.get(url))
+    assert failed["state"] == "failed", failed
+    assert large["hrid"] in failed["error"]
+    assert "99,999" in failed["error"]
+    assert "smaller selection" not in failed["error"]
+    assert failed["result"] is None
 
 
 def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Path) -> None:

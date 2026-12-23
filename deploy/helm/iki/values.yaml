@@ -414,9 +414,11 @@ tasks:
   # Seconds running tasks get to finish on shutdown before another runner
   # retries them.
   graceSeconds: 25
+  # Two imports and short tasks peaked at 419 MiB. Issuing an owner
+  # invitation starts a second Django process alongside the runner.
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
   nodeSelector: {}
   tolerations: []
   affinity: {}

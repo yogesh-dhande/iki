@@ -41,7 +41,7 @@ logger = structlog.get_logger("iki.bundles")
 KEPT = timedelta(days=7)
 MEDIA_TYPE = "application/gzip"
 #: The most entities one export may pick (what they refer to comes as well). A whole
-#: project isn't picked: only the archive's size bounds it (ADR 0378).
+#: project isn't picked: the bundle's byte limits apply (ADR 0378).
 MAX_PICKED = 10_000
 #: What a bundle of the whole project says was picked.
 WHOLE_PROJECT = "The whole project: every record it owns that isn't purged, and what they refer to"

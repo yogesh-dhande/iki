@@ -24,7 +24,7 @@ from test_bundles import PDB, stored
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import moves
+from iki_server.bundles import moves, reading
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -205,6 +205,31 @@ def kinase_and_elisa(world: World) -> tuple[Project, Any]:
 
 
 # --- Where it's from -------------------------------------------------------------------------
+
+
+def test_a_move_reports_the_oversize_record_and_has_no_signed_manifest(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = Api(world.browser("admin"))
+    entry = protein(world, world.project, "MKT", name="First preparation")
+    for revision in range(1, 10):
+        services.update(
+            world.users["admin"],
+            entry,
+            {"name": f"Preparation {revision}"},
+            expected_revision=revision,
+            reason="Reconciled " + "x" * 600,
+        )
+        entry.refresh_from_db()
+    monkeypatch.setattr(reading, "LINE_LIMIT", 4096)
+    started = api.post("/moves", {"reason": "Moving my work to the institute's Iki"})
+    assert started.status_code == 202, started.content
+    run_tasks()
+    move = api.get(f"/moves/{started.json()['id']}").json()
+    assert move["state"] == "failed", move
+    assert "entities.ndjson" in move["error"] and entry.hrid in move["error"]
+    assert not OutgoingMove.objects.get(pk=move["id"]).manifest
+    assert not AuditEvent.objects.filter(action="bundle.exported", project=world.project).exists()
 
 
 def test_starting_a_move_makes_the_deployment_read_only_and_bundles_each_project(

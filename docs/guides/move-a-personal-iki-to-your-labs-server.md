@@ -29,7 +29,11 @@ is `https://iki.institute.example.org`.
 - **The server needs this release of Iki or a later one.** Iki refuses
   bundles from a release it doesn't know.
 - **Check the server's limits.** Each project bundle must fit the server's
-  bundle limit both as uploaded and when expanded. The scan limit applies
+  bundle limit both as uploaded and when expanded. Iki checks the expanded
+  total including the manifest and signature as it writes the bundle.
+  The manifest can take up to 16 MiB. Each data line, including a record
+  with its history, can take up to 64 MiB. If a line exceeds this limit,
+  the move reports the project, file, line and record. The scan limit applies
   to each file in the bundle. Ask the administrator whether the server can
   scan your largest files before starting the move.
 - **The command line.** You need the `iki` command line (`iki-cli`) and its

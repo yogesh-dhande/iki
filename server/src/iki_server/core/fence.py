@@ -41,3 +41,30 @@ def background(lock: int, *also: int, exclusive: bool = False) -> Iterator[None]
                 if physical is not None:
                     physical.close()
                 connection.close()
+
+
+@contextmanager
+def try_background(lock: str) -> Iterator[bool]:
+    """Try once for a named session lock across transactions (ADR 0393)."""
+    with connection.cursor() as cursor:
+        physical = connection.connection
+        reusable = False
+        try:
+            cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", [lock])
+            locked = cursor.fetchone()
+            if not locked or not locked[0]:
+                reusable = True
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                cursor.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", [lock])
+                reusable = True
+        finally:
+            if not reusable:
+                # A failed operation can leave ownership unknown. Disconnect the physical
+                # session so a lock cannot follow a connection back into Django's pool.
+                if physical is not None:
+                    physical.close()
+                connection.close()

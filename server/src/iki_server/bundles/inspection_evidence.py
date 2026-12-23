@@ -133,10 +133,7 @@ class Evidence:
         members.extend(
             {"path": export._blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs
         )
-        if sum(m["size"] for m in members) > min(MAX_EVIDENCE_BYTES, settings.IKI_BUNDLE_MAX_BYTES):
-            raise export.ExportError(
-                "The inspection pack is too large. Export a smaller selection."
-            )
+        self._check_size(copies, members)
         project = made.project
         manifest = {
             "apiVersion": "iki/v1",
@@ -175,6 +172,41 @@ class Evidence:
             "members": members,
         }
         export._archive(out, paths, blobs, manifest, signing)
+
+    def _check_size(self, copies: list[dict[str, Any]], members: list[dict[str, Any]]) -> None:
+        size = sum(m["size"] for m in members)
+        limit = min(MAX_EVIDENCE_BYTES, settings.IKI_BUNDLE_MAX_BYTES)
+        if size > limit:
+            detail = ""
+            if len(self.records) == 1:
+                detail = f" for {self.records[0].entity.hrid}"
+            elif self.records:
+                largest = self._largest_record(copies, members)
+                detail = f" including {largest.entity.hrid} (the largest record with its evidence)"
+            raise export.ExportError(
+                f"The inspection pack{detail} would be {size:,} bytes of evidence. "
+                f"The limit is {limit:,} bytes."
+            )
+
+    def _largest_record(
+        self, copies: list[dict[str, Any]], members: list[dict[str, Any]]
+    ) -> Record:
+        """Only on refusal, attribute the copies, histories, proofs and files to their
+        records. Each record needs its shared files too, once per distinct blob."""
+        sizes = {m["path"]: m["size"] for m in members}
+        totals = {r.entity.pk: 0 for r in self.records}
+        for copy in copies:
+            totals[UUID(copy["record"])] += sizes[copy["path"]] + len(export._line(copy))
+        for record in self.records:
+            files = [self.files[pk] for pk in record.files]
+            blobs = {f.blob for f in files if f.blob_id in self.included_blobs}
+            totals[record.entity.pk] += (
+                len(export._line(record.history))
+                + sum(len(export._line(s)) for s in record.signatures)
+                + sum(len(export._line(export._file(f))) for f in files)
+                + sum(b.size for b in blobs)
+            )
+        return max(self.records, key=lambda r: totals[r.entity.pk])
 
     def blobs(self) -> list[Blob]:
         return sorted(

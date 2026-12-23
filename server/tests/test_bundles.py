@@ -6,6 +6,7 @@ import tarfile
 import threading
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from django.core.management import call_command
@@ -105,6 +106,70 @@ def exported(lab: dict[str, Any], tmp_path: Path, **kwargs: Any) -> tuple[export
         selection=f"{lab['structure'].hrid} and what it refers to",
     )
     return made, out
+
+
+def test_manifest_and_total_limits_include_the_last_byte(
+    lab: dict[str, Any], tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Hold the manifest (including its timestamp) fixed across all three writes.
+    signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    paths, blobs, manifest, _, _ = export._collect(
+        lab["kinases"],
+        [lab["structure"]],
+        lab["alice"],
+        "Résumé",
+        "Structures",
+        signing,
+        uuid4(),
+        tmp_path,
+        identity.current(),
+    )
+    out = tmp_path / "measured.tar.gz"
+    export._archive(out, paths, blobs, manifest, signing)
+    with tarfile.open(out) as archive:
+        total = sum(member.size for member in archive)
+        manifest_size = archive.getmember("bundle.json").size
+    monkeypatch.setattr(reading, "MANIFEST_LIMIT", manifest_size)
+    settings.IKI_BUNDLE_MAX_BYTES = total
+    exact = tmp_path / "exact.tar.gz"
+    export._archive(exact, paths, blobs, manifest, signing)
+    assert reading.read(exact, TRUSTED, limit=total).trusted_as == "test"
+
+    over = tmp_path / "over.tar.gz"
+    settings.IKI_BUNDLE_MAX_BYTES = total - 1
+    with pytest.raises(export.ExportError, match="IKI_BUNDLE_MAX_BYTES"):
+        export._archive(over, paths, blobs, manifest, signing)
+    assert not over.exists()
+
+    settings.IKI_BUNDLE_MAX_BYTES = total
+    monkeypatch.setattr(reading, "MANIFEST_LIMIT", manifest_size - 1)
+    with pytest.raises(export.ExportError, match=r"bundle\.json for Kinases") as failure:
+        export._archive(over, paths, blobs, manifest, signing)
+    assert manifest["id"] in str(failure.value)
+    assert not over.exists()
+
+
+@pytest.mark.parametrize(
+    ("member", "identity_field"),
+    [("entities.ndjson", "hrid"), ("inspection.ndjson", "record"), ("edits.ndjson", "entity")],
+)
+def test_line_limit_counts_utf8_and_the_newline_per_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, member: str, identity_field: str
+) -> None:
+    row = {identity_field: "REC-1", "note": "µ"}
+    line = ('{"' + identity_field + '":"REC-1","note":"µ"}\n').encode()
+    monkeypatch.setattr(reading, "LINE_LIMIT", len(line))
+    path = tmp_path / member
+    written, count = export._write_counted(path, member, [row, row])
+    assert (count, written["size"]) == (2, 2 * len(line))
+    assert list(reading._split(io.BytesIO(path.read_bytes()), member)) == [line, line]
+
+    over = {identity_field: "REC-2", "note": "µ!"}
+    with pytest.raises(export.ExportError) as failure:
+        export._write_counted(path, member, [row, over])
+    assert f"Line 2 of {member} for REC-2" in str(failure.value)
+    assert "µ!" not in str(failure.value)
+    assert path.read_bytes() == line
 
 
 def test_a_bundle_carries_entities_with_their_history_files_and_authors(

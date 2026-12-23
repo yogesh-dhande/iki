@@ -58,7 +58,7 @@ from iki_plugin_iki__core.models import NotebookEntry_History
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
-from iki_server.core import import_statistics, standby_drain
+from iki_server.core import fence, import_statistics, standby_drain
 from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
@@ -140,8 +140,12 @@ logger = structlog.get_logger("iki.runs.imports")
 CHUNK_LINES = 10_000
 #: Or fewer, when they're big.
 CHUNK_BYTES = 32 * 1024 * 1024
-#: The longest line: one create, such as a chromosome's sequence.
-MAX_LINE = 256 * 1024 * 1024
+#: Only this much of a chunk is expanded into Python objects at once.
+BATCH_BYTES = 512 * 1024
+BATCH_LINES = 512
+#: Bytes in one create or spreadsheet row, excluding the newline (ADR 0056).
+MAX_LINE_MIB = 32
+MAX_LINE = MAX_LINE_MIB * 1024 * 1024
 #: The most lines one file may hold.
 MAX_LINES = 100_000_000
 #: How long one task works before it hands on to the next, so others get a turn.
@@ -150,8 +154,8 @@ STEP_FOR = 30.0
 #: cores (the installer's least). Measured 2026-12-21 on an EPYC 9B14: 100,000 proteins, 17
 #: MiB of lines, took 13 seconds to check and 37 to write.
 LARGE_FILE = 16 * 1024 * 1024
-#: Steps that fail unexpectedly, in a row, before the import gives up.
-MAX_FAILURES = 5
+#: Starts without committed progress before the import stops.
+MAX_FAILURES = 3
 #: An import that hasn't moved for this long gets another step (its runner died).
 STALLED_AFTER = timedelta(minutes=10)
 #: Staged lines deleted per transaction, once they're done with.
@@ -311,15 +315,21 @@ def step(import_id: str) -> str:
     from iki_server.runs import tasks
     from iki_server.tasks.backend import Retry
 
-    try:
-        done = _advance(uuid.UUID(import_id))
-    except Exception as error:
-        if standby_drain.refusal(error):
-            raise
-        safe = reportable(error)
-        if _failed(uuid.UUID(import_id), safe):
-            return "gave up"
-        raise Retry(f"The import failed for now: {safe}") from safe
+    # Keep a duplicate delivery out between committing a start and locking
+    # the row again for the work. A lost session releases this lock.
+    pk = uuid.UUID(import_id)
+    with fence.try_background(f"iki.import:{pk}") as acquired:
+        if not acquired:
+            return "busy"
+        try:
+            done = _advance(pk)
+        except Exception as error:
+            if standby_drain.refusal(error):
+                raise
+            safe = reportable(error)
+            if _failed(pk, safe):
+                return "gave up"
+            raise Retry(f"The import failed for now: {safe}") from safe
     if done == "scanning":
         # Normal queue backoff. Housekeeping also resumes an import whose task ran
         # out of attempts while waiting, without counting the wait as an import failure.
@@ -332,31 +342,21 @@ def step(import_id: str) -> str:
 
 
 def recover() -> int:
-    """Gives imports whose runner went away another step, or ends them past a few tries.
+    """Gives imports whose runner went away another step.
     The task runner's housekeeping calls it. Returns how many it moved on."""
     from iki_server.runs import tasks
 
     moved = 0
     with transaction.atomic():
-        stalled = (
-            RunImport.objects.select_for_update(skip_locked=True, of=("self",))
-            .filter(~Q(phase=ImportPhase.ENDED), updated_at__lt=timezone.now() - STALLED_AFTER)
-            .annotate(
-                waiting=Q(file__blob__scan_decisions__isnull=True)
-                | Q(run__cancel_requested_at__isnull=False)
-            )[:100]
-        )
+        stalled = RunImport.objects.select_for_update(skip_locked=True, of=("self",)).filter(
+            ~Q(phase=ImportPhase.ENDED), updated_at__lt=timezone.now() - STALLED_AFTER
+        )[:100]
         for imported in stalled:
-            # A pending scan or a requested cancellation still needs its step to run.
-            # A lost task in either state is no evidence that staging or writing failed.
-            if not imported.waiting:
-                imported.failures += 1
+            # A sweep and an expired lease can both schedule the same work.
+            # Only the step that actually starts it charges the counter.
             imported.updated_at = timezone.now()
-            imported.save(update_fields=["failures", "updated_at"])
-            if not imported.waiting and imported.failures >= MAX_FAILURES:
-                _give_up(imported, "Its runner stopped, again and again.")
-            else:
-                tasks.import_creates.enqueue(str(imported.pk))
+            imported.save(update_fields=["updated_at"])
+            tasks.import_creates.enqueue(str(imported.pk))
             moved += 1
         # Lines whose clearing stopped (its runner died) are cleared again.
         left = RunImport.objects.filter(
@@ -371,15 +371,12 @@ def recover() -> int:
 
 
 def _failed(import_id: uuid.UUID, error: BaseException) -> bool:
-    """Counts a step that failed unexpectedly. True if the import gave up."""
+    """Report an unexpected error on the last try. Its start was already counted."""
     logger.error("import_step_failed", import_id=str(import_id), exc_info=error)
     with transaction.atomic():
         imported = RunImport.objects.select_for_update().filter(pk=import_id).first()
         if imported is None or imported.phase == ImportPhase.ENDED:
             return True
-        imported.failures += 1
-        imported.updated_at = timezone.now()
-        imported.save(update_fields=["failures", "updated_at"])
         if imported.failures < MAX_FAILURES:
             return False
         _give_up(imported, str(error)[:500])
@@ -398,6 +395,36 @@ def _give_up(imported: RunImport, why: str) -> None:
         {
             "code": "import_failed",
             "message": f"Iki couldn't save the records this run made, so none were added: {why}",
+        },
+    )
+
+
+def _stopped(imported: RunImport) -> None:
+    """No exception was saved by the last worker. A lost lease cannot say why."""
+    job = Job.objects.select_for_update().get(pk=imported.job_id)
+    run = ActionRun.objects.select_for_update().get(pk=imported.run_id)
+    if run.cancel_requested_at is not None:
+        _end(imported, job, run, JobState.CANCELLED, RunStatus.CANCELLED, None)
+        return
+    audit.record(
+        "run.import_stopped",
+        target=run,
+        project=run.project,
+        data={"starts_without_progress": imported.failures},
+    )
+    _end(
+        imported,
+        job,
+        run,
+        JobState.FAILED,
+        RunStatus.FAILED,
+        {
+            "code": "import_failed",
+            "message": (
+                "Iki stopped importing these records: its worker stopped three times without "
+                "saving any progress. Try a smaller file, or ask whoever runs Iki to check "
+                "the worker's memory."
+            ),
         },
     )
 
@@ -445,6 +472,16 @@ def _advance(import_id: uuid.UUID) -> bool | Literal["scanning"]:
                         return "scanning"
                     _give_up(imported, error.detail)
                     return True
+                if imported.failures >= MAX_FAILURES:
+                    _stopped(imported)
+                    return True
+                # Commit the start first. A killed worker can't record a failure,
+                # and the work transaction will roll back on disconnect.
+                imported.failures += 1
+                imported.updated_at = timezone.now()
+                imported.save(update_fields=["failures", "updated_at"])
+            with transaction.atomic():
+                RunImport.objects.select_for_update().only("pk").get(pk=import_id)
                 if imported.phase == ImportPhase.WRITING:
                     return _finish(imported)
                 if imported.offset >= imported.size or len(imported.errors) >= MAX_ERRORS:
@@ -487,8 +524,9 @@ def _checked(imported: RunImport, run: ActionRun) -> None:
         )
         return
     imported.phase = ImportPhase.WRITING
+    imported.failures = 0
     imported.updated_at = timezone.now()
-    imported.save(update_fields=["phase", "updated_at"])
+    imported.save(update_fields=["phase", "failures", "updated_at"])
     _progress(imported, CHECKING_SHARE, f"Writing {imported.staged:,} entities.")
 
 
@@ -501,16 +539,22 @@ def _progress(imported: RunImport, fraction: float, message: str) -> None:
 # --- Checking ----------------------------------------------------------------------------------
 
 
+class LineTooLongError(ValueError):
+    def __init__(self, number: int) -> None:
+        self.number = number
+        super().__init__(
+            f"Line {number} is over the {MAX_LINE_MIB} MiB limit for one line. "
+            "Attach large data to the run as a file instead."
+        )
+
+
 class Reader:
-    """A stored file's lines from ``offset``, each with the bytes it took (its newline too):
-    a creates file's, or a spreadsheet's rows to preview (ADR 0178)."""
+    """Read a creates file or a spreadsheet's rows from a saved byte offset (ADR 0178)."""
 
     def __init__(self, storage_uri: str, version: str, size: int, offset: int) -> None:
         self.offset = offset
-        #: Whole lines read but not yet given, then the start of the next one.
-        self._ready: deque[bytes] = deque()
-        self._pending: list[bytes] = []
-        self._held = 0
+        # The last piece of a block may continue in the next block.
+        self._pieces: deque[bytes] = deque()
         self._size = size
         self._body = (
             None if offset >= self._size else storage.open_object(storage_uri, version, offset)
@@ -520,34 +564,40 @@ class Reader:
     def of(cls, file: File, offset: int) -> Reader:
         return cls(file.blob.storage_uri, file.blob.object_version, file.blob.size, offset)
 
-    def lines(self) -> Generator[bytes | None]:
-        """Each line (without its newline); None for one that's over :data:`MAX_LINE`,
-        which ends reading. :attr:`offset` is where the next line starts. Stopping early
-        and asking again goes on from there."""
+    def lines(self, *, after: int = 0) -> Generator[tuple[int, bytes]]:
+        """Numbered lines after the last committed line, without newlines.
+
+        Keep unread pieces across chunks. Check each piece before assembling
+        the line, including a final line without a newline.
+        """
+        pending: list[bytes] = []
+        size = 0
+        number = after + 1
         while True:
-            while self._ready:
-                line = self._ready.popleft()
-                self.offset += len(line) + 1
-                yield line
-            block = self._body.read(READ_BLOCK) if self._body is not None else b""
-            if not block:
-                if self._held:
-                    line = b"".join(self._pending)
-                    self._pending, self._held = [], 0
-                    self.offset += len(line)
-                    yield line
-                return
-            if b"\n" not in block:
-                self._pending.append(block)
-                self._held += len(block)
-                if self._held > MAX_LINE:
-                    yield None
+            if not self._pieces:
+                block = self._body.read(READ_BLOCK) if self._body is not None else b""
+                if not block:
+                    if size:
+                        self.offset += size
+                        yield number, b"".join(pending)
                     return
+                self._pieces.extend(block.split(b"\n"))
+            piece = self._pieces.popleft()
+            size += len(piece)
+            if size > MAX_LINE:
+                raise LineTooLongError(number)
+            if not self._pieces:
+                if piece:
+                    pending.append(piece)
                 continue
-            pieces = b"".join((*self._pending, block)).split(b"\n")
-            rest = pieces.pop()
-            self._pending, self._held = ([rest], len(rest)) if rest else ([], 0)
-            self._ready.extend(pieces)
+            if pending:
+                pending.append(piece)
+                piece = b"".join(pending)
+                pending.clear()
+            self.offset += size + 1
+            size = 0
+            yield number, piece
+            number += 1
 
     def close(self) -> None:
         if self._body is not None:
@@ -560,9 +610,6 @@ class _Line:
     item: dict[str, Any]
 
 
-# A permanent COPY error must roll back the chunk before the caller records
-# the failed job and its line number in the enclosing transaction.
-@transaction.atomic
 def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
     """Reads, checks and stages up to a chunk of lines, then saves how far it got."""
     document = RunOutput.objects.filter(job_id=imported.job_id).values_list("document", flat=True)[
@@ -572,50 +619,93 @@ def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
     check = done.check
     keyed = {c.key: c.type for c in done.creates if c.key is not None}
     errors: list[dict[str, str]] = list(imported.errors)
-    number = imported.lines
-    parsed: list[_Line] = []
-    size = 0
-    lines = reader.lines()
-    for raw in lines:
-        number += 1
-        if raw is None:
-            errors.append(
-                {
-                    "pointer": results.pointer("creates_file", number),
-                    "detail": f"The line is over {MAX_LINE // (1024 * 1024)} MiB.",
-                }
+    # Find every target once, even when all batches refer to different records.
+    # Keep only the original bytes and line numbers while we collect the IDs.
+    pending: deque[tuple[int, bytes]] = deque()
+    refs = refs_for(run.requested_by, run.project)
+    look_up_refs(refs, _read_chunk(reader, imported, check.action, errors, pending))
+    for key, type_name in keyed.items():
+        refs.expect(stand_in(imported, key), type_name)
+
+    # Report parse errors first, then field errors, then rule errors, in file
+    # order within each group. A bad late batch undoes every COPY in the chunk
+    # before the caller records a refusal in the enclosing transaction.
+    rule_errors: list[dict[str, str]] = []
+    keys = frozenset(keyed)
+    at = timezone.now()
+    staged = 0
+    with transaction.atomic():
+        while pending and len(errors) < MAX_ERRORS:
+            rows = _stage_rows(
+                check, run, _batch(pending), errors, rule_errors, keys, imported, refs, at
             )
-            reader.offset = imported.size  # Nothing after it can be read as lines.
-            break
-        size += len(raw)
-        if raw.strip():
-            item = _parse(raw, number, errors, check.action)
-            if item is not None:
-                parsed.append(_Line(number, item))
-        if number > MAX_LINES:
-            errors.append(
-                {
-                    "pointer": results.pointer("creates_file", number),
-                    "detail": f"A creates file holds at most {MAX_LINES:,} lines: split the run.",
-                }
-            )
-            reader.offset = imported.size
-            break
-        if len(parsed) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
-            break
-    lines.close()
-    rows = _stage_rows(check, run, parsed, errors, keyed, imported)
-    if rows and not errors:
-        _copy(imported, rows)
+            if rows and not errors and not rule_errors:
+                _copy(imported, rows)
+                staged += len(rows)
+            del rows
+        errors.extend(rule_errors)
+        if errors and staged:
+            transaction.set_rollback(True)
     imported.offset = reader.offset
-    imported.lines = number
-    imported.staged += len(rows) if not errors else 0
+    if not errors:
+        imported.staged += staged
     imported.errors = errors[:MAX_ERRORS]
     imported.failures = 0
     imported.updated_at = timezone.now()
     imported.save(update_fields=["offset", "lines", "staged", "errors", "failures", "updated_at"])
     fraction = CHECKING_SHARE * (imported.offset / imported.size if imported.size else 1)
     _progress(imported, fraction, f"Checked {imported.lines:,} lines of its creates.")
+
+
+def _read_chunk(
+    reader: Reader,
+    imported: RunImport,
+    action: SpecAction,
+    errors: list[dict[str, str]],
+    pending: deque[tuple[int, bytes]],
+) -> Iterable[dict[str, Any]]:
+    """Check the file format and yield each valid create for reference lookup."""
+    number = imported.lines
+    size = 0
+    try:
+        for number, raw in reader.lines(after=imported.lines):
+            size += len(raw)
+            if raw.strip():
+                item = _parse(raw, number, errors, action)
+                if item is not None:
+                    pending.append((number, raw))
+                    yield item
+            if number > MAX_LINES:
+                errors.append(
+                    {
+                        "pointer": results.pointer("creates_file", number),
+                        "detail": f"A creates file holds at most {MAX_LINES:,} lines:"
+                        " split the run.",
+                    }
+                )
+                reader.offset = imported.size
+                break
+            if len(pending) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
+                break
+    except LineTooLongError as error:
+        number = error.number
+        errors.append({"pointer": results.pointer("creates_file", number), "detail": str(error)})
+        reader.offset = imported.size
+    imported.lines = number
+
+
+def _batch(pending: deque[tuple[int, bytes]]) -> list[_Line]:
+    """Decode the next batch of already checked JSON. check_line qualifies its type."""
+    parsed: list[_Line] = []
+    size = 0
+    while pending and len(parsed) < BATCH_LINES:
+        number, raw = pending[0]
+        if parsed and size + len(raw) > BATCH_BYTES:
+            break
+        pending.popleft()
+        parsed.append(_Line(number, json.loads(raw)))
+        size += len(raw)
+    return parsed
 
 
 def _parse(
@@ -645,20 +735,16 @@ def _stage_rows(
     run: ActionRun,
     parsed: list[_Line],
     errors: list[dict[str, str]],
-    keyed: dict[str, str],
+    rule_errors: list[dict[str, str]],
+    keys: frozenset[str],
     imported: RunImport,
+    refs: Refs,
+    at: dt.datetime,
 ) -> list[tuple[Any, ...]]:
     user = run.requested_by
-    refs = refs_for(user, run.project)
-    look_up_refs(refs, [line.item for line in parsed])
-    # A line's `$create` names one of the output's creates (ADR 0140), written first: it's
-    # staged as a stand-in, which writing replaces with what that create made.
-    for key, type_name in keyed.items():
-        refs.expect(stand_in(imported, key), type_name)
     rows: list[tuple[Any, ...]] = []
     #: Lines checked against their types' fields, for the plugins' rules all at once.
     prepared: list[tuple[_Line, Any, Shape, dict[str, Any]]] = []
-    keys = frozenset(keyed)
     for line in parsed:
         if len(errors) >= MAX_ERRORS:
             break
@@ -691,7 +777,6 @@ def _stage_rows(
             # Refused whole, as any output whose record can't be made (ADR 0302).
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))
-    at = timezone.now()
     dated = _dated_types({c.type for _, c, _, _ in prepared})
     evaluations = {i: Evaluation(at) for i, (_, c, _, _) in enumerate(prepared) if c.type in dated}
     refused = {
@@ -703,14 +788,14 @@ def _stage_rows(
     }
     for index, (line, create, form, given) in enumerate(prepared):
         if index in refused:
-            if len(errors) >= MAX_ERRORS:
+            if len(errors) + len(rule_errors) >= MAX_ERRORS:
                 break
             check.errors = []
             try:
                 checking.raise_broken(refused[index], hold_reason="")
             except Invalid as error:
                 results.invalid(check, create.pointer, error)
-            errors.extend(check.errors)
+            rule_errors.extend(check.errors)
             continue
         evaluation = evaluations.get(index)
         rows.append(
@@ -839,7 +924,7 @@ def _worked_out(type_name: str, given: list[dict[str, Any]]) -> dict[int, dict[s
     return out
 
 
-def look_up_refs(refs: Refs, items: list[dict[str, Any]]) -> None:
+def look_up_refs(refs: Refs, items: Iterable[dict[str, Any]]) -> None:
     """Finds every entity the chunk's references name in one query, not one per line."""
     wanted: set[uuid.UUID] = set()
     for item in items:
@@ -1030,7 +1115,7 @@ def _finish(
         imported.round += 1
         tasks.clear_import.enqueue(str(imported.pk))
         imported.phase = ImportPhase.CHECKING
-        imported.offset = imported.lines = imported.staged = 0
+        imported.offset = imported.lines = imported.staged = imported.failures = 0
         imported.errors = []
         imported.schema = _schema(staged=True)
         imported.updated_at = timezone.now()
@@ -2405,6 +2490,8 @@ def _end(
     from iki_server.runs import queue, tasks
 
     imported.phase = ImportPhase.ENDED
+    if state == JobState.SUCCEEDED:
+        imported.failures = 0
     imported.finished_at = imported.updated_at = timezone.now()
     imported.save()
     tasks.clear_import.enqueue(str(imported.pk))

@@ -1255,22 +1255,23 @@ def _check_chunk(imported: SpreadsheetImport) -> None:
         imported.offset,
     )
     parsed: list[dict[str, Any]] = []
-    number = imported.lines
     try:
-        for raw in reader.lines():
-            if raw is None:
-                break
-            number += 1
+        for _, raw in reader.lines(after=imported.lines):
             parsed.append(json.loads(raw))
             if len(parsed) >= CHUNK_ROWS:
                 break
+    except imports.LineTooLongError as error:
+        imported.state = ImportState.MAPPING
+        imported.phase = ""
+        imported.error = str(error)
+        return
     finally:
         reader.close()
     first_line = imported.lines + 1
     rows = _checked(user, project, imported, parsed, first_line)
     PreviewRow.objects.bulk_create(rows, batch_size=1000)
     imported.offset = reader.offset
-    imported.lines = number
+    imported.lines += len(parsed)
     done = imported.offset >= imported.size
     if done:
         imported.phase = PreviewPhase.RESOLVING
@@ -1683,7 +1684,13 @@ def _commit_confirmed(found: SpreadsheetImport) -> str:
     except Problem as error:
         return _blocked_commit(found, error)
     if found.creates_id is None:
-        file = _creates_file(found)
+        try:
+            file = _creates_file(found)
+        except imports.LineTooLongError as error:
+            SpreadsheetImport.objects.filter(
+                pk=found.pk, state=ImportState.COMMITTING, creates_id__isnull=True
+            ).update(state=ImportState.FAILED, error=str(error), updated_at=timezone.now())
+            return "refused"
         with transaction.atomic():
             locked = SpreadsheetImport.objects.select_for_update().get(pk=found.pk)
             if locked.state != ImportState.COMMITTING or locked.creates_id is not None:
@@ -1775,12 +1782,8 @@ def _creates_file(imported: SpreadsheetImport) -> File:
     )
     digest = hashlib.sha256()
     with tempfile.NamedTemporaryFile("wb", prefix="iki-creates-", suffix=".ndjson") as out:
-        number = 0
         try:
-            for raw in reader.lines():
-                if raw is None:
-                    break
-                number += 1
+            for number, raw in reader.lines():
                 if number in left_out:
                     data = b"\n"
                 else:

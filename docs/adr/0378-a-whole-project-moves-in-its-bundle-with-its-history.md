@@ -48,8 +48,9 @@ Precedent:
 
 **A whole project can be one bundle.** An export's selection may be the
 project: every record it owns that isn't purged, plus what they refer to.
-This adds to the collection and hand-picked selections. Only the archive's
-size limit bounds it (`IKI_BUNDLE_MAX_BYTES`), not the 10,000-pick cap.
+This adds to the collection and hand-picked selections. A whole project
+can have more than 10,000 records. The limits on the manifest, each line
+and the uncompressed total (`IKI_BUNDLE_MAX_BYTES`) apply (ADR 0096).
 A project with no records yet goes too: its setup, saved searches and
 collection rules are its lab's work. Picked records still need at least one.
 A sample project (ADR 0360) can't be exported whole: samples stay behind
