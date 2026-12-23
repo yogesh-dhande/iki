@@ -118,6 +118,28 @@ from four rows, in both orders and scopes. After analysis those same
 requests took 120 to 180 ms. A successful post-commit analysis closes
 that window without waiting for autovacuum.
 
+**Keep the same bound when preparing the page.** Look up child notebook
+entries by `part_of_id` and compare both owners by primary key. With
+statistics from five records, even joining one owner column to the other
+owner's scalar lookup walked 500,009 records for one child. Looking up
+both owners by key visited 11 rows across the plan.
+
+Check signature evidence and excerpts against the links of the records
+on the page. Supply known keys as one UUID array at execution. When the
+page is larger than the estimated table, a literal list of 200 keys can
+make PostgreSQL scan every record. The same permission checks apply,
+including access to the specific project for a scoped excerpt.
+
+For an explicit set of keys, use `CASE` to test project membership as
+a filter on the links for each entity. With 102 readable projects,
+200 evidence keys took 15,275 searches of the project-leading index.
+With 1,000 projects the plan switched to a scan of the whole link
+table. Filtering by project after the key lookup took 200 searches in
+both cases and with all 10,001 projects. When the planner saw just two
+committed links during a load of five million, it scanned the links
+once and kept only the 200 keys. The backend had 17 MiB allocated
+while that hash was live.
+
 Start the text branch from the distinct matching keys, including when
 searching one project. A lateral lookup checks each key against the
 filtered records. Its one-row limit keeps PostgreSQL from reversing the

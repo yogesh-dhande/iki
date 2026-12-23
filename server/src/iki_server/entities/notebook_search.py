@@ -716,14 +716,18 @@ def _values_of(
 
 
 def _entries(user: User, project: UUID | None, ids: set[UUID] | None) -> QuerySet[NotebookEntry]:
+    if ids is not None:
+        # Excerpts check the returned entries' own links. A project filter also
+        # requires access to that project, even for an entry shared elsewhere.
+        if project is not None and project not in (access.resolved_projects(user) or ()):
+            return NotebookEntry.objects.none()
+        return access.visible_of(user, NotebookEntry, by_key=tuple(ids), project=project)
     found = access.visible_of(user, NotebookEntry)
     if project is not None:
         found = found.filter(
             Exists(access.readable_projects(user).filter(pk=project)),
             Exists(ProjectLink.objects.filter(entity_id=OuterRef("pk"), project_id=project)),
         )
-    if ids is not None:
-        found = found.filter(pk__in=ids)
     return found
 
 

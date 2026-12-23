@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -44,6 +45,18 @@ class Found:
     revisions: Mapping[UUID, tuple[int, int | None]] = field(default_factory=dict)
 
 
+def _readable(user: User, ids: set[UUID]) -> set[UUID]:
+    """Check each evidence record's own links, even during a large import."""
+    if not ids:
+        return set()
+    scope = (
+        access.projects_read_now(user) if access.resolved_projects(user) is None else nullcontext()
+    )
+    with scope:
+        records = access.visible_of(user, Entity, by_key=tuple(ids))
+        return set(records.values_list("pk", flat=True))
+
+
 def find(
     user: User, entity: Entity, state: State, *, evaluation: Evaluation | None = None
 ) -> list[Found]:
@@ -72,11 +85,7 @@ def find_each(
     calendars = {record.pk: batch.date_for(record.owner_project) for record in records}
     members = referrers.read(records, names, calendars=calendars).members
     every = {m.entity.pk for by in members.values() for ms in by.values() for m in ms}
-    readable = (
-        set(access.visible(user).filter(pk__in=every).values_list("pk", flat=True))
-        if every
-        else set()
-    )
+    readable = _readable(user, every)
     # Each ``where``, for each type, over every member it's asked of: one evaluation.
     # A member is read as the record's set has it (its `changed_since` is the record's).
     asked: dict[tuple[str, str, str], dict[tuple[UUID, UUID], referrers.Member]] = defaultdict(dict)
@@ -118,9 +127,7 @@ def _notebook_children(user: User, asks: Sequence[tuple[Entity, State]]) -> list
     if not parents:
         return out
     children = list(notebooks.children(parents))
-    readable = set(
-        access.visible(user).filter(pk__in=[c.pk for c in children]).values_list("pk", flat=True)
-    )
+    readable = _readable(user, {c.pk for c in children})
     found: dict[UUID, list[Entity]] = defaultdict(list)
     hidden: dict[UUID, int] = defaultdict(int)
     for child in children:
@@ -159,11 +166,7 @@ def _add_notebook_results(
     )
     if not links:
         return
-    readable = set(
-        access.visible(user)
-        .filter(pk__in=[link.record_id for link in links])
-        .values_list("pk", flat=True)
-    )
+    readable = _readable(user, {link.record_id for link in links})
     records: dict[UUID, list[Entity]] = defaultdict(list)
     pinned: dict[UUID, tuple[int, int | None]] = {}
     hidden: dict[UUID, int] = defaultdict(int)

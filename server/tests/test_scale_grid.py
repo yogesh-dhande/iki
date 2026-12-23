@@ -17,7 +17,7 @@ import statistics
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import partial
 from typing import Any, cast
 
@@ -25,6 +25,7 @@ import pytest
 from api_client import Api
 from browser import Response
 from django.db import OperationalError, connection, models, transaction
+from django.db.models.expressions import RawSQL
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from psycopg.errors import QueryCanceled
@@ -968,3 +969,117 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
                         assert scan["Actual Loops"] <= len(entries), scan
                         read = scan["Actual Rows"] + scan.get("Rows Removed by Filter", 0)
                         assert read * scan["Actual Loops"] <= 32_768, scan
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param(60_000, id="small"),
+        pytest.param(5_000_000, id="scale", marks=pytest.mark.scale),
+    ],
+)
+def test_page_links_start_from_the_keys_even_with_many_projects(
+    size: int, subtests: pytest.Subtests
+) -> None:
+    world = build_world()
+    projects = Project.objects.bulk_create(
+        [
+            Project(
+                name=f"Lab {i}",
+                slug=f"lab-{i}",
+                team=world.team,
+                registry_id=world.project.registry_id,
+            )
+            for i in range(1200)
+        ]
+    )
+    readers = (("outsider", 100), ("team_member", 1000), ("viewer", len(projects)))
+    ProjectMembership.objects.bulk_create(
+        [
+            ProjectMembership(user=world.users[name], project=p, role=ProjectRole.VIEWER)
+            for name, number in readers
+            for p in projects[:number]
+        ]
+    )
+    # A stride coprime to 1,200 spreads 200 late keys across the projects.
+    keys = {
+        entity_id(n): projects[n % len(projects)].pk for n in range(size - 199 * 59, size + 1, 59)
+    }
+
+    def load(lo: int, hi: int) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                WITH records AS (
+                    INSERT INTO iki_entity (id, type, hrid, owner_project_id, revision)
+                    SELECT {ID}, 'acme/protein.Protein', 'PRT-' || lpad(n::text, 7, '0'),
+                           (%s::uuid[])[1 + n %% %s], 1
+                    FROM generate_series(%s::bigint, %s::bigint) n RETURNING id, owner_project_id
+                )
+                INSERT INTO iki_entity_project (id, entity_id, project_id)
+                SELECT gen_random_uuid(), id, owner_project_id FROM records
+                """,  # noqa: S608 - fixed UUID expression
+                [[p.pk for p in projects], len(projects), lo, hi],
+            )
+
+    load(1, 2)
+    with transaction.atomic(), connection.cursor() as cursor:
+        # The copies point at existing projects. Avoid queuing millions of FK triggers.
+        cursor.execute("SET LOCAL session_replication_role = replica")
+        load(3, size)
+        cursor.execute("SET LOCAL session_replication_role = DEFAULT")
+        with closing(connection.copy()) as other, other.cursor() as sample:
+            # Sample every page, including the two committed links, during the load.
+            sample.execute("SET default_statistics_target = 2000")
+            sample.execute("ANALYZE iki_entity, iki_entity_project")
+            sample.execute(
+                "SELECT reltuples FROM pg_class WHERE oid='iki_entity_project'::regclass"
+            )
+            assert sample.fetchone() == (2,)
+        for fresh in (False, True):
+            if fresh:
+                cursor.execute("ANALYZE iki_entity, iki_entity_project")
+            for name, number in readers:
+                user = world.users[name]
+                with subtests.test(fresh=fresh, projects=number), access.projects_read_now(user):
+                    readable = set(access.resolved_projects(user) or ())
+                    assert len(readable) == (
+                        Project.objects.count() if name == "viewer" else number
+                    )
+                    found = access.visible_of(user, Entity, by_key=tuple(keys))
+                    ids = found.values_list("pk", flat=True)
+                    assert set(ids) == {pk for pk, project in keys.items() if project in readable}
+                    sql, args = ids.query.sql_with_params()
+                    cursor.execute(
+                        "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + sql, args
+                    )
+                    scans = [
+                        n
+                        for n in _nodes(cursor.fetchone()[0][0]["Plan"])
+                        if n.get("Relation Name") == "iki_entity_project" and n["Actual Loops"]
+                    ]
+                    assert len(scans) == 1
+                    scan = scans[0]
+                    visited = scan["Actual Loops"] * (
+                        scan["Actual Rows"] + scan.get("Rows Removed by Filter", 0)
+                    )
+                    assert visited <= (0 if fresh else size) + 5 * len(keys)
+                    if not fresh and scan["Node Type"] == "Seq Scan":
+                        assert scan["Actual Loops"] == 1
+                        assert scan["Actual Rows"] <= len(keys)
+                    else:
+                        assert "entity_id" in scan.get("Index Cond", "")
+                        assert "project_id" not in scan["Index Cond"]
+                        # PostgreSQL 17 reports loops, 18 also counts individual index searches.
+                        assert scan.get("Index Searches", scan["Actual Loops"]) <= len(keys)
+
+                    if not fresh and name == "viewer":
+                        # Sample while the permission hash is live, at each returned key.
+                        # At 5M links this took 17 MiB. Hashing all the links took 676 MiB.
+                        memory = RawSQL(
+                            "(SELECT sum(total_bytes) FROM pg_backend_memory_contexts "
+                            "WHERE iki_entity.id IS NOT NULL)",
+                            (),
+                        )
+                        sizes = found.annotate(allocated=memory).values_list("allocated", flat=True)
+                        assert max(sizes) < 96 * 1024**2

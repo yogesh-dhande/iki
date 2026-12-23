@@ -547,3 +547,76 @@ def test_two_committed_links_during_a_first_import(world: World, subtests: pytes
         with connection.cursor() as cursor:
             cursor.execute("ANALYZE iki_entity, iki_entity_project")
         measure(size, fresh=True)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_notebook_page_reads_only_its_children_and_links_during_and_after_a_load(
+    lab: World, subtests: pytest.Subtests
+) -> None:
+    from uuid import UUID
+
+    from test_notebook_entries import make
+    from test_scale_grid import _nodes
+    from test_scale_notebook_search import ENTRY, _copy, entry_id
+
+    from iki_server.entities import access, evidence, notebook_search, notebooks, search
+
+    user = lab.users["viewer"]
+    parent = UUID(make(lab, title="Parent")["id"])
+    child = UUID(make(lab, title="Child", part_of=str(parent))["id"])
+    tables = ("iki_entity", "iki_entity_project", "iki__core_notebookentry")
+    size = 10_000
+    page = {entry_id(i) for i in range(size - 49, size + 1)}
+    records = {entry_id(i) for i in range(size - 199, size + 1)}
+    plans: list[dict[str, Any]] = []
+
+    def capture(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        execute(_EXPLAIN + sql, params, many, context)
+        plans.append(_plan(context["cursor"]))
+        return execute(sql, params, many, context)
+
+    with transaction.atomic(), connection.cursor() as cursor:
+        _copy(
+            "iki_entity",
+            "id",
+            parent,
+            {"id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"},
+            1,
+            size,
+        )
+        for table in tables[1:]:
+            _copy(table, "entity_id", parent, {"entity_id": ENTRY}, 1, size)
+        assert _sample("iki_entity") < 10
+        assert _sample("iki_entity_project") == 2
+        assert _sample("iki__core_notebookentry") == 2
+        for state in ("during", "after"):
+            if state == "after":
+                for table in tables:
+                    cursor.execute("ANALYZE " + connection.ops.quote_name(table))
+            with access.projects_read_now(user), search.time_limit():
+                plans.clear()
+                with connection.execute_wrapper(capture):
+                    assert [c.pk for c in notebooks.children(page | {parent})] == [child]
+                    assert evidence._readable(user, records) == records
+                    for project in (None, lab.project.pk):
+                        entries = notebook_search._entries(user, project, page)
+                        assert {pk for pk, _ in entries.values_list("pk", "hrid")} == page
+                assert len(plans) == 4
+                for name, root in zip(
+                    ("children", "evidence", "excerpts", "project"), plans, strict=True
+                ):
+                    with subtests.test(state=state, lookup=name):
+                        if name == "children":
+                            assert any(
+                                "part_of_id" in n.get("Index Cond", "") for n in _nodes(root)
+                            )
+                            assert _visits(root) < 20 * len(page)
+                            continue
+                        keys = records if name == "evidence" else page
+                        # With two committed links one scan per input can be cheaper.
+                        # Include all rows discarded before the key and permission checks.
+                        allowance = 0 if state == "after" else 2 * size
+                        assert _visits(root) < allowance + 20 * len(keys)
+                        for node in _nodes(root):
+                            if node.get("Relation Name") == "iki_entity_project":
+                                assert node["Actual Rows"] <= len(keys)
