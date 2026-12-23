@@ -174,6 +174,7 @@ def helm_template(values: dict[str, Any], tmp_path: Path) -> list[dict[str, Any]
 def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path: Path) -> None:
     chosen = settings(tmp_path)
     values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True)
+    assert "resources" not in values.get("tasks", {})  # Inherit the chart's runner sizing.
     docs = helm_template(values, tmp_path)
     web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
     container = web["spec"]["template"]["spec"]["containers"][0]

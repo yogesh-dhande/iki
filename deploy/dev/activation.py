@@ -207,8 +207,6 @@ def deploy(namespace: str, server: str, worker: str, inventory: list[dict[str, A
             "caSecret": {"name": "iki-db-ca", "key": "ca.crt"},
         },
         "backupHealth": {"provider": "disabled"},
-        # The test runs management commands in the task pod while its runner is active.
-        "tasks": {"resources": {"limits": {"memory": "1Gi"}}},
         "web": {"activation": {"enabled": True}, "podDisruptionBudget": {"enabled": False}},
         "backendWorkers": {
             "enabled": True,

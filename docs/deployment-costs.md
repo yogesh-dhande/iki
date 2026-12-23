@@ -38,9 +38,22 @@ raise the node and database lines.
 The production chart requests 896 MiB for each of its four web pods, or
 **3.5 GiB of allocatable memory per deployment** for web alone. The previous
 three 384 MiB web requests used 1.125 GiB. Budget the extra 2.375 GiB when
-checking how many deployments fit on the chosen nodes. Include the other
-pods and the capacity needed during a disruption when sizing production.
+checking how many deployments fit on the chosen nodes.
 [Live-update capacity and web pod sizing](adr/0030-tasks-live-updates-and-notifications.md)
+
+Each tasks pod requests 512 MiB and has a 1 GiB limit. The two production
+replicas request 1 GiB together, up from 512 MiB. With four web pods, two
+egress proxies and the bundled scanner, the continuously running application
+pods request **6,748 MiB** in total, up from 6,236 MiB. The node counts and
+monthly charges in the examples above stay the same. When sharing nodes,
+allow for that extra 512 MiB per deployment, cluster services, scheduled
+jobs and spare capacity for rollouts and disruptions.
+
+The one-server installer already reserved 512 MiB for its single tasks pod
+with a 1 GiB limit. Its minimum stays at 8 GiB of available RAM. With bundled
+PostgreSQL, file storage and scanning, the running application pods request
+3,548 MiB. Their individual limits add up to 10.75 GiB. Size the server for
+the load you expect if several services can peak together.
 
 The AWS root uses nine VPC service endpoints and one for RDS. Pricing each at
 $0.01 per hour in each of two zones accounts for the $146 line. On Google Cloud,

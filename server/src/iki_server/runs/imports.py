@@ -140,6 +140,9 @@ logger = structlog.get_logger("iki.runs.imports")
 CHUNK_LINES = 10_000
 #: Or fewer, when they're big.
 CHUNK_BYTES = 32 * 1024 * 1024
+#: Only this much of a chunk is expanded into Python objects at once.
+BATCH_BYTES = 512 * 1024
+BATCH_LINES = 512
 #: The longest line: one create, such as a chromosome's sequence.
 MAX_LINE = 256 * 1024 * 1024
 #: The most lines one file may hold.
@@ -560,9 +563,6 @@ class _Line:
     item: dict[str, Any]
 
 
-# A permanent COPY error must roll back the chunk before the caller records
-# the failed job and its line number in the enclosing transaction.
-@transaction.atomic
 def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
     """Reads, checks and stages up to a chunk of lines, then saves how far it got."""
     document = RunOutput.objects.filter(job_id=imported.job_id).values_list("document", flat=True)[
@@ -572,8 +572,53 @@ def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
     check = done.check
     keyed = {c.key: c.type for c in done.creates if c.key is not None}
     errors: list[dict[str, str]] = list(imported.errors)
+    # Find every target once, even when all batches refer to different records.
+    # Keep only the original bytes and line numbers while we collect the IDs.
+    pending: deque[tuple[int, bytes]] = deque()
+    refs = refs_for(run.requested_by, run.project)
+    look_up_refs(refs, _read_chunk(reader, imported, check.action, errors, pending))
+    for key, type_name in keyed.items():
+        refs.expect(stand_in(imported, key), type_name)
+
+    # Report parse errors first, then field errors, then rule errors, in file
+    # order within each group. A bad late batch undoes every COPY in the chunk
+    # before the caller records a refusal in the enclosing transaction.
+    rule_errors: list[dict[str, str]] = []
+    keys = frozenset(keyed)
+    at = timezone.now()
+    staged = 0
+    with transaction.atomic():
+        while pending and len(errors) < MAX_ERRORS:
+            rows = _stage_rows(
+                check, run, _batch(pending), errors, rule_errors, keys, imported, refs, at
+            )
+            if rows and not errors and not rule_errors:
+                _copy(imported, rows)
+                staged += len(rows)
+            del rows
+        errors.extend(rule_errors)
+        if errors and staged:
+            transaction.set_rollback(True)
+    imported.offset = reader.offset
+    if not errors:
+        imported.staged += staged
+    imported.errors = errors[:MAX_ERRORS]
+    imported.failures = 0
+    imported.updated_at = timezone.now()
+    imported.save(update_fields=["offset", "lines", "staged", "errors", "failures", "updated_at"])
+    fraction = CHECKING_SHARE * (imported.offset / imported.size if imported.size else 1)
+    _progress(imported, fraction, f"Checked {imported.lines:,} lines of its creates.")
+
+
+def _read_chunk(
+    reader: Reader,
+    imported: RunImport,
+    action: SpecAction,
+    errors: list[dict[str, str]],
+    pending: deque[tuple[int, bytes]],
+) -> Iterable[dict[str, Any]]:
+    """Check the file format and yield each valid create for reference lookup."""
     number = imported.lines
-    parsed: list[_Line] = []
     size = 0
     lines = reader.lines()
     for raw in lines:
@@ -589,9 +634,10 @@ def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
             break
         size += len(raw)
         if raw.strip():
-            item = _parse(raw, number, errors, check.action)
+            item = _parse(raw, number, errors, action)
             if item is not None:
-                parsed.append(_Line(number, item))
+                pending.append((number, raw))
+                yield item
         if number > MAX_LINES:
             errors.append(
                 {
@@ -601,21 +647,24 @@ def _check_chunk(imported: RunImport, run: ActionRun, reader: Reader) -> None:
             )
             reader.offset = imported.size
             break
-        if len(parsed) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
+        if len(pending) >= CHUNK_LINES or size >= CHUNK_BYTES or len(errors) >= MAX_ERRORS:
             break
     lines.close()
-    rows = _stage_rows(check, run, parsed, errors, keyed, imported)
-    if rows and not errors:
-        _copy(imported, rows)
-    imported.offset = reader.offset
     imported.lines = number
-    imported.staged += len(rows) if not errors else 0
-    imported.errors = errors[:MAX_ERRORS]
-    imported.failures = 0
-    imported.updated_at = timezone.now()
-    imported.save(update_fields=["offset", "lines", "staged", "errors", "failures", "updated_at"])
-    fraction = CHECKING_SHARE * (imported.offset / imported.size if imported.size else 1)
-    _progress(imported, fraction, f"Checked {imported.lines:,} lines of its creates.")
+
+
+def _batch(pending: deque[tuple[int, bytes]]) -> list[_Line]:
+    """Decode the next batch of already checked JSON. check_line qualifies its type."""
+    parsed: list[_Line] = []
+    size = 0
+    while pending and len(parsed) < BATCH_LINES:
+        number, raw = pending[0]
+        if parsed and size + len(raw) > BATCH_BYTES:
+            break
+        pending.popleft()
+        parsed.append(_Line(number, json.loads(raw)))
+        size += len(raw)
+    return parsed
 
 
 def _parse(
@@ -645,20 +694,16 @@ def _stage_rows(
     run: ActionRun,
     parsed: list[_Line],
     errors: list[dict[str, str]],
-    keyed: dict[str, str],
+    rule_errors: list[dict[str, str]],
+    keys: frozenset[str],
     imported: RunImport,
+    refs: Refs,
+    at: dt.datetime,
 ) -> list[tuple[Any, ...]]:
     user = run.requested_by
-    refs = refs_for(user, run.project)
-    look_up_refs(refs, [line.item for line in parsed])
-    # A line's `$create` names one of the output's creates (ADR 0140), written first: it's
-    # staged as a stand-in, which writing replaces with what that create made.
-    for key, type_name in keyed.items():
-        refs.expect(stand_in(imported, key), type_name)
     rows: list[tuple[Any, ...]] = []
     #: Lines checked against their types' fields, for the plugins' rules all at once.
     prepared: list[tuple[_Line, Any, Shape, dict[str, Any]]] = []
-    keys = frozenset(keyed)
     for line in parsed:
         if len(errors) >= MAX_ERRORS:
             break
@@ -691,7 +736,6 @@ def _stage_rows(
             # Refused whole, as any output whose record can't be made (ADR 0302).
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))
-    at = timezone.now()
     dated = _dated_types({c.type for _, c, _, _ in prepared})
     evaluations = {i: Evaluation(at) for i, (_, c, _, _) in enumerate(prepared) if c.type in dated}
     refused = {
@@ -703,14 +747,14 @@ def _stage_rows(
     }
     for index, (line, create, form, given) in enumerate(prepared):
         if index in refused:
-            if len(errors) >= MAX_ERRORS:
+            if len(errors) + len(rule_errors) >= MAX_ERRORS:
                 break
             check.errors = []
             try:
                 checking.raise_broken(refused[index], hold_reason="")
             except Invalid as error:
                 results.invalid(check, create.pointer, error)
-            errors.extend(check.errors)
+            rule_errors.extend(check.errors)
             continue
         evaluation = evaluations.get(index)
         rows.append(
@@ -839,7 +883,7 @@ def _worked_out(type_name: str, given: list[dict[str, Any]]) -> dict[int, dict[s
     return out
 
 
-def look_up_refs(refs: Refs, items: list[dict[str, Any]]) -> None:
+def look_up_refs(refs: Refs, items: Iterable[dict[str, Any]]) -> None:
     """Finds every entity the chunk's references name in one query, not one per line."""
     wanted: set[uuid.UUID] = set()
     for item in items:
