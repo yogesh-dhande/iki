@@ -179,3 +179,28 @@ class StreamCursor(models.Model):
 
     class Meta:
         db_table = "iki_audit_stream_cursor"
+
+
+class RecordCheck(models.Model):
+    """One resumable scan and its last completed result. Individual details stay in the log."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    started_at = models.DateTimeField()
+    advanced_at = models.DateTimeField()
+    through = models.UUIDField(null=True)
+    last_key = models.UUIDField(null=True)
+    checked = models.BigIntegerField(default=0)
+    mismatched = models.BigIntegerField(default=0)
+    unavailable = models.BigIntegerField(default=0)
+    first_missing_type = models.TextField(blank=True)
+    running = models.BooleanField(default=True)
+    interrupted = models.BooleanField(default=False)
+    finished_at = models.DateTimeField(null=True)
+    last_success = models.DateTimeField(null=True)
+    last_checked = models.BigIntegerField(default=0)
+    last_mismatched = models.BigIntegerField(default=0)
+    last_unavailable = models.BigIntegerField(default=0)
+    last_seconds = models.BigIntegerField(default=0)
+
+    class Meta:
+        db_table = "iki_audit_record_check"

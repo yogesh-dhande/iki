@@ -897,6 +897,13 @@
         }
       }
     },
+    "verifyRecords": {
+      "type": "object",
+      "properties": {
+        "schedule": { "type": "string", "minLength": 9 },
+        "maxAgeDays": { "type": "integer", "minimum": 1 }
+      }
+    },
     "maintenance": {
       "type": "object",
       "properties": {

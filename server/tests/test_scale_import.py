@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 from threading import Event, Thread
@@ -202,6 +204,21 @@ def test_a_run_imports_10m_entities_and_goes_on_after_an_interruption(
         progress = ("verifying the first HRID", imported.staged)
         assert records.order_by("hrid").values_list("hrid", flat=True).first() == "PRT-000001"
         log_progress("finished", imported.staged, began, completed=completed)
+        if RECORDS >= 500_000:  # each protein has a registry entry
+            progress = ("checking verification memory", imported.staged)
+            database = {
+                k: connection.settings_dict[k] for k in ("HOST", "PORT", "NAME", "USER", "PASSWORD")
+            }
+            subprocess.run(  # noqa: S603 - same test settings and private database
+                [sys.executable, str(Path(__file__).with_name("verify_memory.py"))],
+                check=True,
+                env={
+                    **os.environ,
+                    "CHECK_DATABASE": json.dumps(database),
+                    "DJANGO_SETTINGS_MODULE": "iki_test_settings",
+                },
+                timeout=14400,
+            )
     finally:
         stopped.set()
         monitor.join()

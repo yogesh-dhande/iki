@@ -1905,3 +1905,10 @@ def test_a_check_that_doesnt_ask_the_database_says_it_checked_the_settings(
         (install.SETTINGS_CHECK_MESSAGES["start"], install.SETTINGS_CHECK_MESSAGES["also"])
     )
     assert "database" not in problem
+
+
+def test_the_persistent_weekly_timer_starts_the_same_job_without_a_backup_target() -> None:
+    timer = install.verification_timer()
+    assert "OnCalendar=Sun *-*-* 03:17:00 UTC" in timer and "Persistent=true" in timer
+    assert "/run/iki-installer.lock" in install.VERIFY_SERVICE
+    assert "--from=cronjob/iki-verify-records" in install.VERIFY_SERVICE

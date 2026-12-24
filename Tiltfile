@@ -257,6 +257,7 @@ k8s_resource(
 )
 k8s_resource('iki-tasks', resource_deps=['iki-migrate', 'otel-lgtm'], labels=['iki'])
 # Tilt applies the CronJob directly. Its app role needs the migration's grants.
+k8s_resource('iki-verify-records', resource_deps=['iki-migrate'], labels=['iki'])
 k8s_resource('iki-maintenance', resource_deps=['iki-migrate'], labels=['iki'])
 if fixtures == '1':
     # Runs the fixture plugins' export writers (ADR 0230); nothing reaches it but web

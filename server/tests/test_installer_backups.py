@@ -116,6 +116,7 @@ def test_a_backup_to_the_nas_is_shown_and_its_configuration_audited_when_it_chan
     assert checks(health) == {
         "audit_drain": ("good", None),
         "audit_backlog": ("good", None),
+        "record_verification": ("pending", None),
         "database": ("good", None),
         "backup_files": ("good", None),
         "backup_keys": ("good", None),
@@ -232,6 +233,7 @@ def test_before_any_point_every_part_fails(tmp_path: Path) -> None:
     assert checks(health) == {
         "audit_drain": ("good", None),
         "audit_backlog": ("good", None),
+        "record_verification": ("pending", None),
         "database": ("failing", "backup_point_missing"),
         "backup_files": ("failing", None),
         "backup_keys": ("failing", None),

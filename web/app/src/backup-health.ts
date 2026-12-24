@@ -67,13 +67,15 @@ export function reading(check: BackupCheck): string | null {
   if (check.key === "backup_files") return plural(measured, "version");
   if (check.unit === "count") return `${measured.toLocaleString("en-GB")} failed`;
   if (check.unit === "days") return plural(measured, "day");
-  if (check.key === "restore_drill") return `${duration(measured)} ago`;
+  if (check.key === "restore_drill" || check.key === "record_verification")
+    return `${duration(measured)} ago`;
   if (check.key === "standby_locked_backup") return `${duration(measured)} old`;
   return `${duration(measured)} behind`;
 }
 
 /** What its time is: "Restorable to", "Last applied", "Verified", "Failed". */
 export function atLabel(check: BackupCheck): string {
+  if (check.key === "record_verification") return "Completed";
   if (check.key === "database") return "Restorable to";
   // The newest change from this database the standby has durably applied.
   if (check.key === "recovery_standby") return check.reason ? "Verified cutoff" : "Last applied";

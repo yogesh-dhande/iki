@@ -1,21 +1,24 @@
-{{- if .Values.maintenance.enabled }}
-# Hourly housekeeping (iki-server maintain): expired sessions, tokens and
-# uploads, and stored files past their retention: artifacts, checkpoints and
-# exported bundles, every version of them.
+{{- range $check := list false true }}
+{{- with $ }}
+{{- if or $check .Values.maintenance.enabled }}
+{{- $role := ternary "verify-records" "maintenance" $check }}
+{{- $config := ternary .Values.verifyRecords .Values.maintenance $check }}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "iki.fullname" . }}-maintenance
+  name: {{ include "iki.fullname" . }}-{{ $role }}
   labels:
     {{- include "iki.labels" . | nindent 4 }}
-    app.kubernetes.io/component: maintenance
+    app.kubernetes.io/component: {{ $role }}
 spec:
-  schedule: {{ .Values.maintenance.schedule | quote }}
-  # Only recovery mode sets suspend, so the field is Helm's only while it holds the
+  schedule: {{ $config.schedule | quote }}
+  # The installer uses a persistent timer with this same Job template.
+  # Elsewhere only recovery mode sets suspend. Helm owns it while it holds the
   # CronJob. The runbook's fence holds it under a field manager of its own
   # (docs/disaster-recovery.md#fence-the-deployment): no upgrade conflicts with that
   # hold or lifts it, and the CronJob runs once neither holds it.
-  {{- if .Values.recoveryMode }}
+  {{- if or .Values.recoveryMode (and $check (eq .Values.backupHealth.provider "installer")) }}
   suspend: true
   {{- end }}
   timeZone: Etc/UTC
@@ -24,18 +27,21 @@ spec:
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/component: {{ $role }}
     spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 1800
+      backoffLimit: {{ ternary 0 2 $check }}
+      activeDeadlineSeconds: {{ ternary 14400 1800 $check }}
       ttlSecondsAfterFinished: 86400
       template:
         metadata:
           labels:
             {{- include "iki.labels" . | nindent 12 }}
-            {{- include "iki.selectorLabels" (dict "ctx" . "component" "maintenance") | nindent 12 }}
+            {{- include "iki.selectorLabels" (dict "ctx" . "component" $role) | nindent 12 }}
         spec:
           restartPolicy: Never
-          serviceAccountName: {{ include "iki.fullname" . }}-maintenance
+          serviceAccountName: {{ include "iki.fullname" . }}-{{ $role }}
           automountServiceAccountToken: false
           enableServiceLinks: false
           {{- with .Values.imagePullSecrets }}
@@ -45,20 +51,22 @@ spec:
           securityContext:
             {{- include "iki.podSecurityContext" . | nindent 12 }}
           containers:
-            - name: maintain
+            - name: {{ ternary "verify-records" "maintain" $check }}
               image: {{ include "iki.image" . }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
-              args: ["maintain"]
+              args: [{{ ternary "verify_records" "maintain" $check | quote }}]
               env:
                 {{- include "iki.env" . | nindent 16 }}
                 - name: IKI_DB_POOL
                   value: "false"
               resources:
-                {{- toYaml .Values.maintenance.resources | nindent 16 }}
+                {{- toYaml $config.resources | nindent 16 }}
               securityContext:
                 {{- include "iki.containerSecurityContext" . | nindent 16 }}
               volumeMounts:
                 {{- include "iki.volumeMounts" . | nindent 16 }}
           volumes:
             {{- include "iki.volumes" . | nindent 12 }}
+{{- end }}
+{{- end }}
 {{- end }}

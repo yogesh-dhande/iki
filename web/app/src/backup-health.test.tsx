@@ -331,6 +331,13 @@ describe("backup health's words", () => {
 
 describe("Admin → Backup health", () => {
   it("keeps pending first readings neutral and counts only the unreadable check", async () => {
+    const records = check({
+      key: "record_verification",
+      label: "Record verification",
+      state: "pending",
+      note: "The first record check hasn't run yet. It's overdue if it hasn't finished 8 days after Iki was installed.",
+      target: 8 * 86400,
+    });
     const audit = check({
       key: "audit_drain",
       label: "Audit publisher",
@@ -339,16 +346,40 @@ describe("Admin → Backup health", () => {
       target: 300,
     });
     const missing = check({ key: "database", label: "Database recovery point", state: "unknown" });
-    expect(tally([audit])).toBe("");
-    answer("GET /api/v1/backup-health", health({ checks: [audit, missing] }));
+    expect(tally([records, audit])).toBe("");
+    answer("GET /api/v1/backup-health", health({ checks: [records, audit, missing] }));
     signedIn({ can: { ...ME.can, manage_org: true } });
     await renderApp("/admin/backup-health/");
     const summary = await screen.findByRole("status", { name: "Summary" });
     expect(summary).toHaveTextContent("1 can’t be read.");
-    expect(screen.getAllByText("Not yet", { selector: ".badge-muted" })).toHaveLength(2);
-    expect(rows().slice(0, 1)).toEqual([
+    expect(screen.getAllByText("Not yet", { selector: ".badge-muted" })).toHaveLength(4);
+    expect(rows().slice(0, 2)).toEqual([
+      [records.label + records.note, "Not yet", "No reading", "Within 8 days"],
       [audit.label + audit.note, "Not yet", "No reading", "Within 5 minutes"],
     ]);
+  });
+
+  it("shows the last check and its counts while the next check is interrupted", async () => {
+    const note =
+      "Last check took 9 seconds. 512 checked, 0 mismatched, 0 unavailable. Interrupted after 500 records.";
+    const result = check({
+      key: "record_verification",
+      label: "Record verification",
+      state: "warning",
+      note,
+      at: ago(86400),
+      measured: 86400,
+      target: 8 * 86400,
+      alert: "records_interrupted",
+    });
+    answer("GET /api/v1/backup-health", health({ checks: [result] }));
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const row = await screen.findByRole("row", { name: /Record verification/ });
+    expect(row).toHaveTextContent(note);
+    expect(row).toHaveTextContent("24 hours ago");
+    expect(row).toHaveTextContent("Within 8 days");
+    expect(row).toHaveTextContent("Completed");
   });
   it("shows a standby behind its target as failing, since when, beside the checks that pass", async () => {
     answer(

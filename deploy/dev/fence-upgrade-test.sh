@@ -17,7 +17,7 @@ set -euo pipefail
 CONTEXT=kind-iki
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 NS="iki-fence-test-$(openssl rand -hex 3)"
-CRONJOBS=(iki-maintenance iki-backup-health)
+CRONJOBS=(iki-maintenance iki-verify-records iki-backup-health)
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mFAIL\033[0m %s\n' "$*" >&2; exit 1; }
 kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }

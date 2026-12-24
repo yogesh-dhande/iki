@@ -132,6 +132,8 @@ or verify the app login before installing a drain.
 {{- end }}
 - name: IKI_RECOVERY_WINDOW_DAYS
   value: {{ $ctx.Values.backupHealth.recoveryWindowDays | quote }}
+- name: IKI_RECORD_CHECK_DAYS
+  value: {{ $ctx.Values.verifyRecords.maxAgeDays | quote }}
 - name: IKI_BACKUP_HEALTH
   value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" "targets" "recoveryWindowDays" "recoveryCopy" "authority" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL

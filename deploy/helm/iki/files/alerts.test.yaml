@@ -160,6 +160,28 @@ tests:
             exp_annotations:
               summary: "Iki backup health needs attention"
               description: "Backup health reports restore_drill_due. See the disaster recovery runbook."
+  - name: a mismatch and an interrupted record scan both reach backup health
+    interval: 1m
+    input_series:
+      - series: 'iki_backup_health_alert{condition="records_mismatch",severity="critical"}'
+        values: "1+0x11"
+      - series: 'iki_backup_health_alert{condition="records_interrupted",severity="warning"}'
+        values: "1+0x11"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IkiBackupProtectionCritical
+        exp_alerts:
+          - exp_labels: { condition: records_mismatch, severity: critical }
+            exp_annotations:
+              summary: "Iki database recovery needs attention"
+              description: "Backup health reports records_mismatch. See the disaster recovery runbook."
+      - eval_time: 10m
+        alertname: IkiBackupHealthWarning
+        exp_alerts:
+          - exp_labels: { condition: records_interrupted, severity: warning }
+            exp_annotations:
+              summary: "Iki backup health needs attention"
+              description: "Backup health reports records_interrupted. See the disaster recovery runbook."
   - name: web observes an ageing audit queue when the tasks runner is silent
     interval: 1m
     input_series:

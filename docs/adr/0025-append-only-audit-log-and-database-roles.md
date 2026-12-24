@@ -218,6 +218,35 @@ the API returns `ok: null` and names the type. The command counts those
 records separately and sends Auditors a separate alert with a link to
 the affected records in the audit log.
 
+### Scheduled record checks
+
+The weekly check starts on Sunday at 03:17 UTC. Both cloud charts schedule
+one Job with concurrent starts forbidden. The installer keeps that CronJob
+suspended and starts its Job template with a persistent systemd timer.
+This catches a missed start after the machine boots. The timer waits for
+the installer lock, and the upgrade stops an active check before migration.
+Recovery suspends the schedule. The same database lock excludes manual and
+scheduled checks, and each batch admits writes through the maintenance,
+recovery and standby fences.
+
+On the 10M import fixture the comparison covered 20,000,004 records and
+registry entries in 4,141.5 seconds. A four-hour deadline allows more than
+three times that duration. Each invocation starts or resumes one scan.
+It captures the greatest live key at the start and reads at most 500 keys
+after the last committed key through that bound. Each batch reads a new
+consistent snapshot. A concurrent insert behind the cursor is covered by
+the next scan. The cursor, counts and individual Auditor events commit
+together. The final transaction records the result and sends the notices.
+The next invocation resumes an interrupted scan. There is no automatic
+retry of a completed check that reported mismatches.
+
+Admin → Backup health includes the last completion, elapsed time, counts
+and current progress even without backup collection. A mismatch, missing
+type, interrupted check or overdue result activates the corresponding
+backup health alert. A process that disappears leaves an interruption
+after 15 minutes without progress. The first deadline runs from the
+installation of the check. Individual record details stay with Auditors.
+
 **Two database roles.**
 
 - **Migrator:** owns every table. Only the Helm migrate Job connects as it.
