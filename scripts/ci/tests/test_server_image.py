@@ -62,6 +62,25 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
             assert step["if"] == "matrix.arch == 'amd64'"
 
 
+@pytest.mark.parametrize("guest", ["guest", "external"])
+def test_overlap_imports_the_packaged_installer(guest: str, tmp_path: Path) -> None:
+    script = (ROOT / f"scripts/ci/installer-vm-{guest}.sh").read_text()
+    before, _ = script.split("python3 -B ../installer_vm_check.py overlap", 1)
+    command = next(line for line in before.splitlines() if line.endswith(" ../deploy/installer"))
+    package = tmp_path / "installed"
+    package.mkdir()
+    (tmp_path / "deploy").mkdir()
+    other = tmp_path / "upgrade"
+    other.mkdir()
+    subprocess.run(  # noqa: S603 - run the guest's package link in the fixture
+        ["bash", "-ec", command],  # noqa: S607
+        cwd=package if guest == "guest" else other,
+        env={**os.environ, "installed": str(package)},
+        check=True,
+    )
+    assert (tmp_path / "deploy/installer").samefile(package)
+
+
 def test_native_drill_prepares_only_the_hosted_loopback_listener() -> None:
     script = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
     native = script.split("\nif (( native )); then\n", 1)[1].split("\nfi\n", 1)[0]
