@@ -299,7 +299,7 @@ def autosave(
     if not reason.strip() and (changed or locked.has_been_locked):
         notebook_corrections.check(
             locked,
-            corrections.rules([locked])[locked.pk],
+            corrections.rules([locked], writing=True)[locked.pk],
             to_json(field, values.get(BODY) or []),
             before,
             after,
@@ -347,7 +347,7 @@ def checkpoint(
     ):
         given = notebook_corrections.checkpoint_reason(locked, reason) if pending else reason
         if not reason.strip():
-            rule = corrections.rules([locked])[locked.pk]
+            rule = corrections.rules([locked], writing=True)[locked.pk]
             recorded = _current(locked) if pending else body
             notebook_corrections.check(
                 locked, rule, recorded, recorded, body, explained=bool(given)

@@ -76,8 +76,8 @@ export interface paths {
          * @description Queue a run. Everything is checked first: your role for the action's tier, that it can
          *     run on this deployment, its inputs (entities you can read, of the right types, not archived,
          *     and editable by you where it changes them), its params, and the project's review choices
-         *     for the records the action creates. Give the operator's reason if
-         *     an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
+         *     for the records the action creates. Give the operator's reason for a correction,
+         *     including a file match, or an edit after unlocking. The revision keeps it. Inputs from
          *     other projects need `add_to_project`.
          */
         post: operations["iki_server_api_runs_launch_run"];
@@ -5100,10 +5100,11 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename, describe, archive or restore, or allow or restrict sharing
+         * Change project settings, require correction reasons, archive or restore
          * @description Archived projects are read-only: restore one (``archived: false``) to change it,
          *     in the same request if you like. Whether its entities may be shared can change either
-         *     way, since restricting it only protects them.
+         *     way, since restricting it only protects them. A project Admin may enable regulated
+         *     corrections. Only an Org Admin may disable them. Give a reason for either change.
          */
         patch: operations["iki_server_api_projects_patch_project"];
         trace?: never;
@@ -19145,6 +19146,11 @@ export interface components {
             name: string;
             /** @description The project here it goes into. */
             project: components["schemas"]["MovingProject"];
+            /**
+             * Regulated Source
+             * @description The source requires regulated corrections. Applying the move keeps this protection here.
+             */
+            regulated_source: boolean;
             /** Slug */
             slug: string;
             /**
@@ -21289,7 +21295,7 @@ export interface components {
             protocol?: string | null;
             /**
              * Reason
-             * @description Required when correcting a returned draft.
+             * @description Required for corrections in a regulated project and edits to a returned draft.
              * @default
              */
             reason: string;
@@ -26172,7 +26178,7 @@ export interface components {
             effective_from?: string | null;
             /**
              * Reason
-             * @description Required when editing a reopened version.
+             * @description Required for corrections in a regulated project and edits to a reopened version.
              * @default
              */
             reason: string;
@@ -29023,7 +29029,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;
@@ -29084,7 +29090,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;
@@ -29293,7 +29299,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;

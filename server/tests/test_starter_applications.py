@@ -378,3 +378,29 @@ def test_project_regulation_has_a_reason_and_a_last_editor(setup: Setup) -> None
         event = events.get(actor=world.users[name])
         assert event.data["reason"] == payload["reason"]
         assert event.data["to"] == payload["regulated"]
+
+
+def test_a_new_choice_with_the_same_starter_stamp_still_invalidates_the_plan(setup: Setup) -> None:
+    world = setup.world
+    admin = world.users["admin"]
+
+    def qc() -> Choice:
+        return choices.choose(
+            admin,
+            project=world.project,
+            type_name=PURITY,
+            procedure=CORE,
+            flow="regulated_qc",
+            binding={"analyst": ANALYST, "reviewer": REVIEWER, "qa": QA},
+            starter=f"{STARTER}@1.0.0",
+        )
+
+    first = qc()
+    args = (world.project, STARTER, "1.0.0", "research", {REVIEWER: setup.roles[REVIEWER]})
+    preview = starters.preview(*args, by=admin)
+    assert preview["replaces"]["choice_id"] == str(first.pk)
+    other = qc()
+    with pytest.raises(starters.PlanChanged) as refused:
+        starters.apply(*args, by=admin, plan=preview["plan"])
+    assert refused.value.plan["replaces"]["choice_id"] == str(other.pk)
+    assert not LabRoleGrant.objects.exists()

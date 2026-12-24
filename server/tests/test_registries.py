@@ -1283,3 +1283,51 @@ def test_an_entry_says_where_you_could_add_a_record_of_it(world: World) -> None:
     )
     Project.objects.filter(pk__in=[world.project.pk, second.pk]).update(allow_sharing=False)
     assert editor.get(f"/entries/{made['hrid']}").json()["add_to"] == []
+
+
+def test_a_regulated_holder_protects_the_fact_but_not_another_projects_local_data(
+    world: World, rival: Project
+) -> None:
+    from iki_server.entities import corrections, pipeline, states
+    from iki_server.entities.models import RevisionKind
+    from iki_server.org.services import set_project_regulated
+
+    editor = api_as(world, "editor")
+    mine = create(
+        editor, world.project, {"sequence": SEQUENCE, "name": "Lead", "ec_number": "1.1.1.1"}
+    ).json()
+    theirs = create(api_as(world, "outsider"), rival, {"sequence": SEQUENCE}).json()
+    assert mine["entry"]["id"] == theirs["entry"]["id"]
+    entry = pipeline.lock_entry(mine["entry"]["id"], ["ec_number"])
+    assert not corrections.rules([entry])[entry.pk].regulated
+    set_project_regulated(rival, True, by=world.users["outsider"], reason="QC reference")
+    with pytest.raises(states.CorrectionReason, match="saved value"):
+        corrections.check(
+            [entry],
+            RevisionKind.EDITED,
+            {entry.pk: {"ec_number": "1.1.1.1"}},
+            {"ec_number": "2.7.11.1"},
+        )
+    path = f"/entities/{mine['id']}"
+    assert (
+        editor.patch(
+            path, {"values": {"name": "Candidate"}}, headers=record_read(editor, path)
+        ).status_code
+        == 200
+    )
+    curator = registrar(world)
+    url = f"/entries/{mine['entry']['id']}"
+    changed = {"values": {"ec_number": "2.7.11.1"}}
+    assert (
+        curator.patch(
+            url, {**changed, "reason": " "}, headers=entry_read(curator, mine)
+        ).status_code
+        == 422
+    )
+    assert (
+        curator.patch(
+            url, {**changed, "reason": "Verified by assay"}, headers=entry_read(curator, mine)
+        ).status_code
+        == 200
+    )
+    assert entry.revisions.latest("number").reason == "Verified by assay"

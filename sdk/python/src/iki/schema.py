@@ -4924,6 +4924,8 @@ class MoveImportProjectOut(TypedDict):
     name: str
     #: The project here it goes into.
     project: MovingProject
+    #: The source requires regulated corrections. Applying the move keeps this protection here.
+    regulated_source: bool
     slug: str
     #: Its ID where it's from.
     source_project: str
@@ -5938,7 +5940,7 @@ class NotebookTemplatePatch(TypedDict):
     entry_kind: NotRequired[Literal['note', 'experiment'] | None]
     #: Replace or clear the optional protocol.
     protocol: NotRequired[str | None]
-    #: Required when correcting a returned draft.
+    #: Required for corrections in a regulated project and edits to a returned draft.
     reason: NotRequired[str]
     #: Null makes the template private.
     sharing: NotRequired[NotebookSharing | None]
@@ -8488,7 +8490,7 @@ class ProtocolVersionPatch(TypedDict):
     #: Replace the entire ordered body. Keep known block IDs.
     body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock] | None]
     effective_from: NotRequired[str | None]
-    #: Required when editing a reopened version.
+    #: Required for corrections in a regulated project and edits to a reopened version.
     reason: NotRequired[str]
     version: NotRequired[str | None]
 
@@ -9849,7 +9851,7 @@ class RunBatchIn(TypedDict):
     params: NotRequired[dict[str, Any]]
     #: Where they run. Entities they create belong to it.
     project: str
-    #: The operator's reason. Required when changing an input whose lock was lifted.
+    #: The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
     reason: NotRequired[str]
     #: For a deterministic action: for each run, reuse the results of an identical one that succeeded, which you can read, instead of running again (ADR 0057). Those end at once, with `reused_from`. Set false to run them all.
     reuse: NotRequired[bool]
@@ -9878,7 +9880,7 @@ class RunCheckIn(TypedDict):
     params: NotRequired[dict[str, Any]]
     #: Where it runs. Entities it creates belong to it.
     project: str
-    #: The operator's reason. Required when changing an input whose lock was lifted.
+    #: The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
     reason: NotRequired[str]
 
 
@@ -9972,7 +9974,7 @@ class RunIn(TypedDict):
     params: NotRequired[dict[str, Any]]
     #: Where it runs. Entities it creates belong to it.
     project: str
-    #: The operator's reason. Required when changing an input whose lock was lifted.
+    #: The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
     reason: NotRequired[str]
     #: For a deterministic action: reuse the results of an identical run that succeeded, which you can read, instead of running again (ADR 0057). The run ends at once, with `reused_from`. Set false to run it anyway.
     reuse: NotRequired[bool]

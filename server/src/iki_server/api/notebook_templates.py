@@ -98,7 +98,10 @@ class NotebookTemplateChanges(_Closed):
 class NotebookTemplatePatch(NotebookTemplateChanges):
     archived: bool | None = Field(None, description="Archive or restore a draft separately.")
     reason: str = Field(
-        "", max_length=2000, description="Required when correcting a returned draft."
+        "",
+        max_length=2000,
+        description="Required for corrections in a regulated project "
+        "and edits to a returned draft.",
     )
 
 

@@ -806,3 +806,28 @@ def test_revisions_name_what_their_changes_referred_to(world: World) -> None:
     # The entity it no longer refers to is named too, so its history reads.
     assert {r["hrid"] for r in changed["refs"].values()} == {first.json()["hrid"], second["hrid"]}
     assert changed["refs"][first.json()["entry"]["id"]]["title"] == "Lysozyme"
+
+
+def test_a_change_of_scope_protects_existing_records_without_rewriting_them(world: World) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    api = api_as(world)
+    record = create(api, world.project, {"bases": "ACGT", "name": "A"})
+    ref = record.json()["id"]
+    path = f"/entities/{ref}"
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="QC")
+    current = api.get(path)
+    assert current.json()["revision"] == 1
+    assert current.json()["can"]["correction_reason_required"]
+    assert current.json()["can"]["archive_reason_required"]
+    for change in ({"values": {"name": "B"}}, {"values": {"name": None}}, {"archived": True}):
+        problem(patch(api, ref, change, record["ETag"]), 422, "validation_failed")
+    corrected = patch(api, ref, {"values": {"name": "B"}, "reason": "Tube label"}, record["ETag"])
+    assert corrected.status_code == 200, corrected.content
+    archived = patch(api, ref, {"archived": True, "reason": "Removed"}, corrected["ETag"])
+    problem(patch(api, ref, {"archived": False}, archived["ETag"]), 422, "validation_failed")
+    set_project_regulated(world.project, False, by=world.users["org_admin"], reason="Research only")
+    restored = patch(api, ref, {"archived": False}, archived["ETag"])
+    assert restored.status_code == 200, restored.content
+    assert patch(api, ref, {"values": {"name": "C"}}, restored["ETag"]).status_code == 200
+    assert Entity.objects.get(pk=ref).revisions.get(number=2).reason == "Tube label"

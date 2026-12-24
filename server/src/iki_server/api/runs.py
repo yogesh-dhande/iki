@@ -419,7 +419,8 @@ class RunCheckIn(Schema):
     reason: str = Field(
         "",
         max_length=2000,
-        description="The operator's reason. Required when changing an input whose lock was lifted.",
+        description="The operator's reason for corrections and edits after unlocking. "
+        "File imports also use it when correcting matched records.",
     )
     add_to_project: bool = Field(
         False,
@@ -1669,8 +1670,8 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
     """Queue a run. Everything is checked first: your role for the action's tier, that it can
     run on this deployment, its inputs (entities you can read, of the right types, not archived,
     and editable by you where it changes them), its params, and the project's review choices
-    for the records the action creates. Give the operator's reason if
-    an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
+    for the records the action creates. Give the operator's reason for a correction,
+    including a file match, or an edit after unlocking. The revision keeps it. Inputs from
     other projects need `add_to_project`."""
     me, action, target, inputs = _run_request(request, name, payload)
 
@@ -1720,7 +1721,8 @@ class RunBatchIn(Schema):
     reason: str = Field(
         "",
         max_length=2000,
-        description="The operator's reason. Required when changing an input whose lock was lifted.",
+        description="The operator's reason for corrections and edits after unlocking. "
+        "File imports also use it when correcting matched records.",
     )
     reuse: bool = Field(
         True,

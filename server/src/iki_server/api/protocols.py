@@ -98,7 +98,11 @@ class ProtocolVersionPatch(_Closed):
     body: list[ProtocolBlock] | None = Field(
         None, max_length=200, description="Replace the entire ordered body. Keep known block IDs."
     )
-    reason: Reason = Field("", description="Required when editing a reopened version.")
+    reason: Reason = Field(
+        "",
+        description="Required for corrections in a regulated project "
+        "and edits to a reopened version.",
+    )
 
 
 class ProtocolPublicationIn(_Closed):

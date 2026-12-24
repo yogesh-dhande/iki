@@ -499,8 +499,6 @@ def can_change_regulated(project: Project, by: User) -> bool:
 def set_project_regulated(project: Project, regulated: bool, *, by: User, reason: str) -> None:
     from django.core.exceptions import PermissionDenied
 
-    from iki_server.core.postgresql import clock
-
     locked = Project.objects.select_for_update().get(pk=project.pk)
     permissions.forget(by)
     if locked.regulated == regulated:
@@ -515,15 +513,15 @@ def set_project_regulated(project: Project, regulated: bool, *, by: User, reason
         )
     locked.regulated = regulated
     locked.regulated_changed_by = by
-    locked.regulated_changed_at = clock.now()
-    locked.save(update_fields=["regulated", "regulated_changed_by", "regulated_changed_at"])
-    audit.record(
+    change = audit.record(
         "project.regulated_changed",
         actor=by,
         target=locked,
         project=locked,
         data={"from": not regulated, "to": regulated, "reason": reason},
     )
+    locked.regulated_changed_at = change.occurred_at
+    locked.save(update_fields=["regulated", "regulated_changed_by", "regulated_changed_at"])
     project.regulated = regulated
     project.regulated_changed_by = by
     project.regulated_changed_at = locked.regulated_changed_at

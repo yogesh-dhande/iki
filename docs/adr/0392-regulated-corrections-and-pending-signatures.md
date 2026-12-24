@@ -13,8 +13,42 @@ the first measurements of a working record is ordinary data entry.
 
 ## Decision
 
-Use the procedure and flow pinned to the record (ADR 0302). In Regulated
-QC and procedures designated as regulated by the same rule (ADR 0370),
+### Project scope
+
+A project's Admin can turn on regulated corrections. Applying the
+Regulated QC starter flow does so as part of the same reviewed change.
+Research leaves the setting alone. Only an Org Admin can turn it off.
+Each switch needs a reason. The project shows who last switched it and
+when. The audit event records that person, any agent acting for them,
+the old and new settings and their reason. A service account acting for
+itself cannot switch it.
+
+New and existing projects start with the setting off. Switching it
+applies to future changes to every record the project owns, including
+records already there, of any type. No previous revision, signature or
+review pin changes. A regulated pin still protects its record under
+ADRs 0302 and 0370 even after the project switches off. The project
+setting concerns corrections only. It does not choose who signs or
+change a procedure's rules about who may lock or release work.
+
+A shared link leaves ownership alone. A record moved to a new owner
+follows the destination from then on. A shared registry fact is protected
+if any project with a record of the entry is regulated. A local field
+follows only its own project. Registrars still explain all fact changes.
+The writer reads the current setting under the record or entry lock and
+holds shared locks on the relevant projects through the write.
+
+A bundle preserves the original history, including any reasons. The
+destination's rule governs subsequent corrections. Importing records
+cannot turn that rule off. A deployment move also carries the source
+project's setting in its signed manifest. Where the source requires
+regulated corrections, the destination keeps that protection in the
+transaction that imports the project. The confirming admin's reason
+explains the switch. Older manifests make no change to the setting.
+
+### What needs a reason
+
+In a regulated project, or for data protected by a regulated pin,
 replacing or clearing a non-empty saved value, archiving a record and
 restoring it each require a reason. Zero and false are saved values.
 An empty field or collection can be filled for the first time. A save
@@ -49,16 +83,14 @@ permissions.
 ### Definitions approved as editions
 
 A notebook template or protocol version is a document in preparation.
-Its author may revise or clear draft contents without a correction reason.
+In a regulated project, correcting saved draft values requires a reason,
+including on a specification version. Elsewhere, an author may revise
+or clear a draft template or protocol without a correction reason.
 Independent approval controls each regulated edition, and published
 editions are immutable. Returning a submitted edition reopens its draft,
 so editing it requires a reason. The rules for pending signatures,
 archiving and restoring still apply. Once a notebook entry runs a method,
 the entry records what happened and follows the notebook rules below.
-
-A specification version has its own approval state and carries no
-regulated review pin. Adding a pin would require deciding how this rule
-applies to its drafts.
 
 ### Notebook entries
 
@@ -108,6 +140,15 @@ author. Web, REST, MCP and run writers share this check. Clients can ask
 for the reason using the record's edit, correction and archive permissions.
 The server checks again at save time because another person can sign
 between opening the form and saving it.
+
+Pass `reason` with a REST change or launch. MCP tools such as
+`update_entity` and `run_action` take the operator's reason verbatim.
+A sheet has one reason for its saved changes. A bulk file import uses
+the launch reason for each correction to a matched record. A match
+may only be known at commit, so a missing reason there refuses the
+import as a whole. Creating a record needs no correction reason.
+Use `PATCH /projects/{id}` with `regulated` and `reason` for a switch,
+or `iki starter apply --reason` when setup will enable it.
 
 The activity log, its CSV, the audit stream and the inspection copy carry
 the reason with the revision it explains. A protocol step event points to

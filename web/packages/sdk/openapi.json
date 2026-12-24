@@ -22538,6 +22538,11 @@
             "$ref": "#/components/schemas/MovingProject",
             "description": "The project here it goes into."
           },
+          "regulated_source": {
+            "description": "The source requires regulated corrections. Applying the move keeps this protection here.",
+            "title": "Regulated Source",
+            "type": "boolean"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -22564,6 +22569,7 @@
           }
         },
         "required": [
+          "regulated_source",
           "source_project",
           "name",
           "slug",
@@ -27965,7 +27971,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required when correcting a returned draft.",
+            "description": "Required for corrections in a regulated project and edits to a returned draft.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -40640,7 +40646,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required when editing a reopened version.",
+            "description": "Required for corrections in a regulated project and edits to a reopened version.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -47131,7 +47137,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -47248,7 +47254,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -47708,7 +47714,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -63362,7 +63368,7 @@
     },
     "/api/v1/actions/{name}/runs": {
       "post": {
-        "description": "Queue a run. Everything is checked first: your role for the action's tier, that it can\nrun on this deployment, its inputs (entities you can read, of the right types, not archived,\nand editable by you where it changes them), its params, and the project's review choices\nfor the records the action creates. Give the operator's reason if\nan input it changes has been unlocked. Iki records that reason on the revision. Inputs from\nother projects need `add_to_project`.",
+        "description": "Queue a run. Everything is checked first: your role for the action's tier, that it can\nrun on this deployment, its inputs (entities you can read, of the right types, not archived,\nand editable by you where it changes them), its params, and the project's review choices\nfor the records the action creates. Give the operator's reason for a correction,\nincluding a file match, or an edit after unlocking. The revision keeps it. Inputs from\nother projects need `add_to_project`.",
         "operationId": "iki_server_api_runs_launch_run",
         "parameters": [
           {
@@ -102703,7 +102709,7 @@
         ]
       },
       "patch": {
-        "description": "Archived projects are read-only: restore one (``archived: false``) to change it,\nin the same request if you like. Whether its entities may be shared can change either\nway, since restricting it only protects them.",
+        "description": "Archived projects are read-only: restore one (``archived: false``) to change it,\nin the same request if you like. Whether its entities may be shared can change either\nway, since restricting it only protects them. A project Admin may enable regulated\ncorrections. Only an Org Admin may disable them. Give a reason for either change.",
         "operationId": "iki_server_api_projects_patch_project",
         "parameters": [
           {
@@ -102835,7 +102841,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Rename, describe, archive or restore, or allow or restrict sharing",
+        "summary": "Change project settings, require correction reasons, archive or restore",
         "tags": [
           "projects"
         ]

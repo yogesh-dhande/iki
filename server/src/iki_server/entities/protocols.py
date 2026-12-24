@@ -690,7 +690,7 @@ def _check_outcomes(user: User, entry: Entity, steps: Sequence[dict[str, Any]]) 
     blocks in the entry, including runs created before step links were stored."""
     from iki_server.entities import corrections, notebook_corrections
 
-    rule = corrections.rules([entry])[entry.pk]
+    rule = corrections.rules([entry], writing=True)[entry.pk]
     affected = {row["block_id"] for row in steps}
     recorded = {row["block_id"] for row in steps if row["status"] != "pending"}
     if not (rule.reopened or rule.pending or (rule.regulated and recorded)):

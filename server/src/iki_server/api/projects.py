@@ -228,12 +228,13 @@ def get_project(request: HttpRequest, project_id: UUID) -> Project:
 @router.patch(
     "/projects/{project_id}",
     response=ProjectOut,
-    summary="Rename, describe, archive or restore, or allow or restrict sharing",
+    summary="Change project settings, require correction reasons, archive or restore",
 )
 def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch) -> Project:
     """Archived projects are read-only: restore one (``archived: false``) to change it,
     in the same request if you like. Whether its entities may be shared can change either
-    way, since restricting it only protects them."""
+    way, since restricting it only protects them. A project Admin may enable regulated
+    corrections. Only an Org Admin may disable them. Give a reason for either change."""
     me = caller(request)
     if payload.regulated is False and payload.model_fields_set <= {"regulated", "reason"}:
         found = project(me, project_id)

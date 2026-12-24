@@ -701,3 +701,32 @@ def test_states_are_shown_with_the_exports_they_wait_for(world: World) -> None:
     move = moves.start(world.users["admin"], reason="Moving labs")
     BundleExport.objects.filter(move__move=move).update(state=ExportState.QUEUED)
     assert OutgoingMove.objects.get(pk=move.pk).state == OutgoingMoveState.EXPORTING
+
+
+def test_a_move_preserves_regulated_corrections_with_the_importers_reason(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    def regulate() -> None:
+        set_project_regulated(
+            world.project, True, by=world.users["admin"], reason="Release testing"
+        )
+
+    moved = moved_from_elsewhere(world, tmp_path, regulate)
+    trust(settings, moved)
+    api = Api(world.browser("admin"))
+    status = import_move(api, world, moved)
+    row = next(p for p in status["projects"] if p["source_project"] == str(world.project.pk))
+    assert row["regulated_source"]
+    target = Project.objects.get(pk=row["project"]["id"])
+    assert not target.regulated
+    reason = "Transfer the QC lab"
+    api.post(f"/move-imports/{status['id']}/apply", {"plan": status["plan"], "reason": reason})
+    run_tasks()
+    target = Project.objects.get(pk=target.pk)
+    assert target.regulated and target.regulated_changed_by == world.users["admin"]
+    assert (
+        AuditEvent.objects.get(project=target, action="project.regulated_changed").data["reason"]
+        == reason
+    )
