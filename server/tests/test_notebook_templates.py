@@ -830,3 +830,31 @@ def test_a_project_needing_independent_approval_lists_its_own_published_template
     choose(world, "regulated_qc")
     [row] = response(author.get("/notebook-templates", project_id=project))["items"]
     assert (row["id"], row["can_start"]) == (created["id"], False)
+
+
+def test_the_project_can_protect_even_a_research_template_draft(world: World) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    ready(world, second_factor_provider())
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    draft = response(
+        author.post(
+            "/notebook-templates",
+            {"project": str(world.project.pk), "title": "Assay form", "entry_kind": "experiment"},
+        ),
+        201,
+    )
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="Release testing")
+    path = f"/notebook-templates/{draft['id']}"
+    headers = seen(draft["revision"])
+    change = {"title": "Release form"}
+    assert response(author.get(path))["correction_reason_required"]
+    assert response(author.get(f"/entities/{draft['id']}"))["can"]["correction_reason_required"]
+    problem(author.patch(path, change, headers=headers), 422, "validation_failed")
+    saved = response(
+        author.patch(path, {**change, "reason": "Match the issued form"}, headers=headers)
+    )
+    assert saved["title"] == "Release form"

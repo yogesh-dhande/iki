@@ -9,7 +9,9 @@ too. Adding someone to its list of analysts doesn't ask why, and removing one do
 whose approval has one of its two signatures given, any edit says that saving lapses that
 signature and asks why. A Regulated QC notebook entry saves what's added without asking.
 Changing text in a checkpoint asks why, keeps the cursor and what's typed until a reason is
-given, and saves each autosave and its checkpoint with it. Each page and dialog passes axe."""
+given, and saves each autosave and its checkpoint with it. In a regulated project, a sample,
+whose type has no review flow, asks why its saved label changes, and its settings say who
+made the project regulated. Each page and dialog passes axe."""
 
 import re
 from typing import Any
@@ -310,4 +312,50 @@ def test_a_regulated_notebook_entry_asks_why_only_when_checkpointed_text_changes
         [{"text": "Read 1.92 at 450 nm. Blank-corrected. Plate reader 2."}],
         [{"text": "Blank read 0.05. Repeated in duplicate."}],
     ]
+    assert_clean(page)
+
+
+def test_a_regulated_project_asks_why_for_a_record_with_no_review_flow(
+    open_as: Any, world: World
+) -> None:
+    from iki_server.org import services as org
+    from iki_server.reviews import pins
+
+    admin = world.users["admin"]
+    org.set_project_regulated(
+        world.project, True, by=admin, reason="GLP tox study KA-2027-01 starts here"
+    )
+    made = entities.create(
+        world.users["editor"], "acme/protein.Sample", world.project, {"label": "Lot 7"}
+    )
+    record = Entity.objects.get(pk=made.entity.pk)
+    assert pins.chosen(world.project, record.type) is None
+    hrid = record.hrid
+
+    # Its settings say it's regulated, and who made it so.
+    page = open_as("editor", "/projects/kinase-atlas/settings/")
+    card = page.locator("section").filter(
+        has=page.get_by_role("heading", name="Regulated corrections")
+    )
+    expect(card).to_contain_text(
+        f"{world.project.name} is regulated. Every correction needs a reason."
+    )
+    expect(card).to_contain_text(f"Turned on by {admin.name or admin.email}")
+    expect(card).to_contain_text("Only an Org Admin can turn it off.")
+    assert_clean(page)
+
+    page.goto(f"/entities/{hrid}/edit/")
+    page.get_by_role("heading", level=1, name=re.compile("^Edit ")).wait_for()
+    page.get_by_role("textbox", name=re.compile("^Label")).fill("Lot 7, aliquot B")
+    reason = page.get_by_role("textbox", name="Reason", exact=True)
+    expect(reason).to_have_accessible_description(CORRECTION_HELP)
+    assert_clean(page)
+    page.get_by_role("button", name="Save changes").click()
+    missing(page, reason, "Give a reason for changing a saved value.")
+    assert Entity.objects.get(pk=record.pk).revision == 1
+
+    reason.fill("Relabelled: this tube is aliquot B of lot 7")
+    page.get_by_role("button", name="Save changes").click()
+    page.get_by_text(f"Saved revision 2 of {hrid}.").wait_for()
+    assert latest_reason(record) == "Relabelled: this tube is aliquot B of lot 7"
     assert_clean(page)

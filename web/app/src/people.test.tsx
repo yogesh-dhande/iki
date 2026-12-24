@@ -169,8 +169,38 @@ describe("whom a record names", () => {
     await user.click(within(card).getByRole("button", { name: "Take it as Reviewer" }));
     expect(await screen.findByText("SMP-000001 is yours, as Reviewer.")).toBeInTheDocument();
     const sent = calls("POST", `/api/v1/entities/${SAMPLE_ID}/take`);
-    expect(sent.at(-1)?.body).toEqual({ field: "reviewer", reason: "" });
+    expect(sent.at(-1)?.body).toEqual({ field: "reviewer" });
     expect(sent.at(-1)?.headers.get("If-Match")).toBe('"2"');
+  });
+
+  it("asks for the reason Iki refuses a take without, then takes it with one", async () => {
+    const open = sample({
+      values: { name: "Lot 7", status: "in_review", analyst: ANA, reviewer: null },
+    });
+    onSample({ ...open, can: { ...open.can, take: ["reviewer"] } });
+    const refused = "Give a reason for changing a saved value on this record.";
+    answer(
+      `POST /api/v1/entities/${SAMPLE_ID}/take`,
+      problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    const { user } = await renderApp("/entities/SMP-000001/");
+    const card = await screen.findByRole("region", { name: "Assigned" });
+    await user.click(within(card).getByRole("button", { name: "Take it as Reviewer" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Take SMP-000001 as Reviewer?",
+    });
+    expect(within(card).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+    answer(`POST /api/v1/entities/${SAMPLE_ID}/take`, sample({ revision: 3 }));
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Reason" }),
+      "Covering review while Bo Chen is away.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Take it" }));
+    expect(await screen.findByText("SMP-000001 is yours, as Reviewer.")).toBeInTheDocument();
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/take`).map((c) => c.body)).toEqual([
+      { field: "reviewer" },
+      { field: "reviewer", reason: "Covering review while Bo Chen is away." },
+    ]);
   });
 });
 
@@ -339,6 +369,50 @@ describe("My work", () => {
     expect(sent.at(-1)?.query.getAll("type")).toEqual(["iki/lims.Sample"]);
     expect(sent.at(-1)?.query.getAll("state")).toEqual(["status.in_testing"]);
     expect(sent.at(-1)?.query.get("sort")).toBe("due");
+  });
+
+  it("asks why before taking work whose field needs a reason, and never sends a blank one", async () => {
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const open = sample({
+      values: { name: "Lot 7", status: "in_review", analyst: ANA, reviewer: null },
+    });
+    answer(
+      "GET /api/v1/me/open-work-items",
+      page([
+        {
+          entity: { ...open, can: { ...open.can, take_reason_required: ["reviewer"] } },
+          fields: ["reviewer"],
+          due: null,
+        },
+      ]),
+    );
+    answer(`POST /api/v1/entities/${SAMPLE_ID}/take`, sample({ revision: 3 }));
+    const { user } = await renderApp("/work/?open=true");
+    const list = await screen.findByRole("list", { name: "Open work" });
+    await user.click(within(list).getByRole("button", { name: "Take SMP-000001 as Reviewer" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Take SMP-000001 as Reviewer?",
+    });
+    expect(dialog).toHaveTextContent("You’ll be its Reviewer. This change to it needs a reason.");
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "   ");
+    await user.click(within(dialog).getByRole("button", { name: "Take it" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for this change. Why, for the record. It’s kept in its history.",
+    );
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/take`)).toEqual([]);
+    await user.clear(reason);
+    await user.type(reason, "Bo Chen left; I review lot 7 from today.");
+    await user.click(within(dialog).getByRole("button", { name: "Take it" }));
+    expect(await screen.findByText("SMP-000001 is yours, as Reviewer.")).toBeInTheDocument();
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/take`).map((c) => c.body)).toEqual([
+      { field: "reviewer", reason: "Bo Chen left; I review lot 7 from today." },
+    ]);
   });
 
   it("offers work open to your lab roles to take", async () => {

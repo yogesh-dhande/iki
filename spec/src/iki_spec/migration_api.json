@@ -16,7 +16,7 @@
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0005_alter_notification_kind_and_more",
         "iki_oauth": "0006_grant_restriction",
-        "iki_org": "0011_project_enabled_extension_notifications",
+        "iki_org": "0012_regulated_projects",
         "iki_plugins": "0010_append_only",
         "iki_reviews": "0004_review_imports",
         "iki_runs": "0074_backfill_launch_authority",

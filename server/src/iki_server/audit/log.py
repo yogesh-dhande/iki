@@ -81,6 +81,7 @@ ACTIONS: dict[str, str] = {
     "team.admin_granted": "Appointed a Team Admin",
     "team.admin_revoked": "Removed a Team Admin",
     "deployment.time_zone_changed": "Changed the deployment time zone",
+    "project.regulated_changed": "Changed the project’s correction rules",
     "project.time_zone_changed": "Changed the project time zone",
     "project.notification_policy_changed": "Turned a plugin’s notification on or off in a project",
     "run.import_stopped": "Stopped importing records after three attempts without progress",

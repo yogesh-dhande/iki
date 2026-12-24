@@ -17,6 +17,15 @@ Glob = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[^\x00-\x1f
 
 
 class CollectionLinkTarget(Schema):
+    reason: (
+        Annotated[
+            str,
+            Field(
+                max_length=2000, description="Required when linking by hand in a regulated project."
+            ),
+        ]
+        | None
+    ) = None
     run_id: UUID | None = None
     entity_id: UUID | None = None
 

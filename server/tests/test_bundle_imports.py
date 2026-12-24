@@ -1994,3 +1994,37 @@ def test_a_bundles_computed_values_are_worked_out_again_by_this_deployments_expr
     assert (latest.kind, latest.via, latest.user_id) == ("migrated", "system", None)
     assert latest.changed_fields == ["use_by"]
     assert f"imported from {identity.label()}" in latest.reason
+
+
+def test_imported_history_stays_as_recorded_and_future_changes_follow_the_destination(
+    world: World, tmp_path: Path
+) -> None:
+    from iki_server.entities.states import CorrectionReason
+    from iki_server.org.services import set_project_regulated
+
+    admin = world.users["admin"]
+
+    def elsewhere() -> list[Entity]:
+        row = services.create(
+            admin,
+            "acme/protein.Protein",
+            world.project,
+            {"sequence": "MKTAYIAKQR", "name": "First label"},
+        ).entity
+        record = Entity.objects.get(pk=row.pk)
+        services.update(admin, record, {"name": "Second label"}, expected_revision=1)
+        return [Entity.objects.get(pk=row.pk)]
+
+    path = bundle_of(world, tmp_path, elsewhere)
+    set_project_regulated(world.project, True, by=admin, reason="Reference lab")
+    api = Api(world.browser("admin"))
+    made = applied(api, upload(api, world.project, path))
+    assert made["state"] == "applied", made
+    record = Entity.objects.get(owner_project=world.project, type="acme/protein.Protein")
+    assert not record.revisions.get(number=2).reason
+    with pytest.raises(CorrectionReason):
+        services.update(admin, record, {"name": "Third label"}, expected_revision=2)
+    services.update(
+        admin, record, {"name": "Third label"}, expected_revision=2, reason="Match the vial"
+    )
+    assert record.revisions.get(number=3).reason == "Match the vial"

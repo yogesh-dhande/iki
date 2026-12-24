@@ -65,7 +65,7 @@ def current(setup: Setup) -> int:
 
 def test_applying_a_new_version_replaces_the_choice_an_older_one_made(setup: Setup) -> None:
     project, admin = setup.world.project, setup.world.users["admin"]
-    choices.choose(
+    previous = choices.choose(
         admin,
         project=project,
         type_name=PURITY,
@@ -78,12 +78,18 @@ def test_applying_a_new_version_replaces_the_choice_an_older_one_made(setup: Set
     plan = starters.preview(*args, by=admin)
     assert plan["changed"]
     assert plan["replaces"] == {
+        "source": "project",
+        "type": PURITY,
+        "type_label": "Purity check",
+        "slot_labels": {"analyst": "Analyst", "reviewer": "Reviewer", "qa": "QA"},
+        "choice_id": str(previous.pk),
+        "slots": previous.binding,
         "procedure": CORE,
         "flow": "regulated_qc",
         "starter": f"{STARTER}@0.9.0",
     }
-    assert starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
-    assert not starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
+    assert starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")["changed"]
+    assert not starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")["changed"]
     chosen = Choice.objects.get(project=project, superseded_at__isnull=True)
     assert chosen.starter == f"{STARTER}@1.0.0"
     assert current(setup) == 1
@@ -105,10 +111,10 @@ def test_preview_apply_replay_and_switch(setup: Setup) -> None:
     )
     assert not AuditEvent.objects.filter(action="starter.applied").exists()
 
-    applied = starters.apply(*args, by=admin, plan=plan["plan"])
+    applied = starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")
     assert applied == plan
     # Sent again, the same approval changes nothing: it's set up that way already.
-    replay = starters.apply(*args, by=admin, plan=plan["plan"])
+    replay = starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")
     assert not replay["changed"] and replay["grants_to_add"] == {}
     assert LabRoleGrant.objects.filter(granted_by=admin).count() == 3
     events = AuditEvent.objects.filter(action="starter.applied", project=project, actor=admin)
@@ -124,6 +130,8 @@ def test_preview_apply_replay_and_switch(setup: Setup) -> None:
     research_roles = {REVIEWER: roles[REVIEWER]}
     switch = (project, STARTER, "1.0.0", "research", research_roles)
     reviewed = starters.preview(*switch, by=admin)
+    assert reviewed["regulated_before"] and reviewed["regulated_after"]
+    assert reviewed["replaces"]["flow"] == "regulated_qc"
     assert reviewed["changed"] and reviewed["grants_to_add"] == {}
     # Another Admin revokes the reviewer's grant before this switch is applied. The switch
     # reviewed grants nothing (ADR 0207): applying it is refused, and changes nothing.
@@ -204,7 +212,20 @@ def test_the_api_refuses_a_changed_plan_and_answers_what_applying_does_now(setup
     assert not Choice.objects.filter(project=world.project).exists()
     assert not AuditEvent.objects.filter(action="starter.applied").exists()
     assert LabRoleGrant.objects.count() == 1
-    applied = api.post(f"/starters/{STARTER}/apply", {**body, "plan": now["plan"]})
+    assert not now["regulated_before"] and now["regulated_after"]
+    body["plan"] = now["plan"]
+    assert (
+        problem(api.post(f"/starters/{STARTER}/apply", body), 409, "refused")["errors"][0][
+            "pointer"
+        ]
+        == "#/reason"
+    )
+    assert LabRoleGrant.objects.count() == 1
+    assert not Choice.objects.exists()
+    body.pop("plan")
+    applied = api.post(
+        f"/starters/{STARTER}/apply", {**body, "plan": now["plan"], "reason": "QC scope"}
+    )
     assert applied.status_code == 200, applied.content
     assert applied.json()["grants_to_add"] == now["grants_to_add"]
     missing = problem(api.post(f"/starters/{STARTER}/apply", body), 422, "validation_failed")
@@ -285,6 +306,7 @@ def test_concurrent_applies_keep_one_choice_and_other_role_grants(setup: Setup) 
                     setup.roles,
                     by=actor,
                     plan=reviewed,
+                    reason="QC scope",
                 )["changed"]
             )
         finally:
@@ -301,3 +323,101 @@ def test_concurrent_applies_keep_one_choice_and_other_role_grants(setup: Setup) 
     assert set(membership.lab_roles.values_list("role", flat=True)) == {ANALYST, QA}
     assert Choice.objects.filter(project=project).count() == 1
     assert AuditEvent.objects.filter(action="starter.applied").count() == 1
+
+
+def test_a_changed_deployment_default_invalidates_a_research_preview(setup: Setup) -> None:
+    world = setup.world
+    args = (world.project, STARTER, "1.0.0", "research", {REVIEWER: setup.roles[REVIEWER]})
+    admin = world.users["admin"]
+    reviewed = starters.preview(*args, by=admin)
+    assert reviewed["replaces"] is None
+    inherited = choices.choose(
+        world.users["org_admin"],
+        project=None,
+        type_name=PURITY,
+        procedure=CORE,
+        flow="regulated_qc",
+        binding={"analyst": ANALYST, "reviewer": REVIEWER, "qa": QA},
+        reason="Use release testing by default",
+    )
+    with pytest.raises(starters.PlanChanged) as refused:
+        starters.apply(*args, by=admin, plan=reviewed["plan"])
+    fresh = refused.value.plan
+    assert fresh["replaces"] == {
+        "source": "deployment",
+        "type": PURITY,
+        "type_label": "Purity check",
+        "slot_labels": {"analyst": "Analyst", "reviewer": "Reviewer", "qa": "QA"},
+        "choice_id": str(inherited.pk),
+        "procedure": CORE,
+        "flow": "regulated_qc",
+        "slots": inherited.binding,
+        "starter": None,
+    }
+    assert not LabRoleGrant.objects.exists() and current(setup) == 0
+    assert starters.apply(*args, by=admin, plan=fresh["plan"]) == fresh
+    assert AuditEvent.objects.get(action="starter.applied").data["before"] == fresh["replaces"]
+
+
+def test_project_regulation_has_a_reason_and_a_last_editor(setup: Setup) -> None:
+    world = setup.world
+    path = f"/projects/{world.project.pk}"
+    admin, org, editor = (Api(world.browser(who)) for who in ("admin", "org_admin", "editor"))
+    initial = admin.get(path).json()
+    assert not initial["regulated"] and initial["can"]["change_regulated"]
+    assert initial["regulated_changed_by"] is None and initial["regulated_changed_at"] is None
+    turn_on = {"regulated": True, "reason": "Release testing"}
+    assert editor.patch(path, turn_on).status_code == 403
+    for reason in ("", "   "):
+        assert (
+            problem(admin.patch(path, dict(turn_on, reason=reason)), 409, "refused")["errors"][0][
+                "pointer"
+            ]
+            == "#/reason"
+        )
+    active = admin.patch(path, turn_on).json()
+    assert active["regulated"] and not active["can"]["change_regulated"]
+    assert active["regulated_changed_by"]["id"] == str(world.users["admin"].pk)
+    assert active["regulated_changed_at"]
+    assert org.get(path).json()["can"]["change_regulated"]
+    turn_off = {"regulated": False, "reason": "Release testing ended"}
+    assert admin.patch(path, turn_off).status_code == 403
+    assert (
+        problem(org.patch(path, {"regulated": False}), 409, "refused")["errors"][0]["pointer"]
+        == "#/reason"
+    )
+    after = org.patch(path, turn_off).json()
+    assert not after["regulated"]
+    assert after["regulated_changed_by"]["id"] == str(world.users["org_admin"].pk)
+    events = AuditEvent.objects.filter(action="project.regulated_changed", project=world.project)
+    assert events.count() == 2
+    for name, payload in (("admin", turn_on), ("org_admin", turn_off)):
+        event = events.get(actor=world.users[name])
+        assert event.data["reason"] == payload["reason"]
+        assert event.data["to"] == payload["regulated"]
+
+
+def test_a_new_choice_with_the_same_starter_stamp_still_invalidates_the_plan(setup: Setup) -> None:
+    world = setup.world
+    admin = world.users["admin"]
+
+    def qc() -> Choice:
+        return choices.choose(
+            admin,
+            project=world.project,
+            type_name=PURITY,
+            procedure=CORE,
+            flow="regulated_qc",
+            binding={"analyst": ANALYST, "reviewer": REVIEWER, "qa": QA},
+            starter=f"{STARTER}@1.0.0",
+        )
+
+    first = qc()
+    args = (world.project, STARTER, "1.0.0", "research", {REVIEWER: setup.roles[REVIEWER]})
+    preview = starters.preview(*args, by=admin)
+    assert preview["replaces"]["choice_id"] == str(first.pk)
+    other = qc()
+    with pytest.raises(starters.PlanChanged) as refused:
+        starters.apply(*args, by=admin, plan=preview["plan"])
+    assert refused.value.plan["replaces"]["choice_id"] == str(other.pk)
+    assert not LabRoleGrant.objects.exists()

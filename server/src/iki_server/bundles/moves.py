@@ -201,6 +201,7 @@ def _seal(move: OutgoingMove, made: list[BundleExport]) -> None:
                 "slug": e.project.slug,
                 "team": e.project.team.name,
                 "archived": e.project.is_archived,
+                "regulated": e.project.regulated,
                 "bundle": {
                     "file": exports.file_name(e),
                     "sha256": e.sha256,
@@ -724,6 +725,22 @@ def retry(by: User, move: Move) -> Received:
 
 
 # Planning and applying ---------------------------------------------------------------------
+
+
+def regulated_source(row: MoveProject) -> bool:
+    """Earlier manifests have no project-wide setting."""
+    return bool(_line(row.move, row.source_project).get("regulated"))
+
+
+def preserve_regulation(made: BundleImport) -> None:
+    """Keep a moving project's protection, within the import's transaction."""
+    from iki_server.org.services import can_change_regulated, set_project_regulated
+
+    row = MoveProject.objects.select_related("move").get(bundle_import=made)
+    if regulated_source(row) and not made.project.regulated:
+        if made.applied_by is None or not can_change_regulated(made.project, made.applied_by):
+            raise Refused("A project Admin must confirm the move of a regulated project.")
+        set_project_regulated(made.project, True, by=made.applied_by, reason=made.reason)
 
 
 def arriving(made: BundleImport) -> frozenset[str]:

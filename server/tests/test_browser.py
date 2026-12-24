@@ -5873,10 +5873,12 @@ def test_an_admin_sets_a_project_up_from_a_starter(
 ) -> None:
     """An Admin chooses Regulated QC for the project's purity checks and three independent
     signers. The screen checks they can sign independently, previews what applying them
-    changes, and applying makes the project's choice. At 1440px and 390px, in both schemes
-    (ADRs 0207 and 0303)."""
+    changes, including that the project becomes regulated, and asks why before applying makes
+    the project's choice and turns regulated corrections on. At 1440px and 390px, in both
+    schemes (ADRs 0207, 0303 and 0392)."""
     from test_signatures import second_factor_provider
 
+    from iki_server.audit.models import AuditEvent
     from iki_server.org.models import LabRoleGrant
     from iki_server.reviews import pins
 
@@ -5914,6 +5916,9 @@ def test_an_admin_sets_a_project_up_from_a_starter(
     plan = card.get_by_role("status", name="What applying will do")
     plan.get_by_text("Viewer becomes Reviewer.").wait_for()
     plan.get_by_text("New purity checks follow the Regulated QC flow.").wait_for()
+    plan.get_by_text(
+        f"{world.project.name} becomes regulated: every correction needs a reason from then on."
+    ).wait_for()
     # Previewing changes nothing.
     assert pins.chosen(world.project, PURITY) is None
     assert_clean(page)
@@ -5922,6 +5927,18 @@ def test_an_admin_sets_a_project_up_from_a_starter(
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
 
+    # Making the project regulated needs a reason: without one, nothing is sent.
+    reason = card.get_by_role("textbox", name="Reason for making it regulated")
+    sent.clear()
+    card.get_by_role("button", name="Apply").click()
+    expect(reason).to_be_focused()
+    expect(reason).to_have_attribute("aria-invalid", "true")
+    expect(reason).to_have_accessible_description(
+        re.compile("^Give a reason for making the project regulated.")
+    )
+    assert sent == []
+    assert_clean(page)
+    reason.fill("SOP-QA-014 v3: purity results are released by QA")
     card.get_by_role("button", name="Apply").click()
     page.get_by_text("Applied Purity checks with the Regulated QC flow.").wait_for()
     card.get_by_text("Applied: Regulated QC, version 1.0.0").wait_for()
@@ -5942,6 +5959,13 @@ def test_an_admin_sets_a_project_up_from_a_starter(
         ("viewer@example.com", "acme/protein.reviewer"),
         ("admin@example.com", "acme/protein.qa"),
     } <= granted
+    world.project.refresh_from_db()
+    assert world.project.regulated
+    assert world.project.regulated_changed_by == world.users["admin"]
+    assert AuditEvent.objects.filter(
+        action="project.regulated_changed",
+        data__reason="SOP-QA-014 v3: purity results are released by QA",
+    ).exists()
     assert_clean(page)
     page.context.close()
 

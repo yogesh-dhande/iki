@@ -28,6 +28,7 @@ from test_signatures import ready, second_factor_provider, signed
 
 from iki_server.entities import services, states
 from iki_server.entities.models import Entity
+from iki_server.entities.values import Invalid
 from iki_server.files.models import File
 from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
@@ -97,7 +98,7 @@ def exercise_procedures() -> None:
         }
         args = (project, qualified, "1.0.0", flow, assignments)
         plan = starters.preview(*args, by=admin)
-        assert starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
+        assert starters.apply(*args, by=admin, plan=plan["plan"], reason="QC scope")["changed"]
 
     def pin(where: Project, kind: str) -> tuple[str, str] | None:
         chosen = pins.chosen(where, kind)
@@ -179,14 +180,18 @@ def exercise_procedures() -> None:
         entity.refresh_from_db()
         assert states.values_of(entity)[field] == state
 
-    def execute(name: str, entities: Mapping[str, Sequence[UUID]], **params: Any) -> ActionRun:
+    def execute(
+        name: str, entities: Mapping[str, Sequence[UUID]], *, reason: str = "", **params: Any
+    ) -> ActionRun:
         # Publishing a specification is iki/qc's; the rest is release testing's.
         prefix, script = (
             (SPECIFICATIONS, specifications) if name == "publish_version" else (QC, actions)
         )
         action = catalog.action(prefix + name)
         assert action is not None
-        run = runs.launch(editor, action, project, entities, params, reuse_results=False)
+        run = runs.launch(
+            editor, action, project, entities, params, reuse_results=False, reason=reason
+        )
         job = Job.objects.get(run=run)
         job.lease_token, job.lease_expires_at = uuid4(), timezone.now() + queue.LEASE_TTL
         output = run_output(script.ACTIONS[name](queue.payload(job, run)))
@@ -308,8 +313,15 @@ def exercise_procedures() -> None:
     second = make(
         "iki/lots.GenericLot", of=str(material.entry_id), unit="mg", lot_number="QC NaCl lot"
     )
+    # The first case filled tested_through. A second launch on this schedule
+    # declares that it can replace that saved value, even for the same day.
+    inputs = {"lot": [second.pk], "schedule": [schedule.pk]}
+    with pytest.raises(Invalid, match="reason: Give a reason for changing a saved value"):
+        execute("open_release", inputs, testing_on=today)
     regulated = made(
-        execute("open_release", {"lot": [second.pk], "schedule": [schedule.pk]}, testing_on=today),
+        execute(
+            "open_release", inputs, testing_on=today, reason="Extend the schedule to the QC lot"
+        ),
         "ReleaseCase",
     )
     assert flow_of(regulated) == "regulated_qc"

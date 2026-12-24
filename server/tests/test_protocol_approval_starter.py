@@ -82,7 +82,11 @@ def apply_starter(world: World, flow: str, **people: tuple[str, ...]) -> dict[st
         },
     }
     plan = response(admin.post(f"/starters/{STARTER}/preview", body))
-    return response(admin.post(f"/starters/{STARTER}/apply", {**body, "plan": plan["plan"]}))
+    return response(
+        admin.post(
+            f"/starters/{STARTER}/apply", {**body, "reason": "QC scope", "plan": plan["plan"]}
+        )
+    )
 
 
 def new_protocol(world: World, **first: Any) -> Any:

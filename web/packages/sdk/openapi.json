@@ -4944,6 +4944,19 @@
             ],
             "title": "Entity Id"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "description": "Required when linking by hand in a regulated project.",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -10331,6 +10344,14 @@
               "type": "string"
             },
             "title": "Take",
+            "type": "array"
+          },
+          "take_reason_required": {
+            "description": "Fields in take that need the person's reason.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Take Reason Required",
             "type": "array"
           }
         },
@@ -22538,6 +22559,11 @@
             "$ref": "#/components/schemas/MovingProject",
             "description": "The project here it goes into."
           },
+          "regulated_source": {
+            "description": "The source requires regulated corrections. Applying the move keeps this protection here.",
+            "title": "Regulated Source",
+            "type": "boolean"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -22564,6 +22590,7 @@
           }
         },
         "required": [
+          "regulated_source",
           "source_project",
           "name",
           "slug",
@@ -25589,6 +25616,16 @@
             ],
             "title": "Archived At"
           },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -25638,6 +25675,18 @@
       "NotebookProtocolPatch": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "sharing": {
             "anyOf": [
               {
@@ -27742,6 +27791,11 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
           "edit_reason_required": {
             "default": false,
             "description": "A draft returned for correction: each edit needs a reason until it's submitted again.",
@@ -27965,7 +28019,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required when correcting a returned draft.",
+            "description": "Required for corrections in a regulated project and edits to a returned draft.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -38086,6 +38140,11 @@
             "title": "Change Registry",
             "type": "boolean"
           },
+          "change_regulated": {
+            "description": "Turn on regulated corrections as Project Admin, or turn them off as Org Admin.",
+            "title": "Change Regulated",
+            "type": "boolean"
+          },
           "edit": {
             "description": "Add entities and files, and change its entities.",
             "title": "Edit",
@@ -38137,6 +38196,7 @@
           }
         },
         "required": [
+          "change_regulated",
           "read",
           "edit",
           "manage",
@@ -38882,6 +38942,33 @@
             "$ref": "#/components/schemas/RegistryRef",
             "description": "Its registry (ADR 0115): what it registers is one entry, with one ID, with the same identity in every other project there."
           },
+          "regulated": {
+            "description": "Require reasons for corrections across the project.",
+            "title": "Regulated",
+            "type": "boolean"
+          },
+          "regulated_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regulated Changed At"
+          },
+          "regulated_changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -38896,6 +38983,9 @@
           }
         },
         "required": [
+          "regulated",
+          "regulated_changed_by",
+          "regulated_changed_at",
           "time_zone",
           "id",
           "name",
@@ -39132,6 +39222,19 @@
             ],
             "title": "Name"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when changing regulated.",
+            "title": "Reason"
+          },
           "registry": {
             "anyOf": [
               {
@@ -39144,6 +39247,18 @@
             ],
             "description": "Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).",
             "title": "Registry"
+          },
+          "regulated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Require reasons for corrections across this project. Only an Org Admin can turn this off.",
+            "title": "Regulated"
           },
           "time_zone": {
             "anyOf": [
@@ -40445,6 +40560,16 @@
             "title": "Body",
             "type": "array"
           },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
           "effective_from": {
             "format": "date",
             "title": "Effective From",
@@ -40585,7 +40710,7 @@
           },
           "reason": {
             "default": "",
-            "description": "Required when editing a reopened version.",
+            "description": "Required for corrections in a regulated project and edits to a reopened version.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -40620,6 +40745,16 @@
               }
             ],
             "title": "Archived At"
+          },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
           },
           "effective_from": {
             "format": "date",
@@ -47076,7 +47211,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -47193,7 +47328,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -47653,7 +47788,7 @@
           },
           "reason": {
             "default": "",
-            "description": "The operator's reason. Required when changing an input whose lock was lifted.",
+            "description": "The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -54836,6 +54971,19 @@
             "title": "Project",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when this setup turns on regulated corrections.",
+            "title": "Reason"
+          },
           "role_assignments": {
             "additionalProperties": {
               "items": {
@@ -55313,6 +55461,79 @@
         ],
         "type": "object"
       },
+      "StarterReplacementOut": {
+        "properties": {
+          "choice_id": {
+            "format": "uuid",
+            "title": "Choice Id",
+            "type": "string"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "description": "The qualified procedure including its version.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "slot_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slot Labels",
+            "type": "object"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "project",
+              "deployment"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "starter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starter"
+          },
+          "type": {
+            "description": "The governed type or ancestor supplying the choice.",
+            "title": "Type",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "type",
+          "type_label",
+          "slot_labels",
+          "choice_id",
+          "procedure",
+          "flow",
+          "starter",
+          "slots"
+        ],
+        "title": "StarterReplacementOut",
+        "type": "object"
+      },
       "StarterRoleOut": {
         "properties": {
           "id": {
@@ -55419,23 +55640,34 @@
             "title": "Plan",
             "type": "string"
           },
+          "procedure": {
+            "description": "The proposed procedure including its version.",
+            "title": "Procedure",
+            "type": "string"
+          },
           "project": {
             "format": "uuid",
             "title": "Project",
             "type": "string"
           },
+          "regulated_after": {
+            "title": "Regulated After",
+            "type": "boolean"
+          },
+          "regulated_before": {
+            "title": "Regulated Before",
+            "type": "boolean"
+          },
           "replaces": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/StarterReplacementOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The project's current choice for the type, which applying replaces, where another starter or the API made it.",
-            "title": "Replaces"
+            "description": "The effective choice replaced by this plan, including an inherited choice."
           },
           "result_type": {
             "title": "Result Type",
@@ -55470,6 +55702,9 @@
           }
         },
         "required": [
+          "regulated_before",
+          "regulated_after",
+          "procedure",
           "starter",
           "version",
           "project",
@@ -63226,7 +63461,7 @@
     },
     "/api/v1/actions/{name}/runs": {
       "post": {
-        "description": "Queue a run. Everything is checked first: your role for the action's tier, that it can\nrun on this deployment, its inputs (entities you can read, of the right types, not archived,\nand editable by you where it changes them), its params, and the project's review choices\nfor the records the action creates. Give the operator's reason if\nan input it changes has been unlocked. Iki records that reason on the revision. Inputs from\nother projects need `add_to_project`.",
+        "description": "Queue a run. Everything is checked first: your role for the action's tier, that it can\nrun on this deployment, its inputs (entities you can read, of the right types, not archived,\nand editable by you where it changes them), its params, and the project's review choices\nfor the records the action creates. Give the operator's reason for a correction,\nincluding a file match, or an edit after unlocking. The revision keeps it. Inputs from\nother projects need `add_to_project`.",
         "operationId": "iki_server_api_runs_launch_run",
         "parameters": [
           {
@@ -102567,7 +102802,7 @@
         ]
       },
       "patch": {
-        "description": "Archived projects are read-only: restore one (``archived: false``) to change it,\nin the same request if you like. Whether its entities may be shared can change either\nway, since restricting it only protects them.",
+        "description": "Archived projects are read-only: restore one (``archived: false``) to change it,\nin the same request if you like. Whether its entities may be shared can change either\nway, since restricting it only protects them. A project Admin may enable regulated\ncorrections. Only an Org Admin may disable them. Give a reason for either change.",
         "operationId": "iki_server_api_projects_patch_project",
         "parameters": [
           {
@@ -102699,7 +102934,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Rename, describe, archive or restore, or allow or restrict sharing",
+        "summary": "Change project settings, require correction reasons, archive or restore",
         "tags": [
           "projects"
         ]

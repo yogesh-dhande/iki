@@ -98,7 +98,10 @@ class NotebookTemplateChanges(_Closed):
 class NotebookTemplatePatch(NotebookTemplateChanges):
     archived: bool | None = Field(None, description="Archive or restore a draft separately.")
     reason: str = Field(
-        "", max_length=2000, description="Required when correcting a returned draft."
+        "",
+        max_length=2000,
+        description="Required for corrections in a regulated project "
+        "and edits to a returned draft.",
     )
 
 
@@ -157,6 +160,7 @@ class NotebookTemplateEditionRow(NotebookTemplateSummary):
 
 
 class NotebookTemplateOut(NotebookTemplateSummary):
+    correction_reason_required: bool = False
     body: list[TemplateBlock]
     sharing: NotebookSharing | None = Field(description="Visible through the owning project.")
 
@@ -352,6 +356,7 @@ def _out(
             edition=notebook_templates.edition_numbers([row])[row.pk],
             retired=retired,
         ),
+        "correction_reason_required": own and owner.regulated,
         **_edition(row, row.revision if can_manage else number, target, show_sharing=own),
     }
 

@@ -2442,3 +2442,25 @@ async def test_mcp_spends_from_the_grant_until_the_budget_is_used(
             )
         )
         assert made["status"] == expected
+
+
+async def test_an_agent_passes_the_operators_reason_for_a_project_correction(world: World) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    await sync_to_async(set_project_regulated)(
+        world.project, True, by=world.users["admin"], reason="Release testing"
+    )
+    token = await token_for(world)
+    created = data(
+        await tool(token, "create_entity", **_create("ABL1", "MKVLA", world.project)["arguments"])
+    )
+    ref = created["id"]
+    record = data(await tool(token, "get_entity", ref=ref))["entity"]
+    assert record["can"]["correction_reason_required"]
+    change = {"ref": ref, "revision": record["revision"], "values": {"name": "ABL2"}}
+    refused = error(await tool(token, "update_entity", **change, reason=" "))
+    assert "reason" in refused
+    reason = "Confirm the vial label"
+    data(await tool(token, "update_entity", **change, reason=reason))
+    history = data(await tool(token, "get_entity_history", ref=ref))["items"]
+    assert (history[0]["reason"], history[0]["via"]) == (reason, "mcp")

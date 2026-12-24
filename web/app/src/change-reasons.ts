@@ -1,7 +1,7 @@
 /**
  * When a change to a record needs the person's reason (ADR 0392), and what the forms say
- * about it. A record reviewed under a regulated flow needs one to change or clear a saved
- * value, and to archive or restore it. Filling an empty field doesn't, nor does adding to a
+ * about it. A record in a regulated project, whatever its type, or reviewed under a regulated
+ * flow needs one to change or clear a saved value, and to archive or restore it. Filling an empty field doesn't, nor does adding to a
  * list that keeps every saved item, unchanged and in order. In any flow, a change that
  * lapses a signature given on the record's revision needs one, as does a change after its
  * lock was lifted: an addition too. The server checks again when it saves, since someone can
@@ -25,8 +25,8 @@ export interface ReasonFlags {
   editReasonRequired?: boolean;
   /** A signature is given on its revision: a change lapses it. */
   lapsesSignature?: boolean;
-  /** Under a regulated flow, the fields holding saved values: changing one needs a reason,
-   * unless it's a list that's only added to. */
+  /** In a regulated project or under a regulated flow, the fields holding saved values:
+   * changing one needs a reason, unless it's a list that's only added to. */
   savedFields?: string[];
 }
 

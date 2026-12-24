@@ -106,6 +106,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
                 help="Why, such as the SOP and its version: kept with it in the audit log.",
             )
         if name == "apply":
+            parser.add_argument("--reason", help="Why this project needs regulated corrections.")
             parser.add_argument(
                 "--plan",
                 required=True,
@@ -160,6 +161,7 @@ def run(args: argparse.Namespace) -> int:
                         "role_assignments": assignments,
                         **({"slots": dict(args.slot)} if args.slot else {}),
                         **({"plan": args.plan} if operation == "apply" else {}),
+                        **({"reason": args.reason} if operation == "apply" and args.reason else {}),
                     },
                 )
     except IkiError as error:
@@ -242,6 +244,20 @@ def _print_application(
     write(f"{status}  {result['starter']} {result['version']}\n")
     write(f"  Project           {result['project']}\n")
     write(f"  Review flow       {result['flow']}  {result['result_type']}\n")
+    if before := result.get("replaces"):
+        write(
+            f"  Replaces          {before['source']} {before['type']}  "
+            f"{before['procedure']}  {before['flow']}  {before['slots']}\n"
+        )
+    if result.get("procedure"):
+        write(f"  Procedure         {result['procedure']}  {result['slots']}\n")
+    if result.get("regulated_after"):
+        if result.get("regulated_before"):
+            write("  The project stays regulated.\n")
+        elif preview:
+            write("  Turns on regulated corrections for the project. Apply with --reason.\n")
+        else:
+            write("  Regulated corrections are on for the project.\n")
     for role, memberships in result["role_assignments"].items():
         write(f"  {role}  {', '.join(memberships)}\n")
     if preview:

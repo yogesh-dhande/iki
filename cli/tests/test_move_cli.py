@@ -95,6 +95,7 @@ def incoming(state: str = "review") -> dict[str, Any]:
     def project(source: str, name: str, group: int, arriving: int) -> dict[str, Any]:
         return {
             "source_project": source,
+            "regulated_source": source == KINASE,
             "name": name,
             "group": group,
             "project": {"id": source, "name": name, "slug": name.lower()},
@@ -264,6 +265,7 @@ def test_importing_a_move_sends_its_bundles_and_shows_each_plan(
     assert len(sent) == 2
     out = capsys.readouterr().out
     assert "Plasmid preps -> Plasmid preps: pending" in out
+    assert out.count("This project will require reasons for corrections.") == 1
     assert "Problem: plate.zip exceeds the destination scan limit." in out
     assert "Note: reads.bam has an existing scan decision." in out
     assert "Outside references: 1 (0 here, 1 arriving with the move)" in out

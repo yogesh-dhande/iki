@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { entity, field, PROTEIN, PROTEIN_ID, renderApp, withTypes } from "./entity-fixtures";
-import { answer, calls, page } from "./test-server";
+import { answer, calls, page, problem } from "./test-server";
 
 const PLASMID = {
   ...PROTEIN,
@@ -425,6 +425,7 @@ describe("saving a view", () => {
 describe("a saved view's page", () => {
   function onView(
     state: unknown = { version: 1, feature: { type: "CDS", name: "tet", start: 5, end: 130 } },
+    can: Partial<ReturnType<typeof entity>["can"]> = {},
   ) {
     onTypes();
     answer(
@@ -442,6 +443,7 @@ describe("a saved view's page", () => {
           state,
         },
         refs: { [PLASMID_ID]: PLASMID_REF },
+        can: { ...entity().can, ...can },
       }),
     );
     // Revision 2 had only tet; now there's bla too.
@@ -630,5 +632,57 @@ describe("a saved view's page", () => {
         },
       },
     });
+  });
+
+  it("asks for a reason to save it again in a regulated project", async () => {
+    onView(undefined, { correction_reason_required: true });
+    const { user } = await renderApp("/entities/VIEW-000001/");
+    expect(await screen.findByText("160 bp · 1 feature")).toBeInTheDocument();
+    const reason = screen.getByRole("textbox", { name: "Reason for saving it again" });
+    await user.click(screen.getByRole("button", { name: "Save the view" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for changing a saved value. Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+    );
+    expect(calls("PATCH")).toHaveLength(0);
+    await user.type(reason, "Show the tet CDS from its corrected start.");
+    await user.click(screen.getByRole("button", { name: "Save the view" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${VIEW_ID}`)).toHaveLength(1);
+    });
+    expect(calls("PATCH")[0]?.body).toMatchObject({
+      reason: "Show the tet CDS from its corrected start.",
+    });
+  });
+
+  it("asks for the reason Iki refuses it without, at the reason", async () => {
+    onView();
+    const refused = "Give a reason for changing a saved value on this record.";
+    answer(
+      `PATCH /api/v1/entities/${VIEW_ID}`,
+      problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    const { user } = await renderApp("/entities/VIEW-000001/");
+    expect(await screen.findByText("160 bp · 1 feature")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Reason for saving it again" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save the view" }));
+    const reason = await screen.findByRole("textbox", { name: "Reason for saving it again" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+    expect(screen.queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+    answer(`PATCH /api/v1/entities/${VIEW_ID}`, entity({ hrid: "VIEW-000001", revision: 2 }));
+    await user.type(reason, "Pinned to the resequenced plasmid.");
+    await user.click(screen.getByRole("button", { name: "Save the view" }));
+    expect(await screen.findByText("Saved VIEW-000001, revision 2.")).toBeInTheDocument();
+    expect(calls("PATCH").map((c) => (c.body as { reason: string }).reason)).toEqual([
+      "",
+      "Pinned to the resequenced plasmid.",
+    ]);
   });
 });

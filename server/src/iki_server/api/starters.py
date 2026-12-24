@@ -166,6 +166,11 @@ class StarterDefaultOut(Schema):
 
 
 class StarterApplyIn(StarterSetupIn):
+    reason: str | None = Field(
+        None,
+        max_length=2000,
+        description="Required when this setup turns on regulated corrections.",
+    )
     plan: str = Field(
         pattern="^[0-9a-f]{64}$",
         description="The `plan` its preview returned: what you reviewed. If what applying does "
@@ -174,7 +179,22 @@ class StarterApplyIn(StarterSetupIn):
     )
 
 
+class StarterReplacementOut(Schema):
+    source: Literal["project", "deployment"]
+    type: str = Field(description="The governed type or ancestor supplying the choice.")
+    type_label: str
+    slot_labels: dict[str, str]
+    choice_id: UUID
+    procedure: str = Field(description="The qualified procedure including its version.")
+    flow: str
+    starter: str | None
+    slots: dict[str, str]
+
+
 class StarterSetupOut(Schema):
+    regulated_before: bool
+    regulated_after: bool
+    procedure: str = Field(description="The proposed procedure including its version.")
     starter: str
     version: str
     project: UUID
@@ -192,10 +212,9 @@ class StarterSetupOut(Schema):
         description="Identifies this plan: what the setup was, and every change applying makes. "
         "Send it to apply what was reviewed."
     )
-    replaces: dict[str, Any] | None = Field(
+    replaces: StarterReplacementOut | None = Field(
         default=None,
-        description="The project's current choice for the type, which applying replaces, "
-        "where another starter or the API made it.",
+        description="The effective choice replaced by this plan, including an inherited choice.",
     )
 
 
@@ -243,7 +262,9 @@ def apply_starter(request: HttpRequest, name: str, payload: StarterApplyIn) -> d
     project = common.project(me, payload.project, Action.PROJECT_MANAGE)
     args = (project, name, payload.version, payload.flow, payload.role_assignments)
     try:
-        return starters.apply(*args, by=me, plan=payload.plan, slots=payload.slots)
+        return starters.apply(
+            *args, by=me, plan=payload.plan, slots=payload.slots, reason=payload.reason or ""
+        )
     except starters.PlanChanged as changed:
         # The plan as a preview answers it, so applying it as given applies what it says.
         plan = StarterSetupOut.model_validate(changed.plan).model_dump(mode="json")

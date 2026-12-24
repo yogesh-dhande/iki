@@ -217,6 +217,44 @@ describe("a record's state fields", () => {
     expect(await screen.findByText("SMP-000001’s Status is Received now.")).toBeInTheDocument();
   });
 
+  it("asks for the reason Iki refuses a state without, where its flow asks for none", async () => {
+    // In a regulated project Iki can need a reason the state itself doesn't ask for.
+    const found = sample();
+    onSample({
+      ...found,
+      can: { ...found.can, states: { status: [can("received", "Received")], custody: [] } },
+    });
+    const refused = "Give a reason for changing a saved value on this record.";
+    answer(
+      POST,
+      problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    const { user } = await renderApp("/entities/SMP-000001/");
+    const states = await screen.findByRole("region", { name: "States" });
+    await user.click(within(states).getByRole("button", { name: "Set Status" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+    expect(within(dialog).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+
+    answer(
+      POST,
+      respond(
+        200,
+        sample({ revision: 3, values: { name: "Lot 7", status: "received", custody: "in_lab" } }),
+      ),
+    );
+    await user.type(reason, "Returned to receiving: wrong storage temperature.");
+    await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
+    expect(await screen.findByText("SMP-000001’s Status is Received now.")).toBeInTheDocument();
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`).at(-1)?.body).toEqual({
+      state: "received",
+      reason: "Returned to receiving: wrong storage temperature.",
+    });
+  });
+
   it("says a regulated lock is a person's to set, and still offers the review request", async () => {
     // Through an agent, a regulated record's locking state is a person's decision in Iki
     // (ADR 0392): sending it for review is still the agent's to do.

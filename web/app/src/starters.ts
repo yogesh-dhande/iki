@@ -79,18 +79,33 @@ export async function previewStarter(id: string, setup: StarterSetup): Promise<S
 }
 
 /** Applies the plan a preview returned. If what applying does has changed since, nothing is
- * applied: Iki answers 409 `starter_plan_changed` with the plan as it is now (ADR 0207). */
+ * applied: Iki answers 409 `starter_plan_changed` with the plan as it is now (ADR 0207).
+ * `reason` is why, when applying makes the project regulated (ADR 0392). */
 export async function applyStarter(
   id: string,
   setup: StarterSetup,
   plan: string,
+  reason = "",
 ): Promise<StarterPlan> {
   return unwrap(
     await iki.POST("/api/v1/starters/{name}/apply", {
       params: { path: { name: id } },
-      body: { ...setup, plan },
+      // A reason is sent only with the change that needs one.
+      body: { ...setup, plan, ...(reason ? { reason } : {}) },
     }),
   );
+}
+
+/** Whether applying a plan makes its project regulated, so it needs the Admin's reason. */
+export function makesRegulated(plan: StarterPlan): boolean {
+  return plan.regulated_after && !plan.regulated_before;
+}
+
+/** What a plan replaces, as a key that changes when any part of it does. */
+function replacing(plan: StarterPlan): string {
+  const r = plan.replaces;
+  if (!r) return "";
+  return JSON.stringify([r.source, r.type, r.choice_id, r.procedure, r.flow, r.starter, r.slots]);
 }
 
 /** Each lab role grant a plan adds, as `role member` pairs. */
@@ -102,8 +117,9 @@ function grantsOf(plan: StarterPlan): Set<string> {
 
 /**
  * How what applying does changed between the plan previewed and the one Iki would apply
- * now: each grant it now adds or no longer adds, and whether someone applied it first. A
- * sentence each, without its full stop.
+ * now: whether it makes the project regulated, what it replaces, each grant it now adds or
+ * no longer adds, and whether someone applied it first. A sentence each, without its full
+ * stop.
  */
 export function planChanges(
   shown: StarterPlan,
@@ -113,6 +129,20 @@ export function planChanges(
 ): { key: string; body: string }[] {
   if (!now.changed) return [{ key: "nothing", body: "It’s set up this way already" }];
   const out: { key: string; body: string }[] = [];
+  if (makesRegulated(now) !== makesRegulated(shown)) {
+    out.push(
+      makesRegulated(now)
+        ? { key: "regulated", body: "Applying now also makes the project regulated" }
+        : { key: "regulated", body: "Someone else made the project regulated already" },
+    );
+  }
+  if (replacing(now) !== replacing(shown)) {
+    out.push(
+      now.replaces
+        ? { key: "replaces", body: "What applying replaces changed: check it below" }
+        : { key: "replaces", body: "Applying no longer replaces another choice" },
+    );
+  }
   const before = grantsOf(shown);
   const after = grantsOf(now);
   const said = (grant: string) => {

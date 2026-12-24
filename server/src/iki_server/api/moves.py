@@ -232,6 +232,15 @@ class MovingProject(Schema):
 
 
 class MoveImportProjectOut(Schema):
+    regulated_source: bool = Field(
+        description="The source requires regulated corrections. "
+        "Applying the move keeps this protection here."
+    )
+
+    @staticmethod
+    def resolve_regulated_source(row: MoveProject) -> bool:
+        return moves.regulated_source(row)
+
     source_project: UUID = Field(description="Its ID where it's from.")
     name: str = Field(description="Its name where it's from.")
     slug: str

@@ -48,7 +48,8 @@ export interface Picked {
   editReasonRequired?: boolean;
   /** A signature is given on its revision: a run's change lapses it. */
   lapsesSignature?: boolean;
-  /** Under a regulated flow, its fields holding saved values: changing one needs a reason. */
+  /** In a regulated project or under a regulated flow, its fields holding saved values:
+   * changing one needs a reason. */
   savedFields?: string[];
   /** A file still uploading: the form waits for it. */
   uploading?: boolean;

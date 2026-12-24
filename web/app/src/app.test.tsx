@@ -588,6 +588,7 @@ describe("a project", () => {
         export: false,
         import_bundles: false,
         change_registry: false,
+        change_regulated: false,
         run: [],
       },
     });
@@ -686,6 +687,7 @@ describe("members", () => {
         export: false,
         import_bundles: false,
         change_registry: false,
+        change_regulated: false,
         run: [],
       },
     });
@@ -1260,6 +1262,7 @@ describe("settings", () => {
         export: false,
         import_bundles: false,
         change_registry: false,
+        change_regulated: false,
         run: [],
       },
     });
@@ -2450,6 +2453,7 @@ describe("webhooks", () => {
         export: false,
         import_bundles: false,
         change_registry: false,
+        change_regulated: false,
         run: [],
       },
     });
