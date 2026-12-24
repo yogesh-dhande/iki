@@ -534,8 +534,14 @@ def test_a_path_stops_at_a_place_the_reader_cant_open(lab: Lab) -> None:
     project_data = deliveries(requester)[-1].payload["data"]
     org_data = deliveries(org)[-1].payload["data"]
     assert project_data["from"] is None and project_data["to"] is None
-    assert project_data["reason"] == "Moved after inspection"
-    assert org_data == {key: project_data[key] for key in ("entity", "kind", "actor", "agent")}
+    assert "reason" not in project_data
+    assert org_data == {
+        key: project_data[key] for key in ("entity", "kind", "actor", "agent", "location_event")
+    }
+    latest = lab.api("editor").get(f"/entities/{tubes[0]['id']}/location/events").json()["items"][0]
+    assert (
+        latest["id"] == org_data["location_event"] and latest["reason"] == "Moved after inspection"
+    )
     where = lab.api("editor").get(f"/entities/{tubes[0]['id']}/location").json()
     assert where == {
         "path": [],
@@ -828,7 +834,8 @@ def test_upgrade_filters_existing_movement_deliveries_and_notices(lab: Lab) -> N
     )
     resent = webhooks.redeliver(later, by=lab.world.users["org_admin"])
     later.refresh_from_db()
-    assert later.payload == resent.payload == {**amount, "data": amount_identifiers}
+    assert later.payload == {**amount, "data": amount_identifiers}
+    assert resent.payload == {**later.payload, "payload_version": 1}
 
 
 # --- Reconciling --------------------------------------------------------------------------------

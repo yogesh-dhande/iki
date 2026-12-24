@@ -525,7 +525,10 @@ def test_changes_reach_webhooks_without_their_values(world: World, other: Projec
         "changed_fields": ["name"],
         "via": "web",
     }
-    assert data["actor"]["email"] == "editor@example.com"
+    assert data["actor"] == {
+        "id": str(world.users["editor"].pk),
+        "name": world.users["editor"].name,
+    }
     assert "secret" not in str([d.payload for d in sent])
     # Linking into another project reaches that project's webhooks, not this one's.
     api.put(f"/entities/{made['id']}/projects/{other.pk}")

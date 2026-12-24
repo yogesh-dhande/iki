@@ -93,6 +93,7 @@ class _Api(NinjaAPI):
     ) -> OpenAPISchema:
         schema = super().get_openapi_schema(path_prefix=path_prefix, path_params=path_params)
         documented(schema)
+        webhooks.document(schema)
         return schema
 
 

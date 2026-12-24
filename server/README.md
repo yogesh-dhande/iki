@@ -689,16 +689,37 @@ Admins add organization-wide ones at Admin → Webhooks. The API is under
 - Messages follow [Standard Webhooks](https://www.standardwebhooks.com/):
   verify the `webhook-signature` header with the secret shown when the
   webhook is added, using the standard's library for your language.
-- Events come from the audit log, or from entities' revisions, in the
-  change's transaction: `/api/v1/webhook-events` lists them. Delivery is at
-  least once; dedupe on `webhook-id`.
-- `entity.*` webhooks never carry the text of a change's reason. To read
-  the reason and field values for a revision, use `data.entity.id` and
-  `data.revision.number` from the notification as `ref` and `number` in
-  `GET /api/v1/entities/{ref}/revisions/{number}`. Send the receiver's own
-  token. Iki checks its access to the record on each request.
-- Registry events `entry.updated` and `entry.superseded` include a registrar's
-  public reason for curating or superseding an entry.
+- Each signed body has `type`, `timestamp`, `payload_version` and `data`.
+  Delivery is at least once. Deduplicate on `webhook-id`. Retries and
+  redeliveries keep the message ID and original payload version.
+- `GET /api/v1/webhook-payload-versions` lists supported versions, oldest
+  first. Each entry names its first Iki release, summarises the contract
+  and lists changes since the preceding version. Documentation links,
+  deprecation dates and sunset dates appear when available.
+- `GET /api/v1/webhook-events` lists the events for each scope. Pass the
+  subscription's `payload_version` as a query parameter to see the schemas
+  it receives. The default is the latest version. Follow each `schema_ref`
+  in `/api/v1/openapi.json` to its data schema. The document's `webhooks`
+  section describes the full messages, including `ping`.
+- New subscriptions default to the latest version (currently 1). Compare
+  `payload_version` with `latest_payload_version` on the subscription.
+  When your receiver is ready, PATCH `/api/v1/webhooks/{id}` with any newer
+  supported integer `payload_version`. This choice is one way. Repeating
+  the same version is safe. Upgrades keep your selection. Accept extra
+  fields within a version. ADRs 0031 and 0394 define the overlap period.
+- Notifications identify changes by ID, event kind and changed field names.
+  Attribution uses the actor's ID, recorded name and agent where disclosed.
+  Reasons, descriptions, email and record values stay in Iki. Use the
+  receiver's own token for details. Iki checks access on each request.
+
+| Detail                                                 | Request under `/api/v1`                                                                                                                                         |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Record revision                                        | `GET /entities/{ref}/revisions/{number}` using `data.entity.id` and `data.revision.number`                                                                      |
+| Registry revision, including curation and supersession | `GET /entries/{ref}/revisions/{number}` using `data.entry.id` and `data.revision.number`. The reason is visible when Iki discloses the revision to that reader. |
+| Storage movement                                       | Find `data.location_event` among the IDs in `GET /entities/{ref}/location/events` using `data.entity.id`.                                                       |
+| Bundle import                                          | `GET /imports/{id}` using `data.import`                                                                                                                         |
+| Person                                                 | `GET /users/{user_id}` using `data.actor.id`                                                                                                                    |
+
 - Task runners send them, retrying failures over about a day. Each
   webhook's delivery log keeps 30 days, and a webhook failing for 5 days is
   turned off and its managers told.

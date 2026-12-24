@@ -1027,7 +1027,7 @@ def _announce(
             "via": revision.via,
         },
         **state,
-        "actor": events.actor_data(user),
+        "actor": events.actor_data(user, recorded=revision.user_name),
         "agent": agent_data(revision.agent),
     }
     kind = RevisionKind(revision.kind)
