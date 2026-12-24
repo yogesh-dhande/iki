@@ -1167,6 +1167,7 @@ def update(
     _repointing: frozenset[str] = frozenset(),
     _entry_moved: frozenset[str] = frozenset(),
     _notebook_checkpoint: str = "",
+    _checkpoint_reason: str = "",
     _notebook_draft: NotebookEdit | None = None,
     _protocol_steps: list[dict[str, Any]] | None = None,
     appends: tuple[str, ...] = (),
@@ -1483,6 +1484,7 @@ def update(
             entry_revision=checked_entry_revision,
             sides=allowed or frozenset(),
             notebook_checkpoint=_notebook_checkpoint,
+            checkpoint_reason=_checkpoint_reason,
             notebook_pin_only=_notebook_draft is None
             and _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
         )
