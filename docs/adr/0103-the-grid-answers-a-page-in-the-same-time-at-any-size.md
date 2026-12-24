@@ -287,11 +287,24 @@ leaves room for the page itself within a second.
 | Kinase   |        ≥1,001 |  51.2 |   35.4 |
 | Globulin |        ≥1,001 |  11.2 |   11.1 |
 
-A warm page of all ten aldolases took 58–59 ms and the CSV took
-46–48 ms. The first request took 1,495 ms, including 10 ms for the
-two statements matching text. With 60,000 links and all ten million
-matching titles elsewhere, the project join returned an empty page
-in 416–675 ms.
+The kinase page took 121 ms before the change and 165 ms after it
+at 4 MiB, including 43 ms for the hit probe. At 64 MiB the page
+went from 120 to 151 ms. The GIN trigram index only supports
+bitmap scans. It built the bitmap for all 100,000 kinase matches,
+then the heap scan stopped after finding 1,001. Ordering the probe
+by name or by UUID made PostgreSQL fetch and sort all the matches
+first, taking 1,739 or 1,936 ms. Neither B-tree can seek a substring
+in the middle of a name.
+
+A warm page of all ten aldolase matches took 58–59 ms and the CSV
+took 46–48 ms. The first request in the test process took 1,495 ms.
+Loading the URL configuration accounted for about 1,400 ms in a
+repeat. The web server loads it at startup.
+
+With 60,000 links and ten million matching titles elsewhere, the
+median of five empty pages rose from 371 to 373 ms at 4 MiB and
+from 367 to 369 ms at 64 MiB. The hit probe took 1.3 ms. With
+10,121 links neither version counted hits and both took 214 ms.
 
 The count chooses a plan. It is never shown as a total. The search
 reads the matches again with its own filters and access checks before
