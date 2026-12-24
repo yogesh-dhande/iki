@@ -285,3 +285,29 @@ def test_migration_inputs(repo: Path, path: str, migrations: str) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     head = _commit(repo, path)
     assert _classify(repo, base, head)["migrations"] == migrations
+
+
+def test_server_drill_reports_failed_checks_and_keeps_the_exit_code(tmp_path: Path) -> None:
+    guest = (ROOT / "scripts/ci/installer-vm-guest.sh").read_text()
+    section = guest[guest.index("options=(") : guest.index("# apt-config")]
+    package = tmp_path / "package"
+    package.mkdir()
+    run = subprocess.run(  # noqa: S603 - the packaged preflight is stubbed
+        [  # noqa: S607
+            "bash",
+            "-euc",
+            """name=fixture
+runuser() {
+  echo '{"checks":[{"id":"ports","passed":false,"detail":"Free TCP 443."}]}'
+  return 7
+}
+"""
+            + section,
+        ],
+        cwd=package,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert run.returncode == 7
+    assert "FAIL ports: Free TCP 443." in run.stderr
