@@ -1,0 +1,341 @@
+"""The real grid and word search while the first large publication is still invisible."""
+
+from __future__ import annotations
+
+import os
+import re
+import statistics
+import time
+from contextlib import closing
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from api_client import Api
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from org_world import World, build_world
+from test_scale_grid import TYPE, _copies, _nodes, _sql, entity_id, fill
+
+from iki_server.entities import access, search, services
+from iki_server.entities.models import Entity
+
+
+def _indexes() -> dict[str, str]:
+    # Read the leading column from the actual indexes. A later column in an
+    # Index Cond can still mean walking the entire index for each lookup.
+    return dict(
+        _sql("""
+        SELECT i.relname, CASE WHEN am.amname='btree' THEN pg_get_indexdef(i.oid,1,true)
+                              ELSE '' END
+        FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid
+        JOIN pg_am am ON am.oid=i.relam
+        WHERE x.indrelid IN ('iki_entity'::regclass,'iki__core_sequence'::regclass)
+    """)
+    )
+
+
+def _shared(node: dict[str, Any]) -> int:
+    return int(node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0))
+
+
+def _check(
+    plan: dict[str, Any],
+    indexes: dict[str, str],
+    *,
+    keys: int = 1,
+    partial: bool = False,
+    batches: int = 1,
+) -> None:
+    """Allow one linear pass per bound array under a near-empty estimate. Repeated
+    probes must seek on a leading key and cost only a few blocks per key."""
+    passes = 0
+
+    def visit(node: dict[str, Any], table: str = "") -> None:
+        nonlocal passes
+        if not node["Actual Loops"]:
+            return
+        # A bitmap index scan inherits its heap's relation.
+        table = node.get("Relation Name", table)
+        children = node.get("Plans", [])
+        for child in children:
+            visit(child, table)
+        if table not in {"iki_entity", "iki__core_sequence"}:
+            return
+        assert node.get("Rows Removed by Index Recheck", 0) <= 1, node
+        if node["Node Type"] not in {
+            "Index Scan",
+            "Index Only Scan",
+            "Bitmap Index Scan",
+            "Seq Scan",
+        }:
+            return
+        index = node.get("Index Name")
+        leading = indexes[index] if index else ""
+        assert not index or leading, node  # no trigram point lookups
+        cond = node.get("Index Cond", "")
+        searches = max(node["Actual Loops"], node.get("Index Searches", 0))
+        if leading and re.search(rf"\b{re.escape(leading)} = ", cond):
+            # PG18 can report a search for each element of ANY. Exclude
+            # subplans such as the separate project membership check.
+            blocks = _shared(node) - sum(_shared(child) for child in children)
+            assert searches <= keys and blocks <= 8 * keys, (keys, blocks, node)
+        else:
+            assert not (partial and cond), node
+            assert searches <= batches, node
+            if table == "iki_entity":
+                passes += searches
+
+    visit(plan)
+    assert passes <= batches, plan
+
+
+@pytest.mark.parametrize(
+    "index,loops,probes",
+    [
+        ("iki_entity_hrid_id", 2, 2),
+        ("iki_entity_pkey", 1, 3),
+        ("iki_entity_hrid_idx", 1, 1),
+        ("name_trgm", 1, 1),
+    ],
+)
+def test_reject_unbounded_point_lookup(index: str, loops: int, probes: int) -> None:
+    with pytest.raises(AssertionError):
+        _check(
+            {
+                "Node Type": "Bitmap Heap Scan",
+                "Actual Loops": 1,
+                "Relation Name": "iki_entity",
+                "Plans": [
+                    {
+                        "Node Type": "Bitmap Index Scan",
+                        "Index Name": index,
+                        "Actual Loops": loops,
+                        "Index Searches": probes,
+                        "Index Cond": "(id = ANY (batch.ids))",
+                    }
+                ],
+            },
+            {
+                "iki_entity_hrid_id": "hrid",
+                "iki_entity_pkey": "id",
+                "iki_entity_hrid_idx": "",
+                "name_trgm": "",
+            },
+        )
+
+
+def test_allow_a_bounded_primary_key_probe_per_key() -> None:
+    node = {
+        "Node Type": "Index Scan",
+        "Relation Name": "iki_entity",
+        "Index Name": "iki_entity_pkey",
+        "Actual Loops": 2,
+        "Index Searches": 200,
+        "Index Cond": "(id = ANY (batch.ids))",
+        "Shared Hit Blocks": 800,
+    }
+    _check(node, {"iki_entity_pkey": "id"}, keys=200)
+    with pytest.raises(AssertionError):
+        _check(dict(node, **{"Shared Hit Blocks": 2000}), {"iki_entity_pkey": "id"}, keys=200)
+
+
+def _blocks(statements: list[str], indexed: bool, *, partial: bool = False) -> int:
+    blocks = 0
+    indexes = _indexes()
+    with search.time_limit(indexed_joins=indexed):
+        for sql in statements:
+            if not sql.lstrip().startswith(("SELECT", "WITH")) or "set_config(" in sql:
+                continue
+            ((result,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + sql)
+            plan = result[0]["Plan"]
+            _check(plan, indexes, keys=1001 if partial else 1, partial=partial)
+            blocks += _shared(plan)
+    assert blocks
+    return blocks
+
+
+def _measure(viewer: Api, payload: dict[str, Any], expected: str) -> tuple[float, int]:
+    seconds = []
+    blocks = []
+    indexed = search.indexed_page_joins(payload["project"], payload.get("q"))
+    for _ in range(3):
+        with CaptureQueriesContext(connection) as ran:
+            start = time.monotonic()
+            answer = viewer.post("/entities/search", payload)
+            seconds.append(time.monotonic() - start)
+        assert answer.status_code == 200, answer.content[:300]
+        data = answer.json()
+        assert ([row["id"] for row in data["items"]], data["next_cursor"]) == ([expected], None)
+        blocks.append(_blocks([call["sql"] for call in ran], indexed))
+    assert max(seconds) < 15, seconds
+    print(payload, seconds, blocks, flush=True)  # noqa: T201 - Scale report
+    return statistics.median(seconds), int(statistics.median(blocks))
+
+
+def _partial(viewer: Api, grid: dict[str, Any], collection: str, *, fresh: bool) -> None:
+    """A thousand committed records still give selective point lookups.
+    Check the embedded search on the same data before and during the import."""
+    with CaptureQueriesContext(connection) as ran:
+        response = viewer.post("/entities/search", grid | {"q": "aldolase"})
+    assert response.status_code == 200
+    expected = [item["id"] for item in response.json()["items"]]
+    assert len(expected) == 3
+    _blocks([call["sql"] for call in ran if " = ANY(" in call["sql"]], True, partial=True)
+    # Exercise the wide plan even though only the committed links are visible.
+    with patch.object(search, "_LINK_LIMIT", 0), CaptureQueriesContext(connection) as ran:
+        found = viewer.post("/entities/search", {"collection": collection})
+    assert found.status_code == 200
+    assert [item["id"] for item in found.json()["items"]] == expected
+    (sql,) = [call["sql"] for call in ran if "WITH title_keys" in call["sql"]]
+    with search.time_limit():
+        ((result,),) = _sql("EXPLAIN (ANALYZE,TIMING OFF,FORMAT JSON) " + sql)
+    # A join back to the parent type rejected millions of pairs for three hits.
+    rejected = sum(
+        n.get("Rows Removed by Join Filter", 0) * n["Actual Loops"]
+        for n in _nodes(result[0]["Plan"])
+    )
+    assert rejected < 10_000, (fresh, rejected)
+
+
+def _two_batches(world: World, template: Entity) -> None:
+    # The one committed record takes the small-scope path. Exercise the
+    # shared continuation lookup with two batches against the same indexes.
+    viewer = world.users["viewer"]
+    size = search._HIT_BATCH
+    ids = [template.pk, *(entity_id(i) for i in range(1, 2 * size))]
+    with access.projects_read_now(viewer), search.time_limit():
+        projects = access.resolved_projects(viewer)
+        assert projects is not None
+        scope = access.PageLinks(projects, None)
+        rows = search._queryset(viewer, search.Search(type=TYPE), page_links=scope)
+        lookup, params = search._batch_sql(rows, "pk", links=scope)
+        ((result,),) = _sql(
+            "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) SELECT hit.* "  # noqa: S608 - compiled lookup, values bound separately
+            "FROM (VALUES (%s::uuid[]), (%s::uuid[])) batch(ids) "
+            f"CROSS JOIN LATERAL ({lookup} OFFSET 0) hit",
+            [ids[:size], ids[size:], *params],
+        )
+    plan = result[0]["Plan"]
+    assert plan["Actual Rows"] == 1
+    # At zero estimated rows a secondary index may tie the primary key.
+    # This forced two-array control permits one pass per batch, never one
+    # per hit. The real grid and search statements above each bind one array.
+    print(  # noqa: T201 - Scale report
+        "Continuation probes",
+        [
+            (n["Index Name"], n.get("Index Searches"), n["Actual Loops"], _shared(n))
+            for n in _nodes(plan)
+            if "Index Name" in n and n["Actual Loops"]
+        ],
+        flush=True,
+    )
+    _check(plan, _indexes(), keys=len(ids), batches=2)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.scale
+@pytest.mark.parametrize("partial", [True, False], ids=["partial", "near-empty"])
+def test_search_during_first_publication(partial: bool, subtests: pytest.Subtests) -> None:
+    if version := os.environ.get("IKI_SCALE_POSTGRES"):
+        assert _sql("SELECT current_setting('server_version_num')::int / 10000") == [
+            (int(version),)
+        ]
+    world = build_world()
+    made = services.create(
+        world.users["admin"],
+        TYPE,
+        world.project,
+        {"sequence": "MLEICLKLVG", "name": "control protein kinase"},
+    )
+    template = Entity.objects.get(pk=made.entity.pk)
+    copies = _copies(template)
+    tables = {table for table, *_ in copies}
+    viewer = Api(world.browser("viewer"))
+    grid = {"type": TYPE, "project": str(world.project.pk), "limit": 100, "sort": {"field": "hrid"}}
+    requests = [grid, grid | {"q": "protein"}]
+    committed = 1_000 if partial else 0
+    if partial:
+        fill(template, committed)
+        made_collection = Api(world.browser("admin")).post(
+            "/collections",
+            {
+                "project": str(world.project.pk),
+                "name": "Selected records",
+                "search": {"type": TYPE, "q": "aldolase"},
+                "keep": "search",
+            },
+        )
+        assert made_collection.status_code == 201, made_collection.content[:300]
+        ref = made_collection.json()["id"]
+        _partial(viewer, grid, ref, fresh=True)
+    else:
+        for payload in requests:
+            response = viewer.post("/entities/search", payload)
+            assert response.status_code == 200
+            assert [item["id"] for item in response.json()["items"]] == [str(template.pk)]
+            assert response.json()["next_cursor"] is None
+    for table in tables:
+        _sql(f"ANALYZE {table}")
+    assert connection.get_autocommit()
+    with closing(connection.copy()) as publisher, publisher.cursor() as writer:
+        publisher.set_autocommit(False)
+        # Keep indexes live and use the same rows as the committed grid fixture.
+        # Copy the templates once to avoid reading our own growing tables.
+        writer.execute("SET LOCAL session_replication_role=replica")
+        writer.execute("SET LOCAL gin_pending_list_limit='64MB'")
+        for i, (table, _, key, source) in enumerate(copies):
+            writer.execute(
+                f'CREATE TEMP TABLE ref{i} AS SELECT * FROM {table} WHERE "{key}"=%s',  # noqa: S608 - fixture metadata
+                [source],
+            )
+        small = []
+        for lo in range(1, 10_000_001, 500_000):
+            hi = lo + 499_999
+            for i, (table, columns, _, _) in enumerate(copies):
+                names = ", ".join(f'"{c}"' for c in columns)
+                writer.execute(
+                    f"INSERT INTO {table} ({names}) SELECT {', '.join(columns.values())} "  # noqa: S608
+                    f"FROM ref{i} t, generate_series(%s::bigint,%s::bigint) n",
+                    [lo + committed, hi + committed],
+                )
+                assert writer.rowcount == 500_000
+            if hi not in (1_000_000, 10_000_000):
+                continue
+            # An independent ANALYZE samples the enlarged table but can see
+            # only committed records. Force the zero-row cost tie on Entity.
+            for table in tables - {"iki_entity"}:
+                _sql(f"ANALYZE {table}")
+            if partial:
+                _sql("ANALYZE iki_entity")
+                _partial(viewer, grid, ref, fresh=False)
+                break
+            for _ in range(30):
+                _sql("ANALYZE iki_entity")
+                if _sql("SELECT reltuples FROM pg_class WHERE oid='iki_entity'::regclass") == [
+                    (0,)
+                ]:
+                    break
+            else:
+                pytest.fail("Could not reproduce the near-empty estimate")
+            samples = [_measure(viewer, p, str(template.pk)) for p in requests]
+            with subtests.test("continuation", rows=hi):
+                _two_batches(world, template)
+            if hi == 1_000_000:
+                small = samples
+            else:
+                for payload, (seconds, blocks), (start, base) in zip(
+                    requests, samples, small, strict=True
+                ):
+                    with subtests.test("tenfold growth", search=payload.get("q", "grid")):
+                        print(  # noqa: T201 - Scale report
+                            f"{payload.get('q', 'grid')}: {blocks / base:.3f}× shared blocks, "
+                            f"{seconds / start:.3f}× wall time",
+                            flush=True,
+                        )
+                        # Shared hits plus reads measure work even when pages are cached.
+                        # Runner load can move the wall-time ratio, so use it as a backstop.
+                        # _measure also checks every request against the 15-second deadline.
+                        assert blocks <= 12.5 * base
+                        assert seconds <= 15 * start
+        publisher.rollback()

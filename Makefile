@@ -228,11 +228,15 @@ check-ui-timing: ## Check the web app's nightly timing budgets on the large seed
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
 
 .PHONY: check-scale
-check-scale: check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime ## Load tests for imports, grid, queue, files, notebook search and live updates
+check-scale: check-scale-publish-search check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime ## Load tests for imports, grid, queue, files, notebook search and live updates
 
 .PHONY: check-scale-import
 check-scale-import: test-wasm ## Load test: import 10M entities, interrupted halfway (IKI_SCALE_RECORDS sets how many)
 	uv run pytest server/tests/test_scale_import.py --scale -s
+
+.PHONY: check-scale-publish-search
+check-scale-publish-search: test-wasm ## Search during a first, uncommitted 10M-record import
+	uv run pytest server/tests/test_scale_publish_search.py --scale -s -n 0
 
 .PHONY: check-scale-grid
 check-scale-grid: test-wasm ## Load test: the grid at 100M rows (IKI_SCALE_GRID_ROWS sets how many)

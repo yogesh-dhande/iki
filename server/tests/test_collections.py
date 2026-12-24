@@ -321,3 +321,29 @@ def test_a_long_list_is_checked_in_one_query(
         services.create(
             editor, "iki/core.Collection", world.project, {"name": "Many", "members": ids}
         )
+
+
+def test_a_word_in_a_collection_checks_both_projects_before_paging(
+    world: World, secret: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import search
+    from iki_server.entities.models import ProjectLink
+
+    admin = api_as(world, "admin")
+    for name in ("alpha kinase", "beta kinase", "gamma kinase", "not selected"):
+        row = protein(admin, world.project, name, "Homo sapiens")
+        if name != "alpha kinase":
+            ProjectLink.objects.create(entity_id=row["id"], project=secret)
+    protein(admin, secret, "private kinase", "Homo sapiens")
+    saved = make(
+        admin, world, {**HUMAN, "project": str(world.project.pk), "q": "kinase"}, "search"
+    ).json()
+    query = {"collection": saved["id"], "project": str(secret.pk), "limit": 1}
+    for cap in (search._LINK_LIMIT, 0):
+        monkeypatch.setattr(search, "_LINK_LIMIT", cap)
+        first = admin.post("/entities/search", query).json()
+        assert [r["values"]["name"] for r in first["items"]] == ["beta kinase"]
+        assert first["next_cursor"]
+        last = admin.post("/entities/search", query | {"cursor": first["next_cursor"]}).json()
+        assert [r["values"]["name"] for r in last["items"]] == ["gamma kinase"]
+        assert not last["next_cursor"]

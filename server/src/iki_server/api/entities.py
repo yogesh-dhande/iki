@@ -68,7 +68,6 @@ from iki_server.api.schemas import (
     agent_out,
 )
 from iki_server.audit import log as audit
-from iki_server.core.snapshots import snapshot
 from iki_server.entities import (
     access,
     assignments,
@@ -2786,16 +2785,22 @@ def _projects_of(user: User, entities: list[Entity]) -> dict[Any, list[Any]]:
     ids = [e.pk for e in entities if e.registry_id is None]
     if not ids:
         return {}
-    links = ProjectLink.objects.filter(entity_id__in=ids)
-    readable = {
-        p.pk: p for p in access.readable_projects(user).filter(pk__in=links.values("project_id"))
-    }
+    projects = access.readable_projects(user)
+    resolved = access.resolved_projects(user)
+    pairs = list(
+        ProjectLink.objects.filter(
+            entity_id__in=ids,
+            project_id__in=resolved
+            if resolved is not None
+            else projects.values_list("pk", flat=True),
+        ).values_list("entity_id", "project_id")
+    )
+    readable = projects.in_bulk({project for _, project in pairs})
     owners = {e.pk: e.owner_project_id for e in entities}
     out: dict[Any, list[Any]] = defaultdict(list)
-    for entity_id, project_id in links.filter(project_id__in=list(readable)).values_list(
-        "entity_id", "project_id"
-    ):
-        out[entity_id].append(readable[project_id])
+    for entity_id, project_id in pairs:
+        if project_id in readable:
+            out[entity_id].append(readable[project_id])
     for entity_id, found in out.items():
         found.sort(key=lambda p: (p.pk != owners.get(entity_id), p.name.lower(), str(p.pk)))
     return out
@@ -3404,8 +3409,6 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     A search may run for 15 seconds: conditions on indexed fields keep it fast.
     """
     me = caller(request)
-    if payload.project:
-        project(me, payload.project)
     wanted = search.Search(
         type=payload.type,
         exact_type=payload.exact_type,
@@ -3422,9 +3425,13 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         then=tuple((t.field, t.descending) for t in payload.then),
     )
     with (
-        _searching(indexed_joins=search.indexed_page_joins(wanted.project, wanted.q)),
+        _searching(
+            consistent=True, indexed_joins=search.indexed_page_joins(wanted.project, wanted.q)
+        ),
         access.projects_read_now(me),
     ):
+        if payload.project:
+            project(me, payload.project)
         rows, cursor = search.result_page(me, wanted, payload.cursor, payload.limit)
         return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 
@@ -3516,7 +3523,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
     of_type = entity_type if entity_type is not None and one != "iki/core.Entity" else None
     # Each page is read in one snapshot (ADR 0207): a row's values are those of the revision
     # and time it ends with, whatever's committed while the page is read.
-    with snapshot(), _searching(parameters=True):
+    with _searching(parameters=True, consistent=True):
         found = search.queryset(me, wanted)
         try:
             table = search_exports.columns(
@@ -3550,7 +3557,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
         yield "".join(csvs.lines([c.cell(r) for c in table] for r in first))
         while cursor is not None:
             try:
-                with snapshot(), search.time_limit():
+                with search.time_limit(consistent=True):
                     # A new snapshot must resolve the reader's projects again.
                     fresh = search.queryset(me, wanted)
                     more, cursor = search.page(fresh, wanted, cursor, EXPORT_PAGE)
@@ -3644,10 +3651,12 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def _searching(*, parameters: bool = False, indexed_joins: bool = False) -> Iterator[None]:
-    """Runs a search with its time limit, answering for its mistakes."""
+def _searching(
+    *, parameters: bool = False, indexed_joins: bool = False, consistent: bool = False
+) -> Iterator[None]:
+    """Only read-only pages request a snapshot. Other searches can save results."""
     try:
-        with search.time_limit(indexed_joins=indexed_joins):
+        with search.time_limit(indexed_joins=indexed_joins, consistent=consistent):
             yield
     except search.SearchError as error:
         raise Problem(

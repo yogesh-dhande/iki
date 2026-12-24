@@ -11,8 +11,8 @@ Nothing indexes the copies as they load. The deployment rebuilds and verifies ev
 while people checkpoint entries beside it, and a sample of the projections is checked
 against their snapshots and pins. Then readers search: phrases in one entry, in a hundred
 and in all of them; a captured number, a date and a label; values that only unreadable
-samples hold; the first page, later pages and a count. Selective pages must answer within
-ADR 0103's second at scale; broad ones are reported, to show what narrowing they need.
+samples hold; the first page, later pages and a count. Selective and common pages have one
+second at scale. A counted common phrase has 1.5 seconds.
 ``make check-scale-notebook-search`` runs it; a few hundred entries run with every check.
 """
 
@@ -423,7 +423,8 @@ def _check_deep_page(client: Api, body: dict[str, Any], remaining: int) -> None:
         for node in nodes(plan)
         if node["Node Type"] == "WindowAgg"
     ]
-    assert ranked == [remaining], ranked
+    # The name continuation has its own WindowAgg, idle on this fixture.
+    assert [n for n in ranked if n] == [remaining], ranked
 
 
 class Writer(threading.Thread):
@@ -605,6 +606,7 @@ def test_notebook_search_at_a_labs_size(
             if page * LIMIT < entries:
                 assert answer["next_cursor"]
             cursor = answer["next_cursor"]
+            assert took[name] <= 1.0, took[name]
         if not cursor:
             break
 
@@ -616,6 +618,7 @@ def test_notebook_search_at_a_labs_size(
     with subtests.test(name):
         took[name], answer = _timed(partial(viewer.call, "POST", "/entities/search", later))
         assert _ids(answer["items"])[0] == entry_id(position + 1)
+        assert took[name] <= 1.0, took[name]
 
     if entries == SMALL:
         # Exercise the wide plan even on the small fixture.
@@ -628,6 +631,7 @@ def test_notebook_search_at_a_labs_size(
         took[name], everything = _timed(
             lambda: viewer.get("/search", q="buffer exchange into PBS", kind="entities")
         )
+        assert took[name] <= 1.5, took[name]
         [group] = everything["groups"]
         total = entries + 1
         assert (group["total"], group["more_than_total"]) == (min(total, 1000), total > 1000)

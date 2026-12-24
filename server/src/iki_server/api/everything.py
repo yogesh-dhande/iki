@@ -48,6 +48,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.common import caller
 from iki_server.api.schemas import NotebookSearchMatchOut, ProjectRef
 from iki_server.core.postgresql.patterns import contains_text
+from iki_server.core.snapshots import snapshot
 from iki_server.entities import (
     access,
     comments,
@@ -247,11 +248,16 @@ def search_everything(
             "people": _people,
             "comments": _comments,
         }
-        for kind in kinds:
-            if kind in TEXT_KINDS and not (len(q) >= MIN_TEXT if kind == "comments" else records):
-                groups.append(_Group(kind))
-                continue
-            groups.append(_timed(kind, finders[kind], me, q, limit))
+        # All groups see the same committed data, with a savepoint per
+        # group so one timeout still leaves the others available.
+        with snapshot():
+            for kind in kinds:
+                if kind in TEXT_KINDS and not (
+                    len(q) >= MIN_TEXT if kind == "comments" else records
+                ):
+                    groups.append(_Group(kind))
+                    continue
+                groups.append(_timed(kind, finders[kind], me, q, limit))
     return {
         "q": q,
         "groups": [
@@ -361,13 +367,22 @@ def _records(me: User, q: str, limit: int, kind: str, names: list[str], path: st
     group = _Group(kind, href=_list_href(path, q))
     if not names:
         return group
-    wanted = search.Search(types=tuple(sorted(names)), exact_type=True, archived=False, q=q)
-    found = search.queryset(me, wanted)
-    # The one it names, if the text is a whole HRID, then the newest.
-    exact = list(found.filter(hrid=q.upper())[:limit]) if search.looks_like_hrid(q) else []
-    rest = list(found.exclude(pk__in=[e.pk for e in exact]).order_by("-pk")[: limit - len(exact)])
-    group.total, group.more = _counted(found)
-    rows = [*exact, *rest]
+    wanted = search.Search(
+        types=tuple(sorted(names)),
+        exact_type=True,
+        archived=False,
+        q=q,
+        sort="created_at",
+        descending=True,
+    )
+    # Count and display the same selection. The first key beyond the cap is
+    # the ordinary page look-ahead. Only hydrate the records to display.
+    with access.projects_read_now(me):
+        hits, after = search.result_page(me, wanted, None, max(limit, TOTAL_CAP), keys_only=True)
+        group.total, group.more = min(len(hits), TOTAL_CAP), bool(after) or len(hits) > TOTAL_CAP
+        keys = [hit.pk for hit in hits[:limit]]
+        fetched = Entity.objects.in_bulk(keys)
+        rows = [fetched[key] for key in keys]
     group.items = _entities_out(me, rows, "request" if kind == "requests" else "entity")
     if kind == "entities":
         matches = notebook_search.previews(me, q, rows)
