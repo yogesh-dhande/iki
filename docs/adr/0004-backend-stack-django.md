@@ -1,6 +1,6 @@
 # 0004. Backend stack: Django 6 with ninja, allauth, SCIM and OAuth toolkit
 
-- Status: Accepted
+- Status: Accepted (amended by [0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md): the first LTS line moves to Django 6.2 LTS in a point release)
 - Date: 2026-11-09
 
 ## Context
@@ -19,7 +19,9 @@ be supported for years after Iki's own release.
 ## Decision
 
 - **Django 6.1** now. We move to **Django 6.2 LTS** when it ships (expected
-  April 2027). Django 6 requires **Python 3.12 or newer**.
+  April 2027). The first LTS line doesn't wait for it: if M1 ships first, a
+  point release on the line moves it to 6.2 LTS, and the server stays
+  pinned below 6.2 until then ([0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)). Django 6 requires **Python 3.12 or newer**.
 - The app runs under ASGI. Settings come from the environment via
   django-environ.
 - **django-ninja** provides the REST APIs with OpenAPI schemas: `/api/v1`

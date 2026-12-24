@@ -368,6 +368,8 @@ async def test_pending_reason_follows_the_reader_and_ends_at_checkpoint(
     assert response(await sync_to_async(other.api.get)(path))["pending_reason"] == ""
     revision = await Revision.objects.aget(entity_id=draft["id"], number=stored["revision"])
     assert revision.reason.splitlines() == [WHY, "Another reason"]
+    checkpoint = await NotebookEdit.objects.aget(entity_id=draft["id"], revision=stored["revision"])
+    assert checkpoint.supplied_reason == supplied and checkpoint.reason == revision.reason
 
 
 async def test_mcp_protocol_outcomes_are_recorded_at_once(world: World) -> None:

@@ -63,6 +63,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
                     "client": edit.client,
                     "agent": ident(edit.agent_id),
                     "reason": edit.reason,
+                    "supplied_reason": edit.supplied_reason,
                     "created_at": stamp(edit.created_at),
                     "body": edit.body,
                     "changes": edit.changes,
@@ -218,6 +219,7 @@ def _row(context: members.Applying, line: dict[str, Any], ids: dict[str, str]) -
         body=proof.renamed_in_document(line["body"], ids),
         changes=line["changes"],
         reason=line["reason"],
+        supplied_reason=line["supplied_reason"],
         created_at=line["created_at"],
     )
 

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import structlog
 from django.db import connection, transaction
-from django.db.models import Max, Q
+from django.db.models import Case, Exists, Max, OuterRef, Q, When
 from django.tasks import TaskContext
 from django.utils import timezone
 
@@ -124,6 +124,7 @@ def start(
                 "pins": [asdict(p) for p in pins],
                 "amendments": amendments,
                 "locked_records": locked_records,
+                "notebook_edits": _numbered_edits(user, revisions),
                 "comment_events": [str(pk) for pk in discussion[:MAX_COMMENT_EVENTS]],
                 "comment_events_limited": len(discussion) > MAX_COMMENT_EVENTS,
                 "withheld": withheld,
@@ -450,6 +451,28 @@ def _through(field: Literal["revision", "edit"], limits: dict[uuid.UUID, int]) -
         else:
             selection |= Q(capture__entity_id__in=ids, edit__lte=number)
     return selection
+
+
+def _numbered_edits(user: User, revisions: dict[str, set[int]]) -> dict[str, int | None]:
+    """Freeze the last checkpoint with reasons. For a shared entry without ledger
+    access, remember only that the copy must disclose an omission.
+    """
+    through = _through("revision", {uuid.UUID(pk): max(ns) for pk, ns in revisions.items()})
+    explained = NotebookEdit.objects.filter(
+        entity_id=OuterRef("entity_id"), revision__isnull=True, sequence__lt=OuterRef("sequence")
+    ).exclude(reason="")
+    permitted = access.readable_projects(user).values("pk")
+    return {
+        str(pk): last
+        for pk, last in (
+            NotebookEdit.objects.filter(through)
+            .exclude(reason="")
+            .filter(~Q(supplied_reason="") | Exists(explained))
+            .values("entity_id")
+            .annotate(last=Max(Case(When(entity__owner_project_id__in=permitted, then="sequence"))))
+            .values_list("entity_id", "last")
+        )
+    }
 
 
 def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:
