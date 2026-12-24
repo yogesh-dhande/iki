@@ -29,7 +29,7 @@ from uuid import UUID
 
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Max, Q
 from django.utils import timezone
 
@@ -39,7 +39,7 @@ from iki_server.accounts.models import IdentityProvider, SigningAssurance, User
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
-from iki_server.core.ids import uuid7
+from iki_server.core.ids import uuid7, uuid_array
 from iki_server.core.postgresql import clock
 from iki_server.entities import registry, requests, states
 from iki_server.entities.consistency import type_not_installed
@@ -243,16 +243,42 @@ def pending_targets(records: Sequence[Entity]) -> set[UUID]:
     A signature carried by a transition is already on an earlier revision. A holder's
     signature covers its entry too, even when another project fills that entry.
     """
-    ids = {e.pk for e in records} | {e.entry_id for e in records if e.entry_id is not None}
-    pending = Signature.objects.filter(
-        Q(entity_id__in=ids) | Q(entity__entry_id__in=ids),
-        Q(entry_revision=F("entity__entry__revision"))
-        | Q(entry_revision__isnull=True, entity__entry_id__isnull=True),
-        revision=F("entity__revision"),
-        withdrawal__isnull=True,
-        signer__is_active=True,
-    ).values_list("entity_id", "entity__entry_id")
-    return ids.intersection(key for pair in pending for key in pair)
+    if not records:
+        return set()
+    entries = {e.entry_id for e in records if e.entry_id is not None}
+    entries.update(e.pk for e in records if e.registry_id is not None)
+    ids = {e.pk for e in records} | entries
+    # During a first publication every Entity index can look a page long.
+    # Bind each set of keys once. An unrestricted join can walk the whole
+    # import even with no signatures. A scalar lookup can do it per signature.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH candidates AS MATERIALIZED (
+                SELECT s.entity_id, s.revision, s.entry_revision
+                FROM iki_signature s JOIN iki_user u ON u.id = s.signer_id
+                WHERE u.is_active AND s.entity_id = ANY(ARRAY(
+                    SELECT unnest(%s::uuid[])
+                    UNION ALL SELECT id FROM iki_entity WHERE entry_id = ANY(%s::uuid[])
+                ))
+                AND NOT EXISTS (SELECT FROM iki_signature_withdrawal w WHERE w.signature_id = s.id)
+            ), records AS MATERIALIZED (
+                SELECT id, entry_id, revision FROM iki_entity
+                WHERE EXISTS (SELECT FROM candidates)
+                  AND id = ANY(ARRAY(SELECT entity_id FROM candidates))
+            ), entries AS MATERIALIZED (
+                SELECT id, revision FROM iki_entity
+                WHERE EXISTS (SELECT FROM records WHERE entry_id IS NOT NULL)
+                  AND id = ANY(ARRAY(SELECT entry_id FROM records WHERE entry_id IS NOT NULL))
+            )
+            SELECT s.entity_id, r.entry_id FROM candidates s
+            JOIN records r ON r.id = s.entity_id AND r.revision = s.revision
+            LEFT JOIN entries e ON e.id = r.entry_id
+            WHERE s.entry_revision = e.revision OR (s.entry_revision IS NULL AND r.entry_id IS NULL)
+            """,
+            [uuid_array(ids), uuid_array(entries)],
+        )
+        return ids.intersection(key for pair in cursor.fetchall() for key in pair)
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:

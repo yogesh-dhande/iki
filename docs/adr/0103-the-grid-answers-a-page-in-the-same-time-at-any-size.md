@@ -329,9 +329,18 @@ During a first large publication another connection can measure a large
 physical table with almost no committed rows. PostgreSQL can price every
 index at a page, even for an ID lookup on an index starting with HRID.
 A correlated lookup may then walk that index once per key. A bound
-array lets one pass answer the whole statement. The publication Scale
-test keeps the writer transaction open on PostgreSQL 17 and 18. For
-a tenfold load increase it allows 12.5 times the median shared blocks
+array lets one pass answer the whole statement.
+
+For the grid’s correction rules, find signatures by active users on the
+page’s records, their entries and other holders of those entries.
+Exclude withdrawn signatures. Only then read the signed records
+and their entries by key to check both revisions. With no signatures,
+neither revision lookup runs. A join starting from records read 584,771
+shared blocks for this check alone during a first 10M publication.
+
+The publication Scale test keeps the writer transaction open on
+PostgreSQL 17 and 18. For a tenfold load increase it allows 12.5 times
+the median shared blocks
 (hits plus reads). Runner load affects elapsed time, so the median
 wall-time ratio has a looser limit of 15. Every 10M request must
 still take less than 15 seconds. The test also

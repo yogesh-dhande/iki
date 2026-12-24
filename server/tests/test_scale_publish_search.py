@@ -12,13 +12,14 @@ from unittest.mock import patch
 
 import pytest
 from api_client import Api
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
-from test_scale_grid import TYPE, _copies, _nodes, _sql, entity_id, fill
+from test_scale_grid import TYPE, _copies, _insert_copies, _nodes, _sql, entity_id, fill
 
 from iki_server.entities import access, search, services
 from iki_server.entities.models import Entity
+from iki_server.signatures import services as signatures
 
 
 def _indexes() -> dict[str, str]:
@@ -37,6 +38,61 @@ def _indexes() -> dict[str, str]:
 
 def _shared(node: dict[str, Any]) -> int:
     return int(node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0))
+
+
+def _near_empty(cursor: Any) -> None:
+    for _ in range(30):
+        cursor.execute("ANALYZE iki_entity")
+        cursor.execute("SELECT reltuples FROM pg_class WHERE oid='iki_entity'::regclass")
+        if cursor.fetchone()[0] == 0:
+            return
+    pytest.fail("Could not reproduce the near-empty estimate")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("fresh", [False, True], ids=["near-empty", "fresh"])
+@pytest.mark.parametrize("rows", [10_000, pytest.param(100_000, marks=pytest.mark.scale)])
+def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> None:
+    from test_bundle_entry_history import signed
+    from test_scale_grid import ID
+    from test_scale_notebook_search import _copy
+
+    world = build_world()
+    with transaction.atomic():
+        made = services.create(
+            world.users["admin"], TYPE, world.project, {"sequence": "MLEICLKLVG", "name": "Control"}
+        )
+        record = Entity.objects.get(pk=made.entity.pk)
+        _insert_copies([row for row in _copies(record) if row[0] == "iki_entity"], 1, rows)
+        if fresh:
+            _sql("ANALYZE iki_entity")
+        else:
+            # A small sample lets the other session miss the few committed rows
+            # even here. The planner prices every Entity index as one page.
+            with closing(connection.copy()) as other, other.cursor() as cursor:
+                cursor.execute("SET default_statistics_target=1")
+                _near_empty(cursor)
+
+        def check(given: bool) -> None:
+            with CaptureQueriesContext(connection) as ran:
+                pending = signatures.pending_targets([record])
+            assert pending == ({record.pk, record.entry_id} if given else set())
+            (statement,) = ran.captured_queries
+            ((result,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement["sql"])
+            plan = result[0]["Plan"]
+            # A signed record can need a pass for each side of the record/entry
+            # pair at zero estimates. Never walk the unrelated signature history.
+            if given and not fresh:
+                assert _shared(plan) < rows // 16, plan
+            else:
+                assert _shared(plan) < 64, plan
+
+        check(False)
+        signature = signed(record, world.users["admin"])
+        check(True)
+        _copy("iki_signature", "id", signature.pk, {"entity_id": ID}, 1, rows)
+        _sql("ANALYZE iki_signature")
+        check(True)
 
 
 def _check(
@@ -168,8 +224,8 @@ def _measure(viewer: Api, payload: dict[str, Any], expected: str) -> tuple[float
         data = answer.json()
         assert ([row["id"] for row in data["items"]], data["next_cursor"]) == ([expected], None)
         blocks.append(_blocks([call["sql"] for call in ran], indexed))
-    assert max(seconds) < 15, seconds
     print(payload, seconds, blocks, flush=True)  # noqa: T201 - Scale report
+    assert max(seconds) < 15, seconds
     return statistics.median(seconds), int(statistics.median(blocks))
 
 
@@ -310,14 +366,8 @@ def test_search_during_first_publication(partial: bool, subtests: pytest.Subtest
                 _sql("ANALYZE iki_entity")
                 _partial(viewer, grid, ref, fresh=False)
                 break
-            for _ in range(30):
-                _sql("ANALYZE iki_entity")
-                if _sql("SELECT reltuples FROM pg_class WHERE oid='iki_entity'::regclass") == [
-                    (0,)
-                ]:
-                    break
-            else:
-                pytest.fail("Could not reproduce the near-empty estimate")
+            with connection.cursor() as cursor:
+                _near_empty(cursor)
             samples = [_measure(viewer, p, str(template.pk)) for p in requests]
             with subtests.test("continuation", rows=hi):
                 _two_batches(world, template)
