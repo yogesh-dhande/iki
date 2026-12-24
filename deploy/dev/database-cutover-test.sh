@@ -91,6 +91,7 @@ jq -n --arg name "$pg" --arg image "$pg_image" '{
                       seccompProfile: {type: "RuntimeDefault"}},
     containers: [{
       name: "postgres", image: $image, ports: [{containerPort: 5432}],
+      args: ["postgres", "-c", "autovacuum_naptime=1s"],
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}},
       env: [{name: "POSTGRES_PASSWORD", value: "fixture-cutover"},
             {name: "POSTGRES_INITDB_ARGS", value: "--locale=C --encoding=UTF8"},
@@ -169,6 +170,30 @@ wait_for_no_session() {
   echo "Fixture session $application is still connected to $database" >&2
   return 1
 }
+# The dedicated primary is ours to configure. Identify the worker as postgres,
+# then check the same PID through the seal role's restricted view.
+vacuum_pid() {
+  query dedicated "$1" -c "SELECT pid FROM pg_stat_progress_vacuum
+    JOIN pg_stat_activity USING (datid, datname, pid)
+    WHERE datname=current_database() AND relid='cutover_vacuum'::regclass
+      AND backend_type='autovacuum worker'"
+}
+wait_for_vacuum() {
+  local pid
+  for _ in $(seq 1 30); do
+    pid=$(vacuum_pid "$1")
+    if [[ -n $pid ]]; then
+      [[ $(query dedicated postgres -c "SET ROLE iki; SELECT count(*) FROM pg_stat_activity
+        WHERE datname='$1' AND pid=$pid AND backend_type IS NULL AND usesysid IS NULL") == 1 ]] ||
+        { echo "Expected autovacuum $pid to have no visible type or session user" >&2; return 1; }
+      echo "$pid"
+      return
+    fi
+    sleep 1
+  done
+  echo "No autovacuum reached cutover_vacuum in $1" >&2
+  return 1
+}
 after_drain() {
   local rc
   for _ in $(seq 1 15); do
@@ -235,7 +260,7 @@ with urlopen("http://localhost:8000/healthz/ready", timeout=10) as response:
 
 move() {
   from=$1 from_db=$2 to=$3 to_db=$4
-  local marker point position saved_tail late
+  local marker point position saved_tail late vacuum
   run "$from" "$from_db" shell -c "
 from iki_server.core import recovery
 from iki_server.core.models import UsageJournal
@@ -261,6 +286,16 @@ recovery.finish(None, '$image')
      CREATE INDEX IF NOT EXISTS cutover_ready ON cutover_probe(status)
        WHERE status IN ('ready'::varchar, 'done'::varchar);
      INSERT INTO cutover_probe(value) VALUES ('same')"
+  if [[ $from == dedicated ]]; then
+    # Leave enough dead pages for a cost-limited vacuum to span the seal.
+    # The table is empty in both dumps and on both sides of the comparison.
+    query dedicated "$from_db" -c "SET ROLE iki;
+      CREATE TABLE cutover_vacuum (v text) WITH (
+        autovacuum_vacuum_threshold=0, autovacuum_vacuum_scale_factor=0,
+        autovacuum_vacuum_cost_delay=100, autovacuum_vacuum_cost_limit=1);
+      INSERT INTO cutover_vacuum SELECT repeat('x',1000) FROM generate_series(1,8192);
+      DELETE FROM cutover_vacuum"
+  fi
   marker=$(run "$from" "$from_db" prepare_recovery_point --image "$image" \
     --operator deploy/dev | tail -1 | cut -d ' ' -f 1)
   point=$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')
@@ -279,6 +314,10 @@ recovery.finish(None, '$image')
     -c 'BEGIN; SELECT pg_sleep(120)' >"$work/late.log" 2>&1 &
   late=$!
   wait_for_session "$from" "$from_db" iki-cutover-late-writer
+  [[ $(query "$from" postgres -c "SET ROLE iki; SELECT count(*) FROM pg_stat_activity
+    WHERE datname='$from_db' AND application_name='iki-cutover-late-writer'
+      AND backend_type IS NULL AND usesysid IS NOT NULL") == 1 ]] ||
+    { echo "Expected the late writer's login OID to remain visible to iki" >&2; return 1; }
   fence "$from" "$from_db"
   assert_failed sessions_active "$work/late.json" run "$from" "$from_db" database_cutover seal \
     --operator deploy/dev --recovery-evidence "/tmp/cutover-$from-point.json" \
@@ -287,10 +326,18 @@ recovery.finish(None, '$image')
     WHERE datname='$from_db' AND application_name='iki-cutover-late-writer'" >/dev/null
   wait "$late" || true
   wait_for_no_session "$from" "$from_db" iki-cutover-late-writer
+  if [[ $from == dedicated ]]; then
+    vacuum=$(wait_for_vacuum "$from_db")
+  fi
   run "$from" "$from_db" database_cutover seal --operator deploy/dev \
     --recovery-evidence "/tmp/cutover-$from-point.json" \
     --seal-output "/tmp/cutover-$from-seal.json" >"$work/source.json" ||
     { cat "$work/source.json" >&2; return 1; }
+  if [[ $from == dedicated ]]; then
+    [[ $(vacuum_pid "$from_db") == "$vacuum" ]] ||
+      { echo "Autovacuum $vacuum did not span the seal" >&2; return 1; }
+    echo "Sealed while autovacuum $vacuum was running with its type hidden from iki"
+  fi
   kc exec "$ops" -- cat "/tmp/cutover-$from-seal.json" >"$work/seal.json"
   position=$(jq -er '.source_lsn' "$work/seal.json")
   jq -e '.files.checked > 0 and .state.usage.final_cursor != ""' "$work/seal.json" >/dev/null
