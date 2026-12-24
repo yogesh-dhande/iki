@@ -869,6 +869,16 @@ function EntityOrChoice() {
 const entityOverviewRoute = createRoute({
   getParentRoute: () => entityRoute,
   path: "/",
+  loaderDeps: ({ search }) => ({ project: search.project }),
+  // The record its parent reads (one read, shared), and what its Overview reads first, started
+  // as soon as that comes: a sent request's samples. The parent says what a refused read means.
+  loader: async ({ context, params, deps }) => {
+    const [page, parts] = await Promise.all([
+      context.queryClient.query(recordPageQuery(params.ref, deps.project)).catch((): null => null),
+      entityPages(),
+    ]);
+    if (page) parts.readOverview(context.queryClient, page);
+  },
   component: EntityOverview,
 });
 

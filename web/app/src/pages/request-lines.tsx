@@ -18,7 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { memo, useCallback, useId, useMemo, useState } from "react";
 
 import { iki, problemOf, useApiMutation } from "../api";
-import { ENTITIES, type Entity } from "../entities";
+import { ENTITIES, type Entity, type EntityType } from "../entities";
 import { REQUEST_LINE_STATE } from "../status-words";
 import { useSteady } from "../steady";
 import {
@@ -70,6 +70,15 @@ const ACTIONS: readonly {
 ];
 
 const EXPLAINED: ReadonlySet<Settable> = new Set(["rejected", "failed"]);
+
+/** Whether a record has sample lines: a request of a type that sends material, once it's
+ * sent. Its page draws them, and reads them as soon as the record says so (entity.tsx). */
+export function hasLines(
+  type: Pick<EntityType, "request"> | null | undefined,
+  entity: Pick<Entity, "request">,
+): boolean {
+  return Boolean(type?.request?.materials?.length && entity.request?.submitted);
+}
 
 export function requestLinesQuery(ref: string) {
   return infiniteQueryOptions({

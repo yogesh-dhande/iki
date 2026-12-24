@@ -7,7 +7,7 @@
  */
 
 import { isStale, unwrap, type Schemas } from "@ikisci/sdk";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -64,7 +64,7 @@ import { EntityHolds } from "./entity-holds";
 import { EntityReviewers } from "./entity-reviewers";
 import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
-import { RequestLines, SentInCard } from "./request-lines";
+import { hasLines, requestLinesQuery, RequestLines, SentInCard } from "./request-lines";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
 import { EntityState, usePinned } from "./entity-state";
@@ -132,6 +132,17 @@ export function loadParts(type: EntityType | null | undefined): Promise<unknown>
   if (libraryType(type ?? undefined)) parts.push(LibraryPanel.preload());
   if (type?.name === VIEW_TYPE) parts.push(SavedViewPanel.preload());
   return Promise.all(parts);
+}
+
+/** Starts what the Overview reads first as soon as the record has come (the Overview route's
+ * loader), not once the page is drawn: a sent request's first 100 samples, read beside the
+ * rest of its page. Only the record says it has them: the lines of a draft, or of a record of
+ * another type, answer 404. */
+export function readOverview(client: QueryClient, page: Schemas["RecordPageOut"]): void {
+  if (hasLines(page.type, page.record)) {
+    // Its page says what a refused read means (request-lines.tsx).
+    client.infiniteQuery(requestLinesQuery(page.record.id)).catch(() => undefined);
+  }
 }
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
@@ -1226,9 +1237,7 @@ export function EntityOverview() {
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}
-          {type?.request?.materials?.length && sides?.submitted ? (
-            <RequestLines entity={entity} />
-          ) : null}
+          {hasLines(type, entity) ? <RequestLines entity={entity} /> : null}
           {!entity.archived ? (
             <EntityState entity={entity} type={type} drawn={page.review_flow} />
           ) : null}
