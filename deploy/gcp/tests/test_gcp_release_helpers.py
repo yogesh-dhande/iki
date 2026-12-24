@@ -74,6 +74,7 @@ def test_the_fixture_plugins_are_the_versions_asked_for(tmp_path: Path) -> None:
     assert yaml.safe_load((one / "plugin.yaml").read_text())["version"] == "1.0.0"
     assert yaml.safe_load((two / "plugin.yaml").read_text())["version"] == "1.1.0"
     assert (two / "migrations" / "0002_molar_concentration.py").exists()
+    assert (two / "migrations" / "0003_fill_molar_concentration.py").exists()
     assert release.upgraded_plugins({"acme/live_check": tmp_path, release.PLUGIN: one}, two) == {
         "acme/live_check": tmp_path,
         release.PLUGIN: two,
