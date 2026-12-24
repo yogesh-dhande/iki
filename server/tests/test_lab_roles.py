@@ -317,7 +317,14 @@ def test_webhooks_hear_of_lab_roles(world: World) -> None:
     ]
     first = sent[0]["data"]
     assert first["lab_role"] == {"name": QA, "label": "QA"}
-    assert first["member"]["user"]["email"] == "viewer@example.com"
+    viewer = world.users["viewer"]
+    for message in sent:
+        assert message["data"]["member"]["user"] == {
+            "id": str(viewer.pk),
+            "name": viewer.name,
+            "kind": "person",
+            "active": True,
+        }
     assert first["actor"]["name"] == "Admin"
     assert sent[3]["data"]["lab_roles"] == [REVIEWER]
 
