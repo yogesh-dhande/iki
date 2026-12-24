@@ -10,9 +10,16 @@
 import { isApiError, type Problem } from "@ikisci/sdk";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useMemo, useState, type SubmitEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type SubmitEvent } from "react";
 
-import { labRolesQuery, membersQuery, problemOf, useApiMutation, type Project } from "../api";
+import {
+  fieldErrors,
+  labRolesQuery,
+  membersQuery,
+  problemOf,
+  useApiMutation,
+  type Project,
+} from "../api";
 import { typeFlowQuery } from "../flow";
 import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { usePageTitle } from "../layout";
@@ -22,6 +29,7 @@ import {
   applyStarter,
   canStaff,
   eligible,
+  makesRegulated,
   planChanges,
   previewStarter,
   startersQuery,
@@ -39,6 +47,7 @@ import {
   ProblemAlert,
   RadioField,
   SelectField,
+  TextField,
   useMessages,
 } from "../ui";
 import { useProject } from "../project";
@@ -256,6 +265,8 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
   const [picked, setPicked] = useState<Record<string, string[]> | null>(null);
   const [plan, setPlan] = useState<{ key: string; plan: StarterPlan } | null>(null);
   const [changes, setChanges] = useState<{ key: string; body: string }[] | null>(null);
+  // Why, when applying makes the project regulated (ADR 0392).
+  const [reason, setReason] = useState("");
 
   const roleLabels = useMemo(
     () => new Map((labRoles.data ?? []).map((r) => [r.name, r.label])),
@@ -302,17 +313,30 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
   const previewed = plan?.key === key ? plan.plan : null;
   const preview = useApiMutation((s: StarterSetup) => previewStarter(starter.id, s));
   const apply = useApiMutation(
-    ({ setup: s, plan: reviewed }: { setup: StarterSetup; plan: string }) =>
-      applyStarter(starter.id, s, reviewed),
+    ({
+      setup: s,
+      plan: reviewed,
+      reason: why,
+    }: {
+      setup: StarterSetup;
+      plan: string;
+      reason: string;
+    }) => applyStarter(starter.id, s, reviewed, why),
   );
   const problem =
     (apply.error ?? preview.error) ? problemOf(apply.error ?? preview.error) : undefined;
+  const asksReason = previewed !== null && previewed.changed && makesRegulated(previewed);
+  const refusedReason = asksReason ? fieldErrors(problem)["reason"] : undefined;
   const memberById = new Map((members.data ?? []).map((m) => [m.id, m]));
   const nameOf = (member: string) => {
     const found = memberById.get(member);
     return found ? memberName(found) : "someone";
   };
   const form = useForm(null, preview.isPending || apply.isPending);
+  const reasonField = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refusedReason) reasonField.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [refusedReason, problem]);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -328,6 +352,8 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
       flow !== undefined &&
       !canStaff(flow, roles, chosen) &&
       "Choose enough different people that each step’s signer can be someone other than the signers it must be independent of. One person may play several parts, so long as that holds.";
+    checks["reason"] =
+      asksReason && !reason.trim() && "Give a reason for making the project regulated.";
     if (!form.validate(checks)) return;
     if (!previewed) {
       apply.reset();
@@ -346,19 +372,21 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
     const shown = previewed;
     setChanges(null);
     apply.mutate(
-      { setup, plan: shown.plan },
+      { setup, plan: shown.plan, reason: asksReason ? reason.trim() : "" },
       {
         onError: (error) => {
           // What applying does changed: nothing was applied. Show it as it is now, and what
           // changed, to review; applying again applies that.
           const now = isApiError(error, "starter_plan_changed") ? error.problem.plan : undefined;
           if (now) {
+            // Never the plan reviewed: the one Iki would apply now, to decide on again.
             apply.reset();
             setPlan({ key, plan: now });
             setChanges(planChanges(shown, now, label, nameOf));
           }
         },
         onSuccess: (result) => {
+          setReason("");
           setPlan({ key, plan: { ...result, changed: false, grants_to_add: {} } });
           say(
             result.changed
@@ -513,7 +541,7 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
           </p>
         ) : null}
 
-        <ErrorSummary message={refusal(problem)} />
+        <ErrorSummary message={refusal(problem, refusedReason !== undefined)} />
         {previewed && changes ? (
           <StaleNote
             changes={changes}
@@ -528,11 +556,24 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
         {previewed ? (
           <Plan
             plan={previewed}
-            flowLabel={starter.flows.find((f) => f.id === previewed.flow)?.label ?? previewed.flow}
+            starter={starter}
+            project={project}
             label={label}
             memberName={nameOf}
-            governs={starter.governs}
           />
+        ) : null}
+        {asksReason ? (
+          <div ref={reasonField}>
+            <TextField
+              label="Reason for making it regulated"
+              value={reason}
+              onChange={setReason}
+              error={form.errors["reason"] ?? refusedReason}
+              maxLength={2000}
+              multiline
+              help={`Applying makes ${project.name} regulated, so every correction there needs a reason. Only an Org Admin can turn it off. Your reason is kept in the project’s history.`}
+            />
+          </div>
         ) : null}
         <div className="actions">
           <Button
@@ -564,27 +605,40 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
 /** What Iki refused a setup with, in its own words. Its errors point at the setup's role
  * assignments, which this form chooses as a whole, so there's no one field to highlight:
  * "Check the highlighted fields" would point at nothing, such as a flow the project's
- * members can't staff. */
-function refusal(problem: Problem | undefined): string | undefined {
+ * members can't staff. A missing reason is said at its field, when `shownAtReason`. */
+function refusal(problem: Problem | undefined, shownAtReason: boolean): string | undefined {
   if (!problem) return undefined;
-  const details = [...new Set((problem.errors ?? []).map((e) => e.detail))];
+  const errors = (problem.errors ?? []).filter((e) => !(shownAtReason && e.pointer === "#/reason"));
+  if (shownAtReason && !errors.length) return undefined;
+  const details = [...new Set(errors.map((e) => e.detail))];
   return details.length ? details.join(" ") : problem.detail;
 }
 
-/** The flow and role grants the admin is about to apply. */
+/** Whether the project is regulated after applying, as the plan's line says it. */
+function regulatedLine(plan: StarterPlan, project: string): string {
+  if (makesRegulated(plan)) {
+    return `${project} becomes regulated: every correction needs a reason from then on.`;
+  }
+  if (plan.regulated_after) return `${project} stays regulated: every correction needs a reason.`;
+  return `${project} isn’t regulated, and applying doesn’t change that.`;
+}
+
+/** The flow, regulated corrections and role grants the admin is about to apply, and the
+ * choice it replaces, wherever that was made, so nothing inherited changes unseen. */
 function Plan({
   plan,
-  flowLabel,
+  starter,
+  project,
   label,
   memberName,
-  governs,
 }: {
   plan: StarterPlan;
-  flowLabel: string;
+  starter: Starter;
+  project: Project;
   label: (role: string) => string;
   memberName: (membership: string) => string;
-  governs: string;
 }) {
+  const flowLabel = starter.flows.find((f) => f.id === plan.flow)?.label ?? plan.flow;
   const grants = Object.entries(plan.grants_to_add).flatMap(([role, ids]) =>
     ids.map((member) => `${memberName(member)} becomes ${label(role)}`),
   );
@@ -594,15 +648,86 @@ function Plan({
       {!plan.changed ? (
         <p>This starter is already configured with these choices.</p>
       ) : (
-        <ul>
-          <li>
-            {`New ${governs} follow the ${flowLabel} flow${plan.replaces ? ", replacing the project’s current choice" : ""}.`}
-          </li>
-          {grants.map((g) => (
-            <li key={g}>{g}.</li>
-          ))}
-        </ul>
+        <>
+          <ul>
+            <li>{`New ${starter.governs} follow the ${flowLabel} flow.`}</li>
+            <li>{regulatedLine(plan, project.name)}</li>
+            {grants.map((g) => (
+              <li key={g}>{g}.</li>
+            ))}
+          </ul>
+          {plan.replaces ? (
+            <Replaces
+              replaces={plan.replaces}
+              plan={plan}
+              starter={starter}
+              project={project}
+              label={label}
+            />
+          ) : null}
+        </>
       )}
     </div>
+  );
+}
+
+/** The choice a plan replaces: the project's own, or one it inherits from the deployment's
+ * default or from a type its records' type comes from (ADR 0302). */
+function Replaces({
+  replaces,
+  plan,
+  starter,
+  project,
+  label,
+}: {
+  replaces: NonNullable<StarterPlan["replaces"]>;
+  plan: StarterPlan;
+  starter: Starter;
+  project: Project;
+  label: (role: string) => string;
+}) {
+  // Its flow and parts are this starter's only when it's the same procedure.
+  const same = replaces.procedure === plan.procedure;
+  const flow = same
+    ? (starter.flows.find((f) => f.id === replaces.flow)?.label ?? replaces.flow)
+    : replaces.flow;
+  const composed = composedVersion(replaces.procedure);
+  const parts = Object.entries(replaces.slots).map(([slot, role]) => {
+    const part = same ? (starter.slots.find((s) => s.id === slot)?.label ?? slot) : slot;
+    return `${part}: ${label(role)}`;
+  });
+  const [stamp = "", version = ""] = (replaces.starter ?? "").split("@");
+  const by = !replaces.starter
+    ? "Chosen directly, not by a starter"
+    : stamp === starter.id
+      ? `This starter, version ${version}`
+      : replaces.starter;
+  return (
+    <>
+      <p>{`It replaces what new ${starter.governs} follow now:`}</p>
+      <dl className="summary">
+        <dt>Chosen in</dt>
+        <dd>{replaces.source === "project" ? project.name : "The deployment’s defaults"}</dd>
+        <dt>For type</dt>
+        <dd>
+          <code>{replaces.type}</code>
+          {replaces.type !== plan.result_type ? `, which ${starter.governs} inherit it from` : null}
+        </dd>
+        <dt>Procedure</dt>
+        <dd>
+          {composed ? (
+            `The review stages changed here, version ${composed}`
+          ) : (
+            <code>{replaces.procedure}</code>
+          )}
+        </dd>
+        <dt>Flow</dt>
+        <dd>{flow}</dd>
+        <dt>Who plays each part</dt>
+        <dd>{parts.length ? parts.join(", ") : "The procedure’s own lab roles"}</dd>
+        <dt>Set by</dt>
+        <dd>{by}</dd>
+      </dl>
+    </>
   );
 }

@@ -197,6 +197,27 @@ function onStarters(
   answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, withDefault(SEARCH_RESULT, "research"));
 }
 
+/** A plan as `POST …/preview` answers it: Research, for a project that isn't regulated. */
+function starterPlan(more: Partial<Schemas["StarterSetupOut"]> = {}): Schemas["StarterSetupOut"] {
+  return {
+    starter: SEARCH_REVIEW,
+    version: "1.0.0",
+    project: SERVICE.id,
+    procedure: "iki/core.result_review@1",
+    flow: "research",
+    result_type: SEARCH_RESULT,
+    regulated_before: false,
+    regulated_after: false,
+    changed: true,
+    role_assignments: {},
+    slots: {},
+    grants_to_add: {},
+    plan: "a1".repeat(32),
+    replaces: null,
+    ...more,
+  };
+}
+
 async function starterCard(): Promise<HTMLElement> {
   return screen.findByRole("region", { name: "Proteomics search results" });
 }
@@ -252,6 +273,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "record_only",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: false,
       changed: true,
       role_assignments: {},
       slots: {},
@@ -385,12 +409,23 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "regulated_qc",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: true,
       changed: true,
       role_assignments: {},
       slots: { analyst: LAB_ANALYST, reviewer: REVIEWER, qa: LAB_QA },
       grants_to_add: { [LAB_ANALYST]: ["m2"], [REVIEWER]: ["m3"], [LAB_QA]: ["m4"] },
       plan: "b2".repeat(32),
-      replaces: { procedure: "iki/core.result_review@1", flow: "research", starter: null },
+      replaces: {
+        source: "deployment" as const,
+        type: SEARCH_RESULT,
+        choice_id: "00000000-0000-7000-8000-0000000000c1",
+        procedure: "iki/core.result_review@1",
+        flow: "research",
+        slots: { analyst: LAB_ANALYST, reviewer: LAB_REVIEWER, qa: LAB_QA },
+        starter: `${SEARCH_REVIEW}@1.0.0`,
+      },
     };
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, plan);
     await user.click(within(card).getByRole("button", { name: "Preview" }));
@@ -402,9 +437,30 @@ describe("a plugin's starter", () => {
       role_assignments: { [LAB_ANALYST]: ["m2"], [REVIEWER]: ["m3"], [LAB_QA]: ["m4"] },
       slots: { reviewer: REVIEWER },
     });
-    expect(within(preview).getAllByRole("listitem")[0]).toHaveTextContent(
-      "New proteomics results follow the Regulated QC flow, replacing the project’s current choice.",
+    expect(
+      within(preview)
+        .getAllByRole("listitem")
+        .slice(0, 2)
+        .map((i) => i.textContent),
+    ).toEqual([
+      "New proteomics results follow the Regulated QC flow.",
+      "Assay Core becomes regulated: every correction needs a reason from then on.",
+    ]);
+    // What it replaces, inherited from the deployment, so nothing changes unseen.
+    expect(preview).toHaveTextContent("It replaces what new proteomics results follow now:");
+    const replaced = Object.fromEntries(
+      within(preview)
+        .getAllByRole("term")
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
     );
+    expect(replaced).toEqual({
+      "Chosen in": "The deployment’s defaults",
+      "For type": SEARCH_RESULT,
+      Procedure: "iki/core.result_review@1",
+      Flow: "Research",
+      "Who plays each part": "Analyst: Analyst, Reviewer: Reviewer, QA: Sample and result QA",
+      "Set by": "This starter, version 1.0.0",
+    });
   });
 
   it("previews what applying changes, then applies the plan previewed", async () => {
@@ -439,6 +495,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "regulated_qc",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: true,
       changed: true,
       role_assignments: {},
       slots: {},
@@ -462,11 +521,25 @@ describe("a plugin's starter", () => {
         .map((i) => i.textContent),
     ).toEqual([
       "New proteomics results follow the Regulated QC flow.",
+      "Assay Core becomes regulated: every correction needs a reason from then on.",
       "Carl Woese becomes Reviewer.",
       "Dorothy Hodgkin becomes Sample and result QA.",
     ]);
+    expect(preview).not.toHaveTextContent("It replaces");
 
+    // Making the project regulated needs the Admin's reason.
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, plan);
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    const why = within(card).getByRole("textbox", { name: "Reason for making it regulated" });
+    await waitFor(() => {
+      expect(why).toHaveFocus();
+    });
+    expect(why).toHaveAttribute("aria-invalid", "true");
+    expect(why).toHaveAccessibleDescription(
+      "Give a reason for making the project regulated. Applying makes Assay Core regulated, so every correction there needs a reason. Only an Org Admin can turn it off. Your reason is kept in the project’s history.",
+    );
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)).toHaveLength(0);
+    await user.type(why, "  SOP-QA-014: proteomics results are released by QA.  ");
     await user.click(within(card).getByRole("button", { name: "Apply" }));
     expect(
       await screen.findByText("Applied Proteomics search results with the Regulated QC flow."),
@@ -475,6 +548,7 @@ describe("a plugin's starter", () => {
     expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)[0]?.body).toEqual({
       ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
       plan: plan.plan,
+      reason: "SOP-QA-014: proteomics results are released by QA.",
     });
   });
 
@@ -491,6 +565,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "research",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: false,
       changed: true,
       role_assignments: {},
       slots: {},
@@ -505,7 +582,10 @@ describe("a plugin's starter", () => {
       within(shown)
         .getAllByRole("listitem")
         .map((i) => i.textContent),
-    ).toEqual(["New proteomics results follow the Research flow."]);
+    ).toEqual([
+      "New proteomics results follow the Research flow.",
+      "Assay Core isn’t regulated, and applying doesn’t change that.",
+    ]);
     // Meanwhile another Admin revoked Carl Woese's reviewer grant: the switch now adds it back.
     const now = { ...reviewed, grants_to_add: { [LAB_REVIEWER]: ["m3"] }, plan: "c3".repeat(32) };
     answer(
@@ -528,7 +608,11 @@ describe("a plugin's starter", () => {
       within(again)
         .getAllByRole("listitem")
         .map((i) => i.textContent),
-    ).toEqual(["New proteomics results follow the Research flow.", "Carl Woese becomes Reviewer."]);
+    ).toEqual([
+      "New proteomics results follow the Research flow.",
+      "Assay Core isn’t regulated, and applying doesn’t change that.",
+      "Carl Woese becomes Reviewer.",
+    ]);
     expect(screen.queryByText(/^Applied Proteomics/)).not.toBeInTheDocument();
     // Applying again applies what's shown now.
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, now);
@@ -557,6 +641,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "research",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: false,
       changed: true,
       role_assignments: { [LAB_REVIEWER]: [CARL.id] },
       slots: {},
@@ -602,10 +689,12 @@ describe("a plugin's starter", () => {
       {
         ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
         plan: reviewed.plan,
+        reason: "",
       },
       {
         ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
         plan: now.plan,
+        reason: "",
       },
     ]);
   });
@@ -631,6 +720,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "regulated_qc",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: true,
       changed: true,
       role_assignments: {},
       slots: {},
@@ -722,6 +814,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "accepted",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: false,
       changed: true,
       role_assignments: {},
       slots: {},
@@ -756,6 +851,9 @@ describe("a plugin's starter", () => {
       project: SERVICE.id,
       flow: "research",
       result_type: SEARCH_RESULT,
+      procedure: "iki/core.result_review@1",
+      regulated_before: false,
+      regulated_after: false,
       changed: false,
       role_assignments: { [LAB_REVIEWER]: [CARL.id] },
       slots: {},
@@ -899,6 +997,150 @@ describe("a plugin's starter", () => {
     expect(drawn?.query.get("project")).toBe(SERVICE.id);
     expect(within(card).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(card).queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("asks for a reason again on the plan Iki has now, and never applies the one reviewed", async () => {
+    onStarters();
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    await user.click(within(card).getByRole("radio", { name: /^Regulated QC/ }));
+    const analysts = within(card).getByRole("group", { name: "Members who hold Analyst" });
+    await user.click(within(analysts).getByRole("checkbox", { name: "Ada Lovelace" }));
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
+    const qa = within(card).getByRole("group", { name: "Members who hold Sample and result QA" });
+    await user.click(within(qa).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
+    const reviewed = starterPlan({
+      flow: "regulated_qc",
+      regulated_after: true,
+      plan: "e5".repeat(32),
+    });
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, reviewed);
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    await within(card).findByRole("status", { name: "What applying will do" });
+
+    // Iki refuses a reason it can't keep, at the reason.
+    const why = within(card).getByRole("textbox", { name: "Reason for making it regulated" });
+    await user.type(why, "QA release is required for this assay.");
+    const refused = "Give a reason for this change in 2,000 characters or fewer.";
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/apply`,
+      problem(409, "refused", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    await waitFor(() => {
+      expect(why).toHaveAttribute("aria-invalid", "true");
+    });
+    expect(why).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+    expect(within(card).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+
+    // Meanwhile another Admin made the project regulated, and chose a procedure for the
+    // type directly: Iki applies nothing, and the page shows what applying does now.
+    const now = starterPlan({
+      flow: "regulated_qc",
+      regulated_before: true,
+      regulated_after: true,
+      plan: "f7".repeat(32),
+      replaces: {
+        source: "project",
+        type: SEARCH_RESULT,
+        choice_id: "00000000-0000-7000-8000-0000000000c2",
+        procedure: "iki/core.result_review@1",
+        flow: "research",
+        slots: {},
+        starter: null,
+      },
+    });
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/apply`,
+      problem(409, "starter_plan_changed", "What applying does changed.", undefined, { plan: now }),
+    );
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    const note = await within(card).findByRole("alert");
+    expect(note).toHaveTextContent("Someone else made the project regulated already.");
+    expect(note).toHaveTextContent("What applying replaces changed: check it below.");
+    const plan = within(card).getByRole("status", { name: "What applying will do" });
+    expect(plan).toHaveTextContent("Assay Core stays regulated: every correction needs a reason.");
+    const replaced = Object.fromEntries(
+      within(plan)
+        .getAllByRole("term")
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    );
+    expect(replaced).toEqual({
+      "Chosen in": "Assay Core",
+      "For type": SEARCH_RESULT,
+      Procedure: "iki/core.result_review@1",
+      Flow: "Research",
+      "Who plays each part": "The procedure’s own lab roles",
+      "Set by": "Chosen directly, not by a starter",
+    });
+    // It's regulated already, so applying needs no reason now.
+    expect(
+      within(card).queryByRole("textbox", { name: "Reason for making it regulated" }),
+    ).not.toBeInTheDocument();
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, now);
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByText("Applied Proteomics search results with the Regulated QC flow."),
+    ).toBeInTheDocument();
+    const applied = calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`).map(
+      (c) => c.body as { plan: string; reason: string },
+    );
+    expect(applied.map((b) => [b.plan, b.reason])).toEqual([
+      [reviewed.plan, "QA release is required for this assay."],
+      [reviewed.plan, "QA release is required for this assay."],
+      [now.plan, ""],
+    ]);
+  });
+
+  it("keeps a regulated project regulated with Research, and shows an inherited choice it replaces", async () => {
+    onStarters(procedureStarter(), { ...SERVICE, regulated: true });
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/preview`,
+      starterPlan({
+        regulated_before: true,
+        regulated_after: true,
+        replaces: {
+          source: "project",
+          type: "iki/core.Result",
+          choice_id: "00000000-0000-7000-8000-0000000000c3",
+          procedure: "app/assay_core.result_1a2b3c4d@3",
+          flow: "approve",
+          slots: { approver: LAB_QA },
+          starter: "acme/assay_core.results@2.1.0",
+        },
+      }),
+    );
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    const plan = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(
+      within(plan)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual([
+      "New proteomics results follow the Research flow.",
+      "Assay Core stays regulated: every correction needs a reason.",
+    ]);
+    const replaced = Object.fromEntries(
+      within(plan)
+        .getAllByRole("term")
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    );
+    expect(replaced).toEqual({
+      "Chosen in": "Assay Core",
+      "For type": "iki/core.Result, which proteomics results inherit it from",
+      Procedure: "The review stages changed here, version 3",
+      Flow: "approve",
+      "Who plays each part": "approver: Sample and result QA",
+      "Set by": "acme/assay_core.results@2.1.0",
+    });
+    expect(
+      within(card).queryByRole("textbox", { name: "Reason for making it regulated" }),
+    ).not.toBeInTheDocument();
   });
 
   it("is linked from the project's settings, with what's applied", async () => {

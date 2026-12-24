@@ -12,7 +12,7 @@ import type { StaleRecord } from "@ikisci/sdk";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { problemOf, useApiMutation } from "../api";
+import { fieldErrors, problemOf, useApiMutation } from "../api";
 import {
   keepsItems,
   reasonFlags,
@@ -94,7 +94,6 @@ export function ReassignDialog({
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   const reasonBox = useRef<HTMLDivElement>(null);
-  const askReason = useReasonFocus(reasonBox, undefined);
   const [done, setDone] = useState<Assigned | null>(null);
   const { say } = useMessages();
   const field = fields.find((f) => f.name === name);
@@ -110,6 +109,9 @@ export function ReassignDialog({
     }),
   );
   const problem = assign.error ? problemOf(assign.error) : undefined;
+  // Iki refuses a change that needs a reason the records read didn't say: said at the field.
+  const refused = fieldErrors(problem)["reason"];
+  const askReason = useReasonFocus(reasonBox, refused);
   const stale =
     problem?.code === "stale"
       ? (problem.stale ?? []).filter((s): s is StaleRecord => "hrid" in s)
@@ -203,7 +205,7 @@ export function ReassignDialog({
       confirmVariant="primary"
       confirmDisabled={stale !== null || reviewed.length === 0}
       busy={assign.isPending}
-      problem={stale ? undefined : problem}
+      problem={stale || refused ? undefined : problem}
       onCancel={() => {
         onClose(false);
       }}
@@ -332,7 +334,9 @@ export function ReassignDialog({
             setReason(value);
             setMissing(false);
           }}
-          error={missing && needing.size ? "Give a reason for these changes." : undefined}
+          error={
+            refused ?? (missing && needing.size ? "Give a reason for these changes." : undefined)
+          }
           maxLength={2000}
           optional={!needing.size}
           multiline

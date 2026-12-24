@@ -60,6 +60,7 @@ const CORE = project({
     export: false,
     import_bundles: false,
     change_registry: false,
+    change_regulated: false,
     run: [],
   },
 });

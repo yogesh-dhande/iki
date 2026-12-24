@@ -15,10 +15,11 @@
 import { ifMatch, unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
 import { formatDateTime, typesQuery } from "../entities";
+import { useReasonFocus } from "../forms";
 import { usePageTitle } from "../layout";
 import { alignEditions, NOTEBOOK } from "../notebook";
 import {
@@ -607,10 +608,13 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           template={template}
           projectId={project.id}
           allowed={project.allow_sharing}
+          regulated={project.regulated}
           onClose={close}
         />
       ) : null}
-      {dialog === "archive" ? <ArchiveDialog template={template} onClose={close} /> : null}
+      {dialog === "archive" ? (
+        <ArchiveDialog template={template} regulated={project.regulated} onClose={close} />
+      ) : null}
       {dialog === "edition" ? (
         <NewEditionDialog project={project} template={template} onClose={close} />
       ) : null}
@@ -965,12 +969,16 @@ function TemplateEditor({
   const [blocks, setBlocks] = useState<FormBlock[]>(() => toForm(template.body));
   const [tried, setTried] = useState(false);
   const [dirty, setDirty] = useState(false);
-  // A draft returned for correction says why each change was made (ADR 0335).
+  // A draft returned for correction says why each change was made (ADR 0335). In a
+  // regulated project, so does a change to what the draft has saved (ADR 0392): Iki says
+  // when one does, since adding to it doesn't.
   const [reason, setReason] = useState("");
-  const needsReason = template.edit_reason_required;
   const save = usePatchTemplate(template);
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = fieldErrors(problem);
+  const returned = template.edit_reason_required;
+  const needsReason = returned || errors["reason"] !== undefined;
+  const asksReason = needsReason || project.regulated;
   const touch = () => {
     setDirty(true);
   };
@@ -1025,20 +1033,25 @@ function TemplateEditor({
           touch();
         }}
       />
-      {needsReason ? (
+      {asksReason ? (
         <TextField
           label="Reason for these changes"
           value={reason}
           onChange={setReason}
           maxLength={2000}
           multiline
+          optional={!needsReason}
           error={
             errors["reason"] ??
-            (tried && !reason.trim()
+            (tried && returned && !reason.trim()
               ? "It was returned for correction: say what you changed and why."
               : undefined)
           }
-          help="It was returned for correction. The reason is kept with the change, for its approver."
+          help={
+            returned
+              ? "It was returned for correction. The reason is kept with the change, for its approver."
+              : `${project.name} is regulated: changing or removing what’s saved in the draft needs a reason. Adding to it doesn’t. The reason is kept with the change.`
+          }
         />
       ) : null}
       <ProblemAlert
@@ -1057,14 +1070,14 @@ function TemplateEditor({
               say("Some blocks need something written in them first.");
               return;
             }
-            if (needsReason && !reason.trim()) return;
+            if (returned && !reason.trim()) return;
             save.mutate(
               {
                 title: title.trim(),
                 entry_kind: kind,
                 protocol: protocol || null,
                 body: fromForm<TemplateBody[number]>(blocks),
-                ...(needsReason ? { reason: reason.trim() } : {}),
+                ...(asksReason ? { reason: reason.trim() } : {}),
               },
               {
                 onSuccess: () => {
@@ -1090,16 +1103,19 @@ function TemplateShareDialog({
   template,
   projectId,
   allowed,
+  regulated,
   onClose,
 }: {
   template: Template;
   projectId: string;
   allowed: boolean;
+  regulated: boolean;
   onClose: () => void;
 }) {
   const [sharing, setSharing] = useState<Sharing>(template.sharing ?? PRIVATE);
   const save = usePatchTemplate(template);
   const { say } = useMessages();
+  const reason = useTemplateReason(save.error, regulated, false);
   return (
     <ConfirmDialog
       isOpen
@@ -1108,11 +1124,12 @@ function TemplateShareDialog({
       confirmVariant="primary"
       confirmDisabled={!allowed || (sharing.scope === "projects" && !sharing.projects?.length)}
       busy={save.isPending}
-      problem={save.error ? problemOf(save.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { sharing },
+          { sharing, reason: reason.value },
           {
             onSuccess: () => {
               onClose();
@@ -1130,14 +1147,25 @@ function TemplateShareDialog({
         allowed={allowed}
         what="template"
       />
+      {reason.field}
     </ConfirmDialog>
   );
 }
 
-function ArchiveDialog({ template, onClose }: { template: Template; onClose: () => void }) {
+function ArchiveDialog({
+  template,
+  regulated,
+  onClose,
+}: {
+  template: Template;
+  regulated: boolean;
+  onClose: () => void;
+}) {
   const archived = Boolean(template.archived_at);
   const save = usePatchTemplate(template);
   const { say } = useMessages();
+  // Archiving or restoring a regulated project's record needs a reason (ADR 0392).
+  const reason = useTemplateReason(save.error, regulated, regulated);
   return (
     <ConfirmDialog
       isOpen
@@ -1145,11 +1173,12 @@ function ArchiveDialog({ template, onClose }: { template: Template; onClose: () 
       confirmLabel={archived ? "Restore" : "Archive"}
       confirmVariant={archived ? "primary" : "danger"}
       busy={save.isPending}
-      problem={save.error ? problemOf(save.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { archived: !archived },
+          { archived: !archived, reason: reason.value },
           {
             onSuccess: () => {
               onClose();
@@ -1164,8 +1193,55 @@ function ArchiveDialog({ template, onClose }: { template: Template; onClose: () 
           ? "Entries can start from it again."
           : "No new entries start from it. Entries already started from it keep what it gave them."}
       </p>
+      {reason.field}
     </ConfirmDialog>
   );
+}
+
+/**
+ * The Reason field of a template's dialog: asked in a regulated project, `required` there
+ * when the change always needs one, and whenever Iki refuses the change for want of one.
+ * The refusal is said at the field, and anything else in the dialog's alert.
+ */
+function useTemplateReason(error: unknown, regulated: boolean, required: boolean) {
+  const [value, setValue] = useState("");
+  const [missing, setMissing] = useState(false);
+  const problem = error ? problemOf(error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const needed = required || refused !== undefined;
+  const ref = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(ref, refused);
+  return {
+    value: value.trim(),
+    problem: refused ? undefined : problem,
+    /** Whether it can be sent: asks for the reason when it needs one and has none. */
+    ready(): boolean {
+      if (needed && !value.trim()) {
+        setMissing(true);
+        ask();
+        return false;
+      }
+      return true;
+    },
+    field:
+      regulated || needed ? (
+        <div ref={ref}>
+          <TextField
+            label="Reason"
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              setMissing(false);
+            }}
+            error={refused ?? (missing ? "Give a reason for this change." : undefined)}
+            maxLength={2000}
+            optional={!needed}
+            multiline
+            help="Why, for the record. It’s kept in its history."
+          />
+        </div>
+      ) : null,
+  };
 }
 
 // --- Comparing editions -------------------------------------------------------------------------
