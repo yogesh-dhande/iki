@@ -50,7 +50,15 @@ def test_collection_freshness_and_independent_alerts(
         "restore_drill_due",
     }
     assert status.observation == "stale"
-    assert {check.state for check in status.checks} == {"good", "unknown", "warning"}
+    assert _checks(status) == {
+        "audit_drain": ("pending", None),
+        "audit_backlog": ("good", None),
+        "record_verification": ("pending", None),
+        "database": ("unknown", "pitr_unknown"),
+        "failed_backups": ("unknown", "backups_unknown"),
+        "file_replication": ("unknown", "file_replication_unknown"),
+        "restore_drill": ("warning", "restore_drill_due"),
+    }
     settings.IKI_BACKUP_HEALTH = {"provider": "aws", "database": "other", "rule": "rule"}
     assert backup_health.status().observed_at is None
 
