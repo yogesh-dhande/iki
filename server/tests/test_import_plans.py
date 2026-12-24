@@ -241,7 +241,10 @@ def test_publishing_and_checking_a_late_notebook_batch_reads_only_its_keys(
         nonlocal written
         statement = str(sql).strip()
         if statement.startswith("INSERT INTO iki_notebook_search_document"):
-            size = len(params[1])
+            # Count the keys PostgreSQL receives, even when the array is bound as text.
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT cardinality(%s::uuid[])", [params[1]])
+                (size,) = cursor.fetchone()
             written += size
             if written in points:
                 assert size == 32
