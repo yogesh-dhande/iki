@@ -3,6 +3,7 @@
 import re
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from api_client import Api, problem
@@ -1052,6 +1053,14 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                 # A row comparison alone can still read from the end of the prefix.
                 op = "<=" if descending else ">="
                 assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]
+
+
+def test_uuid_array_parameter_round_trips_through_postgres() -> None:
+    first, last = UUID(int=0), UUID(int=2**128 - 1)
+    with connection.cursor() as cursor:
+        for keys in ((), (first,), (last, first, last)):
+            cursor.execute("SELECT %s::uuid[]", [access.uuid_array(keys)])
+            assert cursor.fetchone() == (list(keys),)
 
 
 def test_id_batches_need_a_readable_link_and_the_requested_project(

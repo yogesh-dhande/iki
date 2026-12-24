@@ -254,6 +254,13 @@ with 60,000 links and ten million matching titles elsewhere it
 answered in a median of 411 ms over three runs. Collecting all those
 hits first timed out.
 
+Bind the hexadecimal UUIDs as one array parameter with a `::uuid[]`
+cast. Reuse the encoded value for the record and access checks.
+With 10,121 links the driver spent 48 ms formatting lists of UUIDs.
+The page took 256 ms with lists and 213 ms with hexadecimal text.
+Binary binding took 200 ms but required replacing Django's cursor.
+The text parameter keeps the ordinary ORM and tracing path.
+
 Start the repeatable-read snapshot before resolving projects. A later
 page takes a new snapshot. Read the displayed records' project links
 once for all their readable shares and keep the owner first.

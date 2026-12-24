@@ -1686,7 +1686,7 @@ def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
             entries |= Q(entry_id__in=matches)
         else:
             own[model] = own.get(model, Q()) | match
-    bound = access.by_keys(RawSQL("%s::uuid[]", [list(keys)]))
+    bound = access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(keys)]))
     titles = [
         model._default_manager.filter(
             bound, Case(When(condition, then=True), default=False)
@@ -1696,7 +1696,7 @@ def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
     condition = entries | Q(hrid__containing=text)
     if titles:
         found = list(_union(titles).values_list("pk", flat=True))
-        condition |= access.by_keys(RawSQL("%s::uuid[]", [found]))
+        condition |= access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(found)]))
     return Q(Case(When(condition, then=True), default=False))
 
 
