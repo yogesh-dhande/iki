@@ -20,6 +20,7 @@ from test_bundle_imports import world
 from test_bundle_notebooks import lab
 from test_notebook_entries import prose, section
 from test_oauth import bearer, signed_in_token
+from test_revision_stream import messages
 from test_run_imports import IMPORT, importing, stored
 from test_run_results import done, output
 from test_runs import protein
@@ -27,6 +28,7 @@ from test_signatures import signed
 from test_triggers import proxied
 from test_workers import keep_connection, worker
 
+from iki_server.audit import delivery
 from iki_server.bundles import reading
 from iki_server.entities import notebook_search, notebooks
 from iki_server.entities.models import Entity, NotebookEdit, NotebookSearchDocument, Revision
@@ -37,7 +39,7 @@ from iki_server.runs.models import ActionRun, RunEffect, RunImport
 from iki_server.signatures import offline
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("lab", "proxied")]
-__all__ = ["keep_connection", "lab", "proxied", "world"]
+__all__ = ["keep_connection", "lab", "messages", "proxied", "world"]
 
 
 def launch(world: World, by: str) -> ActionRun:
@@ -242,10 +244,9 @@ def test_the_checkpoint_moves_with_the_project(world: World, tmp_path: Path, set
 
 
 def test_the_first_imported_checkpoint_is_recorded_content(
-    world: World, caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Any
+    world: World, messages: list[Any], django_capture_on_commit_callbacks: Any
 ) -> None:
     from test_notebook_entries import checkpoint, choose, response, save
-    from test_revision_stream import messages
     from test_signatures import ready, second_factor_provider
 
     ready(world, second_factor_provider())
@@ -261,7 +262,8 @@ def test_the_first_imported_checkpoint_is_recorded_content(
     assert refused["causes"] == [{"cause": "recorded_content", "block_ids": [block["block_id"]]}]
     assert response(api.get(url + "/draft")) == draft
     reason = "Transcription checked against the lab book"
-    caplog.clear()
+    delivery.drain()
+    messages.clear()
     with django_capture_on_commit_callbacks(execute=True):
         saved = response(save(api, url, draft, body, reason=reason))
         saved = response(save(api, url, saved, [*saved["body"], prose("New note")], reason=reason))
@@ -270,7 +272,8 @@ def test_the_first_imported_checkpoint_is_recorded_content(
     assert Revision.objects.get(entity=entry, number=2).reason == reason
     assert NotebookEdit.objects.filter(entity=entry, revision=None, reason=reason).count() == 2
     assert notebook_search.verify(entry.pk)
-    logged = [m for m in messages(caplog) if (m.get("data") or {}).get("reason") == reason]
+    delivery.drain()
+    logged = [m for m in messages if (m.get("data") or {}).get("reason") == reason]
     assert [m["event"] for m in logged] == ["revision.edited"]
     auditor = world.browser("auditor")
     assert (
