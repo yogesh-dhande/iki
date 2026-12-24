@@ -18,7 +18,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
-from iki_server.bundles import export
+from iki_server.bundles import export, inspection_reasons
 from iki_server.bundles.inspection_evidence import checked_image
 from iki_server.entities import notebook_references, registry
 from iki_server.entities.models import RevisionKind
@@ -41,6 +41,8 @@ NOTES = {
     "comment_events_limit": "Some comment events exceeded the inspection export limit.",
     "evidence_unavailable": "Some history or signatures that existed when this copy was "
     "requested are missing. They were deleted, or access to them changed, before it was written.",
+    "notebook_edits_withheld": "Some notebook reasons are shown without the edits that gave "
+    "them, because the exporter can't read the entry's owning project.",
     "files_held": "Some original files were held by the deployment's scan policy.",
     "external_files": "Registered external originals are identified by checksum and location.",
     "image_previews_omitted": "Some images could not be shown inline. See the file list.",
@@ -545,6 +547,7 @@ def _record(
             who = _person(evidence, withdrawn["by"])
             pdf.paragraph(f"Withdrawn by {who} at {_when(withdrawn['at'])}: {withdrawn['reason']}")
     pdf.section("Revision history")
+    blocks = inspection_reasons.Blocks(record.history)
     for step in record.history["revisions"]:
         if step["number"] > revision:
             break
@@ -560,6 +563,7 @@ def _record(
         if step["changed_fields"]:
             pdf.paragraph("Fields: " + ", ".join(map(words.field, step["changed_fields"])))
         if groups := step.get("edit_reasons"):
+            disclosed = blocks.through(step["number"])
             for index, group in enumerate(groups, 1):
                 pdf.paragraph(f"Reason {index} · " + step["reason"][group["start"] : group["end"]])
                 for edit in group["edits"]:
@@ -568,9 +572,15 @@ def _record(
                         + _revision_author(evidence, edit)
                     )
                     if edit["block_ids"]:
-                        pdf.paragraph("Block IDs: " + ", ".join(edit["block_ids"]))
+                        changed = [
+                            _block_label(disclosed[pk], evidence.labels) for pk in edit["block_ids"]
+                        ]
+                        pdf.paragraph("Blocks changed: " + ", ".join(changed))
                 if group["checkpoint"]:
-                    pdf.paragraph("Given at the checkpoint by the revision author.")
+                    pdf.paragraph(
+                        f"Checkpoint · {_when(step['created_at'])} · "
+                        + _revision_author(evidence, step)
+                    )
         elif step["reason"]:
             pdf.paragraph(step["reason"])
     pdf.section("Audit trail")

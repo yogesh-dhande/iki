@@ -32,15 +32,20 @@ with.
 
 ## Read the reasons for a notebook correction
 
-In the revision history, each explanation appears once under the checkpoint.
-The edit numbers show who gave it and when. For example, if the same
-explanation applies to edits 12 and 14, both appear together. Edit 13 can
-have a different explanation. A note marks an explanation the checkpoint
-writer gave, even if another writer already gave it.
+In the revision history, each reason for a checkpointed revision appears
+once, numbered. Under it are the edits that gave it, each with its number,
+who made it, when, and the blocks it changed. Edits are numbered in the
+order the entry's saves were made, counting checkpoints. For example, if
+edits 12 and 14 gave the same reason and edit 13 gave another, the copy
+shows Reason 1 with edits 12 and 14, then Reason 2 with edit 13. A reason
+the revision author gave at the checkpoint is listed as the checkpoint,
+even when an earlier edit gave the same reason.
 
-These details require read access to the entry's owning project. The copy
-shows block IDs from the numbered history only. A block added and removed
-in the draft stays out, along with the draft text and any later saves.
+The edits are listed only if you can read the entry's owning project.
+Otherwise the copy shows the revision's reasons without them, and says so
+under Completeness. Autosaves without a reason, draft text, blocks that
+never reached a revision, and anything saved after the revision are left
+out. The audit trail still lists every autosave.
 
 ## What a linked pack follows
 
@@ -100,9 +105,11 @@ also applies to the expanded pack including its manifest and signature.
 If the evidence exceeds the limit, the failed export names the record
 or, for a group, the record with the most evidence.
 
-The edit references can take up to 1 MiB per notebook entry and 16 MiB
-across a request. If they exceed either limit, Iki stops the export. Choose
-fewer entries or an earlier revision.
+The edits listed under notebook reasons can take up to 1 MiB per notebook
+entry and 16 MiB per export. If they would take more, the export fails.
+Over the limit for one entry, it names the entry: choose an earlier
+revision of it. Over the limit for the export, export fewer notebook
+entries at a time.
 
 ## Verify a pack offline
 

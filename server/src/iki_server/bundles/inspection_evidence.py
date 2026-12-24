@@ -290,10 +290,11 @@ def collect(
             omitted.add(pk)
             continue
         record.history["has_been_locked"] = str(pk) in locked_records
-        if last := heads.get(str(pk)):
+        if str(pk) in heads:
+            last = heads[str(pk)]
             owner = record.entity.owner_project_id
-            if owner not in permitted:
-                evidence.notes["evidence_unavailable"] = 1
+            if last is None or owner not in permitted:
+                evidence.notes["notebook_edits_withheld"] = 1
             elif inspection_reasons.include(record.history, last, names, budget, people, agents):
                 evidence.edit_projects.add(str(owner))
         evidence.records.append(record)

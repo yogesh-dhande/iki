@@ -961,7 +961,7 @@
       "additionalProperties": false
     },
     "inspectionEdit": {
-      "description": "One autosave contributing to the revision, with only block IDs disclosed in the numbered history.",
+      "description": "One autosave contributing to the revision, listing only the block IDs that appear in a revision up to this one.",
       "type": "object",
       "required": [
         "sequence",
@@ -1075,7 +1075,7 @@
           "$ref": "#/$defs/time"
         },
         "edit_reasons": {
-          "description": "Inspection only. Distinct explanations in first-use order. Each [start, end) selects Unicode code points in reason. The checkpoint flag means the writer of this revision also supplied this explanation.",
+          "description": "Inspection only. Distinct reasons in first-use order. Each [start, end) selects Unicode code points in reason. The checkpoint flag means the revision author gave this reason at the checkpoint, alone or as well as the listed edits.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -2888,7 +2888,7 @@
         "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
         "reason": { "type": "string" },
         "supplied_reason": {
-          "description": "The checkpoint writer's own explanation. Empty for autosaves and when none was given.",
+          "description": "The reason the revision author gave at the checkpoint. Empty for autosaves and when none was given.",
           "type": "string"
         },
         "created_at": { "$ref": "#/$defs/time" },

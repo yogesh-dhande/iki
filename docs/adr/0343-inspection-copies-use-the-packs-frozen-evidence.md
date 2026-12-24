@@ -104,27 +104,32 @@ place reads as the Discussion section names it, such as On Section “Coating”
 block ID. Times are UTC, and say so. A name the deployment no longer has reads in words.
 The pack's JSON keeps every name, so the copy's words never stand in for evidence.
 
-## How a checkpoint credits each explanation
+## How a checkpoint credits each reason
 
-The request snapshot fixes the last numbered edit through the selected
-revision for each notebook whose owner project the reader may read.
+For each notebook the request snapshot fixes the last checkpoint with
+reasons through the selected revision. If the reader lacks access to the
+owning project, it records only that the edits must be omitted.
 The worker checks that access again after applying token limits. It reads
 the append-only ledger through that sequence, in batches, without fetching
-draft bodies. Download checks include the owner projects whose edit
-details were used.
+draft bodies. If access was missing at either check, the copy and the
+export page report the missing edits under Completeness. Downloads also
+require access to the owning projects whose edit details were used.
 
 A revision in `entities.ndjson` keeps its exact `reason`. Its optional
-`edit_reasons` groups select distinct explanations in first-use order by
+`edit_reasons` groups select distinct reasons in first-use order by
 zero-based Unicode code point offsets, including `start` and excluding
-`end`. This preserves line breaks within one explanation. Each group
+`end`. This preserves line breaks within one reason. Each group
 lists its autosaves in sequence order, with writer ID, channel, agent,
-client, time and the affected block IDs disclosed in the numbered history
-through that revision. Historical names and addresses come from the
+client, time and the affected block IDs that appear in a revision up to
+this one. Historical names and addresses come from the
 matching permitted autosave events frozen by the request. Missing labels
 stay empty. The checkpoint flag credits the revision author when they
-supplied that explanation too (ADR 0392).
+gave that reason at the checkpoint, alone or as well as earlier autosaves
+(ADR 0392).
 
-The PDF renders these groups once in place of the combined text. The
+The PDF renders these groups once in place of the combined text. A block
+label comes from its latest saved revision through that checkpoint. The
+checkpoint itself appears last under the reason its author gave. The
 additional JSON can occupy up to 1 MiB per record and 16 MiB per request,
 including for a standalone PDF. The worker checks the growing list of
 references and counts the exact serialized addition at each checkpoint.

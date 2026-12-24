@@ -1168,7 +1168,17 @@ def test_inspection_pairs_each_reason_with_the_edits_that_gave_it(
         assert stream
         text = _text(stream.read())
     assert text.count("Répétition") == text.count("Calibration") == 1
-    assert "Given at the checkpoint" in text and f"{name} (current name: Renamed writer)" in text
+    stamp = Entity.objects.get(pk=entry["id"]).revisions.get(number=2).created_at
+    marker = (
+        f"Checkpoint · {stamp.day} {stamp:%b %Y, %H:%M:%S} UTC · "
+        f"By {name} (current name: Renamed writer)"
+    )
+    assert text.count("Checkpoint ·") == 1 and marker in text
+    assert text.index(f"Edit {expected[0][-1]} ·") < text.index(marker)
+    if len(expected) == 2:
+        assert text.index(marker) < text.index("Reason 2")
+    assert text.count(f"Blocks changed: Section “Pass {len(reasons) - 1}”") == len(reasons)
+    assert block not in text and "Block IDs:" not in text
     assert ("Reason 2" in text) == (len(expected) == 2)
     for sequence in range(2, 2 + len(reasons)):
         assert text.count(f"Edit {sequence} ·") == 1
@@ -1197,26 +1207,47 @@ def test_edit_reason_limits_count_exact_bytes_and_fail_instead_of_truncating(
     data, _ = download(api, url)
     archive = tmp_path / "size.tar.gz"
     archive.write_bytes(data)
-    sizes = []
+    sizes = {}
     for history in reading.read(archive, TRUSTED, limit=1024**3).lines("entities.ndjson"):
         size = len(export._line(history))
         del history["revisions"][-1]["edit_reasons"]
-        sizes.append(size - len(export._line(history)))
+        sizes[history["hrid"]] = size - len(export._line(history))
     assert len(sizes) == 2
-    for record_limit, total_limit, fits in (
-        (max(sizes), sum(sizes), True),
-        (max(sizes) - 1, sum(sizes), False),
-        (max(sizes), sum(sizes) - 1, False),
-    ):
+    largest, total = max(sizes.values()), sum(sizes.values())
+    for record_limit, total_limit in ((largest, total), (largest - 1, total), (largest, total - 1)):
         monkeypatch.setattr(inspection_reasons, "RECORD_BYTES", record_limit)
         monkeypatch.setattr(inspection_reasons, "REQUEST_BYTES", total_limit)
         api, url = start(world, records)
         assert run_tasks() == 1
         result = response(api.get(url))
-        if fits:
-            assert result["state"] == "ready"
+        if record_limit < largest:
+            assert result["state"] == "failed"
+            assert result["error"] in {
+                f"{hrid}: the edits behind its reasons take more than 1 MiB, the limit for "
+                "one notebook entry in an inspection export. Choose an earlier revision."
+                for hrid, size in sizes.items()
+                if size > record_limit
+            }
+        elif total_limit < total:
+            assert result["state"] == "failed"
+            assert result["error"] == (
+                "The edits behind the reasons in these notebook entries take more than 16 MiB, "
+                "the limit for one inspection export. Export fewer notebook entries at a time."
+            )
         else:
-            assert result["state"] == "failed" and "edit reasons exceed" in result["error"]
+            assert result["state"] == "ready"
+
+
+def test_a_reason_mismatch_names_the_revision_without_repeating_the_text() -> None:
+    from iki_server.bundles import inspection_reasons
+
+    step = {"number": 4, "reason": "Different"}
+    with pytest.raises(export.ExportError) as error:
+        inspection_reasons._groups("NBK-000002", step, {}, "Original")
+    assert str(error.value) == (
+        "NBK-000002 revision 4: its reason doesn't match the reasons saved with "
+        "its edits, so Iki can't show who gave each one. Tell your administrator."
+    )
 
 
 def test_signed_notebook_edit_detail_requires_access_to_the_owner_project(
@@ -1255,24 +1286,78 @@ def test_signed_notebook_edit_detail_requires_access_to_the_owner_project(
         )
         return f"/inspection-exports/{result['id']}"
 
-    def revision(url: str) -> dict[str, Any]:
-        data, _ = download(api, url)
+    def revision(url: str, *, withheld: bool) -> dict[str, Any]:
+        data, ready = download(api, url)
+        note = (
+            "Some notebook reasons are shown without the edits that gave them, "
+            "because the exporter can't read the entry's owning project."
+        )
+        assert ("notebook_edits_withheld" in ready["result"]["omissions"]) == withheld
         archive = tmp_path / "verified.tar.gz"
         archive.write_bytes(data)
         bundle = reading.read(archive, TRUSTED, limit=1024**3)
         verified = offline.verify(bundle)
         assert verified and all(check.valid for check in verified)
         (history,) = bundle.lines("entities.ndjson")
+        (copy,) = bundle.lines("inspection.ndjson")
+        with tarfile.open(archive) as tar:
+            stream = tar.extractfile(copy["path"])
+            assert stream
+            text = _text(stream.read())
+        assert (note in text.split("Completeness")[-1]) == withheld
+        assert ("Nothing in this export was withheld or omitted." in text) != withheld
+        if withheld:
+            assert "New analysis Checked analysis" in text and "Checkpoint ·" not in text
+        else:
+            assert "Reason 1 · New analysis Edit 2 ·" in text
+            assert "Reason 2 · Checked analysis Checkpoint ·" in text
         return cast("dict[str, Any]", history["revisions"][1])
 
     complete = request_copy()
-    first, last = revision(complete)["edit_reasons"]
+    first, last = revision(complete, withheld=False)["edit_reasons"]
     assert not first["checkpoint"] and len(first["edits"]) == 1
     assert last["checkpoint"] and last["edits"] == []
     pending = request_copy()
     world.project.memberships.filter(user=admin).delete()
     problem(api.get(complete + "/content-url"), 409, "refused")
-    assert "edit_reasons" not in revision(pending)
+    assert "edit_reasons" not in revision(pending, withheld=True)
     restricted = request_copy()
     world.project.memberships.create(user=admin, role=ProjectRole.ADMIN)
-    assert "edit_reasons" not in revision(restricted)
+    assert "edit_reasons" not in revision(restricted, withheld=True)
+
+
+def test_each_reason_names_blocks_as_of_its_revision_including_a_removed_block(
+    world: World,
+) -> None:
+    from test_notebook_entries import checkpoint, save
+
+    api = Api(world.browser("editor"))
+    entry = make(world, title="Changing labels", body=[section("First"), prose("Wash twice")])
+    path = draft_path(entry)
+    initial = response(api.get(path + "/draft"))
+    transient = response(
+        save(
+            api,
+            path,
+            initial,
+            [*initial["body"], prose("Only in a draft")],
+            reason="Check dilution",
+        )
+    )
+    heading = initial["body"][0]
+    updated = response(
+        save(api, path, transient, [{**heading, "heading": "Second"}], reason="Check steps")
+    )
+    saved = checkpoint(api, path, updated)
+    changed = response(
+        save(api, path, saved, [{**heading, "heading": "Third"}], reason="Final pass")
+    )
+    checkpoint(api, path, changed)
+    data, _ = download(*start(world, [{"record": entry["id"]}], "copy"))
+    text = _text(data)
+    second, third = text.split("Revision 2 ·")[1].split("Revision 3 ·")
+    assert "Only in a draft" not in text and "Block IDs:" not in text
+    assert "Blocks changed:" not in second.split("Reason 2")[0]
+    assert "Blocks changed: Section “Second”, Text “Wash twice”" in second
+    assert "Blocks changed: Section “Third”" in third
+    assert "Checkpoint ·" not in text

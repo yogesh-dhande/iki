@@ -1,5 +1,6 @@
-"""Explain the distinct reasons in a numbered notebook revision (ADR 0343)."""
+"""Explain the distinct reasons in a notebook revision (ADR 0343)."""
 
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -20,15 +21,36 @@ Names = dict[tuple[int, UUID | None], tuple[str, str]]
 class Budget:
     used: int = 0
 
-    def check(self, size: int) -> None:
-        if size > RECORD_BYTES or self.used + size > REQUEST_BYTES:
+    def check(self, hrid: str, size: int) -> None:
+        if size > RECORD_BYTES:
             raise export.ExportError(
-                "The notebook edit reasons exceed the inspection limit. "
-                "Choose fewer entries or an earlier revision."
+                f"{hrid}: the edits behind its reasons take more than 1 MiB, the limit for "
+                "one notebook entry in an inspection export. Choose an earlier revision."
+            )
+        if self.used + size > REQUEST_BYTES:
+            raise export.ExportError(
+                "The edits behind the reasons in these notebook entries take more than 16 MiB, "
+                "the limit for one inspection export. Export fewer notebook entries at a time."
             )
 
 
-def _reference(edit: NotebookEdit, names: Names, allowed: set[str]) -> dict[str, Any]:
+class Blocks:
+    """The last disclosed version of each block as we walk revisions in order."""
+
+    def __init__(self, history: dict[str, Any]) -> None:
+        self.rows = iter(history["history"])
+        self.row = next(self.rows, None)
+        self.latest: dict[str, dict[str, Any]] = {}
+
+    def through(self, number: int) -> dict[str, dict[str, Any]]:
+        while self.row and self.row["revision"] <= number:
+            if notebook_references.is_document(body := self.row["values"].get("body")):
+                self.latest.update((block["block_id"], block) for block in body)
+            self.row = next(self.rows, None)
+        return self.latest
+
+
+def _reference(edit: NotebookEdit, names: Names, allowed: Container[str]) -> dict[str, Any]:
     name, email = names.get((edit.sequence, edit.user_id), ("", ""))
     return {
         "sequence": edit.sequence,
@@ -48,13 +70,16 @@ def _reference(edit: NotebookEdit, names: Names, allowed: set[str]) -> dict[str,
 
 
 def _groups(
-    summary: str, edits: dict[str, list[dict[str, Any]]], supplied: str
+    hrid: str, step: dict[str, Any], edits: dict[str, list[dict[str, Any]]], supplied: str
 ) -> list[dict[str, Any]]:
     """Keep the revision byte-for-byte. A newline inside a reason is ordinary text."""
     if supplied:
         edits.setdefault(supplied, [])
-    if "\n".join(edits) != summary:
-        raise export.ExportError("The saved notebook reasons do not match the numbered revision.")
+    if "\n".join(edits) != step["reason"]:
+        raise export.ExportError(
+            f"{hrid} revision {step['number']}: its reason doesn't match the reasons saved with "
+            "its edits, so Iki can't show who gave each one. Tell your administrator."
+        )
     result = []
     start = 0
     for reason, references in edits.items():
@@ -83,9 +108,7 @@ def include(
     )
     saves = rows.filter(revision__isnull=True).exclude(reason="").defer("body")
     steps = {step["number"]: step for step in history["revisions"]}
-    documents = iter(history["history"])
-    row = next(documents, None)
-    allowed: set[str] = set()
+    blocks = Blocks(history)
     size = 0
     with (
         cursors.rows(saves, chunk_size=32) as edits,
@@ -95,17 +118,14 @@ def include(
         for sequence, number, supplied in numbered:
             if number is None:
                 continue
-            while row and row["revision"] <= number:
-                if notebook_references.is_document(body := row["values"].get("body")):
-                    allowed.update(block["block_id"] for block in body)
-                row = next(documents, None)
+            allowed = blocks.through(number)
             reasons: dict[str, list[dict[str, Any]]] = {}
             pending = 0
             while edit and edit.sequence < sequence:
                 ref = _reference(edit, names, allowed)
                 # Check as we go, even for one reason repeated over a very long draft.
                 pending += len(export._line(ref)) - 1
-                budget.check(size + pending)
+                budget.check(history["hrid"], size + pending)
                 reasons.setdefault(edit.reason, []).append(ref)
                 if edit.user_id:
                     people.add(edit.user_id)
@@ -114,10 +134,10 @@ def include(
                 edit = next(edits, None)
             if reasons or supplied:
                 step = steps[number]
-                groups = _groups(step["reason"], reasons, supplied)
+                groups = _groups(history["hrid"], step, reasons, supplied)
                 # The exact extra bytes in entities.ndjson, including the leading comma.
                 size += len(export._line({"edit_reasons": groups})) - 2
-                budget.check(size)
+                budget.check(history["hrid"], size)
                 step["edit_reasons"] = groups
     budget.used += size
     return bool(size)
