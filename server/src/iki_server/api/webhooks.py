@@ -4,7 +4,7 @@ Managing webhooks needs the ``webhooks`` scope: they send Iki's data to
 other systems, so a token doesn't get that power with ``write``.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -20,7 +20,7 @@ from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
 from iki_server.org.permissions import Action
-from iki_server.webhooks import events, payloads, services
+from iki_server.webhooks import events, services
 from iki_server.webhooks.models import Delivery, Webhook
 
 router = Router(tags=["webhooks"])
@@ -31,7 +31,7 @@ Scope = Literal["project", "org"]
 def document(schema: dict[str, Any]) -> None:
     """Use the models that build the signed data to describe each webhook (OpenAPI 3.1)."""
     _, definitions = models_json_schema(
-        [(e.data, "serialization") for e in events.EVENTS.values()],
+        [(e.data, "serialization") for v in events.VERSIONS.values() for e in v.events.values()],
         ref_template="#/components/schemas/{model}",
     )
     components = schema["components"]["schemas"]
@@ -40,17 +40,25 @@ def document(schema: dict[str, Any]) -> None:
             raise ValueError(f"Duplicate API schema {name}")
         components[name] = model
     webhooks = schema["webhooks"] = {}
-    for event in events.EVENTS.values():
-        properties = {
-            "type": {"type": "string", "const": event.key},
-            "payload_version": {"type": "integer", "const": payloads.CURRENT},
-            "timestamp": {"type": "string", "format": "date-time"},
-            "data": {"$ref": event.schema_ref},
-        }
-        body = {"type": "object", "properties": properties, "required": list(properties)}
-        webhooks[event.key] = {
+    variants: dict[str, list[dict[str, Any]]] = {}
+    descriptions: dict[str, str] = {}
+    for version, contract in sorted(events.VERSIONS.items()):
+        for event in contract.events.values():
+            descriptions[event.key] = event.description
+            properties = {
+                "type": {"type": "string", "const": event.key},
+                "payload_version": {"type": "integer", "const": version},
+                "timestamp": {"type": "string", "format": "date-time"},
+                "data": {"$ref": event.schema_ref},
+            }
+            variants.setdefault(event.key, []).append(
+                {"type": "object", "properties": properties, "required": list(properties)}
+            )
+    for key, bodies in variants.items():
+        body = bodies[0] if len(bodies) == 1 else {"oneOf": bodies}
+        webhooks[key] = {
             "post": {
-                "description": event.description,
+                "description": descriptions[key],
                 "parameters": [
                     {"name": h, "in": "header", "required": True, "schema": {"type": "string"}}
                     for h in ("webhook-id", "webhook-timestamp", "webhook-signature")
@@ -88,7 +96,7 @@ class WebhookOut(Schema):
 
     @staticmethod
     def resolve_latest_payload_version(_webhook: Webhook) -> int:
-        return payloads.CURRENT
+        return events.latest()
 
     scope: Scope
     project: ProjectRef | None
@@ -142,7 +150,7 @@ class WebhookCreated(WebhookOut):
 
 class WebhookIn(Schema):
     payload_version: int = Field(
-        default_factory=lambda: payloads.CURRENT,
+        default_factory=events.latest,
         strict=True,
         description="Defaults to the current version at creation.",
     )
@@ -155,7 +163,7 @@ class WebhookPatch(Schema):
     payload_version: int | None = Field(
         None,
         strict=True,
-        description="Opt in to this version for new messages. Omit to keep the current selection.",
+        description="Choose any supported newer version. Omit to keep this version.",
     )
     url: str | None = Field(None, max_length=2000)
     description: str | None = Field(None, max_length=300)
@@ -273,8 +281,39 @@ def _delivery(webhook: Webhook, delivery_id: UUID) -> Delivery:
 # --- Events and policy -------------------------------------------------------------
 
 
+class PayloadVersionOut(Schema):
+    payload_version: int
+    introduced_in: str = Field(description="First Iki release with this version.")
+    summary: str
+    changes: list[str] = Field(
+        description="Changes from the preceding version, empty for the first."
+    )
+    docs_url: str | None
+    deprecated_on: date | None
+    sunset_on: date | None
+
+
+@router.get(
+    "/webhook-payload-versions",
+    response=Page[PayloadVersionOut],
+    summary="Supported webhook payload versions",
+)
+def webhook_payload_versions(request: HttpRequest, filters: Query[PageParams]) -> dict[str, Any]:
+    """Oldest first. A subscription can move to any newer version in this list."""
+    caller(request)
+    return page_sorted(
+        events.VERSIONS.values(),
+        filters,
+        by=("payload_version",),
+        key=lambda v: (v.payload_version,),
+    )
+
+
 class EventFilters(PageParams):
     scope: Scope = Field("project", description="A project's webhooks', or the organization's.")
+    payload_version: int | None = Field(
+        None, description="Which supported version's schemas to list. Defaults to the latest."
+    )
 
 
 @router.get(
@@ -283,15 +322,27 @@ class EventFilters(PageParams):
 def webhook_events(request: HttpRequest, filters: Query[EventFilters]) -> dict[str, Any]:
     """By type."""
     caller(request)
+    version = events.latest() if filters.payload_version is None else filters.payload_version
+    if version not in events.VERSIONS:
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {
+                    "parameter": "payload_version",
+                    "detail": f"Unsupported payload version {version}. Choose a listed version.",
+                }
+            ],
+        )
     return page_sorted(
         (
             {
                 "type": e.key,
                 "description": e.description,
-                "payload_version": payloads.CURRENT,
+                "payload_version": version,
                 "schema_ref": e.schema_ref,
             }
-            for e in events.for_scope(filters.scope)
+            for e in events.VERSIONS[version].for_scope(filters.scope)
             if e.key != events.PING
         ),
         filters,

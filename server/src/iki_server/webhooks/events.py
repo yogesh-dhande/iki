@@ -12,6 +12,7 @@ Payloads follow the Standard Webhooks shape, ``{"type", "timestamp", "payload_ve
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from django.db import models
@@ -418,13 +419,36 @@ _register(
 )
 
 
-# Keep each supported version's builders through the reader overlap (ADR 0394).
-VERSIONS = {1: EVENTS}
+@dataclass(frozen=True)
+class PayloadVersion:
+    """One supported contract and the release notes shown to subscription managers."""
+
+    payload_version: int
+    introduced_in: str
+    summary: str
+    events: dict[str, EventType]
+    changes: tuple[str, ...] = ()
+    docs_url: str | None = None
+    deprecated_on: date | None = None
+    sunset_on: date | None = None
+
+    def for_scope(self, scope: str) -> list[EventType]:
+        return [e for e in self.events.values() if (e.project if scope == "project" else e.org)]
 
 
-def for_scope(scope: str) -> list[EventType]:
-    """The events a webhook of this scope (``project`` or ``org``) may subscribe to."""
-    return [e for e in EVENTS.values() if (e.project if scope == "project" else e.org)]
+# Keep each version and its original release through the reader overlap (ADR 0394).
+# The release manifest uses the numeric release without the tag's v or build suffix.
+_FIRST = PayloadVersion(
+    payload_version=1,
+    introduced_in="0.1.0",
+    summary="Signed notifications identify changes for receivers to look up through the API.",
+    events=EVENTS,
+)
+VERSIONS = {_FIRST.payload_version: _FIRST}
+
+
+def latest() -> int:
+    return max(VERSIONS)
 
 
 # --- Representations ---------------------------------------------------------------

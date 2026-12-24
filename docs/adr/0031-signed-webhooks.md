@@ -37,7 +37,9 @@ shouldn't (server-side request forgery, or SSRF).
 
 **Subscriptions choose their version.** A new subscription defaults to the
 latest version. Its manager may choose a supported `payload_version` on
-creation or change it by PATCH for future messages. Settings expose both
+creation and move to any supported newer version by PATCH. The change
+applies to future messages. A repeated PATCH for the same version leaves
+the selection in place. Settings expose both
 `payload_version` and `latest_payload_version`. An upgrade preserves each
 subscription's choice. Within a release line, changes are additive. A new
 version can ship only at a minor release. Keep the preceding version
@@ -46,8 +48,12 @@ at least 24 months under ADR 0394.
 
 **Builders define the contract.** Each builder selects its fields, including
 nested objects. The same models supply the data schemas for the OpenAPI
-`webhooks` section. The event catalog includes the current version and a
-`schema_ref` into that document for each selectable event.
+`webhooks` section. The event catalog defaults to the latest version. A
+`payload_version` query selects that version's events and their
+`schema_ref` pointers into the same document. Receivers can plan upgrades
+with `GET /api/v1/webhook-payload-versions`. Each supported version lists
+its first Iki release, summary, changes since the preceding version and
+any documentation link, deprecation date and sunset date.
 
 **Receivers read details with their own access.** This decision supersedes
 the notification rule in ADR 0035. Project and organization notifications

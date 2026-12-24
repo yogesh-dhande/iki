@@ -8,6 +8,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -835,6 +836,72 @@ def test_the_secret_is_shown_once(world: World) -> None:
     assert "secret" not in listed[0]
 
 
+def test_the_catalog_describes_supported_versions_and_the_schema_each_receives(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iki_server.api.v1 import api as router
+
+    api = Api(world.browser("editor"))
+    path = "/webhook-payload-versions"
+    (first,) = api.every(path)
+    assert first == {
+        "payload_version": 1,
+        "introduced_in": "0.1.0",
+        "summary": events.VERSIONS[1].summary,
+        "changes": [],
+        "docs_url": None,
+        "deprecated_on": None,
+        "sunset_on": None,
+    }
+    assert first["summary"] and "\n" not in first["summary"]
+    invalid = problem(api.get("/webhook-events", payload_version=2), 422, "validation_failed")
+    assert invalid["errors"][0]["parameter"] == "payload_version"
+
+    class NextProjectEdit(payloads.HookProjectEdit):
+        edited_at: str | None = None
+
+    key = "project.updated"
+    old = events.VERSIONS[1]
+    next_edit = replace(old.events[key], data=NextProjectEdit)
+    second = events.PayloadVersion(
+        2,
+        "0.2.0",
+        "Times of project edits.",
+        {**old.events, key: next_edit},
+        changes=("Adds edited_at.",),
+        docs_url="https://docs.example.org/v2",
+    )
+    monkeypatch.setitem(
+        events.VERSIONS,
+        1,
+        replace(old, deprecated_on=dt.date(2028, 1, 1), sunset_on=dt.date(2030, 1, 1)),
+    )
+    monkeypatch.setitem(events.VERSIONS, 2, second)
+    page = api.get(path, limit=1).json()
+    (previous,) = page["items"]
+    assert page["next_cursor"]
+    (latest,) = api.every(path, cursor=page["next_cursor"])
+    assert previous["deprecated_on"] == "2028-01-01" and previous["sunset_on"] == "2030-01-01"
+    assert latest["docs_url"] == second.docs_url and latest["changes"] == list(second.changes)
+    before = {e["type"]: e for e in api.every("/webhook-events", payload_version=1)}
+    after = {e["type"]: e for e in api.every("/webhook-events")}
+    assert (
+        before[key]["payload_version"] == 1 and before[key]["schema_ref"] == EVENTS[key].schema_ref
+    )
+    assert after[key]["payload_version"] == 2 and after[key]["schema_ref"] == next_edit.schema_ref
+    assert "team.created" not in before and "team.created" not in after
+    doc = router.get_openapi_schema()
+    variants = doc["webhooks"][key]["post"]["requestBody"]["content"]["application/json"]["schema"][
+        "oneOf"
+    ]
+    assert {
+        item["properties"]["payload_version"]["const"]: item["properties"]["data"]["$ref"]
+        for item in variants
+    } == {1: before[key]["schema_ref"], 2: after[key]["schema_ref"]}
+    assert "edited_at" in doc["components"]["schemas"]["NextProjectEdit"]["properties"]
+
+
 def test_versions_are_selected_by_the_manager_and_retries_keep_the_signed_version(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
@@ -856,13 +923,13 @@ def test_versions_are_selected_by_the_manager_and_retries_keep_the_signed_versio
     original = hook.deliveries.get()
     assert json.loads(services.body(original))["payload_version"] == 1
     # Model the reader overlap. A deployment upgrade changes only the default for new hooks.
-    monkeypatch.setitem(events.VERSIONS, 2, EVENTS)
-    monkeypatch.setattr(payloads, "CURRENT", 2)
+    monkeypatch.setitem(events.VERSIONS, 2, replace(events.VERSIONS[1], payload_version=2))
+    monkeypatch.setitem(events.VERSIONS, 3, replace(events.VERSIONS[1], payload_version=3))
     view = api.get(path).json()
-    assert (view["payload_version"], view["latest_payload_version"]) == (1, 2)
+    assert (view["payload_version"], view["latest_payload_version"]) == (1, 3)
     assert (
         api.post(url, {**args, "url": "https://hooks.example.com/new"}).json()["payload_version"]
-        == 2
+        == 3
     )
     assert (
         services.ping(Webhook.objects.get(pk=hook.pk), by=world.users["admin"]).payload[
@@ -870,9 +937,21 @@ def test_versions_are_selected_by_the_manager_and_retries_keep_the_signed_versio
         ]
         == 1
     )
+    # A manager may stop at an intermediate version or skip straight to the latest.
     assert api.patch(path, {"payload_version": 2}).json()["payload_version"] == 2
+    assert api.patch(path, {"payload_version": 2}).json()["payload_version"] == 2
+    older = problem(api.patch(path, {"payload_version": 1, "active": False}), 409, "refused")
+    assert older["errors"][0]["pointer"] == "#/payload_version" and "newer" in str(older)
     hook.refresh_from_db()
+    assert hook.active and hook.payload_version == 2
     assert services.ping(hook, by=world.users["admin"]).payload["payload_version"] == 2
+    pinned = api.post(
+        url, {**args, "url": "https://hooks.example.com/old", "payload_version": 1}
+    ).json()
+    assert (
+        api.patch(f"/webhooks/{pinned['id']}", {"payload_version": 3}).json()["payload_version"]
+        == 3
+    )
     again = services.redeliver(Delivery.objects.get(pk=original.pk), by=world.users["admin"])
     assert again.message_id == original.message_id
     assert services.body(again) == services.body(original)

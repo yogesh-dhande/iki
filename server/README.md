@@ -692,14 +692,20 @@ Admins add organization-wide ones at Admin → Webhooks. The API is under
 - Each signed body has `type`, `timestamp`, `payload_version` and `data`.
   Delivery is at least once. Deduplicate on `webhook-id`. Retries and
   redeliveries keep the message ID and original payload version.
-- `GET /api/v1/webhook-events` lists the events for each scope. Follow
-  each `schema_ref` in `/api/v1/openapi.json` to its data schema. The
-  document's `webhooks` section describes the full messages, including
-  `ping`.
+- `GET /api/v1/webhook-payload-versions` lists supported versions, oldest
+  first. Each entry names its first Iki release, summarises the contract
+  and lists changes since the preceding version. Documentation links,
+  deprecation dates and sunset dates appear when available.
+- `GET /api/v1/webhook-events` lists the events for each scope. Pass the
+  subscription's `payload_version` as a query parameter to see the schemas
+  it receives. The default is the latest version. Follow each `schema_ref`
+  in `/api/v1/openapi.json` to its data schema. The document's `webhooks`
+  section describes the full messages, including `ping`.
 - New subscriptions default to the latest version (currently 1). Compare
   `payload_version` with `latest_payload_version` on the subscription.
-  When your receiver is ready, PATCH `/api/v1/webhooks/{id}` with the new
-  integer `payload_version`. Upgrades keep your selection. Accept extra
+  When your receiver is ready, PATCH `/api/v1/webhooks/{id}` with any newer
+  supported integer `payload_version`. This choice is one way. Repeating
+  the same version is safe. Upgrades keep your selection. Accept extra
   fields within a version. ADRs 0031 and 0394 define the overlap period.
 - Notifications identify changes by ID, event kind and changed field names.
   Attribution uses the actor's ID, recorded name and agent where disclosed.

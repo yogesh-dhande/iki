@@ -8,8 +8,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-CURRENT = 1
-
 
 class HookId(BaseModel):
     id: str

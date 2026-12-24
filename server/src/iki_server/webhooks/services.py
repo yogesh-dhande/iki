@@ -42,7 +42,7 @@ from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused as OrgRefused
 from iki_server.setup.models import Installation
-from iki_server.webhooks import events, payloads, sender, signing
+from iki_server.webhooks import events, sender, signing
 from iki_server.webhooks.models import Delivery, DeliveryStatus, DisabledReason, Webhook
 
 logger = structlog.get_logger("iki.webhooks")
@@ -90,12 +90,15 @@ def can_govern(user: User) -> bool:
 # --- Changes -------------------------------------------------------------------------
 
 
-def _check(url: str, chosen: list[str], scope: str) -> list[str]:
+def _check_url(url: str) -> None:
     try:
         sender.check_url(url)
     except sender.Refused as error:
         raise Refused(str(error), field="url") from error
-    allowed = {e.key for e in events.for_scope(scope)} - {events.PING}
+
+
+def _check_events(chosen: list[str], scope: str, version: int) -> list[str]:
+    allowed = {e.key for e in events.VERSIONS[version].for_scope(scope)} - {events.PING}
     unknown = sorted(set(chosen) - allowed)
     if unknown:
         raise Refused(
@@ -112,9 +115,18 @@ def _require_policy(project: Project | None) -> None:
         raise Refused("Your organization only lets Org Admins add webhooks.")
 
 
-def _version(value: int) -> int:
+def _version(value: int, *, current: int | None = None) -> int:
     if value not in events.VERSIONS:
-        raise Refused("Choose a supported webhook payload version.", field="payload_version")
+        raise Refused(
+            f"Webhook payload version {value} is unsupported. Choose a version listed in "
+            "GET /webhook-payload-versions.",
+            field="payload_version",
+        )
+    if current is not None and value < current:
+        raise Refused(
+            f"This webhook uses payload version {current}. Choose a newer version to move it.",
+            field="payload_version",
+        )
     return value
 
 
@@ -130,7 +142,9 @@ def create(
     """Adds a webhook and sends it a ping. Returns it and its secret, shown only now."""
     _require_policy(project)
     scope = "project" if project else "org"
-    chosen = _check(url, chosen, scope)
+    version = events.latest() if payload_version is None else _version(payload_version)
+    _check_url(url)
+    chosen = _check_events(chosen, scope, version)
     secret = signing.new_secret()
     with transaction.atomic():
         existing = Webhook.objects.select_for_update().filter(project=project)
@@ -141,9 +155,7 @@ def create(
             url=url,
             description=description.strip(),
             events=chosen,
-            payload_version=_version(
-                payloads.CURRENT if payload_version is None else payload_version
-            ),
+            payload_version=version,
             secret=crypto.encrypt(secret),
             created_by=by,
             grant=_grant_now(),
@@ -187,17 +199,23 @@ def update(
         )
         if wants_change:
             _require_policy(webhook.project)
-        if payload_version is not None and _version(payload_version) != webhook.payload_version:
-            changes["payload_version"] = [webhook.payload_version, payload_version]
-            webhook.payload_version = payload_version
+        if payload_version is not None:
+            _version(payload_version, current=webhook.payload_version)
+            if payload_version != webhook.payload_version:
+                changes["payload_version"] = [webhook.payload_version, payload_version]
+                webhook.payload_version = payload_version
         if url is not None or chosen is not None:
             new_url = url if url is not None else webhook.url
-            new_events = _check(
-                new_url, chosen if chosen is not None else webhook.events, webhook.scope
-            )
+            _check_url(new_url)
             if new_url != webhook.url:
                 changes["host"] = [urlsplit(webhook.url).netloc, urlsplit(new_url).netloc]
                 webhook.url = new_url
+        if chosen is not None or url is not None or "payload_version" in changes:
+            new_events = _check_events(
+                chosen if chosen is not None else webhook.events,
+                webhook.scope,
+                webhook.payload_version,
+            )
             if new_events != webhook.events:
                 changes["events"] = [webhook.events, new_events]
                 webhook.events = new_events
@@ -274,7 +292,7 @@ def _payload(event: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _message(event: str, payload: dict[str, Any], version: int) -> dict[str, Any]:
-    builder = events.VERSIONS[_version(version)][event].data
+    builder = events.VERSIONS[version].events[event].data
     return {**payload, "payload_version": version, "data": builder.build(payload["data"])}
 
 

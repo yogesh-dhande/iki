@@ -8543,6 +8543,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhook-payload-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Supported webhook payload versions
+         * @description Oldest first. A subscription can move to any newer version in this list.
+         */
+        get: operations["iki_server_api_webhooks_webhook_payload_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhook-policy": {
         parameters: {
             query?: never;
@@ -16792,6 +16812,11 @@ export interface components {
              * @default 50
              */
             limit: number;
+            /**
+             * Payload Version
+             * @description Which supported version's schemas to list. Defaults to the latest.
+             */
+            payload_version?: number | null;
             /**
              * Scope
              * @description A project's webhooks', or the organization's.
@@ -26419,6 +26444,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[PayloadVersionOut] */
+        Page_PayloadVersionOut_: {
+            /** Items */
+            items: components["schemas"]["PayloadVersionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[PlaceOut] */
         Page_PlaceOut_: {
             /** Items */
@@ -27224,6 +27259,29 @@ export interface components {
              * @description The parts to sign again; all of them if left out.
              */
             numbers?: number[] | null;
+        };
+        /** PayloadVersionOut */
+        PayloadVersionOut: {
+            /**
+             * Changes
+             * @description Changes from the preceding version, empty for the first.
+             */
+            changes: string[];
+            /** Deprecated On */
+            deprecated_on: string | null;
+            /** Docs Url */
+            docs_url: string | null;
+            /**
+             * Introduced In
+             * @description First Iki release with this version.
+             */
+            introduced_in: string;
+            /** Payload Version */
+            payload_version: number;
+            /** Summary */
+            summary: string;
+            /** Sunset On */
+            sunset_on: string | null;
         };
         /** PeopleMappingIn */
         PeopleMappingIn: {
@@ -38655,7 +38713,7 @@ export interface components {
             events?: string[] | null;
             /**
              * Payload Version
-             * @description Opt in to this version for new messages. Omit to keep the current selection.
+             * @description Choose any supported newer version. Omit to keep this version.
              */
             payload_version?: number | null;
             /** Url */
@@ -78344,6 +78402,8 @@ export interface operations {
                 limit?: number;
                 /** @description A project's webhooks', or the organization's. */
                 scope?: "project" | "org";
+                /** @description Which supported version's schemas to list. Defaults to the latest. */
+                payload_version?: number | null;
             };
             header?: never;
             path?: never;
@@ -78358,6 +78418,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EventTypeOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_webhooks_webhook_payload_versions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PayloadVersionOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

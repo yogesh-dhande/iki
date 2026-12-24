@@ -12003,6 +12003,18 @@
             "title": "Limit",
             "type": "integer"
           },
+          "payload_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which supported version's schemas to list. Defaults to the latest.",
+            "title": "Payload Version"
+          },
           "scope": {
             "default": "project",
             "description": "A project's webhooks', or the organization's.",
@@ -35180,6 +35192,35 @@
         "title": "Page[OutsideApiOut]",
         "type": "object"
       },
+      "Page_PayloadVersionOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PayloadVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[PayloadVersionOut]",
+        "type": "object"
+      },
       "Page_PlaceOut_": {
         "properties": {
           "items": {
@@ -37386,6 +37427,77 @@
           }
         },
         "title": "PartsIn",
+        "type": "object"
+      },
+      "PayloadVersionOut": {
+        "properties": {
+          "changes": {
+            "description": "Changes from the preceding version, empty for the first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "deprecated_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deprecated On"
+          },
+          "docs_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs Url"
+          },
+          "introduced_in": {
+            "description": "First Iki release with this version.",
+            "title": "Introduced In",
+            "type": "string"
+          },
+          "payload_version": {
+            "title": "Payload Version",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "sunset_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunset On"
+          }
+        },
+        "required": [
+          "payload_version",
+          "introduced_in",
+          "summary",
+          "changes",
+          "docs_url",
+          "deprecated_on",
+          "sunset_on"
+        ],
+        "title": "PayloadVersionOut",
         "type": "object"
       },
       "PeopleMappingIn": {
@@ -63940,7 +64052,7 @@
                 "type": "null"
               }
             ],
-            "description": "Opt in to this version for new messages. Omit to keep the current selection.",
+            "description": "Choose any supported newer version. Omit to keep this version.",
             "title": "Payload Version"
           },
           "url": {
@@ -134960,6 +135072,24 @@
               "title": "Scope",
               "type": "string"
             }
+          },
+          {
+            "description": "Which supported version's schemas to list. Defaults to the latest.",
+            "in": "query",
+            "name": "payload_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which supported version's schemas to list. Defaults to the latest.",
+              "title": "Payload Version"
+            }
           }
         ],
         "responses": {
@@ -135042,6 +135172,129 @@
           }
         ],
         "summary": "The events webhooks can receive",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/api/v1/webhook-payload-versions": {
+      "get": {
+        "description": "Oldest first. A subscription can move to any newer version in this list.",
+        "operationId": "iki_server_api_webhooks_webhook_payload_versions",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PayloadVersionOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Supported webhook payload versions",
         "tags": [
           "webhooks"
         ]
