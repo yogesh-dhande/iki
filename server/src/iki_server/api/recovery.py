@@ -29,10 +29,12 @@ class BackupCheckOut(Schema):
         "with the single-machine installer's backups, backup_files, backup_keys and "
         "backup_copy too. A recovery standby adds recovery_standby, recovery_authority, "
         "standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup "
-        "and standby_recovery_window."
+        "and standby_recovery_window. All deployments include audit_drain and audit_backlog."
     )
     label: str
-    state: backup_health.State = Field(description="unknown: it can't be read.")
+    state: backup_health.State = Field(
+        description="A pending check awaits its first result. An unknown check cannot be read."
+    )
     note: str = Field(description="Why it's in this state, in a sentence.")
     at: datetime | None = Field(
         description="The reading's time, or the verified standby cutoff during a fence."

@@ -327,7 +327,7 @@ def test_a_deployment_whose_protection_isnt_reported_says_each_part_cant_be_read
     assert status.source == "unknown"
     assert status.observation == "not_collected"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
@@ -343,7 +343,7 @@ def test_a_deployment_without_pitr_fails_rather_than_passing_quietly(settings: A
     status = backup_health.status()
     assert status.pitr == "disabled"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
         "database": ("failing", "pitr_disabled"),
         "file_replication": ("unknown", "file_replication_unknown"),
@@ -361,7 +361,7 @@ def test_the_single_machine_installer_says_it_has_no_backups_yet(settings: Any) 
     assert status.source == "installer"
     assert status.observation == "not_collected"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
         "database": ("failing", "backups_not_configured"),
         "restore_drill": ("warning", "restore_drill_due"),
@@ -383,7 +383,7 @@ def test_readings_the_provider_cant_give_are_unknown_not_good(
     status = backup_health.status()
     assert status.observation == "current"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
@@ -474,3 +474,14 @@ def test_conditions_that_last_are_told_once_and_their_end_is_told(
     backup_health.collect()
     assert backup_health.send_alerts(now + timedelta(minutes=10)) == 0
     assert told.filter(recipient=world.users["org_admin"]).count() == 2
+
+
+@pytest.mark.django_db
+def test_publisher_awaits_its_first_window() -> None:
+    publisher, backlog = backup_health._audit_checks(timezone.now())
+    assert publisher.state == "pending" and publisher.alert is None
+    assert publisher.note == (
+        "Nothing has been recorded yet, so nothing has gone to the independent audit log. "
+        "The first event goes as soon as anything is recorded."
+    )
+    assert backlog.state == "good"

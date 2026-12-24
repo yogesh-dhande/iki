@@ -107,8 +107,8 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
 Pitr = Literal["enabled", "disabled", "unknown"]
 Replication = Literal["measured", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
-#: A check's state: "unknown" is one that can't be read.
-State = Literal["good", "warning", "failing", "unknown"]
+#: A pending check is waiting for its first result. An unknown one cannot be read.
+State = Literal["good", "warning", "failing", "unknown", "pending"]
 Unit = Literal["seconds", "days", "count", "percent"]
 CheckReason = Literal["release", "promotion"]
 #: Whether the provider's readings are current: none are collected for a deployment whose
@@ -1218,12 +1218,15 @@ def _audit_checks(now: datetime) -> list[Check]:
             _check(
                 key,
                 label,
-                "failing" if late else "unknown" if age is None else "good",
+                "failing" if late else "pending" if age is None else "good",
                 ALERTS[key][1]
                 if late
                 else note
                 if age is not None
-                else "Waiting for the first window.",
+                else (
+                    "Nothing has been recorded yet, so nothing has gone to the independent "
+                    "audit log. The first event goes as soon as anything is recorded."
+                ),
                 key if late else None,
                 at=at,
                 measured=age,
