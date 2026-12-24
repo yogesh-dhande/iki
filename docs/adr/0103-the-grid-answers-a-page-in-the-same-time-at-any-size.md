@@ -66,23 +66,30 @@ and order before taking the page plus one row. A later row already has a
 full page and the extra row ahead of it in that branch alone. The outer
 query selects the combined keys once each and uses the same order. A
 broad prefix can stop early, and a single match needs no scan of other
-records' titles. The sorted ID index seeks to either end of the range
-because the only characters that can follow the hyphen are digits. In
-byte order (see the amendment) the planner finds that range in the
-`LIKE` itself, but only for a literal pattern: a generic plan of a
-prepared `LIKE $1` has none and walks the whole index (2 s at 10M
-records), so the search states the range as well.
+records' titles. Grid pages, counts and exports all use the same
+half-open range for an ID prefix. In the column's
+C collation, incrementing the last byte of the uppercase prefix gives
+the exclusive end. A shaped prefix ends in a hyphen or a digit, so
+`ZZ-` stops before `ZZ.` and `PRT-09` before `PRT-0:`. A literal
+`LIKE` could choose the trigram index even for a million matching IDs.
+A prepared `LIKE $1` could lose the range altogether.
 
 **Start an ID search with keys.** After a first large import, the
 planner can still expect four records. Joining the type's tables and
 project links before checking even one exact ID timed out at 20,000
 proteins. Read exact keys first. For a prefix ordered by HRID, seek
 to the range and cursor in `(hrid, id)` order, using the same 32,768
-key window as the name search below. Clip the range to the cursor's
-HRID and keep the strict pair comparison for ties. With only the pair
-comparison, a backward scan on the 10M copy read 80,521 index pages
-before reaching the cursor. Check the type and links of each
-candidate by key. Only a full window with too few visible hits continues
+key window as the name search below. For a cursor inside the
+range, the strict comparison on the pair replaces the starting bound
+in either direction. Keep only the opposite end of the range. This
+seeks within ties and avoids starting a backward scan at the prefix
+ceiling. Repeating the cursor HRID as a scalar bound made PostgreSQL
+multiply two estimates of the same restriction. Halfway through a
+million IDs of one type in 10M rows, it estimated 29,643 keys and
+sorted a bitmap of 500,000. With one start it estimated 497,674,
+read the first 32,768 in order and took 13 ms instead of 127 ms.
+Check the type and links of each candidate by key. Only a full
+window with too few visible hits continues
 from the reader's project links, beyond the last pair and inside the same
 range. A reader with 25 records can finish without walking millions of
 invisible IDs. A common sort column needs no inherited fields. Load the

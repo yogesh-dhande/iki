@@ -548,7 +548,18 @@ def test_applying_makes_its_entities_with_their_history_files_and_authors(
     assert people["rosalind@lab-a.example"]["placeholder"] is True
     assert people[admin.email]["placeholder"] is False
 
+    from test_webhooks import deliveries, make
+
+    hooks = [
+        make(world, "https://hooks.example.com/p", ["bundle.imported"], org_level=org)
+        for org in (True, False)
+    ]
     done = applied(api, made)
+    for hook in hooks:
+        (sent,) = deliveries(hook)
+        assert "reason" not in sent.payload["data"] and done["reason"] not in str(sent.payload)
+        ref = sent.payload["data"]["import"]
+        assert api.get(f"/imports/{ref}").json()["reason"] == done["reason"]
     assert done["state"] == "applied", done
     assert done["reason"] == "Moving the kinase work here"
     assert done["applied_by"]["id"] == str(admin.pk)

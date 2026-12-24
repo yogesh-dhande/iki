@@ -925,6 +925,7 @@ def record_event(
         target=entity,
         project=entity.owner_project,
         data={
+            "location_event": str(event.pk),
             "kind": kind,
             "from": {
                 "container": str(was.container_id),
