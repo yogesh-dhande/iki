@@ -1280,6 +1280,8 @@ def _text_predicate(user: User, search: Search) -> Q:
 
 # At 50,000 links even a word in every name left half the page budget (ADR 0103).
 _LINK_LIMIT = 50_000
+# At the cap the project join wins. Only a strictly smaller hit set changes the plan.
+_HIT_LIMIT = 1_001
 
 
 def _scoped_type(project: uuid.UUID | None, types: set[str]) -> bool:
@@ -1331,6 +1333,26 @@ def matching(
     return _text_condition(user, q, type_names, project, linked)
 
 
+def _rare_project_hits(
+    user: User, q: str, types: set[str], project: uuid.UUID, *, documents: bool
+) -> Q | None:
+    """One type in a project over the link cap would test every linked title
+    for a rare word. Other wide searches already start from hits or a window.
+    A short substring has no trigram to seek (ADR 0103)."""
+    if len(q) < 3 or looks_like_hrid(q):
+        return None
+    _, parts = _titles(user, q, types, project, scoped_type=False, documents=documents)
+    parts.append(Entity.objects.filter(hrid__containing=q).values("pk"))
+    # Each source returns unique IDs. Limit before UNION so even a word in
+    # every name needs at most the cap from each source to settle the choice.
+    sample = _union([part[:_HIT_LIMIT] for part in parts])
+    if sample[:_HIT_LIMIT].count() == _HIT_LIMIT:
+        return None
+    # A queryset can be evaluated later. Read the uncapped hits in the
+    # statement that checks the project's links, access and filters.
+    return access.by_keys(ArraySubquery(_union(parts)))
+
+
 def _text_condition(
     user: User,
     q: str,
@@ -1340,6 +1362,10 @@ def _text_condition(
     *,
     documents: bool = True,
 ) -> Q:
+    if linked is None and project is not None and _scoped_type(project, type_names):
+        hits = _rare_project_hits(user, q, type_names, project, documents=documents)
+        if hits is not None:
+            return hits
     direct, parts = _text_sources(
         user, q, type_names, project, by_key=linked is not None, documents=documents
     )
@@ -1761,8 +1787,7 @@ def _plain_page(
             if keys and text:
                 rows = rows.filter(_linked_titles(next(iter(types)), text, keys))
             return _linked_page(rows, search, cursor, limit)
-        # Keep the scoped_type join above the array limit too. A word can
-        # match ten million titles elsewhere and none in this project.
+        # Above the cap, use the same choice as CSV, counts and other sorts.
         rows = queryset(user, empty)
         if text:
             rows = rows.filter(_text_condition(user, text, types, project, None, documents=False))
