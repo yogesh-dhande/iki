@@ -166,3 +166,122 @@ def test_scim_console_files_are_private_and_removed(
         assert bearer.read_text() == f"Bearer {PRIVATE_VALUE}"
         assert (directory / "iki-live-scim-base-url").read_text() == "https://example.test/scim/v2"
     assert not directory.exists()
+
+
+class TestOrg(Okta):
+    """An app with one existing credential. GET never reveals a usable secret."""
+
+    __test__ = False
+    path = "/api/v1/apps/app/credentials/secrets"
+
+    def __init__(self) -> None:
+        self.origin = "https://example.test"
+        self._oidc_fields = None
+        self.credentials_by_id = {"original": "ACTIVE"}
+        self.calls: list[tuple[str, str]] = []
+        self.created = 0
+        self.fail_delete = False
+        self.fingerprint = "original-hash"
+
+    def rows(self, path: str, **params: str) -> list[dict[str, Any]]:
+        if path == "/api/v1/apps":
+            return [
+                {
+                    "label": "iki-live-oidc",
+                    "id": "app",
+                    "name": "oidc_client",
+                    "credentials": {"oauthClient": {"client_id": "client"}},
+                }
+            ]
+        assert path == self.path
+        return [
+            {"id": key, "status": status, "client_secret": "*****", "secret_hash": self.fingerprint}
+            for key, status in self.credentials_by_id.items()
+        ]
+
+    def api(self, method: str, path: str, body: Any = None, **params: str) -> Any:
+        assert path.startswith(self.path)
+        suffix = path.removeprefix(self.path)
+        self.calls.append((method, suffix))
+        if method == "POST" and not suffix:
+            assert len(self.credentials_by_id) == 1
+            self.created += 1
+            key = f"temporary{self.created}"
+            self.credentials_by_id[key] = "ACTIVE"
+            return {"id": key, "client_secret": PRIVATE_VALUE}
+        key = suffix.split("/")[1]
+        assert key.startswith("temporary")
+        if method == "POST":
+            assert suffix == f"/{key}/lifecycle/deactivate"
+            assert self.credentials_by_id[key] == "ACTIVE"
+            self.credentials_by_id[key] = "INACTIVE"
+        else:
+            assert method == "DELETE" and self.credentials_by_id[key] == "INACTIVE"
+            if self.fail_delete:
+                raise LiveIdpError("Deletion interrupted")
+            del self.credentials_by_id[key]
+        return None
+
+
+@pytest.mark.parametrize("interruption", [None, KeyboardInterrupt, LiveIdpError])
+def test_okta_uses_one_temporary_credential_and_cleans_it_on_exit(
+    interruption: type[BaseException] | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    org = TestOrg()
+    receipt = Path.home() / ".config/iki-live/okta-oidc.ids"
+
+    def run() -> None:
+        with org.temporary_oidc_secret():
+            for _ in range(2):
+                fields = org.browser_fields("oidc", config.DEV_URL, "")
+                assert fields["client_secret"] == PRIVATE_VALUE
+            assert receipt.read_text().split() == ["app", "original", "temporary1"]
+            with (
+                pytest.raises(LiveIdpError, match="Another Okta check"),
+                org.temporary_oidc_secret(),
+            ):
+                pytest.fail("The second run must not sweep a live credential")
+            if interruption:
+                raise interruption()
+
+    if interruption:
+        with pytest.raises(interruption):
+            run()
+    else:
+        run()
+    assert org.created == 1 and org.credentials_by_id == {"original": "ACTIVE"}
+    assert not receipt.read_text()
+    assert PRIVATE_VALUE not in str(capsys.readouterr())
+    with pytest.raises(LiveIdpError, match="temporary"):
+        org.browser_fields("oidc", config.DEV_URL, "")
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_okta_sweeps_only_a_recorded_credential_before_next_run(active: bool) -> None:
+    org = TestOrg()
+    org.fail_delete = True
+    with pytest.raises(LiveIdpError, match="Deletion interrupted"), org.temporary_oidc_secret():
+        pass
+    if active:
+        org.credentials_by_id["temporary1"] = "ACTIVE"
+    org.fail_delete = False
+    with org.temporary_oidc_secret():
+        assert org.credentials_by_id == {"original": "ACTIVE", "temporary2": "ACTIVE"}
+    assert org.credentials_by_id == {"original": "ACTIVE"}
+
+
+def test_okta_never_touches_an_unrecognized_second_credential() -> None:
+    org = TestOrg()
+    org.credentials_by_id["unknown"] = "ACTIVE"
+    with pytest.raises(LiveIdpError, match="two credentials"), org.temporary_oidc_secret():
+        pytest.fail("No slot is free")
+    assert not org.calls
+
+
+def test_okta_verifies_the_original_credential_is_unchanged() -> None:
+    org = TestOrg()
+    with (
+        pytest.raises(LiveIdpError, match="original Okta credential changed"),
+        org.temporary_oidc_secret(),
+    ):
+        org.fingerprint = "changed"

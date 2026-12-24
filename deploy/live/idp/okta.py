@@ -1,18 +1,30 @@
 """Okta Management API setup for the dedicated live test organization."""
 
+import fcntl
 import os
+import re
 import secrets
+import signal
 import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from pathlib import Path
+from typing import Any, TextIO
 from urllib.parse import urlsplit
 
 import requests
 from playwright.sync_api import Page
 
-from .config import DEV_URL, PREFIX, Credentials, LiveIdpError, https_origin, required
+from .config import (
+    DEV_URL,
+    PREFIX,
+    Credentials,
+    LiveIdpError,
+    https_origin,
+    required,
+    signal_cleanup,
+)
 
 OIDC = PREFIX + "oidc"
 SAML = PREFIX + "saml"
@@ -51,6 +63,7 @@ class Okta:
         self.credentials = Credentials("okta")
         self.origin = https_origin(required("IKI_LIVE_OKTA_ORG_URL"), "IKI_LIVE_OKTA_ORG_URL")
         self.scim_login = "scim"
+        self._oidc_fields: dict[str, str] | None = None
         token = os.environ.get("IKI_LIVE_OKTA_API_TOKEN") or self.credentials.read("api-token")
         if not token:
             raise self.credentials.missing("api-token")
@@ -234,6 +247,82 @@ class Okta:
             app = self.api("PUT", f"/api/v1/apps/{app['id']}", app)
         return app
 
+    def _clean_secret(self, receipt: TextIO, app_id: str, path: str) -> dict[str, Any]:
+        """Only the recorded temporary ID can be removed, even after an interruption."""
+        receipt.seek(0)
+        saved = receipt.read().split()
+        rows = self.rows(path)
+        if saved:
+            if len(saved) != 3 or saved[0] != app_id or saved[1] == saved[2]:
+                raise LiveIdpError("The temporary credential receipt does not match this app.")
+            _, original, temporary = saved
+            if not any(row["id"] == original and row["status"] == "ACTIVE" for row in rows):
+                raise LiveIdpError("The original Okta credential is missing or inactive.")
+            for row in rows:
+                if row["id"] == temporary:
+                    target = f"{path}/{temporary}"
+                    if row["status"] == "ACTIVE":
+                        self.api("POST", target + "/lifecycle/deactivate")
+                    self.api("DELETE", target)
+                    break
+            rows = self.rows(path)
+            if [row["id"] for row in rows] != [original]:
+                raise LiveIdpError("Could not verify removal of the temporary Okta credential.")
+            receipt.seek(0)
+            receipt.truncate()
+        if len(rows) >= 2:
+            raise LiveIdpError("The Okta test app already has two credentials. Free a slot first.")
+        if len(rows) != 1 or rows[0]["status"] != "ACTIVE":
+            raise LiveIdpError("The Okta test app needs one active credential.")
+        return rows[0]
+
+    @contextmanager
+    def temporary_oidc_secret(self) -> Iterator[None]:
+        """Okta masks existing values. Use one additional credential for this run."""
+        apps = [app for app in self.rows("/api/v1/apps") if app.get("label") == OIDC]
+        if len(apps) != 1 or apps[0].get("name") != "oidc_client":
+            raise LiveIdpError("Expected one dedicated iki-live-oidc app. Run Okta setup first.")
+        app = apps[0]
+        app_id = app["id"]
+        path = f"/api/v1/apps/{app_id}/credentials/secrets"
+        file = Path.home() / ".config/iki-live/okta-oidc.ids"
+        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with signal_cleanup(), file.open("a+") as receipt:
+            try:
+                fcntl.flock(receipt, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise LiveIdpError("Another Okta check is running.") from None
+            original = self._clean_secret(receipt, app_id, path)
+            try:
+                # Defer interruption until the ID is durable. Never persist the value.
+                mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+                try:
+                    created = self.api("POST", path)
+                    temporary = created["id"]
+                    if temporary == original["id"] or not re.fullmatch(r"[\w-]+", temporary):
+                        raise LiveIdpError("Okta returned no distinct temporary credential ID.")
+                    receipt.write(f"{app_id} {original['id']} {temporary}\n")
+                    receipt.flush()
+                    os.fsync(receipt.fileno())
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+                secret = created.get("client_secret")
+                if not secret or secret.startswith("*"):
+                    raise LiveIdpError("Okta did not return a usable temporary OIDC secret.")
+                self._oidc_fields = {
+                    "issuer": self.origin,
+                    "client_id": app["credentials"]["oauthClient"]["client_id"],
+                    "client_secret": secret,
+                }
+                yield
+            finally:
+                self._oidc_fields = None
+                remaining = self._clean_secret(receipt, app_id, path)
+                for field in ("id", "created", "status", "secret_hash", "client_secret"):
+                    if remaining.get(field) != original.get(field):
+                        raise LiveIdpError("The original Okta credential changed during the check.")
+                sys.stdout.write("Verified the original Okta credential is unchanged and alone.\n")
+
     def browser_fields(self, protocol: str, base: str, callback: str) -> dict[str, str]:
         if protocol == "saml":
             app = self.saml(base)
@@ -244,15 +333,9 @@ class Okta:
             # through Iki's paste flow without sending the management token to Iki.
             response = self._request("GET", metadata, accept="application/xml")
             return {"metadata_xml": response.text}
-        app = self.oidc(callback)
-        client = app["credentials"]["oauthClient"]
-        secrets = self.rows(f"/api/v1/apps/{app['id']}/credentials/secrets")
-        secret = next(
-            (item.get("client_secret") for item in secrets if item.get("status") == "ACTIVE"), None
-        )
-        if not secret:
-            raise LiveIdpError("Okta did not return the OIDC app's secret.")
-        return {"issuer": self.origin, "client_id": client["client_id"], "client_secret": secret}
+        if not self._oidc_fields:
+            raise LiveIdpError("Start the Okta check with a temporary OIDC credential.")
+        return self._oidc_fields.copy()
 
     def set_redirect(self, callback: str) -> None:
         self.oidc(callback)

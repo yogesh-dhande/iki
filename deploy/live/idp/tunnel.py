@@ -20,7 +20,7 @@ import requests
 
 from iki_server.accounts.live_capture import MAX_BYTES, scim_shape
 
-from .config import DEV_URL, LiveIdpError
+from .config import DEV_URL, LiveIdpError, signal_cleanup
 
 QUICK_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com\b")
 SCIM_PATH = re.compile(
@@ -28,18 +28,6 @@ SCIM_PATH = re.compile(
     r"/scim/v2/(?:Schemas|ResourceTypes|ServiceProviderConfig)"
 )
 REQUEST_HEADERS = ("authorization", "accept", "content-type", "user-agent", "if-match", "prefer")
-
-
-@contextmanager
-def _signal_cleanup() -> Iterator[None]:
-    def interrupted(signum: int, frame: Any) -> None:
-        raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGTERM, interrupted)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
 
 
 @contextmanager
@@ -108,7 +96,7 @@ def quick_tunnel(token: str, events: list[dict[str, Any]]) -> Iterator[str]:
 
     found: queue.Queue[str] = queue.Queue()
     registered = threading.Event()
-    with _signal_cleanup(), ThreadingHTTPServer(("127.0.0.1", 0), Relay) as server:
+    with signal_cleanup(), ThreadingHTTPServer(("127.0.0.1", 0), Relay) as server:
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
         local = f"http://127.0.0.1:{server.server_port}"

@@ -66,6 +66,15 @@ make live-idp-setup PROVIDER=okta
 make live-idp PROVIDER=okta
 ```
 
+Keep one active credential on the dedicated `iki-live-oidc` app and leave
+the second slot free. Okta masks existing secrets. The check creates one
+temporary credential, uses the creation response in memory to configure
+Iki and records only IDs in `~/.config/iki-live/okta-oidc.ids`. On exit
+it deactivates and deletes that credential, then verifies the original
+is unchanged. After an interruption the next check can remove only the
+temporary ID in that receipt. If both slots are occupied and the extra
+credential has no receipt, the check stops for the operator to review.
+
 Start the dev cluster and configure Keycloak before the browser check. The
 check uses Iki’s recovery wizard against the local port at `localhost:8000`.
 It temporarily enables the chart’s public HTTPS egress rule beside the dev
