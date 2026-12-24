@@ -26362,6 +26362,13 @@ export interface components {
             /** Project Id */
             project_id: string | null;
             /**
+             * Role Labels
+             * @description The label of each bound lab role, keyed by slot as in slots.
+             */
+            role_labels?: {
+                [key: string]: string;
+            };
+            /**
              * Slots
              * @description Lab roles bound to the slots when this choice was made.
              */
@@ -26413,6 +26420,13 @@ export interface components {
             schema_version: 1;
             sessions: components["schemas"]["QaSessions"];
             signatures: components["schemas"]["QaSignatures"];
+            /**
+             * Type Labels
+             * @description Labels by qualified type for all review rows, choices and presets, including ancestors.
+             */
+            type_labels?: {
+                [key: string]: string;
+            };
         };
         /** QaFlow */
         QaFlow: {
@@ -26495,6 +26509,11 @@ export interface components {
             /** Regulated Changed At */
             regulated_changed_at: string | null;
             regulated_changed_by: components["schemas"]["QaRecordedPerson"] | null;
+            /**
+             * Regulated Changed To
+             * @description True when last turned on, false when turned off, null without a recorded change.
+             */
+            regulated_changed_to?: boolean | null;
         };
         /** QaRecordedPerson */
         QaRecordedPerson: {

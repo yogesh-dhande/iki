@@ -40989,6 +40989,14 @@
             ],
             "title": "Project Id"
           },
+          "role_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The label of each bound lab role, keyed by slot as in slots.",
+            "title": "Role Labels",
+            "type": "object"
+          },
           "slots": {
             "additionalProperties": {
               "type": "string"
@@ -41107,6 +41115,14 @@
           },
           "signatures": {
             "$ref": "#/components/schemas/QaSignatures"
+          },
+          "type_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels by qualified type for all review rows, choices and presets, including ancestors.",
+            "title": "Type Labels",
+            "type": "object"
           }
         },
         "required": [
@@ -41328,6 +41344,18 @@
                 "type": "null"
               }
             ]
+          },
+          "regulated_changed_to": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when last turned on, false when turned off, null without a recorded change.",
+            "title": "Regulated Changed To"
           }
         },
         "required": [

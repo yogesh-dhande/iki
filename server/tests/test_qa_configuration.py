@@ -25,6 +25,7 @@ from iki_server.entities import registry
 from iki_server.org.models import Project
 from iki_server.org.services import set_project_regulated
 from iki_server.reviews import choices, pins
+from iki_server.reviews.models import Choice
 from iki_server.runs import catalog
 
 pytestmark = pytest.mark.django_db
@@ -78,13 +79,19 @@ def test_the_report_explains_new_pins_and_keeps_project_regulation_separate() ->
     projects = {p["id"]: p for p in data["projects"]}
     here = projects[str(world.project.pk)]
     assert here["regulated"]
+    assert here["regulated_changed_to"] is True
     assert here["regulated_changed_by"] == {"id": str(admin.pk), "name": recorded}
     assert datetime.fromisoformat(here["regulated_changed_at"]).tzinfo is not None
     archived = projects[str(world.archived.pk)]
     assert archived["archived"] and not archived["regulated"]
     assert archived["regulated_changed_by"] is None
+    assert archived["regulated_changed_to"] is None
     assert not archived["choice_overrides"]
     types = {row["entity_type"]: row for row in data["review_types"]}
+    for section in ("presets", "review_types", "choices"):
+        for row in data[section]:
+            name = row["entity_type"]
+            assert data["type_labels"][name] == registry.types()[name].label
     assert types[PURITY]["default_choice_id"] == str(default.pk)
     assert types[FINDING]["pinned_at"] == "reference"
     assert types[FINDING]["follows_field"]
@@ -93,6 +100,12 @@ def test_the_report_explains_new_pins_and_keeps_project_regulation_separate() ->
     lookup = {row["id"]: row for row in data["choices"]}
     assert lookup[str(local.pk)]["source"] == "project"
     assert lookup[str(default.pk)]["source"] == "deployment"
+    assert lookup[str(default.pk)]["slots"] == BINDING
+    assert lookup[str(default.pk)]["role_labels"] == {
+        "analyst": "Analyst",
+        "reviewer": "Reviewer",
+        "qa": "QA",
+    }
     assert lookup[str(local.pk)]["starter"] == f"{STARTER}@1.0.0"
     preset = next(p for p in data["presets"] if p["starter"] == f"{STARTER}@1.0.0")
     assert lookup[str(local.pk)]["flow_id"] in preset["flow_ids"]
@@ -252,3 +265,39 @@ def test_a_missing_recorded_name_never_exposes_an_address_or_a_later_name() -> N
     here = next(p for p in data["projects"] if p["id"] == str(world.project.pk))
     assert here["regulated_changed_by"] == {"id": str(admin.pk), "name": "unknown"}
     assert admin.email not in json.dumps(data)
+
+
+def test_the_direction_and_name_come_from_the_last_regulation_change() -> None:
+    world = build_world()
+    org = world.users["org_admin"]
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="Release")
+    set_project_regulated(world.project, False, by=org, reason="Returned to research")
+    here = next(p for p in report(world)["projects"] if p["id"] == str(world.project.pk))
+    assert here["regulated_changed_to"] is False
+    assert here["regulated_changed_by"] == {"id": str(org.pk), "name": org.name}
+
+
+def test_an_inherited_choice_names_its_ancestor_even_without_a_review_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = build_world()
+    parent, child = "acme/protein.Lot", "acme/protein.GmpLot"
+    # A plugin where only GMP lots now declare a review. The lab chose its
+    # procedure for all lots, and the subtype still inherits that choice.
+    kinds = registry.types().copy()
+    kinds[child] = replace(kinds[child], review=kinds[PURITY].review)
+    monkeypatch.setattr(registry, "types", lambda: kinds)
+    choice = Choice.objects.create(
+        project=world.project,
+        entity_type=parent,
+        procedure_id=CORE,
+        flow="research",
+        binding=BINDING,
+        chosen_by=world.users["admin"],
+    )
+    data = report(world)
+    assert parent not in {t["entity_type"] for t in data["review_types"]}
+    project = next(p for p in data["projects"] if p["id"] == str(world.project.pk))
+    assert project["choice_overrides"][child] == str(choice.pk)
+    assert data["type_labels"][parent] == "Lot"
+    assert data["type_labels"][child] == "GMP lot"

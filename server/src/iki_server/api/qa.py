@@ -13,6 +13,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db.models import OuterRef, Subquery
+from django.db.models.functions import JSONObject
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Router, Schema
 
@@ -26,7 +27,7 @@ from iki_server.core import backup_health
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import notebook_corrections, registry
-from iki_server.org import permissions
+from iki_server.org import lab_roles, permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins, readiness, sync
@@ -101,6 +102,10 @@ class QaChoice(Schema):
     slots: dict[str, str] = Field(
         description="Lab roles bound to the slots when this choice was made."
     )
+    role_labels: dict[str, str] = Field(
+        default_factory=dict,
+        description="The label of each bound lab role, keyed by slot as in slots.",
+    )
     chosen_at: datetime
 
 
@@ -126,6 +131,11 @@ class QaProject(Schema):
     regulated: bool
     regulated_changed_by: QaRecordedPerson | None
     regulated_changed_at: datetime | None
+    regulated_changed_to: bool | None = Field(
+        default=None,
+        description="True when last turned on, false when turned off, null without a recorded "
+        "change.",
+    )
     choice_overrides: dict[str, UUID] = Field(
         description="Effective project choices by reviewed type, including inherited choices. "
         "Other types use their default or follow a record. Existing records keep their pins."
@@ -187,6 +197,11 @@ class QaConfigurationOut(Schema):
     sessions: QaSessions
     presets: list[QaPreset]
     projects: list[QaProject]
+    type_labels: dict[str, str] = Field(
+        default_factory=dict,
+        description="Labels by qualified type for all review rows, choices and presets, "
+        "including ancestors.",
+    )
     review_types: list[QaReviewType]
     choices: list[QaChoice]
     review_flows: list[QaFlow]
@@ -331,18 +346,18 @@ def _projects(
         )
     projects = []
     # The switch stores its event's exact timestamp. Use the project/time index to
-    # read that name even after a rename, without disclosing an email or a reason.
+    # read its recorded name and direction together, without the email or reason.
     change = AuditEvent.objects.filter(
         project_id=OuterRef("pk"),
         occurred_at=OuterRef("regulated_changed_at"),
         actor_id=OuterRef("regulated_changed_by_id"),
         action="project.regulated_changed",
-    )
+    ).values(details=JSONObject(name="actor_name", enabled="data__to"))
     for project in (
         Project.objects.only(
             "id", "name", "archived_at", "regulated", "regulated_changed_by", "regulated_changed_at"
         )
-        .annotate(recorded_name=Subquery(change.values("actor_name")[:1]))
+        .annotate(last_change=Subquery(change[:1]))
         .order_by("id")
     ):
         overrides = {}
@@ -352,6 +367,7 @@ def _projects(
                 for name, chain in lineages.items()
                 if (selected := pins.nearest(chain, rows))
             }
+        last = project.last_change or {}
         projects.append(
             QaProject(
                 id=project.pk,
@@ -359,11 +375,12 @@ def _projects(
                 archived=project.is_archived,
                 regulated=project.regulated,
                 regulated_changed_by=QaRecordedPerson(
-                    id=project.regulated_changed_by_id, name=project.recorded_name or "unknown"
+                    id=project.regulated_changed_by_id, name=last.get("name") or "unknown"
                 )
                 if project.regulated_changed_by_id is not None
                 else None,
                 regulated_changed_at=project.regulated_changed_at,
+                regulated_changed_to=last.get("enabled"),
                 choice_overrides=overrides,
             )
         )
@@ -376,6 +393,7 @@ def _report() -> QaConfigurationOut:
     lock = (registry.installed() or {}).get("lockfile_sha256")
     declared = sync.declared()
     by_project: dict[UUID | None, dict[str, Choice]] = defaultdict(dict)
+    roles = lab_roles.labels()
     choices = []
     for choice in Choice.objects.filter(superseded_at__isnull=True).defer("reason").order_by("id"):
         by_project[choice.project_id][choice.entity_type] = choice
@@ -388,6 +406,9 @@ def _report() -> QaConfigurationOut:
                 flow_id=f"{choice.procedure_id}/{choice.flow}",
                 starter=choice.starter or None,
                 slots=choice.binding,
+                role_labels={
+                    slot: roles.get(role, "unknown") for slot, role in choice.binding.items()
+                },
                 chosen_at=choice.chosen_at,
             )
         )
@@ -399,6 +420,14 @@ def _report() -> QaConfigurationOut:
         declared[version.pk] = sync.from_definition(version.definition)
 
     types, projects = _projects(by_project)
+    presets = _presets()
+    # A choice can be inherited from a type without a review row of its own.
+    referenced = (
+        {r.entity_type for r in types}
+        | {c.entity_type for c in choices}
+        | {p.entity_type for p in presets}
+    )
+    installed = registry.types()
     detached = registry.detached()
     revision = settings.IKI_BUILD_REVISION
     return QaConfigurationOut(
@@ -417,7 +446,11 @@ def _report() -> QaConfigurationOut:
             waiting_for_upload_counts_as_activity=True,
             fresh_idp_login_requested_after_idle=False,
         ),
-        presets=_presets(),
+        presets=presets,
+        type_labels={
+            name: installed[name].label if name in installed else "unknown"
+            for name in sorted(referenced)
+        },
         projects=projects,
         review_types=types,
         choices=choices,

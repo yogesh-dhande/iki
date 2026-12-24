@@ -8555,6 +8555,8 @@ class QaChoice(TypedDict):
     flow_id: str
     id: str
     project_id: str | None
+    #: The label of each bound lab role, keyed by slot as in slots.
+    role_labels: NotRequired[dict[str, str]]
     #: Lab roles bound to the slots when this choice was made.
     slots: dict[str, str]
     source: Literal['deployment', 'project']
@@ -8579,6 +8581,8 @@ class QaConfigurationOut(TypedDict):
     schema_version: Literal[1]
     sessions: QaSessions
     signatures: QaSignatures
+    #: Labels by qualified type for all review rows, choices and presets, including ancestors.
+    type_labels: NotRequired[dict[str, str]]
 
 
 class QaFlow(TypedDict):
@@ -8621,6 +8625,8 @@ class QaProject(TypedDict):
     regulated: bool
     regulated_changed_at: str | None
     regulated_changed_by: QaRecordedPerson | None
+    #: True when last turned on, false when turned off, null without a recorded change.
+    regulated_changed_to: NotRequired[bool | None]
 
 
 class QaRecordedPerson(TypedDict):
