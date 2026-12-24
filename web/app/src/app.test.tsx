@@ -25,8 +25,10 @@ import {
   signedIn,
   TEAM,
   delivery,
+  payloadVersion,
   webhook,
   WEBHOOK_EVENTS,
+  WEBHOOK_PAYLOAD_VERSIONS,
   type Sent,
 } from "./test-server";
 
@@ -2452,17 +2454,42 @@ describe("webhooks", () => {
     },
   };
 
-  function onWebhooks(hooks = [HOOK]) {
+  /** Versions 1 to 3: version 2 is deprecated and has a sunset date. */
+  const THREE_VERSIONS = [
+    payloadVersion(),
+    payloadVersion({
+      payload_version: 2,
+      introduced_in: "0.2.0",
+      summary: "Record events name the record's type.",
+      changes: [
+        "Record events carry the record's type as type_key.",
+        "project.updated lists the changed fields in changed.",
+      ],
+      docs_url: "https://docs.example.com/webhooks/payload-versions/2",
+      deprecated_on: "2027-01-04",
+      sunset_on: "2027-06-30",
+    }),
+    payloadVersion({
+      payload_version: 3,
+      introduced_in: "0.3.0",
+      summary: "Membership events name the role given.",
+      changes: ["project.member_added carries the role as role."],
+    }),
+  ];
+
+  function onWebhooks(hooks = [HOOK], versions = WEBHOOK_PAYLOAD_VERSIONS) {
     onProjectPage();
     answer(`GET ${HOOKS}`, page(hooks));
     answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
+    answer("GET /api/v1/webhook-payload-versions", page(versions));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
   }
 
-  function onWebhook(found = HOOK, deliveries = [delivery()]) {
+  function onWebhook(found = HOOK, deliveries = [delivery()], versions = WEBHOOK_PAYLOAD_VERSIONS) {
     onProjectPage();
     answer(`GET /api/v1/webhooks/${found.id}`, found);
     answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
+    answer("GET /api/v1/webhook-payload-versions", page(versions));
     answer(`GET /api/v1/webhooks/${found.id}/deliveries`, page(deliveries));
   }
 
@@ -2711,7 +2738,8 @@ describe("webhooks", () => {
   it("moves a webhook to a newer payload version once confirmed", async () => {
     signedIn();
     const older = webhook({ latest_payload_version: 2 });
-    onWebhooks([older]);
+    const two = THREE_VERSIONS.slice(0, 2);
+    onWebhooks([older], two);
     answer(`PATCH /api/v1/webhooks/${older.id}`, () => {
       const moved = { ...older, payload_version: 2 };
       answer(`GET /api/v1/webhooks/${older.id}`, moved);
@@ -2721,12 +2749,15 @@ describe("webhooks", () => {
     const row = (await screen.findByRole("link", { name: "eln.example.com" })).closest("li");
     expect(row).toHaveTextContent("Payload version 1 · Version 2 available");
 
-    onWebhook(older);
+    onWebhook(older, [delivery()], two);
     await user.click(screen.getByRole("link", { name: "eln.example.com" }));
     const card = (await screen.findByRole("heading", { name: "Payload version 1" })).closest(
       "section",
     );
     if (!card) throw new Error("no Payload version 1 card");
+    expect(within(card).getByText(WEBHOOK_PAYLOAD_VERSIONS[0]?.summary ?? "")).toBeVisible();
+    // Only one is newer: no choice to make.
+    expect(within(card).queryByRole("radio")).toBeNull();
     expect(
       within(card).getByText(
         "Version 2 is available. Messages keep version 1 until you move this webhook.",
@@ -2739,6 +2770,17 @@ describe("webhooks", () => {
         "and sending one again resends it as it was.",
     );
     expect(dialog).toHaveTextContent("Make sure your receiver accepts version 2 before you move.");
+    const changes = within(dialog).getByRole("heading", { name: "Version 2" }).closest("section");
+    if (!changes) throw new Error("no version 2 changes");
+    expect(
+      within(changes)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(THREE_VERSIONS[1]?.changes);
+    expect(within(changes).getByRole("link", { name: "Version 2 in the docs" })).toHaveAttribute(
+      "href",
+      "https://docs.example.com/webhooks/payload-versions/2",
+    );
     expect(calls("PATCH")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Move to version 2" }));
     expect(await screen.findByText("Moved the webhook to payload version 2.")).toBeVisible();
@@ -2753,37 +2795,35 @@ describe("webhooks", () => {
   it("shows why a move to a newer payload version was refused", async () => {
     signedIn();
     const older = webhook({ latest_payload_version: 2 });
-    onWebhook(older);
+    onWebhook(older, [delivery()], THREE_VERSIONS.slice(0, 2));
+    const refusal = "Payload version 2 is no longer supported. Choose a listed version.";
     answer(
       `PATCH /api/v1/webhooks/${older.id}`,
-      problem(409, "refused", "This project is archived, so its webhooks can’t be changed."),
+      problem(409, "refused", refusal, [{ pointer: "#/payload_version", detail: refusal }]),
     );
     const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
     await user.click(await screen.findByRole("button", { name: "Move to version 2" }));
     const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
     await user.click(within(dialog).getByRole("button", { name: "Move to version 2" }));
-    expect(
-      await within(dialog).findByText(
-        "This project is archived, so its webhooks can’t be changed.",
-      ),
-    ).toBeVisible();
+    expect(await within(dialog).findByText(refusal)).toBeVisible();
+    expect(within(dialog).queryByText("Check the highlighted fields.")).toBeNull();
     expect(calls("PATCH")[0]?.body).toEqual({ payload_version: 2 });
   });
 
   it("offers the move only to those who can manage the webhook", async () => {
     signedIn();
     const older = webhook({ latest_payload_version: 2 });
-    onWebhook(older);
+    onWebhook(older, [delivery()], THREE_VERSIONS.slice(0, 2));
     // An archived project's webhooks can't be changed: the version shows, the move doesn't.
     onProjectPage({ archived: true });
     await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
     expect(await screen.findByRole("heading", { name: "Payload version 1" })).toBeVisible();
-    expect(screen.getByText(/Version 2 is available/)).toBeVisible();
+    expect(await screen.findByText(/Version 2 is available/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Move to version 2" })).toBeNull();
 
     cleanup();
     queryClient.clear();
-    onWebhook(older);
+    onWebhook(older, [delivery()], THREE_VERSIONS.slice(0, 2));
     onProjectPage({
       my_role: "editor",
       can: {
@@ -2833,7 +2873,8 @@ describe("webhooks", () => {
 
   it("shows each event's payload version and schema, and what a new webhook receives", async () => {
     signedIn();
-    onWebhooks([]);
+    // The latest version comes from the versions Iki sends, not the events.
+    onWebhooks([], THREE_VERSIONS);
     await renderApp("/projects/kinase-atlas/automation/webhooks/");
     const updated = await screen.findByRole("checkbox", { name: "project.updated" });
     expect(updated).toHaveAccessibleDescription(
@@ -2843,7 +2884,129 @@ describe("webhooks", () => {
     expect(screen.getByRole("group", { name: "Events" })).toHaveAccessibleDescription(
       /Each event’s schema is in the API’s OpenAPI document, at \/api\/v1\/openapi\.json\./,
     );
-    expect(screen.getByText("New webhooks receive the latest payload version, 1.")).toBeVisible();
+    expect(
+      await screen.findByText("New webhooks receive the latest payload version, 3."),
+    ).toBeVisible();
+    // The add form lists the latest version's events.
+    expect(calls("GET", "/api/v1/webhook-events")[0]?.query.has("payload_version")).toBe(false);
+  });
+
+  it("lists the changes on the way when a webhook moves past several versions", async () => {
+    signedIn();
+    const oldest = webhook({ latest_payload_version: 3 });
+    onWebhook(oldest, [delivery()], THREE_VERSIONS);
+    answer(`PATCH /api/v1/webhooks/${oldest.id}`, () => {
+      const moved = { ...oldest, payload_version: 3 };
+      answer(`GET /api/v1/webhooks/${oldest.id}`, moved);
+      return moved;
+    });
+    const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
+    const card = (await screen.findByRole("heading", { name: "Payload version 1" })).closest(
+      "section",
+    );
+    if (!card) throw new Error("no Payload version 1 card");
+    expect(
+      await within(card).findByText(
+        "Versions 2 and 3 are available. Messages keep version 1 until you move this webhook.",
+      ),
+    ).toBeVisible();
+    const choice = within(card).getByRole("group", { name: "Move to" });
+    // The latest is chosen to begin with.
+    expect(within(choice).getByRole("radio", { name: /^Version 3/ })).toBeChecked();
+    expect(within(choice).getByRole("radio", { name: /^Version 2/ })).not.toBeChecked();
+    await user.click(within(card).getByRole("button", { name: "Move to version 3" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 3?" });
+    // Both versions' changes, each under its own version.
+    const two = within(dialog).getByRole("heading", { name: "Version 2" }).closest("section");
+    const three = within(dialog).getByRole("heading", { name: "Version 3" }).closest("section");
+    if (!two || !three) throw new Error("not both versions' changes");
+    expect(
+      within(two)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(THREE_VERSIONS[1]?.changes);
+    expect(within(two).getByRole("link", { name: "Version 2 in the docs" })).toBeVisible();
+    expect(
+      within(three)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(THREE_VERSIONS[2]?.changes);
+    // Version 3 has no docs address, so no link.
+    expect(within(three).queryByRole("link")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Move to version 3" }));
+    expect(await screen.findByText("Moved the webhook to payload version 3.")).toBeVisible();
+    expect(calls("PATCH", `/api/v1/webhooks/${oldest.id}`)[0]?.body).toEqual({
+      payload_version: 3,
+    });
+    expect(await screen.findByRole("heading", { name: "Payload version 3" })).toBeVisible();
+  });
+
+  it("lists only the chosen version's changes when a webhook moves to the next one", async () => {
+    signedIn();
+    const oldest = webhook({ latest_payload_version: 3 });
+    onWebhook(oldest, [delivery()], THREE_VERSIONS);
+    const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
+    await user.click(await screen.findByRole("radio", { name: /^Version 2/ }));
+    await user.click(screen.getByRole("button", { name: "Move to version 2" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    expect(within(dialog).getByRole("heading", { name: "Version 2" })).toBeVisible();
+    expect(within(dialog).queryByRole("heading", { name: "Version 3" })).toBeNull();
+  });
+
+  it("says nothing extra when the versions on the way list no changes", async () => {
+    signedIn();
+    const oldest = webhook({ latest_payload_version: 2 });
+    onWebhook(oldest, [delivery()], [payloadVersion(), payloadVersion({ payload_version: 2 })]);
+    const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
+    await user.click(await screen.findByRole("button", { name: "Move to version 2" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    expect(within(dialog).queryByRole("heading", { name: "Version 2" })).toBeNull();
+    expect(within(dialog).queryByRole("list")).toBeNull();
+  });
+
+  it("warns when a webhook's version is deprecated, and when it stops being sent", async () => {
+    signedIn();
+    const deprecated = webhook({ payload_version: 2, latest_payload_version: 3 });
+    onWebhook(deprecated, [delivery()], THREE_VERSIONS);
+    await renderApp(`/projects/kinase-atlas/automation/webhooks/${deprecated.id}/`);
+    const card = (await screen.findByRole("heading", { name: "Payload version 2" })).closest(
+      "section",
+    );
+    if (!card) throw new Error("no Payload version 2 card");
+    expect(await within(card).findByText("Record events name the record's type.")).toBeVisible();
+    const warning = within(card).getByText(/stops being sent/);
+    expect(warning).toHaveClass("muted");
+    expect(warning).toHaveTextContent(
+      "Version 2 was deprecated on 4 Jan 2027. It stops being sent on 30 Jun 2027. " +
+        "Move this webhook before then.",
+    );
+    expect(within(warning).getByText("30 Jun 2027")).toHaveAttribute("datetime", "2027-06-30");
+    // Only version 3 is newer: the move needs no choice.
+    expect(within(card).queryByRole("radio")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Move to version 3" })).toBeVisible();
+  });
+
+  it("lists a webhook's events as its own payload version describes them", async () => {
+    signedIn();
+    const oldest = webhook({ latest_payload_version: 3 });
+    onWebhook(oldest, [delivery()], THREE_VERSIONS);
+    answer("GET /api/v1/webhook-events", ({ query }: { query: URLSearchParams }) =>
+      page(
+        WEBHOOK_EVENTS.map((e) => ({
+          ...e,
+          payload_version: Number(query.get("payload_version") ?? 3),
+          schema_ref: `${e.schema_ref}V${query.get("payload_version") ?? "3"}`,
+        })),
+      ),
+    );
+    await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
+    const updated = await screen.findByRole("checkbox", { name: "project.updated" });
+    expect(updated).toHaveAccessibleDescription(
+      "Someone renames or redescribes the project. " +
+        "Payload version 1, schema #/components/schemas/HookProjectEditV1.",
+    );
+    const asked = calls("GET", "/api/v1/webhook-events").map((c) => c.query.get("payload_version"));
+    expect(asked).toEqual(["1"]);
   });
 
   it("are Org Admins' to manage in settings", async () => {
@@ -2859,6 +3022,7 @@ describe("webhooks", () => {
     signedIn(ORG_ADMIN);
     answer("GET /api/v1/webhooks", page([webhook({ scope: "org", project: null })]));
     answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
+    answer("GET /api/v1/webhook-payload-versions", page(WEBHOOK_PAYLOAD_VERSIONS));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
     const listed = {
       id: HOOK.id,
@@ -2906,6 +3070,7 @@ describe("webhooks", () => {
     signedIn(ORG_ADMIN);
     answer("GET /api/v1/webhooks", page([]));
     answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
+    answer("GET /api/v1/webhook-payload-versions", page(WEBHOOK_PAYLOAD_VERSIONS));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
     answer("GET /api/v1/project-webhooks", page([]));
     answer("PATCH /api/v1/webhook-policy", { project_webhooks: false });

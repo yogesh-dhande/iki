@@ -729,6 +729,24 @@ export function delivery(overrides: Partial<Schemas["DeliveryOut"]> = {}): Schem
   };
 }
 
+/** A payload version Iki can send (ADR 0031): today's only one, unless overridden. */
+export function payloadVersion(
+  overrides: Partial<Schemas["PayloadVersionOut"]> = {},
+): Schemas["PayloadVersionOut"] {
+  return {
+    payload_version: 1,
+    introduced_in: "0.1.0",
+    summary: "IDs, recorded attribution and changed field names.",
+    changes: [],
+    docs_url: null,
+    deprecated_on: null,
+    sunset_on: null,
+    ...overrides,
+  };
+}
+
+export const WEBHOOK_PAYLOAD_VERSIONS: Schemas["PayloadVersionOut"][] = [payloadVersion()];
+
 export const WEBHOOK_EVENTS: Schemas["EventTypeOut"][] = [
   {
     type: "project.updated",
