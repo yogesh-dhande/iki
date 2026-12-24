@@ -14,6 +14,7 @@ from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
+from iki_server.core.ids import uuid_array
 from iki_server.entities import access, search
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
@@ -1059,8 +1060,13 @@ def test_uuid_array_parameter_round_trips_through_postgres() -> None:
     first, last = UUID(int=0), UUID(int=2**128 - 1)
     with connection.cursor() as cursor:
         for keys in ((), (first,), (last, first, last)):
-            cursor.execute("SELECT %s::uuid[]", [access.uuid_array(keys)])
-            assert cursor.fetchone() == (list(keys),)
+            # History and notebook readers pair each key with its own revision.
+            numbers = list(range(1, len(keys) + 1))
+            cursor.execute(
+                "SELECT * FROM unnest(%s::uuid[], %s::integer[])",
+                [uuid_array(iter(keys)), numbers],
+            )
+            assert cursor.fetchall() == list(zip(keys, numbers, strict=True))
 
 
 def test_id_batches_need_a_readable_link_and_the_requested_project(

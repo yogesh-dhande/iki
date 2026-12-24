@@ -52,7 +52,7 @@ from django.db.models import Model, Q
 
 from iki_server.accounts.models import User
 from iki_server.audit import log
-from iki_server.core.ids import uuid7
+from iki_server.core.ids import uuid7, uuid_array
 from iki_server.entities import (
     access,
     breaches,
@@ -1927,6 +1927,7 @@ def entries_at(
             missing.append((len(out), entity.pk, number, entry_id))
         out.append((entry_id, entry_revision) if entry_id and entry_revision is not None else None)
     if missing:
+        positions, records_at, numbers, entries = zip(*missing, strict=True)
         # The entry's latest revision before the record changed again, or the
         # latest now if this is still the record's current revision.
         with connection.cursor() as cursor:
@@ -1943,7 +1944,7 @@ def entries_at(
                 LEFT JOIN iki_revision following ON following.entity_id = p.record_id
                     AND following.number = p.revision + 1
                 """,
-                [list(values) for values in zip(*missing, strict=True)],
+                [list(positions), uuid_array(records_at), list(numbers), uuid_array(entries)],
             )
             for index, entry_id, revision in cursor.fetchall():
                 out[index] = (entry_id, revision)
@@ -2037,7 +2038,7 @@ def _history_rows(history: type[Model], wanted: set[tuple[Any, int]]) -> dict[An
         " FROM unnest(%s::uuid[], %s::integer[]) AS wanted(entity_id, at)"
         f" CROSS JOIN LATERAL (SELECT * FROM {table} AS h WHERE h.{entity} = wanted.entity_id"
         f" AND h.{revision} <= wanted.at ORDER BY h.{revision} DESC LIMIT 1) AS kept",
-        [list(keys), list(revisions)],
+        [uuid_array(keys), list(revisions)],
     )
     return {(row.entity_id, row.iki_wanted_at): row for row in found}  # type: ignore[attr-defined]
 

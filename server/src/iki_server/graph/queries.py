@@ -43,6 +43,7 @@ from django.db import connection
 from django.db.models import Q
 from django.db.models.expressions import RawSQL
 
+from iki_server.core.ids import uuid_array
 from iki_server.entities import access
 from iki_server.entities.values import subtypes
 from iki_server.graph.models import EdgeKind
@@ -367,9 +368,9 @@ class Reach:
                 f"SELECT DISTINCT ON (r.node) r.node, {far}, e.kind, e.field, e.run_id, "
                 f"e.file_id, e.revision FROM iki_reach r JOIN iki_graph_edge e ON {near} = "
                 f"r.node JOIN iki_reach p ON p.node = {far} AND p.open AND (p.depth, p.rec) < "
-                f"(r.depth, r.rec) AND p.depth + {_COST} <= r.depth WHERE r.node = ANY(%s) "
+                f"(r.depth, r.rec) AND p.depth + {_COST} <= r.depth WHERE r.node = ANY(%s::uuid[]) "
                 f"AND {q.followed} ORDER BY r.node, p.depth DESC, p.rec, e.kind = 'record', e.id",
-                [list(todo)],
+                [uuid_array(todo)],
             )
             for node, prev, kind, name, run, file, revision in rows:
                 self.steps[node] = Step(node, prev, kind, name, run, file, revision)
