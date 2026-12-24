@@ -124,6 +124,7 @@ def start(
                 "pins": [asdict(p) for p in pins],
                 "amendments": amendments,
                 "locked_records": locked_records,
+                "notebook_edits": _numbered_edits(user, revisions),
                 "comment_events": [str(pk) for pk in discussion[:MAX_COMMENT_EVENTS]],
                 "comment_events_limited": len(discussion) > MAX_COMMENT_EVENTS,
                 "withheld": withheld,
@@ -450,6 +451,22 @@ def _through(field: Literal["revision", "edit"], limits: dict[uuid.UUID, int]) -
         else:
             selection |= Q(capture__entity_id__in=ids, edit__lte=number)
     return selection
+
+
+def _numbered_edits(user: User, revisions: dict[str, set[int]]) -> dict[str, int]:
+    """One upper bound per readable ledger. Later drafts have no numbered revision."""
+    through = _through("revision", {uuid.UUID(pk): max(ns) for pk, ns in revisions.items()})
+    return {
+        str(pk): last
+        for pk, last in (
+            NotebookEdit.objects.filter(
+                through, entity__owner_project_id__in=access.readable_projects(user).values("pk")
+            )
+            .values("entity_id")
+            .annotate(last=Max("sequence"))
+            .values_list("entity_id", "last")
+        )
+    }
 
 
 def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:

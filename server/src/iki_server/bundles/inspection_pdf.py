@@ -550,18 +550,7 @@ def _record(
             break
         kind = _choice(RevisionKind, step["kind"])
         pdf.paragraph(f"Revision {step['number']} · {kind} · {_when(step['created_at'])}")
-        pdf.paragraph(
-            _attribution(
-                evidence,
-                person=step["user"],
-                name=step.get("user_name", ""),
-                email=step.get("user_email", ""),
-                agent=step["agent"],
-                client=step["client"],
-                via=step["via"],
-                project=step.get("project_name", ""),
-            )
-        )
+        pdf.paragraph(_revision_author(evidence, step))
         if state := step.get("state"):
             field = state["field"]
             pdf.paragraph(
@@ -570,7 +559,19 @@ def _record(
             )
         if step["changed_fields"]:
             pdf.paragraph("Fields: " + ", ".join(map(words.field, step["changed_fields"])))
-        if step["reason"]:
+        if groups := step.get("edit_reasons"):
+            for index, group in enumerate(groups, 1):
+                pdf.paragraph(f"Reason {index} · " + step["reason"][group["start"] : group["end"]])
+                for edit in group["edits"]:
+                    pdf.paragraph(
+                        f"Edit {edit['sequence']} · {_when(edit['created_at'])} · "
+                        + _revision_author(evidence, edit)
+                    )
+                    if edit["block_ids"]:
+                        pdf.paragraph("Block IDs: " + ", ".join(edit["block_ids"]))
+                if group["checkpoint"]:
+                    pdf.paragraph("Given at the checkpoint by the revision author.")
+        elif step["reason"]:
             pdf.paragraph(step["reason"])
     pdf.section("Audit trail")
     for event in copy["audit"]:
@@ -756,6 +757,19 @@ def _attribution(
     if project:
         parts.append(f"Project {project}")
     return " · ".join(parts)
+
+
+def _revision_author(evidence: Evidence, step: dict[str, Any]) -> str:
+    return _attribution(
+        evidence,
+        person=step["user"],
+        name=step.get("user_name", ""),
+        email=step.get("user_email", ""),
+        agent=step["agent"],
+        client=step["client"],
+        via=step["via"],
+        project=step.get("project_name", ""),
+    )
 
 
 def _event_attribution(evidence: Evidence, event: dict[str, Any]) -> str:

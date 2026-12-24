@@ -17,7 +17,7 @@ from django.db.models import Prefetch
 from iki_server.accounts.models import User
 from iki_server.audit import records as record_audit
 from iki_server.audit.models import Agent, AuditEvent
-from iki_server.bundles import export, inspection_batches, keys
+from iki_server.bundles import export, inspection_batches, inspection_reasons, keys
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport, ImportedEvent
 from iki_server.entities import access, comments, notebook_references
@@ -68,8 +68,11 @@ class Evidence:
     #: The deployment and public key that signed a pack, to verify it with offline.
     verify_with: dict[str, str] | None = None
 
+    #: Reading the edit ledger also requires access to the owning project.
+    edit_projects: set[str] = field(default_factory=set)
+
     def audit_projects(self) -> set[str]:
-        return {
+        return self.edit_projects | {
             event["project"]
             for record in self.records
             for copy in record.copies
@@ -264,15 +267,35 @@ def collect(
     readable = access.visible(user).in_bulk(by_record)
     people: set[UUID] = set()
     omitted: set[UUID] = set()
+    heads = made.inspection_plan().get("notebook_edits", {})
+    owners = {
+        entity.owner_project_id
+        for entity in readable.values()
+        if entity.owner_project_id is not None and str(entity.pk) in heads
+    }
+    permitted = set(
+        access.readable_projects(user).filter(pk__in=owners).values_list("pk", flat=True)
+    )
+    budget = inspection_reasons.Budget()
+    agents: set[str] = set()
     for pk, revisions in by_record.items():
+        names: inspection_reasons.Names = {}
         entity = readable.get(pk)
         record = (
-            _record(made, user, entity, revisions, discussion.get(str(pk), [])) if entity else None
+            _record(made, user, entity, revisions, discussion.get(str(pk), []), names)
+            if entity
+            else None
         )
         if record is None:
             omitted.add(pk)
             continue
         record.history["has_been_locked"] = str(pk) in locked_records
+        if last := heads.get(str(pk)):
+            owner = record.entity.owner_project_id
+            if owner not in permitted:
+                evidence.notes["evidence_unavailable"] = 1
+            elif inspection_reasons.include(record.history, last, names, budget, people, agents):
+                evidence.edit_projects.add(str(owner))
         evidence.records.append(record)
         evidence.references.update(record.references)
         people.update(record.people)
@@ -296,7 +319,7 @@ def collect(
         for u in User.objects.filter(pk__in=people).order_by("pk")
     }
     # Resolve only references in the final, disclosed copies, after omissions and pinning.
-    agents = {str(f.agent_id) for f in evidence.files.values() if f.agent_id}
+    agents.update(str(f.agent_id) for f in evidence.files.values() if f.agent_id)
     for record in evidence.records:
         agents.update(r["agent"] for r in record.history["revisions"] if r["agent"])
         for copy in record.copies:
@@ -390,6 +413,7 @@ def _record(
     entity: Entity,
     pins: list[Pin],
     discussion: list[dict[str, Any]],
+    names: inspection_reasons.Names,
 ) -> Record | None:
     """Withhold the whole record if any exact source would disclose an unreadable ID.
 
@@ -444,7 +468,7 @@ def _record(
         return None
     copies: list[dict[str, Any]] = []
     mentions: set[UUID] = set()
-    events = _audit_events(made, user, entity)
+    events = _audit_events(made, user, entity, names)
     for pin in pins:
         content = signatures.content_of(entity, pin.revision, pin.entry_revision)
         if notebook_references.is_document(body := content["values"].get("body")):
@@ -551,25 +575,31 @@ def _identity(event: AuditEvent | ImportedEvent) -> dict[str, Any]:
     }
 
 
-def _audit_events(made: BundleExport, user: User, entity: Entity) -> list[dict[str, Any]]:
-    return [
-        {
-            "id": str(row.pk),
-            "at": row.occurred_at.isoformat(),
-            "actor": row.actor_label,
-            **_identity(row),
-            "details": record_audit.details(row),
-            "action": row.action,
-            "via": row.via,
-            "project": str(row.project_id) if row.project_id else None,
-            "revision": row.data.get("revision")
-            if isinstance(row.data.get("revision"), int)
-            else None,
-        }
-        for row in record_audit.events(user, entity).filter(
-            pk__in=inspection_batches.ids(made, entity, "event")
+def _audit_events(
+    made: BundleExport, user: User, entity: Entity, names: inspection_reasons.Names
+) -> list[dict[str, Any]]:
+    events = []
+    for row in record_audit.events(user, entity).filter(
+        pk__in=inspection_batches.ids(made, entity, "event")
+    ):
+        if row.action == "notebook.autosaved" and isinstance(sequence := row.data.get("edit"), int):
+            names[sequence, row.actor_id] = (row.actor_name, row.actor_label)
+        events.append(
+            {
+                "id": str(row.pk),
+                "at": row.occurred_at.isoformat(),
+                "actor": row.actor_label,
+                **_identity(row),
+                "details": record_audit.details(row),
+                "action": row.action,
+                "via": row.via,
+                "project": str(row.project_id) if row.project_id else None,
+                "revision": row.data.get("revision")
+                if isinstance(row.data.get("revision"), int)
+                else None,
+            }
         )
-    ]
+    return events
 
 
 def checked_image(file: File, max_bytes: int) -> bytes | None:

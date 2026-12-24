@@ -960,6 +960,37 @@
       },
       "additionalProperties": false
     },
+    "inspectionEdit": {
+      "description": "One autosave contributing to the revision, with only block IDs disclosed in the numbered history.",
+      "type": "object",
+      "required": [
+        "sequence",
+        "user",
+        "user_name",
+        "user_email",
+        "via",
+        "client",
+        "agent",
+        "created_at",
+        "block_ids"
+      ],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 1 },
+        "user": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "user_name": { "type": "string", "maxLength": 200 },
+        "user_email": { "type": "string", "maxLength": 254 },
+        "via": { "type": "string", "maxLength": 16 },
+        "client": { "type": "string", "maxLength": 255 },
+        "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/time" },
+        "block_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
     "revision": {
       "type": "object",
       "required": [
@@ -1042,6 +1073,25 @@
         },
         "created_at": {
           "$ref": "#/$defs/time"
+        },
+        "edit_reasons": {
+          "description": "Inspection only. Distinct explanations in first-use order. Each [start, end) selects Unicode code points in reason. The checkpoint flag means the writer of this revision also supplied this explanation.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "edits", "checkpoint"],
+            "properties": {
+              "start": { "type": "integer", "minimum": 0 },
+              "end": { "type": "integer", "minimum": 1 },
+              "edits": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/inspectionEdit" }
+              },
+              "checkpoint": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
         },
         "date_rules": {
           "type": "array",
@@ -2810,6 +2860,7 @@
         "client",
         "agent",
         "reason",
+        "supplied_reason",
         "created_at",
         "body",
         "changes"
@@ -2836,6 +2887,10 @@
         "client": { "type": "string", "maxLength": 255 },
         "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
         "reason": { "type": "string" },
+        "supplied_reason": {
+          "description": "The checkpoint writer's own explanation. Empty for autosaves and when none was given.",
+          "type": "string"
+        },
         "created_at": { "$ref": "#/$defs/time" },
         "body": {
           "description": "The document as it was saved: its blocks, as the entry's `body` has them.",

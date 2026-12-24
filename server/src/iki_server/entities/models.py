@@ -1270,8 +1270,10 @@ class NotebookEdit(models.Model):
     body = models.JSONField()
     changes = models.JSONField()
     #: Why, once the entry has been locked: each save after its lock is lifted has one
-    #: (ADR 0120). A checkpoint's is its revision's.
+    #: (ADR 0120). A checkpoint's is its revision's combined summary.
     reason = models.TextField(blank=True, default="", db_default="")
+    #: Only what the checkpoint writer supplied, even when it repeats an autosave.
+    supplied_reason = models.TextField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:

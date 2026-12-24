@@ -164,6 +164,7 @@ class Plan:
     group: str = ""
     #: A notebook draft checkpoint requested by an editor (ADR 0335).
     notebook_checkpoint: str = ""
+    checkpoint_reason: str = ""
     #: A signing checkpoint of the unchanged document only pins its references.
     notebook_pin_only: bool = False
     #: The registry entry revision its holds name (ADR 0127).
