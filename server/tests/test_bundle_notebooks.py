@@ -28,7 +28,7 @@ from test_states import roles
 
 from iki_server.bundles import members, reading
 from iki_server.entities import notebook_references, notebook_search, notebooks, services
-from iki_server.entities.models import Entity, NotebookRunSnapshot
+from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot
 from iki_server.org.models import Project, ProjectRole
 from iki_server.signatures import proof
 
@@ -276,7 +276,13 @@ def test_an_entry_arrives_with_its_edits_and_the_run_snapshot_it_signed(
         # The plate reader's run, as evidence: pinned as it was when the author signed.
         body = [*draft["body"], {"kind": "record", "record_id": str(run.pk)}]
         draft = response(save(author, url, draft, body))
-        signing = checkpoint(author, url, draft, "sign")
+        signing = response(
+            author.post(
+                url + "/checkpoints",
+                {"edit": draft["edit"], "kind": "sign", "reason": "Include the instrument result"},
+                headers=seen(draft["revision"]),
+            )
+        )
         there.update(url=url, run=run.pk, edits=ledger(world, url))
         there["snapshot"] = signing["body"][-1]["run_snapshot"]
         return [Entity.objects.get(pk=entry.pk), weighed]
@@ -308,6 +314,7 @@ def test_an_entry_arrives_with_its_edits_and_the_run_snapshot_it_signed(
 
     # The same ledger, edit by edit: who, when, what changed, and the revisions it made.
     assert ledger(world, there["url"]) == there["edits"]
+    assert NotebookEdit.objects.get(kind="sign").supplied_reason == "Include the instrument result"
     snapshot = NotebookRunSnapshot.objects.get(sha256=there["snapshot"])
     assert notebook_references.run_digest(snapshot.content) == there["snapshot"]
     # The entry's signed revision is pinned to it, as it was there.

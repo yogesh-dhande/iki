@@ -1,6 +1,6 @@
 # 0383. Plugin contracts keep their meaning across releases
 
-- Status: Accepted
+- Status: Accepted (refined by [0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md): an LTS line lasts 24 months)
 - Date: 2026-12-11
 - Amends: [0016](0016-versioned-specs-compatibility-and-lts.md) and
   [0293](0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)
@@ -40,8 +40,12 @@ be reproduced.
 **Overlap spans an LTS line.** When a successor version ships, the
 preceding reader stays available through the end of the first long-term
 support (LTS) line that ships the successor, including its maintenance
-releases. A later LTS line may retire that reader with a published upgrade
-path, subject to the longer obligations below. The plugin's `iki:` range
+releases. An LTS line is supported for 24 months from its first release
+([ADR 0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)), so the preceding reader stays available for
+at least 24 months after the first LTS release that reads both forms. A
+later LTS line may retire that reader with a published upgrade path,
+subject to the longer obligations below. A lab on the line before upgrades
+directly to the line that reads both, and moves its plugins there. The plugin's `iki:` range
 still selects host releases it claims to support, and `x-iki-since` gives
 newer declarations their minimum release. Source, storage, run documents,
 frame events and the writer ABI advance independently.

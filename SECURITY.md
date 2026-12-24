@@ -28,5 +28,16 @@ build provenance and SBOM attestations. See
 
 ## Supported versions
 
-Iki has not had a release yet. Once it does, security fixes are backported to
-the current minor release and to every supported LTS line.
+Iki has not had a release yet. Once it does, security fixes are released for:
+
+- the newest minor release, until the next minor release ships;
+- every supported long-term support (LTS) line, as point releases on that line.
+
+A new LTS line starts each year, beginning with M1. Each line is supported for
+24 months from its first release, and the date its support ends is in the
+release notes of that first release. So at any time the supported LTS lines are
+the newest line and, during its first 12 months, the line before it. A point
+release carries security fixes and the dependency updates its line needs to stay
+supported, and adds no features. A lab moves from one LTS line to the next in one
+supported upgrade, without installing the releases between them. See
+[ADR 0394](docs/adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md).

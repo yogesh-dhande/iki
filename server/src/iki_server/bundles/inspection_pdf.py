@@ -18,7 +18,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
-from iki_server.bundles import export
+from iki_server.bundles import export, inspection_reasons
 from iki_server.bundles.inspection_evidence import checked_image
 from iki_server.entities import notebook_references, registry
 from iki_server.entities.models import RevisionKind
@@ -41,6 +41,8 @@ NOTES = {
     "comment_events_limit": "Some comment events exceeded the inspection export limit.",
     "evidence_unavailable": "Some history or signatures that existed when this copy was "
     "requested are missing. They were deleted, or access to them changed, before it was written.",
+    "notebook_edits_withheld": "Some notebook reasons are shown without the edits that gave "
+    "them, because the exporter can't read the entry's owning project.",
     "files_held": "Some original files were held by the deployment's scan policy.",
     "external_files": "Registered external originals are identified by checksum and location.",
     "image_previews_omitted": "Some images could not be shown inline. See the file list.",
@@ -545,23 +547,13 @@ def _record(
             who = _person(evidence, withdrawn["by"])
             pdf.paragraph(f"Withdrawn by {who} at {_when(withdrawn['at'])}: {withdrawn['reason']}")
     pdf.section("Revision history")
+    blocks = inspection_reasons.Blocks(record.history)
     for step in record.history["revisions"]:
         if step["number"] > revision:
             break
         kind = _choice(RevisionKind, step["kind"])
         pdf.paragraph(f"Revision {step['number']} · {kind} · {_when(step['created_at'])}")
-        pdf.paragraph(
-            _attribution(
-                evidence,
-                person=step["user"],
-                name=step.get("user_name", ""),
-                email=step.get("user_email", ""),
-                agent=step["agent"],
-                client=step["client"],
-                via=step["via"],
-                project=step.get("project_name", ""),
-            )
-        )
+        pdf.paragraph(_revision_author(evidence, step))
         if state := step.get("state"):
             field = state["field"]
             pdf.paragraph(
@@ -570,7 +562,26 @@ def _record(
             )
         if step["changed_fields"]:
             pdf.paragraph("Fields: " + ", ".join(map(words.field, step["changed_fields"])))
-        if step["reason"]:
+        if groups := step.get("edit_reasons"):
+            disclosed = blocks.through(step["number"])
+            for index, group in enumerate(groups, 1):
+                pdf.paragraph(f"Reason {index} · " + step["reason"][group["start"] : group["end"]])
+                for edit in group["edits"]:
+                    pdf.paragraph(
+                        f"Edit {edit['sequence']} · {_when(edit['created_at'])} · "
+                        + _revision_author(evidence, edit)
+                    )
+                    if edit["block_ids"]:
+                        changed = [
+                            _block_label(disclosed[pk], evidence.labels) for pk in edit["block_ids"]
+                        ]
+                        pdf.paragraph("Blocks changed: " + ", ".join(changed))
+                if group["checkpoint"]:
+                    pdf.paragraph(
+                        f"Checkpoint · {_when(step['created_at'])} · "
+                        + _revision_author(evidence, step)
+                    )
+        elif step["reason"]:
             pdf.paragraph(step["reason"])
     pdf.section("Audit trail")
     for event in copy["audit"]:
@@ -756,6 +767,19 @@ def _attribution(
     if project:
         parts.append(f"Project {project}")
     return " · ".join(parts)
+
+
+def _revision_author(evidence: Evidence, step: dict[str, Any]) -> str:
+    return _attribution(
+        evidence,
+        person=step["user"],
+        name=step.get("user_name", ""),
+        email=step.get("user_email", ""),
+        agent=step["agent"],
+        client=step["client"],
+        via=step["via"],
+        project=step.get("project_name", ""),
+    )
 
 
 def _event_attribution(evidence: Evidence, event: dict[str, Any]) -> str:

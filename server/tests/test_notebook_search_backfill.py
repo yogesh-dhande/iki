@@ -215,11 +215,12 @@ def test_purged_entries_have_nothing_to_build(world: World) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("release_migration_memory")
 def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from django.db import connection
-    from django.db.migrations.recorder import MigrationRecorder
+    from django.db.migrations.executor import MigrationExecutor
     from django.utils import timezone
 
     from iki_server.entities.models import NotebookSearchPassage
@@ -227,12 +228,21 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
     entry = captured(world, "Calibration after dilution", "Retain A1")
     pk = UUID(entry["id"])
     make(world, title="Title only")
-    recorder = MigrationRecorder(connection)
-    migration = ("iki_entities", "0065_retire_notebook_search_marker")
     # An old deployment may already have recorded the development release anchor.
+    # Undo the search migration and its successors together, leaving the anchor
+    # and the installed plugins in place, with their test data.
+    executor = MigrationExecutor(connection)
+    before = [("iki_entities", "0064_hrid_byte_order")]
+    plan = [
+        (step, backwards)
+        for step, backwards in executor.migration_plan(before)
+        if step.app_label == "iki_entities"
+    ]
     completed = timezone.now()
     NotebookSearchState.objects.update_or_create(pk=1, defaults={"backfilled_at": completed})
-    recorder.record_unapplied(*migration)
+    executor.migrate(before, plan=plan)
+    migration = ("iki_entities", "0065_retire_notebook_search_marker")
+    assert migration not in executor.recorder.applied_migrations()
     published: list[UUID] = []
     build = notebook_search.rebuild_many
 
@@ -247,7 +257,7 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
         call_command("migrate_deployment", "--operator", "Ada", "--no-grant", stdout=StringIO())
 
     migrate()
-    assert migration in recorder.applied_migrations()
+    assert migration in executor.recorder.applied_migrations()
     # A pod that served before the pre-upgrade hook can still read the same timestamp.
     assert NotebookSearchState.objects.get(backfilled_at__isnull=False).backfilled_at == completed
     assert pk in published
