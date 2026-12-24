@@ -212,7 +212,12 @@ def test_the_api_refuses_a_changed_plan_and_answers_what_applying_does_now(setup
     assert LabRoleGrant.objects.count() == 1
     assert not now["regulated_before"] and now["regulated_after"]
     body["plan"] = now["plan"]
-    problem(api.post(f"/starters/{STARTER}/apply", body), 422, "validation_failed")
+    assert (
+        problem(api.post(f"/starters/{STARTER}/apply", body), 409, "refused")["errors"][0][
+            "pointer"
+        ]
+        == "#/reason"
+    )
     assert LabRoleGrant.objects.count() == 1
     assert not Choice.objects.exists()
     body.pop("plan")
@@ -360,7 +365,12 @@ def test_project_regulation_has_a_reason_and_a_last_editor(setup: Setup) -> None
     turn_on = {"regulated": True, "reason": "Release testing"}
     assert editor.patch(path, turn_on).status_code == 403
     for reason in ("", "   "):
-        problem(admin.patch(path, dict(turn_on, reason=reason)), 422, "validation_failed")
+        assert (
+            problem(admin.patch(path, dict(turn_on, reason=reason)), 409, "refused")["errors"][0][
+                "pointer"
+            ]
+            == "#/reason"
+        )
     active = admin.patch(path, turn_on).json()
     assert active["regulated"] and not active["can"]["change_regulated"]
     assert active["regulated_changed_by"]["id"] == str(world.users["admin"].pk)
@@ -368,7 +378,10 @@ def test_project_regulation_has_a_reason_and_a_last_editor(setup: Setup) -> None
     assert org.get(path).json()["can"]["change_regulated"]
     turn_off = {"regulated": False, "reason": "Release testing ended"}
     assert admin.patch(path, turn_off).status_code == 403
-    problem(org.patch(path, {"regulated": False}), 422, "validation_failed")
+    assert (
+        problem(org.patch(path, {"regulated": False}), 409, "refused")["errors"][0]["pointer"]
+        == "#/reason"
+    )
     after = org.patch(path, turn_off).json()
     assert not after["regulated"]
     assert after["regulated_changed_by"]["id"] == str(world.users["org_admin"].pk)
