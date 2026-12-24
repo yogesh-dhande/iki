@@ -9,7 +9,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
-import { answer, calls, page, project } from "./test-server";
+import { answer, calls, ME, page, problem, project } from "./test-server";
 
 /** Each time a line says when it last changed, which it does each time it's drawn. */
 const linesDrawn = vi.hoisted(() => [] as string[]);
@@ -308,6 +308,149 @@ describe("a request's samples", () => {
       state: "failed",
       reason: "No signal after two injections",
     });
+  });
+});
+
+/** A response held back until the test lets it go. */
+function held(value: unknown): { answer: () => Promise<unknown>; release: () => void } {
+  let release: () => void = () => undefined;
+  const until = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    answer: async () => {
+      await until;
+      return typeof value === "function" ? (value as () => unknown)() : value;
+    },
+    release: () => {
+      release();
+    },
+  };
+}
+
+const LINES_PATH = `/api/v1/entities/${REQ_ID}/request/lines`;
+const SIDES_PATH = `/api/v1/entities/${REQ_ID}/request`;
+
+/** What a request sent, as `GET …/request` lists it: `n` tubes. */
+function sentTubes(n: number): Schemas["RequestOut"]["sent"] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `00000000-0000-7000-8000-0000000e${String(i).padStart(4, "0")}`,
+    hrid: `TUBE-${String(i + 1).padStart(6, "0")}`,
+    title: `ABL1 lysate, clone ${String(i + 1)}`,
+    type: TUBE.name,
+    archived: false,
+    owner_project: ref(KINASE),
+  }));
+}
+
+function sides(sent: Schemas["RequestOut"]["sent"]): () => unknown {
+  return () => ({
+    request: null,
+    asking_project: ref(KINASE),
+    service: ref(CORE),
+    submitted_at: "2026-12-09T09:00:00Z",
+    submitted_by: null,
+    sent,
+    results: [],
+    result_releases: [],
+  });
+}
+
+describe("a sent request's page, as it loads", () => {
+  it("reads the first samples as soon as the record has come, before the page is drawn", async () => {
+    onRequest("service");
+    // The page is drawn only once who's signed in is known: held, the record still comes.
+    const me = held(ME);
+    answer("GET /api/v1/me", me.answer);
+    const app = renderApp("/entities/REQ-000001/");
+    await waitFor(() => {
+      expect(calls("GET", LINES_PATH)).toHaveLength(1);
+    });
+    expect(calls("GET", LINES_PATH)[0]?.query.get("limit")).toBe("100");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    me.release();
+    await app;
+    const card = await screen.findByRole("region", { name: "Samples" });
+    expect(await within(card).findAllByRole("row")).toHaveLength(4);
+    // The page draws the lines it read: it doesn't read them again.
+    expect(calls("GET", LINES_PATH)).toHaveLength(1);
+  });
+
+  it("reads what it sent once its first samples have come, in the space it will take", async () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      line(i + 1, ALONE, { id: `00000000-0000-7000-8000-0000000d01${String(i).padStart(2, "0")}` }),
+    );
+    onRequest("service", many);
+    const lines = held(() => ({
+      ...page(many),
+      refs: REFS,
+      can_set: ["received", "rejected", "in_progress", "failed"],
+      counts: counts(many),
+    }));
+    answer(`GET ${LINES_PATH}`, lines.answer);
+    const what = held(sides(sentTubes(12)));
+    answer(`GET ${SIDES_PATH}`, what.answer);
+    await renderApp("/entities/REQ-000001/");
+    expect(await screen.findByText("Finding its samples…")).toBeInTheDocument();
+    expect(screen.getByText("Finding what it sent…")).toBeInTheDocument();
+    // Not while the samples are on the wire.
+    expect(calls("GET", SIDES_PATH)).toHaveLength(0);
+
+    lines.release();
+    const card = await screen.findByRole("region", { name: "Samples" });
+    expect(await within(card).findAllByRole("row")).toHaveLength(13);
+    await waitFor(() => {
+      expect(calls("GET", SIDES_PATH)).toHaveLength(1);
+    });
+    // Twelve samples: what it sent will scroll in its own box, which holds its place now.
+    const reading = screen.getByText("Finding what it sent…");
+    expect(reading.parentElement).toHaveClass("record-scroll");
+
+    what.release();
+    const list = await screen.findByRole("list", { name: "What it sent" });
+    expect(list).toHaveClass("record-scroll");
+    expect(within(list).getAllByRole("link")).toHaveLength(12);
+    expect(within(list).getByRole("link", { name: "ABL1 lysate, clone 12" })).toHaveAttribute(
+      "href",
+      "/entities/TUBE-000012/",
+    );
+    expect(screen.queryByText("Finding what it sent…")).toBeNull();
+  });
+
+  it("lists a few records it sent as they are, with no box", async () => {
+    onRequest("asker");
+    answer(`GET ${SIDES_PATH}`, sides(sentTubes(3)));
+    await renderApp("/entities/REQ-000001/");
+    const list = await screen.findByRole("list", { name: "What it sent" });
+    expect(list).not.toHaveClass("record-scroll");
+    expect(within(list).getAllByRole("link")).toHaveLength(3);
+    expect(screen.getByText("None released yet")).toBeInTheDocument();
+  });
+
+  it("still reads what it sent when its samples can't be read", async () => {
+    onRequest("asker");
+    answer(`GET ${LINES_PATH}`, () =>
+      problem(404, "not_found", "REQ-000001 isn’t sent to a service yet: it has no lines."),
+    );
+    answer(`GET ${SIDES_PATH}`, sides(sentTubes(2)));
+    await renderApp("/entities/REQ-000001/");
+    const card = await screen.findByRole("region", { name: "Samples" });
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "REQ-000001 isn’t sent to a service yet: it has no lines.",
+    );
+    const list = await screen.findByRole("list", { name: "What it sent" });
+    expect(within(list).getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("says why what it sent can't be read, and still shows its samples", async () => {
+    onRequest("asker");
+    answer(`GET ${SIDES_PATH}`, () =>
+      problem(403, "forbidden", "You can’t read what this request sent."),
+    );
+    await renderApp("/entities/REQ-000001/");
+    const card = await screen.findByRole("region", { name: "Samples" });
+    expect(await within(card).findAllByRole("row")).toHaveLength(4);
+    expect(await screen.findByText("You can’t read what this request sent.")).toBeInTheDocument();
   });
 });
 

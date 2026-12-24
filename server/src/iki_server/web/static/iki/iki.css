@@ -3456,6 +3456,16 @@ a.lineage-node:focus-visible {
   margin-top: calc(6rem / 13);
 }
 
+/* A long list of records, such as the thousand samples a request sent: a box of its own that
+   scrolls, so what's below stays in reach. The same box holds the list's place while it's read
+   (entity-request.tsx), so nothing below moves as it comes. */
+.record-scroll {
+  height: 16rem;
+  overflow-y: auto;
+  /* Room for a focused link's ring, which the box would otherwise cut off. */
+  padding-block: 4px;
+}
+
 /* A list of rows (ADR 0137): a small table, a column per row field. */
 .value-rows {
   border-collapse: collapse;
