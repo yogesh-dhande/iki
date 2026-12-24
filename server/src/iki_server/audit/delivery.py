@@ -10,7 +10,7 @@ from iki_server.audit import log, transport
 from iki_server.audit.models import AuditEvent, Pending, StreamCursor
 from iki_server.core import fence, identity, read_only, recovery_mode, standby_drain
 from iki_server.core.ids import uuid7
-from iki_server.core.postgresql import clock
+from iki_server.core.postgresql import clock, cursors
 
 LOCK = "iki.audit.delivery"
 HEARTBEAT = timedelta(minutes=1)
@@ -55,18 +55,20 @@ def _write(cursor: StreamCursor, deployment: str) -> None:
     window = transport.Window(deployment, cursor.number, str(cursor.window_id))
     pending = Pending.objects.filter(pk__in=cursor.members)
     ids = []
-    for row in pending.filter(receipt__isnull=False).iterator(chunk_size=1):
-        assert row.receipt is not None  # noqa: S101 - filtered above
-        transport.emit(row.receipt, window)
-        ids.append(row.pk)
+    with cursors.rows(pending.filter(receipt__isnull=False), chunk_size=1) as receipts:
+        for row in receipts:
+            assert row.receipt is not None  # noqa: S101 - filtered above
+            transport.emit(row.receipt, window)
+            ids.append(row.pk)
     events = (
         AuditEvent.objects.filter(pk__in=pending.filter(receipt__isnull=True).values("pk"))
         .select_related("agent")
         .order_by("pk")
     )
-    for event in events.iterator(chunk_size=1):
-        transport.emit(log.message(event), window)
-        ids.append(event.pk)
+    with cursors.rows(events, chunk_size=1) as records:
+        for event in records:
+            transport.emit(log.message(event), window)
+            ids.append(event.pk)
     if sorted(ids) != sorted(cursor.members):
         raise transport.StreamError("A sealed audit window is missing a committed record.")
     transport.emit(

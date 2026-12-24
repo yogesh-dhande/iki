@@ -93,5 +93,6 @@ class Migration(migrations.Migration):
             DROP FUNCTION iki_queue_audit();
             DROP FUNCTION iki_restore_audit_window(uuid);
             """,
+            hints={"iki_migration_kind": "schema"},
         ),
     ]

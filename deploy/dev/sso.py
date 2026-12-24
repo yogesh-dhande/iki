@@ -1586,6 +1586,12 @@ def verify_records_job() -> None:
     ok("the weekly Job checked the deployment's records")
 
 
+def check_sign_in_logs(web: str, published: list[dict[str, Any]]) -> None:
+    audit = (json.dumps(row) for row in published if row.get("logger") == "iki.audit")
+    if any("code=" in line or "state=" in line for line in (web, *audit)):
+        fail("OAuth code or state leaked into the web or audit logs")
+
+
 def audit_archive() -> None:
     """Rehearse the exec path, CRI framing and offline verification in kind."""
     from iki_server.audit import archive, transport
@@ -1710,9 +1716,9 @@ def check(user: str, admin: requests.Session, ports: tuple[int, int]) -> dict[st
                 f"expected sign-in events in the tasks logs, found {sorted(n for n in names if n)}"
             )
         time.sleep(1)
-    logs += published
-    if any("code=" in line or "state=" in line for line in logs.splitlines()):
-        fail("OAuth code or state leaked into the web logs")
+    # The task framework also reports its own lifecycle (state=RUNNING).
+    # Check every web line and every audit message from the publisher.
+    check_sign_in_logs(logs, events)
     ok("audit events reach the log stream for a SIEM; no OAuth codes in the logs")
     return project
 
