@@ -93,6 +93,9 @@ def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> Non
         _copy("iki_signature", "id", signature.pk, {"entity_id": ID}, 1, rows)
         _sql("ANALYZE iki_signature")
         check(True)
+        # The publication is still open. Discard the synthetic rows without
+        # running deferred foreign-key checks on the forced zero estimate.
+        transaction.set_rollback(True)
 
 
 def _check(
