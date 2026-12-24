@@ -185,7 +185,10 @@ def test_webhooks_say_which_agent_made_a_change(world: World) -> None:
     create(world, tokens["access_token"])
     (delivery,) = Delivery.objects.filter(event="entity.created")
     sent = delivery.payload["data"]
-    assert sent["actor"]["email"] == world.users["editor"].email
+    assert sent["actor"] == {
+        "id": str(world.users["editor"].pk),
+        "name": world.users["editor"].name,
+    }
     assert sent["agent"]["client_id"] == client.client_id
     assert sent["agent"]["grant"] == str(
         Consent.objects.get(user=world.users["editor"], client=client).grant

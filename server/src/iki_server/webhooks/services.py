@@ -90,12 +90,15 @@ def can_govern(user: User) -> bool:
 # --- Changes -------------------------------------------------------------------------
 
 
-def _check(url: str, chosen: list[str], scope: str) -> list[str]:
+def _check_url(url: str) -> None:
     try:
         sender.check_url(url)
     except sender.Refused as error:
         raise Refused(str(error), field="url") from error
-    allowed = {e.key for e in events.for_scope(scope)} - {events.PING}
+
+
+def _check_events(chosen: list[str], scope: str, version: int) -> list[str]:
+    allowed = {e.key for e in events.VERSIONS[version].for_scope(scope)} - {events.PING}
     unknown = sorted(set(chosen) - allowed)
     if unknown:
         raise Refused(
@@ -112,6 +115,21 @@ def _require_policy(project: Project | None) -> None:
         raise Refused("Your organization only lets Org Admins add webhooks.")
 
 
+def _version(value: int, *, current: int | None = None) -> int:
+    if value not in events.VERSIONS:
+        raise Refused(
+            f"Webhook payload version {value} is unsupported. Choose a version listed in "
+            "GET /webhook-payload-versions.",
+            field="payload_version",
+        )
+    if current is not None and value < current:
+        raise Refused(
+            f"This webhook uses payload version {current}. Choose a newer version to move it.",
+            field="payload_version",
+        )
+    return value
+
+
 def create(
     *,
     project: Project | None,
@@ -119,11 +137,14 @@ def create(
     description: str,
     chosen: list[str],
     by: User,
+    payload_version: int | None = None,
 ) -> tuple[Webhook, str]:
     """Adds a webhook and sends it a ping. Returns it and its secret, shown only now."""
     _require_policy(project)
     scope = "project" if project else "org"
-    chosen = _check(url, chosen, scope)
+    version = events.latest() if payload_version is None else _version(payload_version)
+    _check_url(url)
+    chosen = _check_events(chosen, scope, version)
     secret = signing.new_secret()
     with transaction.atomic():
         existing = Webhook.objects.select_for_update().filter(project=project)
@@ -134,6 +155,7 @@ def create(
             url=url,
             description=description.strip(),
             events=chosen,
+            payload_version=version,
             secret=crypto.encrypt(secret),
             created_by=by,
             grant=_grant_now(),
@@ -143,7 +165,11 @@ def create(
             actor=by,
             target=webhook,
             project=project,
-            data={"host": urlsplit(url).netloc, "events": chosen},
+            data={
+                "host": urlsplit(url).netloc,
+                "events": chosen,
+                "payload_version": webhook.payload_version,
+            },
         )
         ping(webhook, by=by)
     return webhook, secret
@@ -156,26 +182,40 @@ def update(
     url: str | None = None,
     description: str | None = None,
     chosen: list[str] | None = None,
+    payload_version: int | None = None,
     active: bool | None = None,
 ) -> Webhook:
     managing = can_manage(by, webhook)
-    only_switching = url is None and chosen is None and description is None
+    only_switching = (
+        url is None and chosen is None and description is None and payload_version is None
+    )
     if not managing and not (can_govern(by) and only_switching and active is not None):
         raise Refused("Org Admins can turn a project’s webhook off, but not change it.")
     changes: dict[str, Any] = {}
     with transaction.atomic():
         webhook = Webhook.objects.select_for_update().get(pk=webhook.pk)
-        wants_change = url is not None or chosen is not None or active is True
+        wants_change = (
+            url is not None or chosen is not None or active is True or payload_version is not None
+        )
         if wants_change:
             _require_policy(webhook.project)
+        if payload_version is not None:
+            _version(payload_version, current=webhook.payload_version)
+            if payload_version != webhook.payload_version:
+                changes["payload_version"] = [webhook.payload_version, payload_version]
+                webhook.payload_version = payload_version
         if url is not None or chosen is not None:
             new_url = url if url is not None else webhook.url
-            new_events = _check(
-                new_url, chosen if chosen is not None else webhook.events, webhook.scope
-            )
+            _check_url(new_url)
             if new_url != webhook.url:
                 changes["host"] = [urlsplit(webhook.url).netloc, urlsplit(new_url).netloc]
                 webhook.url = new_url
+        if chosen is not None or url is not None or "payload_version" in changes:
+            new_events = _check_events(
+                chosen if chosen is not None else webhook.events,
+                webhook.scope,
+                webhook.payload_version,
+            )
             if new_events != webhook.events:
                 changes["events"] = [webhook.events, new_events]
                 webhook.events = new_events
@@ -251,23 +291,41 @@ def _payload(event: str, data: dict[str, Any]) -> dict[str, Any]:
     return {"type": event, "timestamp": timezone.now().isoformat(), "data": data}
 
 
-def _without_reasons(value: object) -> object:
+def _message(event: str, payload: dict[str, Any], version: int) -> dict[str, Any]:
+    builder = events.VERSIONS[version].events[event].data
+    return {**payload, "payload_version": version, "data": builder.build(payload["data"])}
+
+
+def _notification(value: object) -> object:
+    """Cover deliveries queued by an earlier writer, including nested attribution."""
     if isinstance(value, dict):
-        return {
-            key: _without_reasons(item)
-            for key, item in value.items()
-            if key != "reason" and not key.endswith("_reason")
-        }
+        fields: dict[str, object] = {}
+        for key, item in value.items():
+            if key in {"reason", "description", "email"} or key.endswith("_reason"):
+                continue
+            if key == "changes" and isinstance(item, dict):
+                fields["changed_fields"] = sorted(item)
+            elif (
+                key == "name"
+                and isinstance(item, str)
+                and item.casefold() == str(value.get("email", "")).casefold()
+            ):
+                fields[key] = ""
+            else:
+                fields[key] = _notification(item)
+        return fields
     if isinstance(value, list):
-        return [_without_reasons(item) for item in value]
+        return [_notification(item) for item in value]
     return value
 
 
 def message_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Apply ADR 0035 to both new messages and deliveries already in the queue."""
-    if event.startswith("entity."):
-        return cast("dict[str, Any]", _without_reasons(payload))
-    return payload
+    """Delivery details and retries use the same notification as the sender."""
+    result = cast("dict[str, Any]", _notification(payload))
+    if event == "bundle.imported":
+        result.get("data", {}).pop("source", None)
+    result.setdefault("payload_version", 1)
+    return result
 
 
 def _queue(
@@ -280,11 +338,16 @@ def _queue(
 ) -> Delivery:
     from iki_server.webhooks.tasks import deliver
 
+    # Redelivery keeps both the message ID and the originally selected version.
+    if message_id is None:
+        payload = _message(event, payload, webhook.payload_version)
+    else:
+        payload = message_payload(event, payload)
     delivery = Delivery.objects.create(
         message_id=message_id or f"msg_{uuid.uuid4().hex}",
         webhook=webhook,
         event=event,
-        payload=message_payload(event, payload),
+        payload=payload,
         redelivered_by=redelivered_by,
     )
     if webhook.project_id is None and event in {"storage.moved", "entity.amount_moved"}:
@@ -340,6 +403,7 @@ def ping(webhook: Webhook, *, by: User) -> Delivery:
     data = {
         "webhook": {"id": str(webhook.pk), "events": webhook.events},
         "actor": events.actor_data(by),
+        "agent": audit.agent_data(audit.current_agent()),
     }
     if webhook.project is not None:
         data["project"] = events.project_data(webhook.project)
@@ -381,7 +445,8 @@ def secrets_for(webhook: Webhook) -> list[str]:
 
 def body(delivery: Delivery) -> bytes:
     payload = message_payload(delivery.event, delivery.payload)
-    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+    # JSONB may reorder keys. Sign identical bytes on either side of a database round trip.
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode()
 
 
 def record_attempt(delivery_id: str, result: sender.Result, *, final: bool) -> Delivery:

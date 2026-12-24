@@ -719,6 +719,25 @@ def test_hrids_sort_by_bytes_with_each_prefix_together(world: World, type_name: 
         assert find(world, body) == every[:4]
 
 
+def test_prefix_endpoints_and_literal_pattern_characters(world: World) -> None:
+    _numbered(world, ["SMP-000099", "SMP-000100", "ZZ-999", "ZZ-9999", "ZZ0-999"])
+    api = api_as(world)
+    literal = made(api, world.project, {"sequence": "MDKG", "name": "SMP-00_%"}, PROTEIN)
+    for q, expected in (
+        ("smp-0000", ["SMP-000099"]),
+        ("zz-", ["ZZ-999", "ZZ-9999"]),
+        ("zz-99", ["ZZ-999", "ZZ-9999"]),
+        ("SMP-00_", [literal["hrid"]]),
+        ("SMP-00%", []),
+    ):
+        request = search.Search(type=PROTEIN, q=q, sort="hrid")
+        found = search.queryset(world.users["viewer"], request).order_by("hrid")
+        assert list(found.values_list("hrid", flat=True)) == expected
+        body = {"type": PROTEIN, "q": q, "sort": {"field": "hrid"}}
+        page = api_as(world, "viewer").post("/entities/search", body).json()
+        assert [item["hrid"] for item in page["items"]] == expected
+
+
 def test_a_cursor_in_hrid_order_from_before_byte_order_starts_again(
     world: World, lab: dict[str, Any]
 ) -> None:
@@ -1051,31 +1070,45 @@ def test_an_hrid_prefix_is_one_range_of_the_ordinary_index(
 
 
 def _prefix_range(typed: bool, descending: bool) -> None:
-    sign = "-" if descending else ""
-    found = Entity.objects.filter(hrid__startswith="PRT-805")
+    prefix = "prt-805"
+    found = Entity.objects.filter(search._hrid_match(prefix))
     if typed:
         found = found.filter(type=PROTEIN)
-    found = found.order_by(f"{sign}hrid", f"{sign}pk")
+    # Explain the page and its look-ahead. Sorting every match can be
+    # cheaper on this small table, especially after earlier writes.
+    request = search.Search(
+        type=PROTEIN if typed else None, q=prefix, sort="hrid", descending=descending
+    )
+    with CaptureQueriesContext(connection) as ran:
+        page, more = search.page(found.only("hrid"), request, None, 50)
+    (sql,) = (q["sql"] for q in ran if "LIMIT 51" in q["sql"])
+    assert "LIKE" not in sql  # Even a literal can switch to a trigram scan.
     with connection.cursor() as cursor:
-        sql, params = found.query.sql_with_params()
-        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}", params)
+        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}")
         plan = cursor.fetchone()[0][0]["Plan"]
-    (scan,) = _index_scans(plan)
+    (scan,) = plan["Plans"]
+    assert scan["Node Type"] in ("Index Scan", "Index Only Scan"), plan
     assert scan["Index Name"] == ("iki_entity_hrid_sorted" if typed else "iki_entity_hrid_id"), plan
     bounds = scan["Index Cond"]
     assert ">= 'PRT-805'" in bounds and "< 'PRT-806'" in bounds, bounds
     expected = [f"PRT-{n}" for n in range(805000, 806000) if not typed or n % 20 in (0, 1)]
-    expected.extend(["PRT-8051000", "PRT-8057000"])
+    expected.extend(["PRT-8051000", "PRT-8057000"] * 2)  # The record and its entry.
     assert scan["Actual Loops"] == 1, scan
-    assert scan["Actual Rows"] == len(expected) + 2, scan
+    assert scan["Actual Rows"] == 51, scan
     assert not scan.get("Rows Removed by Filter") and not scan.get("Rows Removed by Index Recheck")
-    assert [e.hrid for e in found if e.entry_id is None] == sorted(expected, reverse=descending)
+    expected.sort(reverse=descending)
+    assert more and [e.hrid for e in page] == expected[:50]
+    sign = "-" if descending else ""
+    keys = found.order_by(f"{sign}hrid", f"{sign}pk").values_list("hrid", flat=True)
+    assert list(keys) == expected
 
 
 @pytest.mark.django_db(transaction=True)
 def test_an_id_window_starts_at_the_cursor_even_with_ties(
     world: World, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
 ) -> None:
+    from test_import_plans import _sample
+
     monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     monkeypatch.setattr(search, "_NAME_WINDOW", 8)
     # Three projects share one registry entry. Resume at its middle record.
@@ -1088,33 +1121,44 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
         projects.append(project)
     rows = [made(editor, p, {"sequence": "MKVL"}, PROTEIN) for p in projects]
     assert len({row["hrid"] for row in rows}) == 1
-    boundary = "PRT-810001"
+    boundary = "PRT-8100010"
     records = Entity.objects.filter(pk__in=[r["id"] for r in rows])
     low, middle, high = records.order_by("pk").values_list("pk", flat=True)
     Entity.objects.filter(hrid=rows[0]["hrid"]).update(hrid=boundary)
     _load_ids(world, 0)
-    with connection.cursor() as cursor:
-        cursor.execute("ANALYZE iki_entity")
-        for descending in (False, True):
-            with subtests.test(descending=descending):
-                after = search._encode(("hrid", descending), boundary, middle)
-                query = search.Search(type=PROTEIN, q="PRT-8", sort="hrid", descending=descending)
-                with CaptureQueriesContext(connection) as ran:
-                    page, more = search.result_page(world.users["viewer"], query, after, 1)
-                assert [e.pk for e in page] == [low if descending else high]
-                assert more is None
-                (statement,) = (q["sql"] for q in ran if "WITH first_keys" in q["sql"])
-                cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}")
-                plan = cursor.fetchone()[0][0]["Plan"]
-                (scan,) = [s for s in _index_scans(plan) if s["Index Name"] == "iki_entity_hrid_id"]
-                # Only the window can use this index. The final UUID lookup
-                # must not walk it again just to return the page in order.
-                assert scan["Actual Loops"] == 1
-                assert scan["Actual Rows"] <= search._NAME_WINDOW
-                assert str(middle) in scan["Index Cond"]
-                # A row comparison alone can still read from the end of the prefix.
-                op = "<=" if descending else ">="
-                assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]
+    committed = Entity.objects.count()
+    with transaction.atomic(), connection.cursor() as cursor:
+        _load_ids(world, 1)
+        assert _sample("iki_entity") == committed
+        for stale in (True, False):
+            if not stale:
+                cursor.execute("ANALYZE iki_entity")
+            for descending in (False, True):
+                with subtests.test(stale=stale, descending=descending):
+                    after = search._encode(("hrid", descending), boundary, middle)
+                    query = search.Search(
+                        type=PROTEIN, q="PRT-8", sort="hrid", descending=descending
+                    )
+                    with CaptureQueriesContext(connection) as ran:
+                        page, more = search.result_page(world.users["viewer"], query, after, 1)
+                    assert [e.pk for e in page] == [low if descending else high]
+                    assert more is None
+                    (sql,) = (q["sql"] for q in ran if "WITH first_keys" in q["sql"])
+                    cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}")
+                    plan = cursor.fetchone()[0][0]["Plan"]
+                    (scan,) = [
+                        s for s in _index_scans(plan) if s["Index Name"] == "iki_entity_hrid_id"
+                    ]
+                    # Read in key order directly from the tie, even going backwards.
+                    assert scan["Node Type"] in ("Index Only Scan", "Index Scan")
+                    assert scan["Actual Loops"] == 1
+                    assert scan["Actual Rows"] <= search._NAME_WINDOW
+                    assert scan["Shared Hit Blocks"] + scan["Shared Read Blocks"] <= 32
+                    # Counting the same boundary twice can make the planner sort
+                    # half a million keys to supply the first window.
+                    condition = scan["Index Cond"]
+                    assert str(middle) in condition
+                    assert condition.count(boundary) == 1, condition
 
 
 def test_uuid_array_parameter_round_trips_through_postgres() -> None:
@@ -1171,7 +1215,7 @@ def test_a_scoped_id_search_limits_both_branches_before_combining_them(world: Wo
     ):
         search.result_page(user, request, None, 20)
         # The exact lookup is followed by a page of prefix and title matches.
-        (sql,) = (q["sql"] for q in queries if "PRT-000123%" in q["sql"])
+        (sql,) = (q["sql"] for q in queries if "PRT-000124" in q["sql"])
         cursor.execute(f"EXPLAIN {sql}")
         plan = "\n".join(row[0] for row in cursor.fetchall())
     # Even a tiny table must have independent limits for the two ordered

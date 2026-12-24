@@ -44,6 +44,8 @@ class Webhook(models.Model):
     description = models.CharField(max_length=300, blank=True)
     #: The event types sent, such as ``project.updated``.
     events = ArrayField(models.CharField(max_length=100))
+    #: Pinned at subscription time. A deployment upgrade never opts a receiver in.
+    payload_version = models.PositiveSmallIntegerField(default=1, db_default=1)
     secret = models.TextField(help_text="Encrypted (core.crypto).")
     previous_secret = models.TextField(blank=True, help_text="Encrypted, during a rotation.")
     previous_secret_expires_at = models.DateTimeField(null=True, blank=True)
@@ -99,7 +101,7 @@ class Delivery(models.Model):
     message_id = models.CharField(max_length=64)
     webhook = models.ForeignKey(Webhook, on_delete=models.CASCADE, related_name="deliveries")
     event = models.CharField(max_length=100)
-    #: The body sent: ``{"type", "timestamp", "data"}``.
+    #: The body sent: ``{"type", "timestamp", "payload_version", "data"}``.
     payload = models.JSONField()
     status = models.CharField(
         max_length=20, choices=DeliveryStatus.choices, default=DeliveryStatus.PENDING

@@ -679,6 +679,8 @@ export class FakeEventSource extends EventTarget {
 export function webhook(overrides: Partial<Schemas["WebhookOut"]> = {}): Schemas["WebhookOut"] {
   return {
     id: "00000000-0000-7000-8000-0000000000w1",
+    payload_version: 1,
+    latest_payload_version: 1,
     scope: "project",
     project: {
       id: "00000000-0000-7000-8000-0000000000p1",
@@ -703,6 +705,7 @@ export function delivery(overrides: Partial<Schemas["DeliveryOut"]> = {}): Schem
   return {
     id: "00000000-0000-7000-8000-0000000000d1",
     message_id: "msg_2dQ8Zx",
+    payload_version: 1,
     event: "project.updated",
     status: "failed",
     attempts: [
@@ -714,7 +717,11 @@ export function delivery(overrides: Partial<Schemas["DeliveryOut"]> = {}): Schem
         duration_ms: 15000,
       },
     ],
-    payload: { type: "project.updated", data: { project: { name: "Kinase Atlas" } } },
+    payload: {
+      type: "project.updated",
+      payload_version: 1,
+      data: { project: { name: "Kinase Atlas" } },
+    },
     redelivered_by: null,
     created_at: "2026-03-14T09:00:00Z",
     finished_at: "2026-03-14T09:00:20Z",
@@ -722,9 +729,37 @@ export function delivery(overrides: Partial<Schemas["DeliveryOut"]> = {}): Schem
   };
 }
 
+/** A payload version Iki can send (ADR 0031): today's only one, unless overridden. */
+export function payloadVersion(
+  overrides: Partial<Schemas["PayloadVersionOut"]> = {},
+): Schemas["PayloadVersionOut"] {
+  return {
+    payload_version: 1,
+    introduced_in: "0.1.0",
+    summary: "IDs, recorded attribution and changed field names.",
+    changes: [],
+    docs_url: null,
+    deprecated_on: null,
+    sunset_on: null,
+    ...overrides,
+  };
+}
+
+export const WEBHOOK_PAYLOAD_VERSIONS: Schemas["PayloadVersionOut"][] = [payloadVersion()];
+
 export const WEBHOOK_EVENTS: Schemas["EventTypeOut"][] = [
-  { type: "project.updated", description: "Someone renames or redescribes the project." },
-  { type: "project.member_added", description: "Someone adds a person or team." },
+  {
+    type: "project.updated",
+    payload_version: 1,
+    schema_ref: "#/components/schemas/HookProjectEdit",
+    description: "Someone renames or redescribes the project.",
+  },
+  {
+    type: "project.member_added",
+    payload_version: 1,
+    schema_ref: "#/components/schemas/HookMembership",
+    description: "Someone adds a person or team.",
+  },
 ];
 
 /** A protein lab's research and regulated work, as Admin → QA configuration reads it (ADR

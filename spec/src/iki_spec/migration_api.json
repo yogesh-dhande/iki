@@ -27,7 +27,7 @@
         "iki_spreadsheets": "0006_deferred_attribution_02_data",
         "iki_storage": "0007_receipt_and_movement_privacy",
         "iki_tasks": "0002_long_tasks",
-        "iki_webhooks": "0003_organization_movement_notifications"
+        "iki_webhooks": "0004_payload_version"
       }
     }
   ],
