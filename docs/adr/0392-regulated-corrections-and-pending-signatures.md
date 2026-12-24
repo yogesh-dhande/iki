@@ -59,8 +59,9 @@ credential material and diagnostic messages stay out.
 
 The report names the running release, build revision and plugin lock
 digest where available. A read-only snapshot covers the database reads.
-The page saves the document it displayed so that a later change cannot
-alter the download. Its `schema_version` is 1. Readers tolerate new
+Admin → QA configuration, at `/admin/qa-configuration/`, shows it to the
+same two roles. The page reads the report once and saves the response's
+own bytes, so a later change cannot alter the download. Its `schema_version` is 1. Readers tolerate new
 fields. A lab can request another copy after a change to compare the two.
 
 The report lists the correction setting separately from review choices,

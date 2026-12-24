@@ -77,6 +77,9 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/quarantine/<uuid:decision_id>/", web.app, name="quarantined"),
     # The deployment's backups against their targets, for Org Admins (ADR 0366).
     path("admin/backup-health/", web.app, name="backup_health"),
+    # The deployment's configuration for a qualification packet, for Org Admins and Auditors
+    # (ADR 0392).
+    path("admin/qa-configuration/", web.app, name="qa_configuration"),
     path("admin/moves/", web.app, name="moves"),
     path("admin/moves/<uuid:move_id>/", web.app, name="move"),
     # The zone new projects start in, which judges their dates (DA-S-5).

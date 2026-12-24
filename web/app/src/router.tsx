@@ -204,6 +204,10 @@ const BackupHealthPage = lazyRouteComponent(
   () => import("./pages/backup-health"),
   "BackupHealthPage",
 );
+const QaConfigurationPage = lazyRouteComponent(
+  () => import("./pages/qa-configuration"),
+  "QaConfigurationPage",
+);
 const ProjectWebhooks = lazyRouteComponent(webhookPages, "ProjectWebhooks");
 const ProjectWebhook = lazyRouteComponent(webhookPages, "ProjectWebhook");
 
@@ -1121,6 +1125,15 @@ const backupHealthRoute = createRoute({
   component: BackupHealthPage,
 });
 
+// Admin → QA configuration (ADR 0392): the deployment's configuration, for Org Admins and
+// Auditors to keep with a qualification packet. The page reads it itself, once, so that
+// someone it isn't for is told so without a request, and what it saves is what it shows.
+const qaConfigurationRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "qa-configuration",
+  component: QaConfigurationPage,
+});
+
 // Admin → Moves (ADR 0380): work moving here from another deployment, and out.
 const movePages = () => import("./pages/moves");
 const movesRoute = createRoute({
@@ -1275,6 +1288,7 @@ const routeTree = rootRoute.addChildren([
     reviewDefaultStagesRoute,
     quarantineRoute.addChildren([quarantineListRoute, quarantinedRoute]),
     backupHealthRoute,
+    qaConfigurationRoute,
     movesRoute,
     moveRoute,
     deploymentCalendarRoute,
