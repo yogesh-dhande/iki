@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { alignEditions } from "./notebook";
-import { answer, calls, page } from "./test-server";
+import { answer, calls, page, problem } from "./test-server";
 
 const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   ...PROTEIN,
@@ -89,6 +89,7 @@ function template(overrides: Partial<Template> = {}): Template {
     family_id: FIRST,
     edition: 2,
     edit_reason_required: false,
+    correction_reason_required: false,
     approved_revision: 3,
     review: "signed",
     review_flow: "research",
@@ -313,6 +314,97 @@ describe("publishing a draft edition", () => {
     expect((sent?.body as { reason: string }).reason).toBe(
       "Named the antibody's dilution, as the approver asked.",
     );
+  });
+});
+
+describe("a regulated project's templates", () => {
+  const REGULATED = { ...MANAGER, regulated: true };
+
+  it("asks why a draft's saved contents change, before saving", async () => {
+    const draft = { ...DRAFT_3, correction_reason_required: true };
+    onTemplates(REGULATED, [EDITION_1, EDITION_2, draft]);
+    answer(`PATCH /api/v1/notebook-templates/${THIRD}`, { ...draft, revision: 2 });
+    const { user } = await renderApp(path("NBT-000003"));
+    const card = await screen.findByRole("region", { name: /^Western blot/ });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("region", { name: "Editing Western blot" });
+    const reason = within(editor).getByRole("textbox", { name: "Reason for these changes" });
+    expect(reason).toHaveAccessibleDescription(
+      "Kinase Atlas is regulated: changing what’s saved in the draft needs a reason. The reason is kept with the change.",
+    );
+    await user.click(within(editor).getByRole("button", { name: "Save template" }));
+    expect(reason).toHaveAccessibleDescription(/^Give a reason for changing what’s saved in it\./);
+    expect(calls("PATCH")).toEqual([]);
+    await user.type(reason, "Blocking time is 1 h, not 30 min, per SOP-WB-002.");
+    await user.click(within(editor).getByRole("button", { name: "Save template" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/notebook-templates/${THIRD}`)).toHaveLength(1);
+    });
+    expect(
+      (calls("PATCH", `/api/v1/notebook-templates/${THIRD}`)[0]?.body as { reason: string }).reason,
+    ).toBe("Blocking time is 1 h, not 30 min, per SOP-WB-002.");
+  });
+
+  it("says Iki's refusal at the reason, where the draft didn't say it needs one", async () => {
+    onTemplates(REGULATED, [EDITION_1, EDITION_2, DRAFT_3]);
+    const refused = "Give a reason for changing a saved value on this record.";
+    answer(
+      `PATCH /api/v1/notebook-templates/${THIRD}`,
+      problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    const { user } = await renderApp(path("NBT-000003"));
+    const card = await screen.findByRole("region", { name: /^Western blot/ });
+    await user.click(within(card).getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("region", { name: "Editing Western blot" });
+    expect(
+      within(editor).queryByRole("textbox", { name: /^Reason for these changes/ }),
+    ).not.toBeInTheDocument();
+    await user.click(within(editor).getByRole("button", { name: "Save template" }));
+    const reason = await within(editor).findByRole("textbox", {
+      name: "Reason for these changes",
+    });
+    expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+    answer(`PATCH /api/v1/notebook-templates/${THIRD}`, { ...DRAFT_3, revision: 2 });
+    await user.type(reason, "Blocking time is 1 h, not 30 min, per SOP-WB-002.");
+    await user.click(within(editor).getByRole("button", { name: "Save template" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/notebook-templates/${THIRD}`)).toHaveLength(2);
+    });
+    expect(
+      calls("PATCH", `/api/v1/notebook-templates/${THIRD}`).map(
+        (c) => (c.body as { reason: string }).reason,
+      ),
+    ).toEqual(["", "Blocking time is 1 h, not 30 min, per SOP-WB-002."]);
+  });
+
+  it("archives a draft only with a reason", async () => {
+    onTemplates(REGULATED, [EDITION_1, EDITION_2, DRAFT_3]);
+    answer(`PATCH /api/v1/notebook-templates/${THIRD}`, {
+      ...DRAFT_3,
+      archived_at: "2026-12-20T10:00:00Z",
+    });
+    const { user } = await renderApp(path("NBT-000003"));
+    const card = await screen.findByRole("region", { name: /^Western blot/ });
+    await user.click(within(card).getByRole("button", { name: "Archive" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /^Archive/ });
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(
+      "Give a reason for this change. Why, for the record. It’s kept in its history.",
+    );
+    expect(calls("PATCH")).toHaveLength(0);
+    await user.type(reason, "Drafted in error: edition 2 stays in use.");
+    await user.click(within(dialog).getByRole("button", { name: "Archive" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/notebook-templates/${THIRD}`)).toHaveLength(1);
+    });
+    expect(calls("PATCH")[0]?.body).toMatchObject({
+      archived: true,
+      reason: "Drafted in error: edition 2 stays in use.",
+    });
   });
 });
 

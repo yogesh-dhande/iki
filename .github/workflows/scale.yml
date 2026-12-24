@@ -11,7 +11,7 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, import, grid, queue, files, notebook-search]
+        options: [all, import, grid, publish-search, queue, files, notebook-search]
 
 permissions: {}
 
@@ -49,6 +49,41 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Import 10M entities
         run: make check-scale-import
+
+  publish-search:
+    name: Search during a 10M import (PostgreSQL ${{ matrix.pg }})
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [17, 18]
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'publish-search' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune --all --force
+          df -h / /var/lib/docker
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install (locked)
+        run: uv sync --locked
+      - name: Install the pinned Rust toolchain
+        working-directory: worker
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Read during publication
+        env:
+          IKI_SCALE_POSTGRES: ${{ matrix.pg }}
+        run: make check-scale-publish-search
 
   grid:
     name: The grid at 10M rows

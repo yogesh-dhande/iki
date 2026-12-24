@@ -351,6 +351,9 @@ function SetStateDialog({
     (missing && target
       ? `Setting its ${field.label} to ${target.label} needs a reason: say why.`
       : undefined);
+  // Iki may ask for a reason the transition doesn't, such as in a regulated project (ADR
+  // 0392): then it's asked here too.
+  const asks = target?.reason ?? (errors["reason"] !== undefined ? "required" : undefined);
   const from = stateLabel(field, stateOf(rev.read, field));
   return (
     <ConfirmDialog
@@ -370,7 +373,7 @@ function SetStateDialog({
       }
       onCancel={onClose}
       onConfirm={() => {
-        if (target?.reason === "required" && !reason.trim()) {
+        if (asks === "required" && !reason.trim()) {
           setMissing(true);
           return;
         }
@@ -390,7 +393,7 @@ function SetStateDialog({
       {rev.changed ? null : <RefusedOn problem={problem} />}
       <p>
         It’s {from} now. The change is a revision of its own, with your name
-        {target?.reason ? " and your reason" : ""}.
+        {asks ? " and your reason" : ""}.
       </p>
       <RadioField
         label="Set it to"
@@ -410,7 +413,7 @@ function SetStateDialog({
               : {}),
         }))}
       />
-      {target?.reason ? (
+      {asks ? (
         <TextField
           label="Reason"
           value={reason}
@@ -419,7 +422,7 @@ function SetStateDialog({
             setMissing(false);
           }}
           maxLength={2000}
-          optional={target.reason === "optional"}
+          optional={asks === "optional"}
           multiline
           error={reasonError}
           help="Why, for the record. It’s kept in its history."

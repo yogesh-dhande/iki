@@ -31,6 +31,11 @@ if TYPE_CHECKING:
 POSTGRES_IMAGE = (
     "postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
 )
+if os.environ.get("IKI_SCALE_POSTGRES") == "17":
+    POSTGRES_IMAGE = (
+        "postgres:17.12-trixie"
+        "@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
+    )
 
 #: The development and CI object store (ADR 0022), pinned like deploy/dev/manifests/seaweedfs.yaml.
 SEAWEEDFS_IMAGE = (

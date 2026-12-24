@@ -218,6 +218,12 @@ def held_entries(project: Project) -> QuerySet[Entity]:
     )
 
 
+def uuid_array(keys: Sequence[UUID]) -> str:
+    """Bind as one %s::uuid[] parameter. Adapting every UUID separately
+    costs tens of milliseconds on a project with 10,000 links (ADR 0103)."""
+    return "{" + ",".join(key.hex for key in keys) + "}"
+
+
 def by_keys(keys: ArraySubquery | RawSQL) -> Q:
     """Drive the lookup from a UUID array evaluated once per statement (ADR 0103)."""
     return Q(
@@ -277,8 +283,9 @@ def visible_of[E: Entity](
         assert ids is not None  # noqa: S101 - projects_read_now wraps the search
         if not by_key:
             return rows.none()
-        keys = RawSQL("SELECT unnest(%s::uuid[])", [list(by_key)])
-        array = RawSQL("ARRAY(SELECT unnest(%s::uuid[]))", [list(by_key)])
+        bound = uuid_array(by_key)
+        keys = RawSQL("SELECT unnest(%s::uuid[])", [bound])
+        array = RawSQL("ARRAY(SELECT unnest(%s::uuid[]))", [bound])
         return rows.filter(by_keys(array), PageLinks(ids, project).check(keys))
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)

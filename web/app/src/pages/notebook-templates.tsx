@@ -19,6 +19,7 @@ import { useId, useState } from "react";
 
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
 import { formatDateTime, typesQuery } from "../entities";
+import { useDialogReason } from "../forms";
 import { usePageTitle } from "../layout";
 import { alignEditions, NOTEBOOK } from "../notebook";
 import {
@@ -610,7 +611,9 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           onClose={close}
         />
       ) : null}
-      {dialog === "archive" ? <ArchiveDialog template={template} onClose={close} /> : null}
+      {dialog === "archive" ? (
+        <ArchiveDialog template={template} regulated={project.regulated} onClose={close} />
+      ) : null}
       {dialog === "edition" ? (
         <NewEditionDialog project={project} template={template} onClose={close} />
       ) : null}
@@ -932,7 +935,8 @@ function usePatchTemplate(template: Template) {
       body?: TemplateBody;
       sharing?: Sharing;
       archived?: boolean;
-      /** Why, when a draft returned for correction is changed. */
+      /** Why, when a draft returned for correction, or a regulated one's saved contents,
+       * changes (ADR 0392). */
       reason?: string;
     }) => {
       const saved = unwrap(
@@ -965,12 +969,15 @@ function TemplateEditor({
   const [blocks, setBlocks] = useState<FormBlock[]>(() => toForm(template.body));
   const [tried, setTried] = useState(false);
   const [dirty, setDirty] = useState(false);
-  // A draft returned for correction says why each change was made (ADR 0335).
+  // A draft returned for correction says why each change was made (ADR 0335), and so does
+  // a change to what a regulated project's draft has saved (ADR 0392).
   const [reason, setReason] = useState("");
-  const needsReason = template.edit_reason_required;
   const save = usePatchTemplate(template);
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = fieldErrors(problem);
+  const returned = template.edit_reason_required;
+  const corrects = template.correction_reason_required;
+  const needsReason = returned || corrects || errors["reason"] !== undefined;
   const touch = () => {
     setDirty(true);
   };
@@ -1035,10 +1042,16 @@ function TemplateEditor({
           error={
             errors["reason"] ??
             (tried && !reason.trim()
-              ? "It was returned for correction: say what you changed and why."
+              ? returned
+                ? "It was returned for correction: say what you changed and why."
+                : "Give a reason for changing what’s saved in it."
               : undefined)
           }
-          help="It was returned for correction. The reason is kept with the change, for its approver."
+          help={
+            returned
+              ? "It was returned for correction. The reason is kept with the change, for its approver."
+              : `${project.name} is regulated: changing what’s saved in the draft needs a reason. The reason is kept with the change.`
+          }
         />
       ) : null}
       <ProblemAlert
@@ -1064,7 +1077,7 @@ function TemplateEditor({
                 entry_kind: kind,
                 protocol: protocol || null,
                 body: fromForm<TemplateBody[number]>(blocks),
-                ...(needsReason ? { reason: reason.trim() } : {}),
+                ...(reason.trim() ? { reason: reason.trim() } : {}),
               },
               {
                 onSuccess: () => {
@@ -1100,6 +1113,9 @@ function TemplateShareDialog({
   const [sharing, setSharing] = useState<Sharing>(template.sharing ?? PRIVATE);
   const save = usePatchTemplate(template);
   const { say } = useMessages();
+  // Sharing it differently changes what it has saved (ADR 0392).
+  const corrects = template.correction_reason_required;
+  const reason = useDialogReason(save.error, corrects, corrects);
   return (
     <ConfirmDialog
       isOpen
@@ -1108,11 +1124,12 @@ function TemplateShareDialog({
       confirmVariant="primary"
       confirmDisabled={!allowed || (sharing.scope === "projects" && !sharing.projects?.length)}
       busy={save.isPending}
-      problem={save.error ? problemOf(save.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { sharing },
+          { sharing, ...reason.body },
           {
             onSuccess: () => {
               onClose();
@@ -1130,14 +1147,25 @@ function TemplateShareDialog({
         allowed={allowed}
         what="template"
       />
+      {reason.field}
     </ConfirmDialog>
   );
 }
 
-function ArchiveDialog({ template, onClose }: { template: Template; onClose: () => void }) {
+function ArchiveDialog({
+  template,
+  regulated,
+  onClose,
+}: {
+  template: Template;
+  regulated: boolean;
+  onClose: () => void;
+}) {
   const archived = Boolean(template.archived_at);
   const save = usePatchTemplate(template);
   const { say } = useMessages();
+  // Archiving or restoring a regulated project's record needs a reason (ADR 0392).
+  const reason = useDialogReason(save.error, regulated, regulated);
   return (
     <ConfirmDialog
       isOpen
@@ -1145,11 +1173,12 @@ function ArchiveDialog({ template, onClose }: { template: Template; onClose: () 
       confirmLabel={archived ? "Restore" : "Archive"}
       confirmVariant={archived ? "primary" : "danger"}
       busy={save.isPending}
-      problem={save.error ? problemOf(save.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { archived: !archived },
+          { archived: !archived, ...reason.body },
           {
             onSuccess: () => {
               onClose();
@@ -1164,6 +1193,7 @@ function ArchiveDialog({ template, onClose }: { template: Template; onClose: () 
           ? "Entries can start from it again."
           : "No new entries start from it. Entries already started from it keep what it gave them."}
       </p>
+      {reason.field}
     </ConfirmDialog>
   );
 }

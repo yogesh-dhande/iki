@@ -443,6 +443,8 @@ def _print_incoming(move: dict[str, Any], out: TextIO, *, plans: bool = False) -
             f"  {project['name']} -> {project['project']['name']}: {project['state']}{together}",
             file=out,
         )
+        if plans and project.get("regulated_source") and project["state"] != "applied":
+            print("    This project will require reasons for corrections.", file=out)
         if project["why"]:
             print(f"    {project['why']}", file=out)
         if plans and project["bundle_import"] and project["state"] != "applied":

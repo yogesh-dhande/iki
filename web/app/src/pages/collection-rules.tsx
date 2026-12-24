@@ -36,6 +36,7 @@ import {
   type RuleConfig,
   type RuleStatus,
 } from "../instrument-collection";
+import { useDialogReason } from "../forms";
 import { usePageTitle } from "../layout";
 import { searchable, mentionSearchQuery, type Choice } from "../notebook-references";
 import { projectPageQuery, useProject } from "../project";
@@ -809,15 +810,27 @@ function LinkDialog({
   onClose: () => void;
 }) {
   const { say } = useMessages();
+  const project = useProject();
   const [chosen, setChosen] = useState<Choice | null>(null);
   const recent = useQuery(mentionSearchQuery("")).data;
-  const link = useApiMutation(async (choice: Choice) =>
-    unwrap(
-      await iki.POST("/api/v1/projects/{project_id}/collected-files/{item_id}/link", {
-        params: { path: { project_id: projectId, item_id: item.id } },
-        body: choice.kind === "run" ? { run_id: choice.id } : { entity_id: choice.id },
-      }),
-    ),
+  // In a regulated project, a link made by hand says why (ADR 0392).
+  const link = useApiMutation(
+    async ({ choice, why }: { choice: Choice; why: { reason?: string } }) =>
+      unwrap(
+        await iki.POST("/api/v1/projects/{project_id}/collected-files/{item_id}/link", {
+          params: { path: { project_id: projectId, item_id: item.id } },
+          body: {
+            ...(choice.kind === "run" ? { run_id: choice.id } : { entity_id: choice.id }),
+            ...why,
+          },
+        }),
+      ),
+  );
+  const reason = useDialogReason(
+    link.error,
+    project.regulated,
+    project.regulated,
+    `${project.name} is regulated, so a link made by hand needs a reason. It’s kept with the link in the audit log.`,
   );
   return (
     <ConfirmDialog
@@ -827,16 +840,19 @@ function LinkDialog({
       confirmVariant="primary"
       confirmDisabled={!chosen}
       busy={link.isPending}
-      problem={link.error ? problemOf(link.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
-        if (!chosen) return;
-        link.mutate(chosen, {
-          onSuccess: () => {
-            say(`Linked ${item.file_name} to ${chosen.hrid ?? chosen.title}.`);
-            onClose();
+        if (!chosen || !reason.ready()) return;
+        link.mutate(
+          { choice: chosen, why: reason.body },
+          {
+            onSuccess: () => {
+              say(`Linked ${item.file_name} to ${chosen.hrid ?? chosen.title}.`);
+              onClose();
+            },
           },
-        });
+        );
       }}
     >
       <p>
@@ -864,6 +880,7 @@ function LinkDialog({
               : "Type 3 letters, or the start of an ID such as PLT-, to search."
         }
       />
+      {reason.field}
     </ConfirmDialog>
   );
 }

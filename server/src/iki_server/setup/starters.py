@@ -27,7 +27,7 @@ from iki_server.org import lab_roles, permissions, services
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.reviews import choices, pins, readiness, sync
+from iki_server.reviews import choices, compose, pins, readiness, sync
 from iki_server.reviews.models import Choice
 from iki_spec import procedures
 from iki_spec.model import ReviewProcedure, Starter
@@ -465,40 +465,53 @@ def _plan(
             if role not in held[pk]:
                 grants[pk].add(role)
                 missing.setdefault(role, []).append(str(pk))
-    current = Choice.objects.filter(
-        project=project, entity_type=starter.governs, superseded_at__isnull=True
-    ).first()
+    # The choice to displace may come from an ancestor or the deployment.
+    effective = pins.chosen(project, starter.governs)
+    current = (
+        effective
+        if effective
+        and effective.project_id == project.pk
+        and effective.entity_type == starter.governs
+        else None
+    )
     stamp = f"{qualified}@{version}"
-    result: dict[str, Any] = {
-        "starter": qualified,
-        "version": version,
-        "project": str(project.pk),
-        "flow": flow,
-        "result_type": starter.governs,
-        "changed": current is None
+    replace = (
+        current is None
         or current.starter != stamp
         or current.flow != flow
         or current.procedure_id != starter.procedure
         or current.binding != bound
-        or bool(grants),
+    )
+    before = None
+    if effective:
+        previous = sync.from_definition(effective.procedure.definition)
+        before = {
+            "type_label": registry.types()[effective.entity_type].label,
+            "slot_labels": {key: previous.slots[key].label for key in effective.binding},
+            "source": "project" if effective.project_id else "deployment",
+            "type": effective.entity_type,
+            "choice_id": str(effective.pk),
+            "procedure": effective.procedure_id,
+            "flow": effective.flow,
+            "starter": effective.starter or None,
+            "slots": dict(effective.binding),
+        }
+    regulated = project.regulated or flow == "regulated_qc"
+    result: dict[str, Any] = {
+        "starter": qualified,
+        "version": version,
+        "project": str(project.pk),
+        "procedure": starter.procedure,
+        "flow": flow,
+        "result_type": starter.governs,
+        "regulated_before": project.regulated,
+        "regulated_after": regulated,
+        "changed": replace or regulated != project.regulated or bool(grants),
         "role_assignments": assignments,
         "slots": bound,
         "grants_to_add": missing,
-        "replaces": (
-            {
-                "procedure": current.procedure_id,
-                "flow": current.flow,
-                "starter": current.starter or None,
-            }
-            if current is not None and current.starter != stamp
-            else None
-        ),
+        "replaces": before if replace else None,
     }
-    before = (
-        {"starter": current.starter, "procedure": current.procedure_id, "flow": current.flow}
-        if current is not None
-        else None
-    )
     text = json.dumps(
         {**result, "before": before}, sort_keys=True, separators=(",", ":"), default=str
     )
@@ -516,6 +529,7 @@ def preview(
     by: User,
     slots: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    project = Project.objects.get(pk=project.pk)
     return _plan(project, qualified, version, flow, role_assignments, by, slots).result
 
 
@@ -529,13 +543,20 @@ def apply(
     *,
     by: User,
     plan: str,
+    reason: str = "",
     slots: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Applies what a preview returned (ADR 0207): the project's choice of procedure and
     flow for the starter's type, and the lab role grants its people need. Records already
     made keep their procedure (ADR 0302)."""
     choices.require_person(by)
-    project = Project.objects.select_for_update().get(pk=project.pk)
+    project = Project.objects.select_for_update(no_key=True).get(pk=project.pk)
+    # Protect missing choices too. A direct choice, clear or composition can
+    # otherwise change what this starter replaces between review and write.
+    starter, _ = _found(qualified)
+    for scope in (None, project):
+        for governed in sorted(pins.governing(starter.governs)):
+            compose.lock(scope, governed)
     permissions.forget(by)
     planned = _plan(project, qualified, version, flow, role_assignments, by, slots)
     result = planned.result
@@ -543,20 +564,23 @@ def apply(
         return result
     if result["plan"] != plan:
         raise PlanChanged(result)
+    if result["regulated_before"] != result["regulated_after"]:
+        services.set_project_regulated(project, True, by=by, reason=reason)
     for key, roles in planned.grants.items():
         membership = planned.members[key]
         held = {g.role for g in membership.lab_roles.all()}
         services.set_lab_roles(membership, held | roles, by=by)
     starter = planned.starter
-    choices.choose(
-        by,
-        project=project,
-        type_name=starter.governs,
-        procedure=starter.procedure,
-        flow=flow,
-        binding=result["slots"],
-        starter=f"{qualified}@{version}",
-    )
+    if planned.current is None or result["replaces"] is not None:
+        choices.choose(
+            by,
+            project=project,
+            type_name=starter.governs,
+            procedure=starter.procedure,
+            flow=flow,
+            binding=result["slots"],
+            starter=f"{qualified}@{version}",
+        )
     audit.record(
         "starter.applied",
         actor=by,

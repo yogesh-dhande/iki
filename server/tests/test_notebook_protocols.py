@@ -826,3 +826,58 @@ def test_earlier_runs_keep_exact_step_links_from_creation_history(world: World) 
     assert [(row["block_id"], row["entry_block_id"]) for row in run["steps"]] == list(
         zip(source_ids, (block["block_id"] for block in copied), strict=True)
     )
+
+
+def test_protocol_title_sharing_and_draft_edits_carry_the_reason_in_a_regulated_project(
+    world: World,
+) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    method, ref = protocol(world)
+    client = api(world)
+    path = f"/notebook-protocols/{method}"
+    assert not response(client.get(path))["correction_reason_required"]
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="Quality procedures")
+    [row] = client.every(f"{path}/versions")
+    assert row["correction_reason_required"]
+    for route, changes in ((path, {"title": "Reference method"}), (version(ref), {"version": "2"})):
+        original = response(client.get(route))
+        assert original["correction_reason_required"]
+        headers = seen(original["revision"])
+        problem(client.patch(route, changes, headers=headers), 422, "validation_failed")
+        reason = "Align with approved naming"
+        saved = response(client.patch(route, {**changes, "reason": reason}, headers=headers))
+        revision = Revision.objects.get(entity_id=saved["id"], number=saved["revision"])
+        assert revision.reason == reason
+    problem(
+        client.patch(
+            path,
+            {"sharing": {"scope": "deployment"}},
+            headers=seen(response(client.get(path))["revision"]),
+        ),
+        422,
+        "validation_failed",
+    )
+    shared = response(
+        client.patch(
+            path,
+            {"sharing": {"scope": "deployment"}, "reason": "Everyone needs this method"},
+            headers=seen(response(client.get(path))["revision"]),
+        )
+    )
+    problem(
+        client.patch(path, {"sharing": None}, headers=seen(shared["revision"])),
+        422,
+        "validation_failed",
+    )
+    restricted = response(
+        client.patch(
+            path,
+            {"sharing": None, "reason": "Method under review"},
+            headers=seen(shared["revision"]),
+        )
+    )
+    assert (
+        Revision.objects.get(entity_id=method, number=restricted["revision"]).reason
+        == "Method under review"
+    )

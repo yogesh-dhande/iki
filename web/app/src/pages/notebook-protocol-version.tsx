@@ -123,7 +123,11 @@ function MethodEditor({ entity, version }: { entity: Entity; version: ProtocolVe
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const asked = dirty ? valueReason(reasonFlags(entity), hasSavedValue(version.body)) : null;
+  // In a regulated project, changing a saved method is a correction (ADR 0392).
+  const flags = version.correction_reason_required
+    ? { ...reasonFlags(entity), savedFields: ["value"] }
+    : reasonFlags(entity);
+  const asked = dirty ? valueReason(flags, hasSavedValue(version.body)) : null;
   const pending = asked === "lapse" ? pendingSignatures(entity) : [];
   const save = useApiMutation(async () =>
     unwrap(

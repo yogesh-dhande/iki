@@ -27,6 +27,7 @@ function project(over: Partial<IncomingProject> & { name: string }): IncomingPro
     why: "",
     applied_at: null,
     bundle_import: null,
+    regulated_source: false,
     ...over,
   };
 }

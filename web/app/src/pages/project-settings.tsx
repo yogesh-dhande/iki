@@ -1,11 +1,12 @@
 import { unwrap } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 
-import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
+import { fieldErrors, iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { APP_TYPE, dashboardChoicesQuery, dashboardQuery } from "../apps";
 import { TimeZonePicker, zoneLabel } from "../calendar";
+import { formatDateTime } from "../entities";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { registriesQuery, REGISTRY_SETTINGS } from "../registries";
@@ -29,14 +30,19 @@ import { useProject } from "../project";
 
 function usePatchProject(project: Project) {
   return useApiMutation(
-    async (patch: {
-      name?: string;
-      description?: string;
-      archived?: boolean;
-      allow_sharing?: boolean;
-      registry?: string;
-      time_zone?: string;
-    }) =>
+    async (
+      patch:
+        | {
+            name?: string;
+            description?: string;
+            archived?: boolean;
+            allow_sharing?: boolean;
+            registry?: string;
+            time_zone?: string;
+          }
+        // Switching regulated corrections is sent on its own, with its reason.
+        | { regulated: boolean; reason: string },
+    ) =>
       unwrap(
         await iki.PATCH("/api/v1/projects/{project_id}", {
           params: { path: { project_id: project.id } },
@@ -54,12 +60,14 @@ export function ProjectSettings() {
       <div className="columns">
         <section className="card">
           <p>
-            Only the project’s Admins can change its {project.can.change_registry ? "other " : ""}
+            Only the project’s Admins can change its{" "}
+            {project.can.change_registry || project.can.change_regulated ? "other " : ""}
             settings.
           </p>
         </section>
         {project.can.change_registry ? <RegistrySetting project={project} /> : null}
         <TimeZone project={project} />
+        <Regulated project={project} />
         {project.can.read ? <Intake project={project} /> : null}
         {project.can.read ? <Starters project={project} /> : null}
       </div>
@@ -70,6 +78,7 @@ export function ProjectSettings() {
       <Details project={project} />
       <RegistrySetting project={project} />
       <TimeZone project={project} />
+      <Regulated project={project} />
       <Dashboard project={project} />
       <Sharing project={project} />
       <NotificationPolicy project={project} />
@@ -203,6 +212,169 @@ function TimeZone({ project }: { project: Project }) {
           Save
         </Button>
       </form>
+    </section>
+  );
+}
+
+/** What a regulated project asks of every correction (ADR 0392). */
+const REGULATED_USE = "Every correction needs a reason.";
+
+/**
+ * Whether the project is regulated (ADR 0392): then every correction to any of its records
+ * needs a reason, whatever the record's type or review flow. Its Admins turn it on, and only
+ * an Org Admin turns it off, each with a reason. A starter's Research flow leaves it as it
+ * is, and nothing already recorded changes either way.
+ */
+function Regulated({ project }: { project: Project }) {
+  const { say } = useMessages();
+  const [confirming, setConfirming] = useState(false);
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const save = usePatchProject(project);
+  const on = project.regulated;
+  const problem = save.error ? problemOf(save.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  // Focus goes to the reason it needs, as a form's first problem takes it.
+  const field = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (asked || refused) field.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [asked, refused, problem]);
+  const close = () => {
+    setConfirming(false);
+    setReason("");
+    setMissing(false);
+    save.reset();
+  };
+  const who = project.regulated_changed_by;
+  const when = project.regulated_changed_at;
+  const changed = who ? (
+    <p className="muted">
+      {on ? "Turned on" : "Turned off"} by {who.name}
+      {when ? (
+        <>
+          , <time dateTime={when}>{formatDateTime(when)}</time>
+        </>
+      ) : null}
+      .
+    </p>
+  ) : null;
+  let change: React.ReactNode;
+  if (project.archived) {
+    change = <p className="muted">Restore the project to change it.</p>;
+  } else if (!project.can.change_regulated) {
+    change = (
+      <p className="muted">
+        {on
+          ? "Only an Org Admin can turn it off."
+          : "The project’s Admins can turn it on. Only an Org Admin can turn it off again."}
+      </p>
+    );
+  } else {
+    change = (
+      <Button
+        variant={on ? "danger" : "primary"}
+        onClick={() => {
+          save.reset();
+          setConfirming(true);
+        }}
+      >
+        {on ? "Turn off regulated corrections" : "Turn on regulated corrections"}
+      </Button>
+    );
+  }
+  return (
+    <section className="card">
+      <h2 className="section-title">Regulated corrections</h2>
+      {on ? (
+        <p>
+          {project.name} is <strong>regulated</strong>. {REGULATED_USE} That’s changing or clearing
+          a saved value on any of its records, whatever their review flow, and archiving or
+          restoring one. Filling in an empty field doesn’t need one.
+        </p>
+      ) : (
+        <p>
+          {project.name} isn’t regulated. A correction needs a reason only where the record’s review
+          flow asks for one, such as Regulated QC.
+        </p>
+      )}
+      {on ? (
+        <p className="muted">Choosing a Research flow in a starter doesn’t turn this off.</p>
+      ) : null}
+      {changed}
+      {change}
+      <ConfirmDialog
+        isOpen={confirming}
+        title={
+          on
+            ? `Turn off regulated corrections in ${project.name}?`
+            : `Make ${project.name} regulated?`
+        }
+        confirmLabel={on ? "Turn it off" : "Make it regulated"}
+        confirmVariant={on ? "danger" : "primary"}
+        busy={save.isPending}
+        problem={problem && !refused ? problem : undefined}
+        onCancel={close}
+        onConfirm={() => {
+          if (!reason.trim()) {
+            setMissing(true);
+            setAsked((n) => n + 1);
+            return;
+          }
+          save.mutate(
+            { regulated: !on, reason: reason.trim() },
+            {
+              onSuccess: (saved) => {
+                close();
+                say(
+                  saved.regulated
+                    ? `${saved.name} is regulated now. ${REGULATED_USE}`
+                    : `${saved.name} isn’t regulated now.`,
+                );
+              },
+            },
+          );
+        }}
+      >
+        {on ? (
+          <>
+            <p>
+              Corrections from now on won’t need a reason unless the record’s review flow asks for
+              one.
+            </p>
+            <p>
+              It doesn’t change its history: every revision and reason already recorded stays as it
+              is.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              From now on, every correction to its records needs a reason: changing or clearing a
+              saved value, whatever the record’s review flow, and archiving or restoring one.
+              Nothing already recorded changes.
+            </p>
+            <p>Only an Org Admin can turn it off again.</p>
+          </>
+        )}
+        <div ref={field}>
+          <TextField
+            label="Reason"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            error={
+              refused ??
+              (missing ? `Give a reason for turning it ${on ? "off" : "on"}.` : undefined)
+            }
+            maxLength={2000}
+            multiline
+            help="It’s kept in the project’s history, with your name."
+          />
+        </div>
+      </ConfirmDialog>
     </section>
   );
 }

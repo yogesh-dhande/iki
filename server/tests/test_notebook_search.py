@@ -10,6 +10,7 @@ import pytest
 from api_client import Api, seen
 from django.db import connection
 from django.http import StreamingHttpResponse
+from django.utils import timezone
 from org_world import World
 from test_notebook_entries import (
     checkpoint,
@@ -508,9 +509,7 @@ def shared_capture(world: World) -> tuple[dict[str, Any], dict[str, Any], dict[s
     return entry, row, captured["rows"][0]["record"]
 
 
-def test_result_access_token_scope_and_revocation_govern_value_matches(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_result_access_token_scope_and_revocation_govern_value_matches(world: World) -> None:
     from test_oauth import bearer, signed_in_token
 
     entry, row, result = shared_capture(world)
@@ -542,14 +541,13 @@ def test_result_access_token_scope_and_revocation_govern_value_matches(
     # Losing the result loses its values everywhere, with the prose still found.
     reader = Api(world.browser("viewer"))
     assert only_match(reader, world, "stability study")["row_id"] == row["id"]
-    actual = access.visible
-    monkeypatch.setattr(access, "visible", lambda user: actual(user).exclude(pk=result["id"]))
+    Entity.objects.filter(pk=result["id"]).update(purged_at=timezone.now())
     assert value_matches(reader, world, "stability study") == [[], [], [], []]
     assert values_found(reader, world, "88") == [[], [], [], []]
     [group] = response(reader.get("/search", q="stability study", kind="entities"))["groups"]
     assert group["total"] == 0
     assert only_match(reader, world, "Plate reader run")["block_id"]
-    monkeypatch.setattr(access, "visible", actual)
+    Entity.objects.filter(pk=result["id"]).update(purged_at=None)
 
     ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
     assert response(reader.post("/entities/search", {"q": "stability study"}))["items"] == []
@@ -557,9 +555,7 @@ def test_result_access_token_scope_and_revocation_govern_value_matches(
     assert group["total"] == 0
 
 
-def test_saved_views_and_search_downloads_rerun_value_access(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_saved_views_and_search_downloads_rerun_value_access(world: World) -> None:
     entry, _, result = shared_capture(world)
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
@@ -588,8 +584,7 @@ def test_saved_views_and_search_downloads_rerun_value_access(
 
     ids, text = rerun()
     assert ids == [entry["id"]] and entry["hrid"] in text
-    actual = access.visible
-    monkeypatch.setattr(access, "visible", lambda user: actual(user).exclude(pk=result["id"]))
+    Entity.objects.filter(pk=result["id"]).update(purged_at=timezone.now())
     ids, text = rerun()
     assert ids == [] and entry["hrid"] not in text
 
@@ -787,12 +782,7 @@ def test_text_pages_recheck_shares_and_still_apply_the_filter(
 
     # Even a shared title hit passing the filter still needs the normal
     # visibility check. Withhold it there, leaving the project link intact.
-    visible = access.visible_of
-    monkeypatch.setattr(
-        access,
-        "visible_of",
-        lambda user, model, **kwargs: visible(user, model, **kwargs).exclude(pk=notes[0]["id"]),
-    )
+    Entity.objects.filter(pk=notes[0]["id"]).update(purged_at=timezone.now())
     denied = response(viewer.post("/entities/search", query))
     assert [row["id"] for row in denied["items"]] == [notes[2]["id"]]
     assert denied["next_cursor"] is None

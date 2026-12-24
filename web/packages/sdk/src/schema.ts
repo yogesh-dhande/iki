@@ -76,8 +76,8 @@ export interface paths {
          * @description Queue a run. Everything is checked first: your role for the action's tier, that it can
          *     run on this deployment, its inputs (entities you can read, of the right types, not archived,
          *     and editable by you where it changes them), its params, and the project's review choices
-         *     for the records the action creates. Give the operator's reason if
-         *     an input it changes has been unlocked. Iki records that reason on the revision. Inputs from
+         *     for the records the action creates. Give the operator's reason for a correction,
+         *     including a file match, or an edit after unlocking. The revision keeps it. Inputs from
          *     other projects need `add_to_project`.
          */
         post: operations["iki_server_api_runs_launch_run"];
@@ -5100,10 +5100,11 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename, describe, archive or restore, or allow or restrict sharing
+         * Change project settings, require correction reasons, archive or restore
          * @description Archived projects are read-only: restore one (``archived: false``) to change it,
          *     in the same request if you like. Whether its entities may be shared can change either
-         *     way, since restricting it only protects them.
+         *     way, since restricting it only protects them. A project Admin may enable regulated
+         *     corrections. Only an Org Admin may disable them. Give a reason for either change.
          */
         patch: operations["iki_server_api_projects_patch_project"];
         trace?: never;
@@ -11177,6 +11178,8 @@ export interface components {
         CollectionLinkTarget: {
             /** Entity Id */
             entity_id?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Run Id */
             run_id?: string | null;
         };
@@ -13474,6 +13477,11 @@ export interface components {
              * @description The assignment fields you may take it in (ADR 0122), with `POST /entities/{ref}/take`: each names nobody who can be named now, and you can be.
              */
             take?: string[];
+            /**
+             * Take Reason Required
+             * @description Fields in take that need the person's reason.
+             */
+            take_reason_required?: string[];
         };
         /** EntityFilters */
         EntityFilters: {
@@ -19145,6 +19153,11 @@ export interface components {
             name: string;
             /** @description The project here it goes into. */
             project: components["schemas"]["MovingProject"];
+            /**
+             * Regulated Source
+             * @description The source requires regulated corrections. Applying the move keeps this protection here.
+             */
+            regulated_source: boolean;
             /** Slug */
             slug: string;
             /**
@@ -20438,6 +20451,16 @@ export interface components {
         NotebookProtocolOut: {
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
             /** Hrid */
             hrid: string;
             /**
@@ -20459,6 +20482,8 @@ export interface components {
         };
         /** NotebookProtocolPatch */
         NotebookProtocolPatch: {
+            /** Reason */
+            reason?: string | null;
             /** @description Replace sharing. Null restricts access to the owning project. */
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
@@ -21220,6 +21245,11 @@ export interface components {
              */
             can_start: boolean;
             /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
              * Edit Reason Required
              * @description A draft returned for correction: each edit needs a reason until it's submitted again.
              * @default false
@@ -21289,7 +21319,7 @@ export interface components {
             protocol?: string | null;
             /**
              * Reason
-             * @description Required when correcting a returned draft.
+             * @description Required for corrections in a regulated project and edits to a returned draft.
              * @default
              */
             reason: string;
@@ -25187,6 +25217,11 @@ export interface components {
              */
             change_registry: boolean;
             /**
+             * Change Regulated
+             * @description Turn on regulated corrections as Project Admin, or turn them off as Org Admin.
+             */
+            change_regulated: boolean;
+            /**
              * Edit
              * @description Add entities and files, and change its entities.
              */
@@ -25549,6 +25584,14 @@ export interface components {
             name: string;
             /** @description Its registry (ADR 0115): what it registers is one entry, with one ID, with the same identity in every other project there. */
             registry: components["schemas"]["RegistryRef"];
+            /**
+             * Regulated
+             * @description Require reasons for corrections across the project.
+             */
+            regulated: boolean;
+            /** Regulated Changed At */
+            regulated_changed_at: string | null;
+            regulated_changed_by: components["schemas"]["PersonRef"] | null;
             /** Slug */
             slug: string;
             team: components["schemas"]["TeamRef"];
@@ -25624,10 +25667,20 @@ export interface components {
             /** Name */
             name?: string | null;
             /**
+             * Reason
+             * @description Required when changing regulated.
+             */
+            reason?: string | null;
+            /**
              * Registry
              * @description Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
              */
             registry?: string | null;
+            /**
+             * Regulated
+             * @description Require reasons for corrections across this project. Only an Org Admin can turn this off.
+             */
+            regulated?: boolean | null;
             /**
              * Time Zone
              * @description The IANA time zone for future date decisions.
@@ -26100,6 +26153,16 @@ export interface components {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"])[];
             /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
              * Effective From
              * Format: date
              */
@@ -26148,7 +26211,7 @@ export interface components {
             effective_from?: string | null;
             /**
              * Reason
-             * @description Required when editing a reopened version.
+             * @description Required for corrections in a regulated project and edits to a reopened version.
              * @default
              */
             reason: string;
@@ -26159,6 +26222,16 @@ export interface components {
         ProtocolVersionSummary: {
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
             /**
              * Effective From
              * Format: date
@@ -28999,7 +29072,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;
@@ -29060,7 +29133,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;
@@ -29269,7 +29342,7 @@ export interface components {
             project: string;
             /**
              * Reason
-             * @description The operator's reason. Required when changing an input whose lock was lifted.
+             * @description The operator's reason for corrections and edits after unlocking. File imports also use it when correcting matched records.
              * @default
              */
             reason: string;
@@ -32397,6 +32470,11 @@ export interface components {
              */
             project: string;
             /**
+             * Reason
+             * @description Required when this setup turns on regulated corrections.
+             */
+            reason?: string | null;
+            /**
              * Role Assignments
              * @description Each qualified lab role and the project membership IDs receiving it.
              */
@@ -32619,6 +32697,43 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** StarterReplacementOut */
+        StarterReplacementOut: {
+            /**
+             * Choice Id
+             * Format: uuid
+             */
+            choice_id: string;
+            /** Flow */
+            flow: string;
+            /**
+             * Procedure
+             * @description The qualified procedure including its version.
+             */
+            procedure: string;
+            /** Slot Labels */
+            slot_labels: {
+                [key: string]: string;
+            };
+            /** Slots */
+            slots: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "project" | "deployment";
+            /** Starter */
+            starter: string | null;
+            /**
+             * Type
+             * @description The governed type or ancestor supplying the choice.
+             */
+            type: string;
+            /** Type Label */
+            type_label: string;
+        };
         /** StarterRoleOut */
         StarterRoleOut: {
             /**
@@ -32687,17 +32802,21 @@ export interface components {
              */
             plan: string;
             /**
+             * Procedure
+             * @description The proposed procedure including its version.
+             */
+            procedure: string;
+            /**
              * Project
              * Format: uuid
              */
             project: string;
-            /**
-             * Replaces
-             * @description The project's current choice for the type, which applying replaces, where another starter or the API made it.
-             */
-            replaces?: {
-                [key: string]: unknown;
-            } | null;
+            /** Regulated After */
+            regulated_after: boolean;
+            /** Regulated Before */
+            regulated_before: boolean;
+            /** @description The effective choice replaced by this plan, including an inherited choice. */
+            replaces?: components["schemas"]["StarterReplacementOut"] | null;
             /** Result Type */
             result_type: string;
             /** Role Assignments */

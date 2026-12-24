@@ -161,7 +161,9 @@ def list_lab_roles(request: HttpRequest, params: Query[PageParams]) -> dict[str,
 @router.get("/projects", response=Page[ProjectOut], summary="Projects you can see")
 def list_projects(request: HttpRequest, filters: Query[ProjectFilters]) -> dict[str, Any]:
     me = caller(request)
-    projects: QuerySet[Project] = permissions.visible_projects(me)
+    projects: QuerySet[Project] = permissions.visible_projects(me).select_related(
+        "regulated_changed_by"
+    )
     if filters.team:
         projects = projects.filter(team_id=filters.team)
     if filters.slug:
@@ -226,14 +228,18 @@ def get_project(request: HttpRequest, project_id: UUID) -> Project:
 @router.patch(
     "/projects/{project_id}",
     response=ProjectOut,
-    summary="Rename, describe, archive or restore, or allow or restrict sharing",
+    summary="Change project settings, require correction reasons, archive or restore",
 )
 def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch) -> Project:
     """Archived projects are read-only: restore one (``archived: false``) to change it,
     in the same request if you like. Whether its entities may be shared can change either
-    way, since restricting it only protects them."""
+    way, since restricting it only protects them. A project Admin may enable regulated
+    corrections. Only an Org Admin may disable them. Give a reason for either change."""
     me = caller(request)
-    if payload.registry is not None and payload.model_fields_set == {"registry"}:
+    if payload.regulated is False and payload.model_fields_set <= {"regulated", "reason"}:
+        found = project(me, project_id)
+        require(me, Action.ORG_MANAGE)
+    elif payload.registry is not None and payload.model_fields_set <= {"registry", "reason"}:
         # Org Admins choose registries, with or without a role in the project.
         found = project(me, project_id)
     else:
@@ -264,6 +270,10 @@ def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch)
             )
         if payload.time_zone is not None:
             services.set_project_time_zone(found, _valid_zone(payload.time_zone), by=me)
+        if payload.regulated is not None:
+            services.set_project_regulated(
+                found, payload.regulated, by=me, reason=payload.reason or ""
+            )
         if payload.allow_sharing is not None:
             services.set_project_sharing(found, payload.allow_sharing, by=me)
         if payload.archived is True and not found.is_archived:

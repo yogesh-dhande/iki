@@ -299,3 +299,20 @@ table's block like any passage. A working table's numbers aren't passages: they'
 bench arithmetic, not captured results. The passage function changes for this, so
 the layout is now 4: a plain run of `index_notebook_search` rebuilds projections
 layouts 1 to 3 built, including their text cells and notes.
+
+## Ordered pages and the capped count
+
+For a page in creation order, apply the cursor inside each passage,
+captured value, file and note lookup. In record ID order keep the pair
+of record ID and UUID together. Each source checks the evidence the
+reader can open. The page checks access to the entry and applies all
+filters to each batch of distinct keys before taking a result. The
+standalone membership query and excerpts still check entry access
+themselves. A later numbered edit invalidates a document. Seek by
+entry and sequence and stop at the first such edit.
+
+Search everything selects up to 1,001 visible keys in the requested
+order once. It loads the records it displays and reports more than
+1,000 only if it found the extra key. On the 100,001-entry Scale
+fixture, a page of a phrase present in every entry has a median
+budget of one second. The counted search has 1.5 seconds.

@@ -199,6 +199,59 @@ def exercise_retesting() -> None:
     assert all(check.ok for check in verify(original))
 
     _plain_sample(world, make, work)
+    _regulated_corrections(world, analyst, tube, lot, make, work)
+
+
+def _regulated_corrections(
+    world: Any, analyst: Api, tube: Entity, lot: Entity, make: Callable[..., Entity], work: Entity
+) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    sample = make(
+        "iki/samples.PlainSample",
+        {"source": str(tube.pk), "purpose": str(work.pk), "analyst": str(world.users["editor"].pk)},
+    )
+    amounts.draw(
+        world.users["editor"],
+        tube,
+        amounts.Given.of({"value": 5, "unit": "uL"}),
+        used_in=sample,
+        confirm=tube.hrid,
+    )
+    sample_path = f"/entities/{sample.pk}"
+    for state in ("received", "in_testing"):
+        advanced = analyst.post(
+            f"{sample_path}/states/status",
+            {"state": state},
+            headers={"If-Match": analyst.get(sample_path)["ETag"]},
+        )
+        assert advanced.status_code == 200, advanced.content
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="Release testing")
+    for record, field, first, corrected in (
+        (lot, "retest_on", "2090-01-01", "2090-01-02"),
+        (lot, "expires_on", "2091-01-01", "2091-01-02"),
+        (tube, "name", "T-1", "T-2"),
+        (
+            sample,
+            "measurements",
+            [{"method": "A280", "value": "0.81", "unit": "AU"}],
+            [{"method": "A280", "value": "0.82", "unit": "AU"}],
+        ),
+    ):
+        path = f"/entities/{record.pk}"
+        original = analyst.get(path)
+        assert original.json()["can"]["correction_reason_required"]
+        filled = analyst.patch(
+            path, {"values": {field: first}}, headers={"If-Match": original["ETag"]}
+        )
+        assert filled.status_code == 200, filled.content
+        headers = {"If-Match": analyst.get(path)["ETag"]}
+        update = {"values": {field: corrected}}
+        problem(analyst.patch(path, update, headers=headers), 422, "validation_failed")
+        reason = "Transcription checked against the original"
+        saved = analyst.patch(path, {**update, "reason": reason}, headers=headers)
+        assert saved.status_code == 200, saved.content
+        assert record.revisions.latest("number").reason == reason
 
 
 def _plain_sample(world: Any, make: Callable[..., Entity], work: Entity) -> None:

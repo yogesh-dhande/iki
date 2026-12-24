@@ -459,6 +459,7 @@ def test_the_api_says_what_a_detached_plugin_keeps(
         "states": {},
         "sign": [],
         "take": [],
+        "take_reason_required": [],
         "hold": None,
     }
     deployed("acme/prediction")
@@ -480,5 +481,6 @@ def test_the_api_says_what_a_detached_plugin_keeps(
         "states": {},
         "sign": [],
         "take": [],
+        "take_reason_required": [],
         "hold": None,
     }

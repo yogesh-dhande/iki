@@ -102,6 +102,7 @@ from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.accounts.models import User
+from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
@@ -301,7 +302,7 @@ def _by_run(user: Any, reference: str) -> Q:  # noqa: ANN401 - User
     return Q(pk__in=RunEffect.objects.filter(run=run).values("entity_id"))
 
 
-def _in_collection(user: User, reference: str, *, validating: bool) -> Q:
+def _collection(user: User, reference: str) -> Q | tuple[str, Search]:
     """Entities in the collection, as ``user`` may see them. Raises :class:`SearchError`."""
     model = cast("type[Entity]", registry.model("iki/core.Collection"))
     try:
@@ -317,17 +318,30 @@ def _in_collection(user: User, reference: str, *, validating: bool) -> Q:
         members = items._default_manager.filter(entity_id=collection.pk).values("item_id")
         # A member of a type with an identity is its registry entry: its records match.
         return Q(pk__in=members) | Q(entry_id__in=members)
+    with _collection_errors(collection.hrid):
+        return collection.hrid, stored(data)
+
+
+@contextmanager
+def _collection_errors(hrid: str) -> Iterator[None]:
     try:
-        wanted = stored(data)
+        yield
+    except SearchError as error:
+        details = " ".join(d for _, d in error.errors)
+        raise SearchError(
+            [("#/collection", f"{hrid}'s search no longer works: {details}")]
+        ) from error
+
+
+def _in_collection(user: User, member: Q | tuple[str, Search], *, validating: bool) -> Q:
+    if isinstance(member, Q):
+        return member
+    hrid, wanted = member
+    with _collection_errors(hrid):
         if validating:
             validate(user, wanted)
             return Q()
         inner = queryset(user, wanted)
-    except SearchError as error:
-        details = " ".join(d for _, d in error.errors)
-        raise SearchError(
-            [("#/collection", f"{collection.hrid}'s search no longer works: {details}")]
-        ) from error
     return Q(pk__in=inner.values("pk"))
 
 
@@ -1098,7 +1112,9 @@ def _queryset(
     if search.archived is not None:
         found = found.filter(archived_at__isnull=not search.archived)
     if search.collection is not None:
-        found = found.filter(_in_collection(user, search.collection, validating=validating))
+        found = found.filter(
+            _in_collection(user, _collection(user, search.collection), validating=validating)
+        )
     if search.run is not None:
         found = found.filter(_by_run(user, search.run))
     if not validating:
@@ -1365,6 +1381,15 @@ def _union(parts: list[QuerySet[Any]]) -> QuerySet[Any]:
     return parts[0].union(*parts[1:]) if len(parts) > 1 else parts[0]
 
 
+def _title_fields(name: str) -> Iterator[tuple[type[Model], str, bool]]:
+    """Tables owning the fields named by this type's display title (ADR 0115)."""
+    form = shape(name)
+    for field in title_text_fields(name):
+        part = form.part_of(field)
+        if not part.extension:
+            yield part.model, field, bool(part.entry)
+
+
 def _titles(
     user: User,
     q: str,
@@ -1374,6 +1399,7 @@ def _titles(
     scoped_type: bool,
     documents: bool = True,
     link_first: bool = False,
+    window: bool = False,
 ) -> tuple[Q, list[QuerySet[Any]]]:
     from iki_server.entities import notebook_search, notebooks
 
@@ -1386,33 +1412,34 @@ def _titles(
         entity_type = registry.types()[name]
         if name == "iki/core.Entity" or entity_type.abstract:
             continue
-        # Titles name the type's own fields; an extension's are in other tables.
-        form = shape(name)
-        fields = [f for f in title_text_fields(name) if not form.part_of(f).extension]
         own: dict[type[Model], Q] = {}
-        for field in fields:
-            part = form.part_of(field)
-            if part.entry:
-                continue
-            if not link_first and not scoped_type and looks_like_hrid(q):
-                inherited.setdefault((part.model, field), []).append(name)
+        held: dict[type[Model], Q] = {}
+        for model, field, entry in _title_fields(name):
+            test = Q(**{f"{field}__containing": q})
+            if entry:
+                held[model] = held.get(model, Q()) | test
+            elif link_first or scoped_type:
+                own[model] = own.get(model, Q()) | test
             else:
-                own[part.model] = own.get(part.model, Q()) | Q(**{f"{field}__containing": q})
+                inherited.setdefault((model, field), []).append(name)
         for model, text in own.items():
-            titles = model._default_manager.filter(text, type=name).values("pk")
-            if link_first or scoped_type:
+            if window:
+                # Constrain a possible hash to the window. Test text on the
+                # candidate row so a trigram scan cannot run once per key.
+                in_window = Case(
+                    When(pk__in=RawSQL("SELECT id FROM first_keys", ()), then=True), default=False
+                )
+                row = model._default_manager.filter(
+                    in_window, Case(When(text, then=True), default=False), pk=OuterRef("pk")
+                )
+                direct |= Q(type=name) & Q(Case(When(Exists(row), then=True), default=False))
+            else:
+                titles = model._default_manager.filter(text, type=name).values("pk")
                 # Only look up the linked record's own type, including inherited fields.
                 hit = Q(pk=Subquery(titles.filter(pk=OuterRef("pk"))[:1]))
                 direct |= Q(type=name) & hit if len(type_names) > 1 else hit
-            else:
-                parts.append(titles)
-        held = [f for f in fields if form.part_of(f).entry]
-        if held:
-            # A registry entry's (ADR 0115): its records, by their entry.
-            text = Q()
-            for f in held:
-                text |= Q(**{f"{f}__containing": q})
-            entries = form.part_of(held[0]).model._default_manager.filter(text).values("pk")
+        for model, text in held.items():
+            entries = model._default_manager.filter(text).values("pk")
             if link_first:
                 direct |= Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
             else:
@@ -1423,7 +1450,11 @@ def _titles(
     for (model, field), names in inherited.items():
         kind = Entity.objects.filter(pk=OuterRef("pk")).values("type")[:1]
         hits = model._default_manager.filter(**{f"{field}__containing": q})
-        parts.append(hits.alias(_kind=Subquery(kind)).filter(_kind__in=names).values("pk"))
+        # When every requested type uses this title, the outer type check
+        # already decides it. Do not join the parent table again for each hit.
+        if set(names) != type_names:
+            hits = hits.alias(_kind=Subquery(kind)).filter(_kind__in=names)
+        parts.append(hits.values("pk"))
     return direct, parts
 
 
@@ -1445,9 +1476,9 @@ class _Window:
 
 @dataclass(frozen=True)
 class _TextHits:
-    projects: tuple[uuid.UUID, ...]
-    names: Q | _Window
-    documents: tuple[str, tuple[Any, ...]]
+    links: access.PageLinks
+    names: _Window
+    documents: tuple[str, tuple[Any, ...]] | None
 
 
 # 128 fits a 100-row page and its look-ahead, with a quarter of the keys per lookup of 512.
@@ -1465,7 +1496,14 @@ def _key_batches(keys: str) -> str:
         ) g GROUP BY number"""  # noqa: S608 - compiled key query
 
 
-def _batch_sql(ordered: QuerySet[Entity], *fields: str) -> tuple[str, tuple[Any, ...]]:
+def _batch_sql(
+    ordered: QuerySet[Entity], *fields: str, links: access.PageLinks | None = None
+) -> tuple[str, tuple[Any, ...]]:
+    # Bind the whole batch to Entity. A scalar lookup paid a separate index
+    # descent per hit. Title and document hits still need the page's link
+    # check here. HRID continuation keys already come from readable links.
+    if links is not None:
+        ordered = ordered.filter(links.check(RawSQL("SELECT unnest(batch.ids)", ())))
     batch = Func(F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField())
     sql, params = ordered.filter(batch).order_by().values(*fields).query.sql_with_params()
     return sql, params
@@ -1479,6 +1517,8 @@ def _window_sql(
     position: tuple[Any, uuid.UUID] | None,
     lookup: str,
     params: tuple[Any, ...],
+    *,
+    by_hrid: bool = True,
 ) -> tuple[str, tuple[Any, ...]]:
     """Check a bounded run of keys in order, then use indexed hits beyond it.
 
@@ -1499,8 +1539,15 @@ def _window_sql(
             key = position[0]
             bounds = (low, min(high, key)) if descending else (max(low, key), high)
         conditions.append("hrid BETWEEN %s AND %s")
+    cursor: tuple[Any, ...] = ()
     if position:
-        conditions.append(f"(hrid, id) {past} (%s, %s)")
+        conditions.append(f"(hrid, id) {past} (%s, %s)" if by_hrid else f"id {past} %s")
+        cursor = position if by_hrid else (position[1],)
+    columns = "hrid, id" if by_hrid else "id"
+    forward = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    backward = f"hrid {reverse}, id {reverse}" if by_hrid else f"id {reverse}"
+    early_order = f"w.hrid {direction}, w.id {direction}" if by_hrid else f"w.id {direction}"
+    beyond = "(v.hrid, v.id)" if by_hrid else "v.id"
     where = "WHERE " + " AND ".join(conditions) if conditions else ""
     within = "AND v.hrid BETWEEN %s AND %s" if bounds else ""
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
@@ -1515,24 +1562,24 @@ def _window_sql(
         ) linked"""  # noqa: S608
     sql = f"""WITH first_keys AS MATERIALIZED (
         SELECT hrid, id FROM {source} {where}
-        ORDER BY hrid {direction}, id {direction} LIMIT %s
+        ORDER BY {forward} LIMIT %s
     ), early AS MATERIALIZED (
         SELECT w.hrid, w.id FROM first_keys w CROSS JOIN LATERAL ({check}) h
-        ORDER BY w.hrid {direction}, w.id {direction} LIMIT %s
+        ORDER BY {early_order} LIMIT %s
     ), edge AS (
-        SELECT hrid, id FROM first_keys ORDER BY hrid {reverse}, id {reverse} LIMIT 1
+        SELECT hrid, id FROM first_keys ORDER BY {backward} LIMIT 1
     ) SELECT id FROM early
     UNION ALL (SELECT v.id FROM (
         {_key_batches(indexed)}
-    ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v(hrid, id)
+    ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v({columns})
     WHERE (SELECT count(*) FROM early) < %s
       AND (SELECT count(*) FROM first_keys) = %s
-      AND (v.hrid, v.id) {past} (SELECT hrid, id FROM edge) {within}
-    ORDER BY v.hrid {direction}, v.id {direction} LIMIT %s)"""  # noqa: S608
+      AND {beyond} {past} (SELECT {columns} FROM edge) {within}
+    ORDER BY {forward} LIMIT %s)"""  # noqa: S608
     return sql, (
         *(index_args if names.linked_first else ()),
         *(bounds or ()),
-        *(position or ()),
+        *cursor,
         _NAME_WINDOW,
         *check_args,
         count,
@@ -1552,36 +1599,29 @@ def _text_page(
     count: int,
     by_hrid: bool,
     descending: bool,
-    after: Q | None,
     position: tuple[Any, uuid.UUID] | None,
 ) -> QuerySet[Entity]:
     """Combine up to count visible names and documents in one statement."""
     fields = ("sort_value", "pk") if by_hrid else ("pk",)
     columns = "hrid, entity_id" if by_hrid else "entity_id"
-    documents, args = hits.documents
-    predicate = ""
-    if position is not None:
-        op = "<" if descending else ">"
-        predicate = f" WHERE ({columns}) {op} (%s, %s)" if by_hrid else f" WHERE entity_id {op} %s"
-        args = (*args, *position) if by_hrid else (*args, position[1])
-
-    # The link check only skips keys with no readable project, counting shares too.
-    # The normal access and filter query decides every result before the page cut.
-    # Each OFFSET 0 keeps its lookup inside the batch. In particular, read
-    # links by entity before checking the list of readable projects.
     try:
-        lookup, params = _batch_sql(ordered, *fields)
-        if isinstance(hits.names, _Window):
-            titles, title_params = _window_sql(
-                ordered, hits.names, count, descending, position, lookup, params
-            )
-        else:
-            names = ordered.filter(hits.names)
-            if after is not None:
-                names = names.filter(after)
-            titles, title_params = names.values("pk")[:count].query.sql_with_params()
+        lookup, params = _batch_sql(ordered, *fields, links=hits.links)
+        titles, title_params = _window_sql(
+            ordered, hits.names, count, descending, position, lookup, params, by_hrid=by_hrid
+        )
     except EmptyResultSet:
         return ordered.none()
+    if hits.documents is None:
+        return ordered.filter(access.by_keys(RawSQL(f"ARRAY({titles})", title_params)))[:count]  # noqa: S611
+    documents, args = hits.documents
+    predicate = ""
+    if position is not None and by_hrid:
+        op = "<" if descending else ">"
+        predicate = f" WHERE ({columns}) {op} (%s, %s)"
+        args = (*args, *position)
+    # The link check only skips keys with no readable project, counting shares too.
+    # The normal access and filter query decides every result before the page cut.
+    # OFFSET 0 keeps the lookup on the entity side of each batch.
     keys = "hrid, id" if by_hrid else "id"
     direction = "DESC" if descending else "ASC"
     sort = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
@@ -1600,13 +1640,14 @@ def _text_page(
         ) hits
         CROSS JOIN LATERAL (
             SELECT array_agg(DISTINCT entity_id) AS ids FROM (
-                SELECT entity_id, project_id FROM iki_entity_project
-                WHERE entity_id = ANY(hits.ids) OFFSET 0
+                SELECT r.entity_id, r.project_id FROM unnest(hits.ids) h(k)
+                CROSS JOIN LATERAL (SELECT entity_id, project_id FROM iki_entity_project
+                    WHERE entity_id=h.k OFFSET 0) r OFFSET 0
             ) links WHERE project_id = ANY(%s::uuid[])
         ) batch
         CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({keys})
         ORDER BY hits.number, {sort} LIMIT %s))""",  # noqa: S608
-        (*title_params, _HIT_BATCH, *args, list(hits.projects), *params, count),
+        (*title_params, max(count, _HIT_BATCH), *args, list(hits.links.projects), *params, count),
         output_field=ArrayField(UUIDField()),
     )
     return ordered.filter(access.by_keys(page_ids))[:count]
@@ -1619,64 +1660,227 @@ _SALT = "iki.entities.search"
 _HRID_SALT = "iki.entities.search.hrid-bytes"
 
 
-def _plain_page(
-    user: User, search: Search, cursor: str | None, limit: int, text: str, types: set[str]
-) -> tuple[list[Entity], str | None]:
-    from iki_server.entities import notebook_search
+def _linked_keys(project: uuid.UUID) -> tuple[uuid.UUID, ...] | None:
+    """A single project's links are unique. Return at most the link budget,
+    without transferring keys for a larger project. Use the page's snapshot."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT array_agg(entity_id) FROM (
+            SELECT entity_id FROM iki_entity_project WHERE project_id=%s LIMIT %s
+        ) linked HAVING count(*) <= %s""",
+            [project, _LINK_LIMIT + 1, _LINK_LIMIT],
+        )
+        row = cursor.fetchone()
+    return tuple(row[0] or ()) if row else None
 
-    candidates = queryset(user, replace(search, q=None))
+
+def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
+    """Check the title once for the bound IDs. A correlated lookup can walk a
+    secondary index for every key during the first publication (ADR 0103)."""
+    own: dict[type[Model], Q] = {}
+    entries = Q()
+    for model, field, entry in _title_fields(name):
+        match = Q(**{f"{field}__containing": text})
+        if entry:
+            matches = model._default_manager.filter(match).values("pk")
+            entries |= Q(entry_id__in=matches)
+        else:
+            own[model] = own.get(model, Q()) | match
+    bound = access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(keys)]))
+    titles = [
+        model._default_manager.filter(
+            bound, Case(When(condition, then=True), default=False)
+        ).values("pk")
+        for model, condition in own.items()
+    ]
+    condition = entries | Q(hrid__containing=text)
+    if titles:
+        found = list(_union(titles).values_list("pk", flat=True))
+        condition |= access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(found)]))
+    return Q(Case(When(condition, then=True), default=False))
+
+
+def _linked_page(
+    rows: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+) -> tuple[list[Entity], str | None]:
+    """Order the authorized rows from at most _LINK_LIMIT project links."""
+    key = search.sort, search.descending
+    position = _decode(cursor, key) if cursor else None
+    by_hrid = search.sort == "hrid"
+    descending = search.sort is not None and search.descending
+    direction, past = ("DESC", "<") if descending else ("ASC", ">")
+    order = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    where = ""
+    after: tuple[Any, ...] = ()
+    if position is not None:
+        where = f"WHERE (hrid, id) {past} (%s, %s)" if by_hrid else f"WHERE id {past} %s"
+        after = position if by_hrid else (position[1],)
+    try:
+        # A field condition may join a subtype. Render the common Entity
+        # columns here, as for a search without a condition.
+        fields = [f.attname for f in Entity._meta.concrete_fields]
+        statement, params = rows.order_by().values(*fields).query.sql_with_params()
+    except EmptyResultSet:
+        return [], None
+    # Keep ORDER BY and LIMIT outside the key lookup. Otherwise PostgreSQL can
+    # walk (hrid, id) for an id-only predicate to get the requested order.
+    sql = f"""WITH authorized AS MATERIALIZED ({statement})
+        SELECT * FROM authorized {where} ORDER BY {order} LIMIT %s"""  # noqa: S608
+    got = list(Entity.objects.raw(sql, (*params, *after, limit + 1)).prefetch_related("created_by"))
+    if len(got) <= limit:
+        return got, None
+    last = got[limit - 1]
+    return got[:limit], _encode(key, last.hrid if by_hrid else None, last.pk)
+
+
+def _plain_page(
+    user: User,
+    search: Search,
+    cursor: str | None,
+    limit: int,
+    text: str,
+    types: set[str],
+    scope: access.PageLinks,
+    *,
+    keys_only: bool,
+) -> tuple[list[Entity], str | None]:
+    from iki_server.entities import notebook_search, notebooks
+
     project = search.project
+    has_documents = any(notebooks.is_entry(name) for name in types)
+    empty = replace(search, q=None)
+    # A readable project and one type can bind small pages directly, even
+    # without a word. All filters and permissions still run on the Entity fetch.
+    scoped = (
+        project is not None and project in scope.projects and len(types) == 1 and not has_documents
+    )
+    if scoped and project is not None:
+        keys = _linked_keys(project)
+        if keys is not None:
+            rows = _queryset(user, empty, by_key=keys)
+            if keys and text:
+                rows = rows.filter(_linked_titles(next(iter(types)), text, keys))
+            return _linked_page(rows, search, cursor, limit)
+        # Keep the scoped_type join above the array limit too. A word can
+        # match ten million titles elsewhere and none in this project.
+        rows = queryset(user, empty)
+        if text:
+            rows = rows.filter(_text_condition(user, text, types, project, None, documents=False))
+        return page(rows, search, cursor, limit)
+    if not text:
+        return page(queryset(user, search), search, cursor, limit)
     linked = _small_scope(user, project, types)
-    if linked is None:
-        documents = notebook_search.document_hits(user, text, project=project)
+    candidates = _queryset(user, empty, page_links=scope if linked is None else None)
+    if keys_only:
+        candidates = candidates.select_related(None).prefetch_related(None).only("pk")
+    documents = None
+    if has_documents:
+        links = None
+        if linked is not None:
+            readable = ProjectLink.objects.filter(project_id__in=scope.projects)
+            if project is not None:
+                readable = readable.filter(project_id=project)
+            links = readable.values("entity_id").distinct()
+        position = _decode(cursor, (search.sort, search.descending))[1] if cursor else None
+        doc_page = notebook_search.DocumentPage(
+            search.sort == "hrid", bool(search.sort) and search.descending, position, links
+        )
+        try:
+            documents = notebook_search.page_candidates(user, text, project, doc_page)
+        except EmptyResultSet:
+            documents = None
+    if linked is not None:
+        condition = _text_condition(user, text, types, project, Q(), documents=False)
         if documents is not None:
-            projects = access.resolved_projects(user)
-            if projects is None:
-                raise RuntimeError(
-                    "Text search needs the reader’s projects resolved before paging."
-                )
-            # A single type can use its own HRID order. Across types a long
-            # run of non-matching names can precede the first hit.
-            names: Q | _Window
-            if search.sort == "hrid" and len(types) > 1:
-                _, parts = _text_sources(user, text, types, project, by_key=False, documents=False)
-                check = _text_condition(user, text, types, project, Q(), documents=False)
-                names = _Window(check, _union(parts))
-            else:
-                names = _text_condition(user, text, types, project, None, documents=False)
-            hits = _TextHits(projects, names, documents)
-            return page(candidates, search, cursor, limit, matches=hits)
-    found = candidates.filter(_text_condition(user, text, types, project, linked))
-    return page(found, search, cursor, limit)
+            sql, params = documents
+            condition |= Q(pk__in=RawSQL(sql + "SELECT entity_id FROM matches", params))  # noqa: S608, S611
+        return page(candidates.filter(linked, condition), search, cursor, limit)
+    _, parts = _text_sources(user, text, types, None, by_key=False, documents=False)
+    direct, _ = _titles(
+        user, text, types, None, scoped_type=False, documents=False, link_first=True, window=True
+    )
+    hrid = Q(hrid__startswith=text.upper()) if looks_like_hrid(text) else Q(hrid__containing=text)
+    check = Q(Case(When(direct | hrid, then=True), default=False))
+    names = _Window(check & scope.check(RawSQL("SELECT id FROM first_keys", ())), _union(parts))
+    return page(candidates, search, cursor, limit, matches=_TextHits(scope, names, documents))
+
+
+def _collection_page(
+    user: User,
+    search: Search,
+    cursor: str | None,
+    limit: int,
+    scope: access.PageLinks,
+    reference: str,
+) -> tuple[list[Entity], str | None]:
+    member = _collection(user, reference)
+    outer_search = replace(search, collection=None)
+    if isinstance(member, Q) or not (member[1].q or "").strip():
+        condition = _in_collection(user, member, validating=False)
+        return page(queryset(user, outer_search).filter(condition), search, cursor, limit)
+    hrid, wanted = member
+    text = (wanted.q or "").strip()
+    types = _text_types(wanted)
+    if _small_scope(user, wanted.project, types) is not None:
+        condition = _in_collection(user, member, validating=False)
+        return page(queryset(user, outer_search).filter(condition), search, cursor, limit)
+    with _collection_errors(hrid):
+        inner = _queryset(user, replace(wanted, q=None), page_links=scope)
+    outer = _queryset(user, outer_search, page_links=scope)
+    # Each hit must satisfy both searches, including different project scopes.
+    # The outer scope is checked by _take on each distinct key batch.
+    if wanted.project is not None and wanted.project != scope.project:
+        inner = inner.filter(access.PageLinks(scope.projects, wanted.project).check())
+    if inner.model == outer.model:
+        candidates = inner & outer
+    else:
+        candidates = outer.filter(Exists(inner.filter(pk=OuterRef("pk"))))
+    # Keep the saved project's short-phrase and entry access rules. Its
+    # record links are checked in the batch, not joined to every title.
+    _, parts = _text_sources(user, text, types, None, by_key=False, documents=False)
+    from iki_server.entities import notebook_search, notebooks
+
+    if any(notebooks.is_entry(name) for name in types):
+        parts.append(notebook_search.matching(user, text, project=wanted.project).values("pk"))
+    return page(
+        candidates,
+        search,
+        cursor,
+        limit,
+        matches=_Matches(Q(Value(False)), _union(parts), None, scope),
+    )
 
 
 def result_page(
-    user: User, search: Search, cursor: str | None, limit: int
+    user: User, search: Search, cursor: str | None, limit: int, *, keys_only: bool = False
 ) -> tuple[list[Entity], str | None]:
-    """Read a search page. The exact HRID lookup uses the same filters, and the HRID
-    itself already satisfies the text search."""
+    """Read the exact HRID first, then the visible page in the requested order."""
+    from iki_server.entities import notebooks
+
     text = (search.q or "").strip()
-    if not looks_like_hrid(text):
-        # Only a single ID order can be pushed into the notebook hits. All
-        # other sorts and counts keep the ordinary predicate. The link probe
-        # always comes before the window, including for an explicit project.
-        if text and not search.then and search.sort in (None, "created_at", "hrid"):
-            from iki_server.entities import notebooks
-
-            types = _text_types(search)
-            if any(notebooks.is_entry(name) for name in types):
-                if access.resolved_projects(user) is None:
-                    with access.projects_read_now(user):
-                        return _plain_page(user, search, cursor, limit, text, types)
-                return _plain_page(user, search, cursor, limit, text, types)
+    by_id = not search.then and search.sort in (None, "created_at", "hrid")
+    prefix_order = looks_like_hrid(text)
+    if not text and not search.collection and not (search.project and search.type and by_id):
         return page(queryset(user, search), search, cursor, limit)
-
     projects = access.resolved_projects(user)
     if projects is None:
         with access.projects_read_now(user):
-            return result_page(user, search, cursor, limit)
+            return result_page(user, search, cursor, limit, keys_only=keys_only)
     scope = access.PageLinks(projects, search.project)
+    if not text and search.collection:
+        return _collection_page(user, search, cursor, limit, scope, search.collection)
+    if by_id and (
+        not prefix_order
+        or (search.sort != "hrid" and any(notebooks.is_entry(n) for n in _text_types(search)))
+    ):
+        return _plain_page(
+            user, search, cursor, limit, text, _text_types(search), scope, keys_only=keys_only
+        )
+    if not prefix_order:
+        return page(queryset(user, search), search, cursor, limit)
     candidates = _queryset(user, replace(search, q=None), page_links=scope)
+    if keys_only:
+        candidates = candidates.prefetch_related(None).only("pk")
     prefix = text.upper()
     window = None
     ids = Q(hrid__startswith=prefix)
@@ -1728,7 +1932,7 @@ def page(
     if cursor:
         return _page(rest, search, cursor, limit, matches)
     exact = found.filter(named)
-    if isinstance(matches, _Matches):
+    if matches is not None:
         # An empty exact match should never sort a whole project’s links.
         exact = exact.filter(matches.links.check(Entity.objects.filter(named).values("pk")))
     first = list(exact.order_by("pk")[: limit - 1])
@@ -1755,7 +1959,7 @@ def _take(
     cutting the page. The final key lookup removes overlap between branches.
     """
     if isinstance(matches, _TextHits):
-        return _text_page(ordered, matches, count, len(order) == 2, order[-1][1], after, position)
+        return _text_page(ordered, matches, count, len(order) == 2, order[-1][1], position)
     remaining = ordered.filter(after) if after is not None else ordered
     if matches is None:
         return remaining[:count]
@@ -2064,24 +2268,34 @@ _LIMITED = (
 
 @contextmanager
 def time_limit(
-    ms: int = TIME_LIMIT_MS, *, pages: bool = True, indexed_joins: bool = False
+    ms: int = TIME_LIMIT_MS,
+    *,
+    pages: bool = True,
+    indexed_joins: bool = False,
+    consistent: bool = False,
 ) -> Iterator[None]:
     """Runs the block's queries in a transaction that cancels any taking longer than ``ms``.
     Raises :class:`TooSlow` if one does. Inside a transaction already (a trigger's firing,
     say), what it set is put back after the block, so what the transaction does next isn't
-    limited.
+    limited. A consistent page starts the snapshot in this transaction, so its
+    probe, selection and rendering use one snapshot and one timeout scope.
 
     ``pages`` plans the block's joins for pages deep into large tables, as below. Planning
     so takes longer: searching everything (ADR 0176) reads only the first few of each kind,
     and turns it off. When a bounded graph preview needs `indexed_joins`, it also avoids
     hash joins across the large relations it is reading a few keys from."""
+    outer = connection.in_atomic_block
     try:
-        with transaction.atomic():
+        with snapshot() if consistent else transaction.atomic():
             with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
-                )
-                before = cursor.fetchone()
+                # SET LOCAL expires at commit. Restore settings explicitly only
+                # when returning to a caller's transaction.
+                before = None
+                if outer:
+                    cursor.execute(
+                        "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
+                    )
+                    before = cursor.fetchone()
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
                     [f"{ms}ms"],

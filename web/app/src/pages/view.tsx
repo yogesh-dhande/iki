@@ -11,7 +11,16 @@ import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { iki, problemOf, useApiMutation } from "../api";
+import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
+import {
+  changeReason,
+  CORRECTION_HELP,
+  lapseText,
+  MISSING_REASON,
+  pendingSignatures,
+  unknownReason,
+} from "../change-reasons";
+import { useReasonFocus } from "../forms";
 import {
   recordQuery,
   recordSearch,
@@ -20,7 +29,7 @@ import {
   type EntityPageSearch,
   type EntityType,
 } from "../entities";
-import { Button, Loading, ProblemAlert, useMessages } from "../ui";
+import { Button, Loading, ProblemAlert, TextField, useMessages } from "../ui";
 import {
   readViewState,
   viewTargets,
@@ -141,6 +150,10 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
   });
 
   const { say } = useMessages();
+  // Saving it again changes its saved state: in a regulated project, or to lapse a
+  // signature, that needs a reason (ADR 0392).
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
   const save = useApiMutation(async () => {
     const kept: TargetState[] = [...state.targets];
     let camera = state.camera;
@@ -165,10 +178,15 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
           path: { ref: view.id },
           header: ifMatch(view.revision),
         },
-        body: { values: { state: saved, target_revisions: revisions }, reason: "" },
+        body: { values: { state: saved, target_revisions: revisions }, reason: reason.trim() },
       }),
     );
   });
+  const problem = save.error ? problemOf(save.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const why = changeReason(view, ["state", "target_revisions"]) ?? (refused ? "unknown" : null);
+  const reasonField = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(reasonField, refused);
 
   if (!targets.length || targets.some((t) => !view.refs[t.id])) {
     return (
@@ -251,8 +269,15 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
             busy={save.isPending}
             busyText="Saving…"
             onClick={() => {
+              if (why && !reason.trim()) {
+                setMissing(true);
+                ask();
+                return;
+              }
               save.mutate(undefined, {
                 onSuccess: (saved) => {
+                  setReason("");
+                  setMissing(false);
                   say(`Saved ${saved.hrid}, revision ${String(saved.revision)}.`);
                 },
               });
@@ -262,7 +287,34 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
           </Button>
         ) : null}
       </div>
-      <ProblemAlert problem={save.error ? problemOf(save.error) : undefined} />
+      {view.can.edit && why ? (
+        <div ref={reasonField}>
+          {why === "lapse" ? (
+            <div className="alert alert-warning" role="alert">
+              <p>{lapseText(pendingSignatures(view))}</p>
+            </div>
+          ) : null}
+          <TextField
+            label="Reason for saving it again"
+            value={reason}
+            onChange={(value) => {
+              setReason(value);
+              setMissing(false);
+            }}
+            error={refused ?? (missing ? MISSING_REASON[why] : undefined)}
+            maxLength={2000}
+            multiline
+            help={
+              why === "correction"
+                ? CORRECTION_HELP
+                : why === "unknown"
+                  ? unknownReason("view")
+                  : "Why, for the record. It’s kept in its history."
+            }
+          />
+        </div>
+      ) : null}
+      <ProblemAlert problem={problem && !refused ? problem : undefined} />
       {panelsOf(shown).map((panel) => (
         <PanelBody
           key={`${panel.key} ${latest ? "latest" : "pinned"}`}

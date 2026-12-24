@@ -486,6 +486,13 @@ def _apply(
                     )
                     if difference or not found.plan["applicable"]:
                         raise _Changed(found, difference or "It can't be applied as planned.")
+                if settling is not None:
+                    from iki_server.bundles.moves import preserve_regulation
+
+                    try:
+                        preserve_regulation(found)
+                    except Refused as error:
+                        raise _Failed(found, str(error)) from error
                 writer.made = found
                 _written(found, writer.write())
             # Preparation can take a long time. Check current decisions for the whole

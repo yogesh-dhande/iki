@@ -76,6 +76,7 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
     family_id: TEMPLATE_ID,
     edition: 1,
     edit_reason_required: false,
+    correction_reason_required: false,
     approved_revision: 3,
     review: "signed",
     review_flow: "research",
@@ -519,6 +520,7 @@ describe("a project's protocols", () => {
     can: Partial<Schemas["EntityOut"]["can"]>,
     message: string,
     refuses: (reason: string) => boolean,
+    more: Partial<Schemas["ProtocolVersionOut"]> = {},
   ): void {
     const VERSION_ID = "00000000-0000-7000-8000-0000000000c2";
     const VERSION_TYPE: Schemas["EntityTypeOut"] = {
@@ -578,7 +580,10 @@ describe("a project's protocols", () => {
       publication: "unpublished",
       startable: false,
       approval_revision: null,
+      correction_reason_required: false,
+      edit_reason_required: false,
       body,
+      ...more,
     };
     answer(`GET /api/v1/notebook-protocol-versions/${VERSION_ID}`, version);
     answer(`PATCH /api/v1/notebook-protocol-versions/${VERSION_ID}`, (call: { body: unknown }) =>
@@ -643,6 +648,26 @@ describe("a project's protocols", () => {
     });
   });
 
+  it("asks why a regulated project's saved method changes, before saving it", async () => {
+    onVersion({}, "", () => false, { correction_reason_required: true });
+    const { user } = await renderApp("/entities/NPV-000001/");
+    await user.type(await screen.findByRole("textbox", { name: "Instruction" }), " for 2 min");
+    const reasonBox = screen.getByRole("textbox", { name: "Your reason for this change" });
+    expect(reasonBox).toHaveAccessibleDescription(
+      "Changing a saved value on a regulated record needs a reason. It’s kept in its history.",
+    );
+    await user.click(screen.getByRole("button", { name: "Save method" }));
+    expect(reasonBox).toHaveAccessibleDescription(/^Give a reason for changing a saved value\./);
+    expect(calls("PATCH")).toEqual([]);
+    await user.type(reasonBox, "The SOP limits the thaw to 2 min");
+    await user.click(screen.getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH").at(-1)?.body).toMatchObject({
+        reason: "The SOP limits the thaw to 2 min",
+      });
+    });
+  });
+
   it("says only that a reason is needed when Iki refuses a method for one the page didn't expect", async () => {
     const message = "Give a reason for this change. A pending signature will lapse.";
     onVersion({}, message, (reason) => !reason);
@@ -664,6 +689,77 @@ describe("a project's protocols", () => {
         reason: "The SOP limits the thaw to 2 min",
       });
     });
+  });
+
+  /** The protocol's page, as its project reads it. */
+  function onProtocol(more: Partial<Schemas["NotebookProtocolOut"]> = {}) {
+    onNotebook();
+    const protocol: Schemas["NotebookProtocolOut"] = {
+      id: "00000000-0000-7000-8000-0000000000c1",
+      hrid: "NPT-000001",
+      title: "HEK293 transient transfection",
+      revision: 4,
+      archived_at: null,
+      owner_project: KINASE.id,
+      sharing: { scope: "project", projects: [] },
+      correction_reason_required: false,
+      edit_reason_required: false,
+      ...more,
+    };
+    answer("GET /api/v1/notebook-protocols/NPT-000001", protocol);
+    answer(`GET /api/v1/notebook-protocols/${protocol.id}/versions`, page([]));
+    answer(`PATCH /api/v1/notebook-protocols/${protocol.id}`, { ...protocol, revision: 5 });
+    return protocol;
+  }
+
+  it("asks why a regulated project's protocol is renamed, before renaming it", async () => {
+    const protocol = onProtocol({ correction_reason_required: true });
+    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/NPT-000001/`);
+    await user.click(await screen.findByRole("button", { name: "Rename" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Rename the protocol" });
+    const title = within(dialog).getByRole("textbox", { name: "Title" });
+    await user.clear(title);
+    await user.type(title, "HEK293 transient transfection, PEI");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(/^Give a reason for this change\./);
+    expect(calls("PATCH")).toEqual([]);
+    await user.type(reason, "Names the transfection reagent, as SOP-CC-031 does.");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Renamed the protocol.")).toBeInTheDocument();
+    expect(calls("PATCH", `/api/v1/notebook-protocols/${protocol.id}`)[0]?.body).toEqual({
+      title: "HEK293 transient transfection, PEI",
+      reason: "Names the transfection reagent, as SOP-CC-031 does.",
+    });
+  });
+
+  it("asks for the reason Iki refuses a protocol's sharing without", async () => {
+    const protocol = onProtocol();
+    const refused = "Give a reason for changing a saved value on this record.";
+    answer(
+      `PATCH /api/v1/notebook-protocols/${protocol.id}`,
+      problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+    );
+    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/NPT-000001/`);
+    await user.click(await screen.findByRole("button", { name: "Sharing" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /^Share/ });
+    expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save sharing" }));
+    const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+    expect(within(dialog).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+    answer(`PATCH /api/v1/notebook-protocols/${protocol.id}`, { ...protocol, revision: 5 });
+    await user.type(reason, "Kept to this project until the method is validated.");
+    await user.click(within(dialog).getByRole("button", { name: "Save sharing" }));
+    expect(await screen.findByText("Saved who can use the protocol.")).toBeInTheDocument();
+    expect(
+      calls("PATCH", `/api/v1/notebook-protocols/${protocol.id}`).map(
+        (c) => (c.body as { reason?: string }).reason,
+      ),
+    ).toEqual([undefined, "Kept to this project until the method is validated."]);
   });
 
   it("guesses each new version's label from the last", () => {

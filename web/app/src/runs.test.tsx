@@ -1473,6 +1473,34 @@ describe("a run's page", () => {
       });
     });
 
+    it("asks for a reason when Iki needs one the run didn't give, and starts it with that", async () => {
+      // Its project was made regulated since: what it changes needs a reason now.
+      onFailed(() => failed({ reason: "" }));
+      const refused = "Give a reason for changing a saved value on PRT-000001.";
+      answer(
+        FETCH,
+        problem(422, "validation_failed", refused, [{ pointer: "#/reason", detail: refused }]),
+      );
+      const { user } = await renderApp("/runs/RUN-000001/");
+      const alert = await screen.findByRole("alert");
+      await user.click(within(alert).getByRole("button", { name: "Try again" }));
+      const reason = await screen.findByRole("textbox", { name: "Reason for this run" });
+      await waitFor(() => {
+        expect(reason).toHaveFocus();
+      });
+      expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
+      expect(screen.queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+      answer(FETCH, queued);
+      await user.type(reason, "Weights for the regulated lot release");
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Started RUN-000002.")).toBeVisible();
+      expect(
+        calls("POST", `/api/v1/actions/${ACTION.name}/runs`).map(
+          (c) => (c.body as { reason: string }).reason,
+        ),
+      ).toEqual(["", "Weights for the regulated lot release"]);
+    });
+
     it("offers no try again for a failure that would fail the same way", async () => {
       onFailed(() =>
         failed({
