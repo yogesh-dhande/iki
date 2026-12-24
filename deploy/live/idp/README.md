@@ -75,6 +75,14 @@ built from this checkout to record the signing callback as well as the
 initial login. Earlier images can capture SAML from the browser and redacted
 sign-in claims from the dev database.
 
+For each protocol the check signs in normally, waits 65 seconds so the
+original authentication is outside Iki’s clock allowance, then expires
+only that browser’s Iki session. It keeps the provider’s cookies. The check
+requires a 401 from Iki, checks the next request for OIDC `max_age=0` or
+SAML `ForceAuthn`, then checks the new sign-in event for the same person
+and provider. It prints `fresh_sign_in=confirmed`, `not_confirmed` or
+`not_stated`. A successful sign-in can have any of those results.
+
 Okta signs in a user with more than 100 group memberships. Iki uses SCIM for
 team membership. Okta’s org authorization server rejects an explicit group
 claim request when more than 100 groups match, so the test uses Iki’s normal

@@ -1,18 +1,24 @@
 """Browser journeys through Iki and the provider's hosted sign-in page."""
 
+import hashlib
 import json
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import yaml
+from onelogin.saml2.utils import OneLogin_Saml2_Utils
+from onelogin.saml2.xml_utils import OneLogin_Saml2_XML
 from playwright.sync_api import Browser, Error, Page, Request, sync_playwright
+from playwright.sync_api import TimeoutError as BrowserTimeout
 
 from .capture import BrowserCapture, dev_capture
 from .config import DEV_URL, PREFIX, LiveIdpError, LiveIdpUnavailableError
@@ -97,16 +103,114 @@ def wizard(
         page.get_by_role("heading", name="Iki is ready").wait_for()
 
 
-def log_in(page: Page, provider: Provider, base: str, account: str) -> dict[str, Any]:
+def check_fresh_request(protocol: str, url: str) -> None:
+    query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    if protocol == "oidc":
+        if query.get("max_age") != ["0"] or "prompt" in query:
+            raise LiveIdpError("Idle sign-in did not request OIDC max_age=0 without a prompt.")
+    else:
+        (encoded,) = query["SAMLRequest"]
+        request = OneLogin_Saml2_XML.to_etree(
+            OneLogin_Saml2_Utils.decode_base64_and_inflate(encoded)
+        )
+        if request.get("ForceAuthn") != "true":
+            raise LiveIdpError("Idle sign-in did not request SAML ForceAuthn.")
+
+
+def log_in(
+    page: Page, provider: Provider, base: str, account: str, *, after_idle: bool = False
+) -> dict[str, Any]:
     with browser_step(f"signing in the {account} fixture"):
         page.goto(base + "/projects/")
-        page.get_by_role("button", name=f"Continue with {DISPLAY_NAME}").click()
-        provider.hosted_login(page, account)
+        button = page.get_by_role("button", name=f"Continue with {DISPLAY_NAME}")
+        if after_idle:
+            with page.expect_request(
+                lambda req: req.is_navigation_request() and urlsplit(req.url).scheme == "https"
+            ) as requested:
+                button.click()
+            check_fresh_request(account, requested.value.url)
+        else:
+            button.click()
+        try:
+            provider.hosted_login(page, account)
+        except BrowserTimeout:
+            # The provider may reuse its session without displaying a form.
+            if not after_idle or page.url != base + "/projects/":
+                raise
         page.wait_for_url(base + "/projects/")
         me, _ = api(page, base, "GET", "/me")
     if me["email"].casefold() != provider.address(account).casefold():
         raise LiveIdpError("Iki signed in the wrong fixture identity.")
     return me
+
+
+def expire_session(user: UUID, session_key: str) -> UUID:
+    """Expire just this browser's session. Never put a cookie in a command line."""
+    digest = hashlib.sha256(session_key.encode()).hexdigest()
+    before = dev_command(
+        "shell",
+        "-c",
+        f"""
+import hashlib
+from django.utils import timezone
+from iki_server.accounts.models import UserSession
+from iki_server.audit.models import AuditEvent
+events = AuditEvent.objects.filter(action="user.signed_in", actor_id="{user}")
+event = events.latest("occurred_at", "id")
+if "fresh_sign_in" in event.data:
+    raise RuntimeError("Expected an ordinary sign-in")
+sessions = UserSession.objects.filter(user_id="{user}", expire_date__gt=timezone.now())
+key, = (k for k in sessions.values_list("pk", flat=True)
+        if hashlib.sha256(k.encode()).hexdigest() == "{digest}")
+if sessions.filter(pk=key).update(expire_date=timezone.now()) != 1:
+    raise RuntimeError("Expected one live session")
+print(event.pk)
+""",
+    )
+    return UUID(before.splitlines()[-1])
+
+
+def fresh_result(user: UUID, protocol: str, before: UUID) -> str:
+    outcome = dev_command(
+        "shell",
+        "-c",
+        f"""
+from iki_server.accounts.models import IdentityProvider
+from iki_server.audit.models import AuditEvent
+provider = IdentityProvider.objects.get(is_enabled=True, protocol={protocol!r})
+events = AuditEvent.objects.filter(action="user.signed_in", actor_id="{user}")
+event = events.latest("occurred_at", "id")
+if str(event.pk) == "{before}" or event.data.get("identity_provider_id") != str(provider.pk):
+    raise RuntimeError("Expected a new sign-in with this provider")
+print(event.data.get("fresh_sign_in"))
+""",
+    ).splitlines()[-1]
+    if outcome not in {"confirmed", "not_confirmed", "not_stated"}:
+        raise LiveIdpError("The sign-in event did not record a fresh sign-in result.")
+    return outcome
+
+
+def check_idle(page: Page, provider: Provider, base: str, protocol: str) -> None:
+    me = log_in(page, provider, base, protocol)
+    user = UUID(me["id"])
+    sys.stdout.write(
+        f"{protocol.upper()} browser sign-in passed. Waiting past the clock allowance.\n"
+    )
+    with browser_step("expiring the signed-in browser's Iki session"):
+        page.goto("about:blank")
+        key = next(c["value"] for c in page.context.cookies(base) if c["name"] == "iki_session")
+        # An immediately reused provider login would still be inside the minute
+        # of permitted clock skew. Keep the provider cookies but age that login.
+        time.sleep(65)
+        before = expire_session(user, key)
+        api(page, base, "GET", "/me", status=401)
+    returned = log_in(page, provider, base, protocol, after_idle=True)
+    if UUID(returned["id"]) != user:
+        raise LiveIdpError("Signing in after inactivity changed the fixture identity.")
+    result = fresh_result(user, protocol, before)
+    sys.stdout.write(
+        f"{protocol.upper()} sign-in after idle expiry passed. fresh_sign_in={result}\n"
+    )
 
 
 def api(
@@ -416,16 +520,14 @@ def check_dev(provider: Provider, provider_name: str) -> None:
 
 def check_browser(browser: Browser | BrowserCapture, provider: Provider, base: str) -> None:
     wizard(browser.new_page(), provider, "saml", base, setup_link(dev_command, base))
-    log_in(browser.new_page(), provider, base, "saml")
-    sys.stdout.write("SAML browser sign-in passed.\n")
+    check_idle(browser.new_page(), provider, base, "saml")
     if isinstance(provider, Okta):
         check_unsigned(browser, provider, base)
         sys.stdout.write("Iki refused Okta's response with an unsigned assertion.\n")
     admin = browser.new_page()
     wizard(admin, provider, "oidc", base, setup_link(dev_command, base))
     page = browser.new_page()
-    log_in(page, provider, base, "oidc")
-    sys.stdout.write("OIDC browser sign-in passed.\n")
+    check_idle(page, provider, base, "oidc")
     if isinstance(provider, Entra) and not provider.premium:
         sys.stdout.write(f"Skipped Conditional Access signing. {CA_LICENCE}\n")
     try:

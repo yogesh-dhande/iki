@@ -16,9 +16,11 @@ from browser import (
     sign_in,
     sign_in_at_idp,
 )
+from django.core.management import call_command
 from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
+from idp import browser as live
 from test_accounts import ADMIN
 from test_saml import ADA
 
@@ -43,6 +45,34 @@ def expire(browser: Browser, cleaned: bool) -> None:
 
 def last_sign_in() -> AuditEvent:
     return AuditEvent.objects.filter(action="user.signed_in").latest("occurred_at", "id")
+
+
+def test_live_probe_expires_only_its_own_cookie_and_checks_a_new_event(
+    client: Browser,
+    fake_idp: FakeIdP,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    complete_setup(client, fake_idp, ADMIN)
+    other = Browser()
+    sign_in(other, fake_idp, ADMIN)
+    user = last_sign_in().actor
+    assert user
+    key = client.cookies["__Host-iki_session"].value
+
+    def command(name: str, *args: str) -> str:
+        assert key not in " ".join(args)
+        call_command(name, *args)
+        return capsys.readouterr().out
+
+    monkeypatch.setattr(live, "dev_command", command)
+    before = live.expire_session(user.pk, key)
+    assert client.get("/api/v1/me").status_code == 401
+    assert other.get("/api/v1/me").status_code == 200
+    with pytest.raises(RuntimeError, match="Expected a new sign-in"):
+        live.fresh_result(user.pk, "oidc", before)
+    sign_in(client, fake_idp, {**ADMIN, "auth_time": None})
+    assert live.fresh_result(user.pk, "oidc", before) == "not_stated"
 
 
 def test_a_login_post_can_notice_expiry_itself_and_keeps_its_own_request_time(
@@ -97,6 +127,7 @@ def test_oidc_after_idle(
     assert params["max_age"] == ["0"] and "prompt" not in params
     # An abandoned first attempt cannot clear the request for a fresh login.
     start = client.submit("/login/", {"next": "/"}, action=provider.sign_in_url())
+    live.check_fresh_request("oidc", start["Location"])
     stated = None if offset is None else int(time.time()) + offset
     fake_idp.userinfo_claims = {**ADMIN, "auth_time": int(time.time())}
     response = sign_in_at_idp(client, fake_idp, start, {**ADMIN, "auth_time": stated})
@@ -125,6 +156,7 @@ def test_saml_after_idle(
     start = client.submit("/login/", {"next": "/"}, action=provider.sign_in_url())
     request = saml_start(client, start)
     assert request.force_authn
+    live.check_fresh_request("saml", start["Location"])
     original = last_sign_in()
     response = post_saml_response(
         client,
