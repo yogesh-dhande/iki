@@ -1070,26 +1070,37 @@ def test_an_hrid_prefix_is_one_range_of_the_ordinary_index(
 
 
 def _prefix_range(typed: bool, descending: bool) -> None:
-    sign = "-" if descending else ""
-    found = Entity.objects.filter(search._hrid_match("prt-805"))
+    prefix = "prt-805"
+    found = Entity.objects.filter(search._hrid_match(prefix))
     if typed:
         found = found.filter(type=PROTEIN)
-    keys = found.order_by(f"{sign}hrid", f"{sign}pk").values_list("hrid", "pk")
+    # Explain the page and its look-ahead. Sorting every match can be
+    # cheaper on this small table, especially after earlier writes.
+    request = search.Search(
+        type=PROTEIN if typed else None, q=prefix, sort="hrid", descending=descending
+    )
+    with CaptureQueriesContext(connection) as ran:
+        page, more = search.page(found.only("hrid"), request, None, 50)
+    (sql,) = (q["sql"] for q in ran if "LIMIT 51" in q["sql"])
+    assert "LIKE" not in sql  # Even a literal can switch to a trigram scan.
     with connection.cursor() as cursor:
-        sql, params = keys.query.sql_with_params()
-        assert "LIKE" not in sql  # Even a literal can switch to a trigram scan.
-        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}", params)
+        cursor.execute(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {sql}")
         plan = cursor.fetchone()[0][0]["Plan"]
-    (scan,) = _index_scans(plan)
+    (scan,) = plan["Plans"]
+    assert scan["Node Type"] in ("Index Scan", "Index Only Scan"), plan
     assert scan["Index Name"] == ("iki_entity_hrid_sorted" if typed else "iki_entity_hrid_id"), plan
     bounds = scan["Index Cond"]
     assert ">= 'PRT-805'" in bounds and "< 'PRT-806'" in bounds, bounds
     expected = [f"PRT-{n}" for n in range(805000, 806000) if not typed or n % 20 in (0, 1)]
     expected.extend(["PRT-8051000", "PRT-8057000"] * 2)  # The record and its entry.
     assert scan["Actual Loops"] == 1, scan
-    assert scan["Actual Rows"] == len(expected), scan
+    assert scan["Actual Rows"] == 51, scan
     assert not scan.get("Rows Removed by Filter") and not scan.get("Rows Removed by Index Recheck")
-    assert [hrid for hrid, _ in keys] == sorted(expected, reverse=descending)
+    expected.sort(reverse=descending)
+    assert more and [e.hrid for e in page] == expected[:50]
+    sign = "-" if descending else ""
+    keys = found.order_by(f"{sign}hrid", f"{sign}pk").values_list("hrid", flat=True)
+    assert list(keys) == expected
 
 
 @pytest.mark.django_db(transaction=True)
