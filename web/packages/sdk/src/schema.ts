@@ -11178,6 +11178,8 @@ export interface components {
         CollectionLinkTarget: {
             /** Entity Id */
             entity_id?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Run Id */
             run_id?: string | null;
         };
@@ -13475,6 +13477,11 @@ export interface components {
              * @description The assignment fields you may take it in (ADR 0122), with `POST /entities/{ref}/take`: each names nobody who can be named now, and you can be.
              */
             take?: string[];
+            /**
+             * Take Reason Required
+             * @description Fields in take that need the person's reason.
+             */
+            take_reason_required?: string[];
         };
         /** EntityFilters */
         EntityFilters: {
@@ -20444,6 +20451,16 @@ export interface components {
         NotebookProtocolOut: {
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
             /** Hrid */
             hrid: string;
             /**
@@ -20465,6 +20482,8 @@ export interface components {
         };
         /** NotebookProtocolPatch */
         NotebookProtocolPatch: {
+            /** Reason */
+            reason?: string | null;
             /** @description Replace sharing. Null restricts access to the owning project. */
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
@@ -21225,6 +21244,11 @@ export interface components {
              * @description This edition is current and meets the project's approval requirements.
              */
             can_start: boolean;
+            /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
             /**
              * Edit Reason Required
              * @description A draft returned for correction: each edit needs a reason until it's submitted again.
@@ -25645,9 +25669,8 @@ export interface components {
             /**
              * Reason
              * @description Required when changing regulated.
-             * @default
              */
-            reason: string;
+            reason?: string | null;
             /**
              * Registry
              * @description Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
@@ -26130,6 +26153,16 @@ export interface components {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"])[];
             /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
+            /**
              * Effective From
              * Format: date
              */
@@ -26189,6 +26222,16 @@ export interface components {
         ProtocolVersionSummary: {
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Correction Reason Required
+             * @default false
+             */
+            correction_reason_required: boolean;
+            /**
+             * Edit Reason Required
+             * @default false
+             */
+            edit_reason_required: boolean;
             /**
              * Effective From
              * Format: date
@@ -32429,9 +32472,8 @@ export interface components {
             /**
              * Reason
              * @description Required when this setup turns on regulated corrections.
-             * @default
              */
-            reason: string;
+            reason?: string | null;
             /**
              * Role Assignments
              * @description Each qualified lab role and the project membership IDs receiving it.
@@ -32669,6 +32711,10 @@ export interface components {
              * @description The qualified procedure including its version.
              */
             procedure: string;
+            /** Slot Labels */
+            slot_labels: {
+                [key: string]: string;
+            };
             /** Slots */
             slots: {
                 [key: string]: string;
@@ -32685,6 +32731,8 @@ export interface components {
              * @description The governed type or ancestor supplying the choice.
              */
             type: string;
+            /** Type Label */
+            type_label: string;
         };
         /** StarterRoleOut */
         StarterRoleOut: {

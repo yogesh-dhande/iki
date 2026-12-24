@@ -1070,11 +1070,14 @@ def test_registries_are_kept_apart(world: World) -> None:
     assert refused.status_code in (403, 422)
 
 
-def test_a_projects_registry_is_fixed_once_it_has_entities(world: World) -> None:
+@pytest.mark.parametrize("extra", [{}, {"reason": ""}, {"reason": None}])
+def test_a_projects_registry_is_fixed_once_it_has_entities(
+    world: World, extra: dict[str, Any]
+) -> None:
     admin = api_as(world, "org_admin")
     client = admin.post("/registries", {"name": "Client B", "all_teams": True}).json()
     empty = Project.objects.create(team=world.team, name="Empty")
-    moved = admin.patch(f"/projects/{empty.pk}", {"registry": client["id"]})
+    moved = admin.patch(f"/projects/{empty.pk}", {"registry": client["id"], **extra})
     assert moved.status_code == 200, moved.content
     assert AuditEvent.objects.filter(action="project.registry_changed").count() == 1
     create(api_as(world, "editor"), world.project, {"sequence": SEQUENCE})

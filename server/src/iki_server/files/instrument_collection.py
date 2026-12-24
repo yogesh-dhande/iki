@@ -659,12 +659,17 @@ def _link(item: Collection, target: CollectionLinkTarget, actor: User | None) ->
         run_id=target.run_id,
         entity_id=target.entity_id,
     )
+    reason = (target.reason or "").strip()
     log.record(
         "collection.linked",
         actor=actor,
         project=project,
         target=item,
-        data={"file": str(item.file_id), **target.model_dump(mode="json")},
+        data={
+            "file": str(item.file_id),
+            **target.model_dump(mode="json", exclude={"reason"}),
+            **({"reason": reason} if reason else {}),
+        },
     )
     return link
 
@@ -686,6 +691,11 @@ def link(
         raise LookupError("No such collected file.")
     if CollectionLink.objects.filter(collection=item).exists():
         raise Refused("This collection already has a link.")
+    # Serialize the decision with a change to the project's setting. Links
+    # made automatically by a rule have their own recorded provenance.
+    owner = Project.objects.select_for_update(no_key=True).get(pk=project.pk)
+    if owner.regulated and not (target.reason or "").strip():
+        raise Refused("Give a reason for linking this file in a regulated project.", field="reason")
     return _link(item, target, actor)
 
 

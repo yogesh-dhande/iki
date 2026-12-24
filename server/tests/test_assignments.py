@@ -689,3 +689,48 @@ def test_work_is_only_your_own(world: World) -> None:
     problem(Api(world.browser("anonymous")).get("/me/work-items"), 401, "not_authenticated")
     second = build_world("second-")
     assert hrids(work(second, "viewer")) == []
+
+
+@pytest.mark.parametrize("case", ["blank", "stale", "pending", "reopened"])
+def test_taking_work_prompts_only_when_the_assignment_needs_an_explanation(
+    world: World, case: str
+) -> None:
+    from test_bundle_entry_history import signed
+
+    roles(world, viewer=(ANALYST,), editor=(ANALYST,))
+    body = made(world, {"analyst": pk(world, "viewer")} if case == "stale" else {})
+    record = Entity.objects.get(pk=body["id"])
+    if case in {"blank", "stale"}:
+        org.set_project_regulated(world.project, True, by=world.users["admin"], reason="QC")
+    if case == "stale":
+        assert give(world, membership(world, "viewer")).status_code == 200
+    elif case == "pending":
+        signed(record, world.users["admin"])
+    elif case == "reopened":
+        Entity.objects.filter(pk=record.pk).update(has_been_locked=True)
+
+    client = api_as(world, "editor")
+    path = f"/entities/{record.pk}"
+    current = client.get(path)
+    can = current.json()["can"]
+    assert "analyst" in can["take"]
+    headers = {"If-Match": current["ETag"]}
+    take = {"field": "analyst", "reason": ""}
+    if case == "blank":
+        assert not can["take_reason_required"]
+    else:
+        assert can["take_reason_required"] == ["analyst"]
+        events = AuditEvent.objects.filter(target_id=str(record.pk))
+        prior = (record.revisions.count(), events.count(), current.json()["values"].get("analyst"))
+        for denied in ({"field": "analyst"}, take):
+            problem(client.post(f"{path}/take", denied, headers=headers), 422, "validation_failed")
+            unchanged = client.get(path).json()
+            assert (
+                record.revisions.count(),
+                events.count(),
+                unchanged["values"].get("analyst"),
+            ) == prior
+        take["reason"] = "Taking over the assigned work"
+    saved = client.post(f"{path}/take", take, headers=headers)
+    assert saved.status_code == 200, saved.content
+    assert record.revisions.latest("number").reason == take["reason"]

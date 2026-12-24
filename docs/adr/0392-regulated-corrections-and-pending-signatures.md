@@ -80,6 +80,18 @@ A token or service account cannot make either decision. Signed transitions
 continue through the signing ceremony. Research keeps its state and hold
 permissions.
 
+Taking work uses the same rule. Filling a vacant assignment or adding
+a name to a list leaves the previous values intact. Replacing a former
+assignee needs a reason in regulated work. A pending signature on the
+record or a lifted lock requires one for any take. The server lists
+the assignment fields needing an explanation in `can.take_reason_required`.
+
+Changing a protocol or template's sharing replaces an access decision,
+including when the previous scope was implicitly private. A manual link
+from a collected file to a record or run in a regulated project needs
+the person's reason in the link event. Automatic links follow the
+collection rule's recorded edition.
+
 ### Definitions approved as editions
 
 A notebook template or protocol version is a document in preparation.

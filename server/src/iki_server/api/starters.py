@@ -166,8 +166,10 @@ class StarterDefaultOut(Schema):
 
 
 class StarterApplyIn(StarterSetupIn):
-    reason: str = Field(
-        "", max_length=2000, description="Required when this setup turns on regulated corrections."
+    reason: str | None = Field(
+        None,
+        max_length=2000,
+        description="Required when this setup turns on regulated corrections.",
     )
     plan: str = Field(
         pattern="^[0-9a-f]{64}$",
@@ -180,6 +182,8 @@ class StarterApplyIn(StarterSetupIn):
 class StarterReplacementOut(Schema):
     source: Literal["project", "deployment"]
     type: str = Field(description="The governed type or ancestor supplying the choice.")
+    type_label: str
+    slot_labels: dict[str, str]
     choice_id: UUID
     procedure: str = Field(description="The qualified procedure including its version.")
     flow: str
@@ -259,7 +263,7 @@ def apply_starter(request: HttpRequest, name: str, payload: StarterApplyIn) -> d
     args = (project, name, payload.version, payload.flow, payload.role_assignments)
     try:
         return starters.apply(
-            *args, by=me, plan=payload.plan, slots=payload.slots, reason=payload.reason
+            *args, by=me, plan=payload.plan, slots=payload.slots, reason=payload.reason or ""
         )
     except starters.PlanChanged as changed:
         # The plan as a preview answers it, so applying it as given applies what it says.

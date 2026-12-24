@@ -1166,6 +1166,9 @@ class EntityCan(ChangeReasons):
         description="The states its state fields may be set to now that need electronic "
         "signatures (ADR 0126), each with its signatures, given or not.",
     )
+    take_reason_required: list[str] = Field(
+        default_factory=list, description="Fields in take that need the person's reason."
+    )
     take: list[str] = Field(
         default_factory=list,
         description="The assignment fields you may take it in (ADR 0122), with `POST "
@@ -2613,6 +2616,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         owner = (
             projects.get(entity.owner_project_id) if entity.owner_project_id is not None else None
         )
+        takeable = take.get(entity.pk, []) if entity.type not in frozen else []
         editable_record = entity.pk in editable_records
         edit_amount = (
             editable_record and entity.archived_at is None and amounts.spec(entity.type) is not None
@@ -2689,7 +2693,12 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     else [],
                     "states": _states_can(transitions),
                     "sign": signs.get(entity.pk, []),
-                    "take": take.get(entity.pk, []) if entity.type not in frozen else [],
+                    "take": takeable,
+                    "take_reason_required": [
+                        name
+                        for name in takeable
+                        if reasons[entity.pk].take_requires_reason(values[entity.pk].get(name))
+                    ],
                     "hold": _hold_can(user, entity, values[entity.pk]),
                 },
             }

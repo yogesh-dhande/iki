@@ -34,6 +34,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.entities import (
     access,
+    corrections,
     notebook_library,
     notebooks,
     protocols,
@@ -54,6 +55,7 @@ Reason = Annotated[str, Field(max_length=2000)]
 
 
 class NotebookProtocolPatch(_Closed):
+    reason: Reason | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     sharing: NotebookSharing | None = Field(
         None, description="Replace sharing. Null restricts access to the owning project."
@@ -61,6 +63,8 @@ class NotebookProtocolPatch(_Closed):
 
 
 class NotebookProtocolOut(Schema):
+    correction_reason_required: bool = False
+    edit_reason_required: bool = False
     id: UUID
     hrid: str
     title: str
@@ -113,6 +117,8 @@ class ProtocolPublicationIn(_Closed):
 
 
 class ProtocolVersionSummary(Schema):
+    correction_reason_required: bool = False
+    edit_reason_required: bool = False
     id: UUID
     hrid: str
     revision: int
@@ -234,8 +240,18 @@ def _typed(request: HttpRequest, ref: str, kind: str) -> Entity:
     return entity
 
 
-def _family_out(family: NotebookProtocol, *, show_sharing: bool) -> dict[str, Any]:
+def _reason_flags(rule: corrections.Reasons) -> dict[str, bool]:
     return {
+        "correction_reason_required": rule.regulated_data,
+        "edit_reason_required": rule.reopened or rule.pending,
+    }
+
+
+def _family_out(
+    family: NotebookProtocol, *, show_sharing: bool, rule: corrections.Reasons | None = None
+) -> dict[str, Any]:
+    return {
+        **(_reason_flags(rule or corrections.rules([family])[family.pk]) if show_sharing else {}),
         "id": family.pk,
         "hrid": family.hrid,
         "title": family.title,
@@ -266,8 +282,10 @@ def list_notebook_protocols(
     user = caller(request)
     target = project(user, project_id, Action.PROJECT_READ)
     result = page(protocols.catalogue(target), params)
+    rules = corrections.rules([row for row in result["items"] if row.owner_project_id == target.pk])
     result["items"] = [
-        _family_out(row, show_sharing=row.owner_project_id == target.pk) for row in result["items"]
+        _family_out(row, show_sharing=row.pk in rules, rule=rules.get(row.pk))
+        for row in result["items"]
     ]
     return result
 
@@ -342,16 +360,23 @@ def edit_notebook_protocol(
         saved = services.update(
             user,
             entity,
-            payload.model_dump(mode="json", exclude_unset=True),
+            payload.model_dump(mode="json", exclude_unset=True, exclude={"reason"}),
             expected_revision=preconditions.expected(if_match),
+            reason=payload.reason or "",
         )
     stored = NotebookProtocol.objects.get(pk=saved.entity.pk)
     preconditions.tagged(response, stored.revision)
     return _family_out(stored, show_sharing=True)
 
 
-def _summary(entity: Entity, values: dict[str, Any], current: UUID | None) -> dict[str, Any]:
+def _summary(
+    entity: Entity,
+    values: dict[str, Any],
+    current: UUID | None,
+    rule: corrections.Reasons | None = None,
+) -> dict[str, Any]:
     return {
+        **_reason_flags(rule or corrections.rules([entity])[entity.pk]),
         "id": entity.pk,
         "hrid": entity.hrid,
         "revision": entity.revision,
@@ -395,7 +420,10 @@ def list_notebook_protocol_versions(
     result = page(rows, params, newest_first=True)
     records = result["items"]
     values = services.current_values_of(records)
-    result["items"] = [_summary(record, values[record.pk], current) for record in records]
+    rules = corrections.rules(records)
+    result["items"] = [
+        _summary(record, values[record.pk], current, rules[record.pk]) for record in records
+    ]
     return result
 
 
@@ -560,8 +588,6 @@ def start_notebook_from_protocol(
 def _run(
     request: HttpRequest, entity: Entity, number: int, response: HttpResponse
 ) -> dict[str, Any]:
-    from iki_server.entities import corrections
-
     can = corrections.rules([entity])[entity.pk].flags()
     values = services.values_at(entity, number)
     run = protocols.run_at(caller(request), entity, number, values=values)

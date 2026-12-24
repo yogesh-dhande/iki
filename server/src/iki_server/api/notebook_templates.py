@@ -160,6 +160,7 @@ class NotebookTemplateEditionRow(NotebookTemplateSummary):
 
 
 class NotebookTemplateOut(NotebookTemplateSummary):
+    correction_reason_required: bool = False
     body: list[TemplateBlock]
     sharing: NotebookSharing | None = Field(description="Visible through the owning project.")
 
@@ -355,6 +356,7 @@ def _out(
             edition=notebook_templates.edition_numbers([row])[row.pk],
             retired=retired,
         ),
+        "correction_reason_required": own and owner.regulated,
         **_edition(row, row.revision if can_manage else number, target, show_sharing=own),
     }
 

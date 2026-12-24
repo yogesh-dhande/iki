@@ -4944,6 +4944,19 @@
             ],
             "title": "Entity Id"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "description": "Required when linking by hand in a regulated project.",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -10331,6 +10344,14 @@
               "type": "string"
             },
             "title": "Take",
+            "type": "array"
+          },
+          "take_reason_required": {
+            "description": "Fields in take that need the person's reason.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Take Reason Required",
             "type": "array"
           }
         },
@@ -25595,6 +25616,16 @@
             ],
             "title": "Archived At"
           },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -25644,6 +25675,18 @@
       "NotebookProtocolPatch": {
         "additionalProperties": false,
         "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "sharing": {
             "anyOf": [
               {
@@ -27746,6 +27789,11 @@
           "can_start": {
             "description": "This edition is current and meets the project's approval requirements.",
             "title": "Can Start",
+            "type": "boolean"
+          },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
             "type": "boolean"
           },
           "edit_reason_required": {
@@ -39175,11 +39223,17 @@
             "title": "Name"
           },
           "reason": {
-            "default": "",
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Required when changing regulated.",
-            "maxLength": 2000,
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           },
           "registry": {
             "anyOf": [
@@ -40506,6 +40560,16 @@
             "title": "Body",
             "type": "array"
           },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
+          },
           "effective_from": {
             "format": "date",
             "title": "Effective From",
@@ -40681,6 +40745,16 @@
               }
             ],
             "title": "Archived At"
+          },
+          "correction_reason_required": {
+            "default": false,
+            "title": "Correction Reason Required",
+            "type": "boolean"
+          },
+          "edit_reason_required": {
+            "default": false,
+            "title": "Edit Reason Required",
+            "type": "boolean"
           },
           "effective_from": {
             "format": "date",
@@ -54898,11 +54972,17 @@
             "type": "string"
           },
           "reason": {
-            "default": "",
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Required when this setup turns on regulated corrections.",
-            "maxLength": 2000,
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           },
           "role_assignments": {
             "additionalProperties": {
@@ -55397,6 +55477,13 @@
             "title": "Procedure",
             "type": "string"
           },
+          "slot_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Slot Labels",
+            "type": "object"
+          },
           "slots": {
             "additionalProperties": {
               "type": "string"
@@ -55427,11 +55514,17 @@
             "description": "The governed type or ancestor supplying the choice.",
             "title": "Type",
             "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
           }
         },
         "required": [
           "source",
           "type",
+          "type_label",
+          "slot_labels",
           "choice_id",
           "procedure",
           "flow",

@@ -484,7 +484,10 @@ def _plan(
     )
     before = None
     if effective:
+        previous = sync.from_definition(effective.procedure.definition)
         before = {
+            "type_label": registry.types()[effective.entity_type].label,
+            "slot_labels": {key: previous.slots[key].label for key in effective.binding},
             "source": "project" if effective.project_id else "deployment",
             "type": effective.entity_type,
             "choice_id": str(effective.pk),

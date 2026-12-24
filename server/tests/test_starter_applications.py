@@ -80,6 +80,8 @@ def test_applying_a_new_version_replaces_the_choice_an_older_one_made(setup: Set
     assert plan["replaces"] == {
         "source": "project",
         "type": PURITY,
+        "type_label": "Purity check",
+        "slot_labels": {"analyst": "Analyst", "reviewer": "Reviewer", "qa": "QA"},
         "choice_id": str(previous.pk),
         "slots": previous.binding,
         "procedure": CORE,
@@ -344,6 +346,8 @@ def test_a_changed_deployment_default_invalidates_a_research_preview(setup: Setu
     assert fresh["replaces"] == {
         "source": "deployment",
         "type": PURITY,
+        "type_label": "Purity check",
+        "slot_labels": {"analyst": "Analyst", "reviewer": "Reviewer", "qa": "QA"},
         "choice_id": str(inherited.pk),
         "procedure": CORE,
         "flow": "regulated_qc",

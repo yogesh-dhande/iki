@@ -851,6 +851,7 @@ def test_the_project_can_protect_even_a_research_template_draft(world: World) ->
     path = f"/notebook-templates/{draft['id']}"
     headers = seen(draft["revision"])
     change = {"title": "Release form"}
+    assert response(author.get(path))["correction_reason_required"]
     assert response(author.get(f"/entities/{draft['id']}"))["can"]["correction_reason_required"]
     problem(author.patch(path, change, headers=headers), 422, "validation_failed")
     saved = response(

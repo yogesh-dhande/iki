@@ -31,6 +31,14 @@ class Reasons:
             "archive_reason_required": self.regulated or self.pending or None,
         }
 
+    def take_requires_reason(self, current: Any) -> bool:  # noqa: ANN401 - one assignment value
+        # A list take only appends. A stale single assignment is replaced.
+        return (
+            self.reopened
+            or self.pending
+            or (self.regulated_data and current is not None and not isinstance(current, list))
+        )
+
     def missing(
         self, previous: Iterable[Any], *, archive: bool = False, shared: bool = False
     ) -> str:
@@ -107,6 +115,18 @@ def preserves_items(before: Sequence[Any] | None, after: Sequence[Any] | None) -
     return all(item in remaining for item in before or ())
 
 
+def _saved(record: Entity, name: str, value: Any) -> Any:  # noqa: ANN401 - a typed field's value
+    from iki_server.entities import notebook_library, protocols
+
+    # An unset sharing column already means that only the owner has access.
+    if name == notebook_library.SHARING and record.type in {
+        protocols.PROTOCOL,
+        notebook_library.TEMPLATE,
+    }:
+        return value or notebook_library.PRIVATE
+    return value
+
+
 def check(
     records: Sequence[Entity],
     kind: str,
@@ -128,7 +148,7 @@ def check(
                 {"reason": ["Give a reason for editing this record after its lock was lifted."]}
             )
         replaced = (
-            old
+            _saved(record, name, old)
             for name, old in previous[record.pk].items()
             if (field := shape(record.type).current_fields.get(name)) is None
             or field.type != "list"
@@ -162,6 +182,8 @@ def launch(
         names = fields[record.pk]
         previous = current.get(record.pk, {})
         shared = rule.shared and not names.isdisjoint(shape(record.type).entry_fields())
-        if why := rule.missing((previous.get(n) for n in replacements[record.pk]), shared=shared):
+        if why := rule.missing(
+            (_saved(record, n, previous.get(n)) for n in replacements[record.pk]), shared=shared
+        ):
             return why
     return ""

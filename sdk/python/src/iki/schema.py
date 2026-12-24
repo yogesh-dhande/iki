@@ -1102,6 +1102,7 @@ class CollectionLinkRule(TypedDict):
 
 class CollectionLinkTarget(TypedDict):
     entity_id: NotRequired[str | None]
+    reason: NotRequired[str | None]
     run_id: NotRequired[str | None]
 
 
@@ -2220,6 +2221,8 @@ class EntityCan(TypedDict):
     states: dict[str, list[StateCan]]
     #: The assignment fields you may take it in (ADR 0122), with `POST /entities/{ref}/take`: each names nobody who can be named now, and you can be.
     take: NotRequired[list[str]]
+    #: Fields in take that need the person's reason.
+    take_reason_required: NotRequired[list[str]]
 
 
 class EntityFilters(TypedDict):
@@ -5536,6 +5539,8 @@ class NotebookProtocolIn(TypedDict):
 
 class NotebookProtocolOut(TypedDict):
     archived_at: str | None
+    correction_reason_required: NotRequired[bool]
+    edit_reason_required: NotRequired[bool]
     hrid: str
     id: str
     owner_project: str
@@ -5546,6 +5551,7 @@ class NotebookProtocolOut(TypedDict):
 
 
 class NotebookProtocolPatch(TypedDict):
+    reason: NotRequired[str | None]
     #: Replace sharing. Null restricts access to the owning project.
     sharing: NotRequired[NotebookSharing | None]
     title: NotRequired[str | None]
@@ -5911,6 +5917,7 @@ class NotebookTemplateOut(TypedDict):
     can_manage: bool
     #: This edition is current and meets the project's approval requirements.
     can_start: bool
+    correction_reason_required: NotRequired[bool]
     #: A draft returned for correction: each edit needs a reason until it's submitted again.
     edit_reason_required: NotRequired[bool]
     #: Its number among its template's editions, from 1 in the order they were created. A draft later archived keeps its number, so a number always names one edition.
@@ -8261,7 +8268,7 @@ class ProjectPatch(TypedDict):
     description: NotRequired[str | None]
     name: NotRequired[str | None]
     #: Required when changing regulated.
-    reason: NotRequired[str]
+    reason: NotRequired[str | None]
     #: Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
     registry: NotRequired[str | None]
     #: Require reasons for corrections across this project. Only an Org Admin can turn this off.
@@ -8472,6 +8479,8 @@ class ProtocolVersionOut(TypedDict):
     approval_revision: int | None
     archived_at: str | None
     body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock]
+    correction_reason_required: NotRequired[bool]
+    edit_reason_required: NotRequired[bool]
     effective_from: str
     hrid: str
     id: str
@@ -8497,6 +8506,8 @@ class ProtocolVersionPatch(TypedDict):
 
 class ProtocolVersionSummary(TypedDict):
     archived_at: str | None
+    correction_reason_required: NotRequired[bool]
+    edit_reason_required: NotRequired[bool]
     effective_from: str
     hrid: str
     id: str
@@ -11519,7 +11530,7 @@ class StarterApplyIn(TypedDict):
     #: The project to set up. Requires its Admin role.
     project: str
     #: Required when this setup turns on regulated corrections.
-    reason: NotRequired[str]
+    reason: NotRequired[str | None]
     #: Each qualified lab role and the project membership IDs receiving it.
     role_assignments: dict[str, list[str]]
     #: Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
@@ -11639,11 +11650,13 @@ class StarterReplacementOut(TypedDict):
     flow: str
     #: The qualified procedure including its version.
     procedure: str
+    slot_labels: dict[str, str]
     slots: dict[str, str]
     source: Literal['project', 'deployment']
     starter: str | None
     #: The governed type or ancestor supplying the choice.
     type: str
+    type_label: str
 
 
 class StarterRoleOut(TypedDict):

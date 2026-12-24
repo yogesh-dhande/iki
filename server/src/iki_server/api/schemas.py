@@ -521,7 +521,9 @@ class ProjectPatch(Schema):
         description="Require reasons for corrections across this project. "
         "Only an Org Admin can turn this off.",
     )
-    reason: str = Field("", max_length=2000, description="Required when changing regulated.")
+    reason: str | None = Field(
+        None, max_length=2000, description="Required when changing regulated."
+    )
     time_zone: str | None = Field(None, description="The IANA time zone for future date decisions.")
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=2000)

@@ -239,7 +239,7 @@ def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch)
     if payload.regulated is False and payload.model_fields_set <= {"regulated", "reason"}:
         found = project(me, project_id)
         require(me, Action.ORG_MANAGE)
-    elif payload.registry is not None and payload.model_fields_set == {"registry"}:
+    elif payload.registry is not None and payload.model_fields_set <= {"registry", "reason"}:
         # Org Admins choose registries, with or without a role in the project.
         found = project(me, project_id)
     else:
@@ -271,7 +271,9 @@ def patch_project(request: HttpRequest, project_id: UUID, payload: ProjectPatch)
         if payload.time_zone is not None:
             services.set_project_time_zone(found, _valid_zone(payload.time_zone), by=me)
         if payload.regulated is not None:
-            services.set_project_regulated(found, payload.regulated, by=me, reason=payload.reason)
+            services.set_project_regulated(
+                found, payload.regulated, by=me, reason=payload.reason or ""
+            )
         if payload.allow_sharing is not None:
             services.set_project_sharing(found, payload.allow_sharing, by=me)
         if payload.archived is True and not found.is_archived:
