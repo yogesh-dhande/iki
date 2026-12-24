@@ -558,7 +558,8 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     if rows > SMALL:
         hrid_request = pages["an HRID"]
         q = hrid_request["q"]
-        hrid_plans = _plans_of(client, hrid_request, f"'{q}%'")
+        lower = f">= '{q}'"
+        hrid_plans = _plans_of(client, hrid_request, lower)
         # In byte order (ADR 0103) what starts with the ID is one range of an ordinary
         # index: each scan that matches it seeks to that range and reads only the entry and
         # its record there, of twenty million rows.
@@ -567,12 +568,12 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
             n
             for plan in hrid_plans
             for n in _nodes(plan)
-            if f"'{q}%'" in n.get("Filter", "") + n.get("Index Cond", "")
+            if lower in n.get("Filter", "") + n.get("Index Cond", "")
         ]
         assert seeks, hrid_plans
         for seek in seeks:
             assert seek["Index Name"] in ("iki_entity_hrid_id", "iki_entity_hrid_sorted"), seek
-            assert f">= '{q}'" in seek["Index Cond"] and f"< '{upper}'" in seek["Index Cond"]
+            assert lower in seek["Index Cond"] and f"< '{upper}'" in seek["Index Cond"]
             assert seek["Actual Rows"] + seek.get("Rows Removed by Filter", 0) <= 4, seek
     # A field without an index: sorting this many by it would take too long, which the
     # grid hears at once, not when its time is up.
