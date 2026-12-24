@@ -816,7 +816,8 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
             assert [str(row.pk) for row in items] == [lab["src"]["id"]]
             assert cursor is None
             sql = [call["sql"] for call in calls.captured_queries]
-            assert sum("LIMIT 1 OFFSET 3" in query for query in sql) == 1
+            probe_sql = "LIMIT 1 OFFSET 3" if kind is None else "HAVING count(*) <= 3"
+            assert sum(probe_sql in query for query in sql) == 1
             assert not any("first_keys" in query for query in sql)
             assert any("ANY(ARRAY(" in query for query in sql) is (kind is None)
         monkeypatch.setattr(search, "_LINK_LIMIT", 4)
@@ -1094,3 +1095,54 @@ def test_a_page_sorted_by_a_built_in_field_reads_it_in_order_from_an_index(
         plan = "\n".join(row[0] for row in cursor.fetchall())
     assert re.search(index, plan), plan
     assert not re.search(rf"Sort Key: .*\b{sort['sort']}\b", plan), plan
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bound_titles_and_record_fetch_share_a_snapshot(
+    world: World, lab: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+
+    viewer = api_as(world, "viewer")
+    shared = Project.objects.create(team=world.team, name="Screens")
+    grant = ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    key = lab["abl1"]["id"]
+    link = ProjectLink.objects.create(project=shared, entity_id=key)
+    query = {"type": PROTEIN, "project": str(shared.pk), "q": "abl1", "sort": {"field": "hrid"}}
+    original = search._linked_titles
+
+    def change(name: str, text: str, keys: tuple[Any, ...]) -> Any:
+        hit = original(name, text, keys)
+        # A concurrent rename, unlink and revocation after title matching.
+        with closing(connection.copy()) as other, other.cursor() as writer:
+            writer.execute("UPDATE iki__core_sequence SET name='changed' WHERE entity_id=%s", [key])
+            writer.execute("DELETE FROM iki_entity_project WHERE id=%s", [link.pk])
+            writer.execute(
+                f'DELETE FROM "{ProjectMembership._meta.db_table}" WHERE id=%s',  # noqa: S608 - model metadata
+                [grant.pk],
+            )
+        return hit
+
+    with monkeypatch.context() as during:
+        during.setattr(search, "_linked_titles", change)
+        with CaptureQueriesContext(connection) as calls:
+            response = viewer.post("/entities/search", query)
+        assert response.status_code == 200, response.content
+        [record] = response.json()["items"]
+        assert (record["id"], record["values"]["name"]) == (key, "abl1")
+        [title] = [
+            c["sql"] for c in calls if "ILIKE" in c["sql"] and "iki__core_sequence" in c["sql"]
+        ]
+        assert " = ANY(" in title and "iki_entity" not in title
+    # The next request sees the revocation. Restoring only membership
+    # reveals the project again, but not the unlinked record.
+    assert viewer.post("/entities/search", query).status_code == 404
+    ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    assert viewer.post("/entities/search", query | {"q": "changed"}).json()["items"] == []
+    ProjectLink.objects.create(project=shared, entity_id=key)
+    changed = viewer.post("/entities/search", query | {"q": "changed"}).json()
+    assert [item["id"] for item in changed["items"]] == [key]

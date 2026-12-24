@@ -2777,16 +2777,22 @@ def _projects_of(user: User, entities: list[Entity]) -> dict[Any, list[Any]]:
     ids = [e.pk for e in entities if e.registry_id is None]
     if not ids:
         return {}
-    links = ProjectLink.objects.filter(entity_id__in=ids)
-    readable = {
-        p.pk: p for p in access.readable_projects(user).filter(pk__in=links.values("project_id"))
-    }
+    projects = access.readable_projects(user)
+    resolved = access.resolved_projects(user)
+    pairs = list(
+        ProjectLink.objects.filter(
+            entity_id__in=ids,
+            project_id__in=resolved
+            if resolved is not None
+            else projects.values_list("pk", flat=True),
+        ).values_list("entity_id", "project_id")
+    )
+    readable = projects.in_bulk({project for _, project in pairs})
     owners = {e.pk: e.owner_project_id for e in entities}
     out: dict[Any, list[Any]] = defaultdict(list)
-    for entity_id, project_id in links.filter(project_id__in=list(readable)).values_list(
-        "entity_id", "project_id"
-    ):
-        out[entity_id].append(readable[project_id])
+    for entity_id, project_id in pairs:
+        if project_id in readable:
+            out[entity_id].append(readable[project_id])
     for entity_id, found in out.items():
         found.sort(key=lambda p: (p.pk != owners.get(entity_id), p.name.lower(), str(p.pk)))
     return out
@@ -3395,8 +3401,6 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     A search may run for 15 seconds: conditions on indexed fields keep it fast.
     """
     me = caller(request)
-    if payload.project:
-        project(me, payload.project)
     wanted = search.Search(
         type=payload.type,
         exact_type=payload.exact_type,
@@ -3413,9 +3417,12 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         then=tuple((t.field, t.descending) for t in payload.then),
     )
     with (
+        snapshot(),
         _searching(indexed_joins=search.indexed_page_joins(wanted.project, wanted.q)),
         access.projects_read_now(me),
     ):
+        if payload.project:
+            project(me, payload.project)
         rows, cursor = search.result_page(me, wanted, payload.cursor, payload.limit)
         return {"items": _search_out(me, rows, wanted), "next_cursor": cursor}
 

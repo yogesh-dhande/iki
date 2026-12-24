@@ -195,14 +195,7 @@ def _secondary(tables: list[str]) -> tuple[list[str], list[str]]:
     return drop, create
 
 
-def fill(template: Entity, rows: int) -> None:
-    """``rows`` copies of ``template``, a project's record of a registry entry: for each, an
-    entry of its own, in each of the entry's tables, and the project's record of it, in
-    each of the record's tables and its project's.
-
-    One transaction loads them, as a restore can: the database checks the rules
-    restoring its indexes and unique constraints, and if any is broken, the copies and
-    the dropped indexes are rolled back together."""
+def _copies(template: Entity) -> list[tuple[str, dict[str, str], str, uuid.UUID]]:
     form = search.form_of(TYPE)
     assert form is not None and form.entry_model is not None
     assert template.entry_id is not None, "a protein's record has its registry entry"
@@ -218,6 +211,18 @@ def fill(template: Entity, rows: int) -> None:
         copies.append((each._meta.db_table, columns, str(each._meta.pk.column), template.pk))
     link = _columns(ProjectLink, LINK_ID, {"entity_id": ID})
     copies.append((ProjectLink._meta.db_table, link, "entity_id", template.pk))
+    return copies
+
+
+def fill(template: Entity, rows: int) -> None:
+    """``rows`` copies of ``template``, a project's record of a registry entry: for each, an
+    entry of its own, in each of the entry's tables, and the project's record of it, in
+    each of the record's tables and its project's.
+
+    One transaction loads them, as a restore can: the database checks the rules
+    restoring its indexes and unique constraints, and if any is broken, the copies and
+    the dropped indexes are rolled back together."""
+    copies = _copies(template)
     tables = list(dict.fromkeys(table for table, _, _, _ in copies))
     with transaction.atomic():
         drop, create = _secondary(tables)
@@ -297,21 +302,12 @@ def test_a_grid_timeout_prints_its_plan_after_rollback(
     assert "actual time" not in plan
 
 
-def _timed(
-    client: Api, body: dict[str, Any], *, known_timeout: str | None = None
-) -> tuple[float, dict[str, Any]]:
+def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
 
     def request() -> Response:
         with _explain_timeout(body):
             answer = client.call("POST", "/entities/search", body)
-        if (
-            known_timeout
-            and answer.status_code == 422
-            and answer.json().get("code") == "search_too_slow"
-        ):
-            print(f"Expected timeout: {known_timeout}")  # noqa: T201 - Scale runs with -s
-            pytest.xfail(known_timeout)
         assert answer.status_code == 200, (body, answer.content[:300])
         return answer
 
@@ -413,6 +409,22 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     fill(template, rows)
     _check_copies(world, rows)
     client = Api(world.browser("viewer"))
+    if rows == SMALL:
+        # Both sides of the capped count, with one shared selection for
+        # displayed keys and the count. Restore the original title afterwards.
+        with transaction.atomic():
+            for overflow in (False, True):
+                if overflow:
+                    _sql(
+                        "UPDATE iki__core_sequence SET name='extra protein' WHERE entity_id=%s",
+                        [template.pk],
+                    )
+                counted = client.get("/search", q="protein", kind="entities", per_kind=2)
+                assert counted.status_code == 200
+                [group] = counted.json()["groups"]
+                assert (group["total"], group["more_than_total"]) == (1000, overflow)
+                assert len(group["results"]) == 2
+            transaction.set_rollback(True)
     project = str(world.project.pk)
     grid = {"type": TYPE, "project": project, "limit": LIMIT}
 
@@ -783,13 +795,8 @@ def _other_searches(
         name = f"embedded collection, {scope}"
         # Keep testing freeze and all other budgets even when the nested page times out.
         with subtests.test(name):
-            known = None
-            if scope == "both" and rows > search._LINK_LIMIT:
-                known = (
-                    "Wide dynamic collection (#804) sorts every project link and checks "
-                    "materialized matches while walking the whole entity table."
-                )
-            took[name], page = _timed(reader, {"collection": ref}, known_timeout=known)
+            took[name], page = _timed(reader, {"collection": ref})
+            assert took[name] <= 1.0
             assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
             print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
         began = time.perf_counter()

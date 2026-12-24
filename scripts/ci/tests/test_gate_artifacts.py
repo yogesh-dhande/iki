@@ -54,6 +54,7 @@ def run_check(root: Path, group: str) -> subprocess.CompletedProcess[str]:
         "check-scale",
         "check-scale-import",
         "check-scale-grid",
+        "check-scale-publish-search",
         "check-scale-queue",
         "check-scale-files",
         "check-scale-notebook-search",

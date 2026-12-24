@@ -411,7 +411,7 @@ def awaiting(ids: Iterable[UUID]) -> list[UUID]:
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.id
             WHERE e.id = ANY(%s) AND e.purged_at IS NULL
               AND EXISTS (
-                  SELECT 1 FROM iki_notebook_edit n
+                  SELECT 1 FROM LATERAL (SELECT 1 FROM iki_notebook_edit n
                   WHERE n.entity_id = e.id AND n.revision IS NOT NULL
                     AND n.sequence > COALESCE(d.sequence, 0)
                   UNION ALL
@@ -769,44 +769,80 @@ def _matches(
         return _scoped(user, phrase, project, ids, texts=texts)
 
 
+@dataclass(frozen=True)
+class DocumentPage:
+    """Candidate keys for a page which checks entry access before cutting it.
+
+    Only a UUID order can apply the cursor directly to the document indexes.
+    A short phrase can search passages within a readable project.
+    """
+
+    by_hrid: bool
+    descending: bool
+    cursor: UUID | None
+    links: QuerySet[Any] | None
+
+
+def page_candidates(
+    user: User, query: str, project: UUID | None, page: DocumentPage
+) -> tuple[str, tuple[Any, ...]] | None:
+    """Internal to the ordered page. These IDs still require the entry's read policy."""
+    if project is not None and project not in (access.resolved_projects(user) or ()):
+        return None
+    return _scoped(user, " ".join(query.split()), project, None, texts=False, page=page)
+
+
 def _scoped(
-    user: User, phrase: str, project: UUID | None, ids: set[UUID] | None, *, texts: bool
+    user: User,
+    phrase: str,
+    project: UUID | None,
+    ids: set[UUID] | None,
+    *,
+    texts: bool,
+    page: DocumentPage | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     pattern = f"%{connection.ops.prep_for_like_query(phrase)}%"
     current = """
         NOT EXISTS (
-            SELECT 1 FROM iki_notebook_edit n
+            SELECT 1 FROM LATERAL (SELECT 1 FROM iki_notebook_edit n
             WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
-              AND n.sequence > d.sequence
+              AND n.sequence > d.sequence LIMIT 1) newer
         )
     """
-    short = len(phrase) < MIN_PHRASE
+    short = len(phrase) < MIN_PHRASE and project is None
     # A project's or a page's search starts from the entries in scope, the reader's own:
     # a project holds a small share of a deployment's entries. A search of every project
     # starts from the hits, and checks access only for the entries they name: a phrase in
     # a few entries doesn't read the thousands the reader can open. A phrase too short for
     # a trigram reads sections only within a scope; across every project it finds whole
     # captured values, titles and IDs, as search everything does.
-    scoped = project is not None or ids is not None
+    scoped = page is None and (project is not None or ids is not None)
     ctes: list[tuple[str, str, tuple[Any, ...]]] = []
     if scoped:
         scope_sql, scope_params = (
             _entries(user, project, ids).order_by().values("pk", "hrid").query.sql_with_params()
         )
         ctes.append(("scope(entity_id, hrid) AS MATERIALIZED", scope_sql, scope_params))
-    within = "JOIN scope s ON s.entity_id = d.entity_id" if scoped else ""
+    elif page is not None and page.links is not None:
+        scope_sql, scope_params = page.links.query.sql_with_params()
+        ctes.append(("scope(entity_id) AS MATERIALIZED", scope_sql, scope_params))
+
+    def within(alias: str) -> str:
+        clauses = []
+        if scoped or (page and page.links is not None):
+            clauses.append(f"{alias}.document_id = ANY(ARRAY(SELECT entity_id FROM scope))")  # noqa: S608
+        if page and not page.by_hrid and page.cursor is not None:
+            op = "<" if page.descending else ">"
+            clauses.append(f"{alias}.document_id {op} %s")
+        return "".join(f" AND {clause}" for clause in clauses)
+
+    position = (page.cursor,) if page and not page.by_hrid and page.cursor is not None else ()
     files_sql, file_params = _sql(
         access.readable_files(user).filter(name__containing=phrase).values("pk", "name"),
         "SELECT NULL::uuid, NULL::text WHERE false",
     )
     ctes.append(("filenames(file_id, name) AS MATERIALIZED", files_sql, file_params))
-    if scoped:
-        passages = """
-            FROM scope s
-            JOIN iki_notebook_search_document d ON d.entity_id = s.entity_id
-            JOIN iki_notebook_search_passage p ON p.document_id = d.entity_id
-            WHERE p.file_id IS NULL AND p.passage ILIKE %s"""
-    elif not short:
+    if scoped or not short:
         passages = """
             FROM iki_notebook_search_passage p
             JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
@@ -821,8 +857,8 @@ def _scoped(
             "passage_hits AS MATERIALIZED",
             f"""SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part,
                    {"p.passage" if texts else "NULL::text AS passage"}
-            {passages} AND {current}""",
-            (pattern,),
+            {passages}{within("p")} AND {current}""",
+            (pattern, *position),
         )
     )
     ctes.append(
@@ -833,19 +869,13 @@ def _scoped(
             FROM filenames f
             JOIN iki_notebook_search_passage p ON p.file_id = f.file_id
             JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            {within}
-            WHERE {current}""",  # noqa: S608 - fixed joins and predicates
-            (),
+            WHERE {current}{within("p")}""",  # noqa: S608 - fixed joins and predicates
+            position,
         )
     )
     # What the entry says beside its document is the entry's as it is now: no snapshot to
     # be current with.
-    if scoped:
-        notes = """
-            FROM scope s
-            JOIN iki_notebook_search_note n ON n.document_id = s.entity_id
-            WHERE n.text ILIKE %s"""
-    elif not short:
+    if scoped or not short:
         notes = """
             FROM iki_notebook_search_note n
             WHERE n.text ILIKE %s"""
@@ -859,11 +889,20 @@ def _scoped(
             f"""SELECT n.document_id AS entity_id, n.revision, n.block_id, n.block_order,
                    n.kind, n.number, n.part, {"n.text" if texts else "NULL::text AS text"},
                    n.source_id
-            {notes}""",
-            (pattern,),
+            {notes}{within("n")}""",
+            (pattern, *position),
         )
     )
     values_sql, value_params = _values_where(phrase)
+    # Apply the scope before joining documents, even when the planner
+    # thinks almost none of the captured values are committed.
+    ctes.append(
+        (
+            "filtered_values AS MATERIALIZED",
+            f"SELECT * FROM ({values_sql}) v WHERE true{within('v')}",  # noqa: S608
+            (*value_params, *position),
+        )
+    )
     ctes.append(
         (
             "value_hits AS MATERIALIZED",
@@ -871,45 +910,46 @@ def _scoped(
                    v.field_order, {"v.value" if texts else "NULL::text AS value"}, v.scalar,
                    v.row_id, v.field, v.unit, v.record_id,
                    v.revision AS record_revision, v.entry_revision, v.entry_id
-            FROM ({values_sql}) v
+            FROM filtered_values v
             JOIN iki_notebook_search_document d ON d.entity_id = v.document_id
-            {within}
             WHERE {current}""",  # noqa: S608 - fixed joins and predicates, bound parameters
-            value_params,
+            (),
         )
     )
     # Then what the reader may open: within a scope, its entries; otherwise only the
     # entries the hits name. Results and registry entries are checked for the hits alone,
     # with the same read policy as opening them.
-    if scoped:
-        entries_sql, entry_params = "SELECT entity_id, hrid FROM scope", ()
-    else:
-        entries_sql, entry_params = (
-            _entries(user, project, ids)
-            .filter(
-                pk__in=RawSQL(
-                    "SELECT entity_id FROM passage_hits UNION ALL "
-                    "SELECT entity_id FROM file_hits UNION ALL SELECT entity_id FROM value_hits "
-                    "UNION ALL SELECT entity_id FROM note_hits",
-                    (),
+    if page is None:
+        if scoped:
+            entries_sql, entry_params = "SELECT entity_id, hrid FROM scope", ()
+        else:
+            entries_sql, entry_params = (
+                _entries(user, project, ids)
+                .filter(
+                    pk__in=RawSQL(
+                        "SELECT entity_id FROM passage_hits UNION ALL "
+                        "SELECT entity_id FROM file_hits UNION ALL "
+                        "SELECT entity_id FROM value_hits "
+                        "UNION ALL SELECT entity_id FROM note_hits",
+                        (),
+                    )
                 )
+                .order_by()
+                .values("pk", "hrid")
+                .query.sql_with_params()
             )
-            .order_by()
-            .values("pk", "hrid")
-            .query.sql_with_params()
+        ctes.append(
+            ("readable_entries(entity_id, hrid) AS MATERIALIZED", entries_sql, entry_params)
         )
-    ctes.append(("readable_entries(entity_id, hrid) AS MATERIALIZED", entries_sql, entry_params))
+    keys = RawSQL("SELECT record_id FROM value_hits", ())
+    projects = access.resolved_projects(user)
+    if projects is None:
+        raise RuntimeError("Notebook matches require the reader's projects.")
+    checked = access.page_candidates(user, Entity).filter(
+        access.PageLinks(projects, None).check(keys)
+    )
     results_sql, result_params = _sql(
-        access.visible(user)
-        .filter(
-            pk__in=RawSQL(
-                "SELECT h.record_id FROM value_hits h "
-                "JOIN readable_entries e ON e.entity_id = h.entity_id",
-                (),
-            )
-        )
-        .values("pk"),
-        "SELECT NULL::uuid WHERE false",
+        checked.filter(pk__in=keys).values("pk"), "SELECT NULL::uuid WHERE false"
     )
     ctes.append(("readable_results(record_id) AS MATERIALIZED", results_sql, result_params))
     sources_sql, source_params = _sql(
@@ -936,6 +976,33 @@ def _scoped(
     # Each CTE is planned on its own. In particular, the many joins of file and record
     # access aren't pulled into the indexed lookups.
     head = ",\n".join(f"{name} ({body})" for name, body, _ in ctes)
+    params = tuple(p for _, _, cte_params in ctes for p in cte_params)
+    # Keep a membership check here. A join can rescan the readable results for each value.
+    readable_value = """
+        CASE WHEN h.record_id IN (SELECT record_id FROM readable_results) THEN true ELSE false END
+        AND (h.entry_id IS NULL OR EXISTS (
+            SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id))"""
+    readable_note = """h.source_id IS NULL OR EXISTS (
+        SELECT 1 FROM readable_amended a WHERE a.source_id = h.source_id)"""
+    if page is not None:
+        # Only the page's key lookup may check the entry itself. All the
+        # independent checks on its evidence still precede that lookup.
+        hrid = (
+            "(SELECT hrid FROM iki_entity WHERE id = hit.entity_id)"
+            if page.by_hrid
+            else "NULL::text"
+        )
+        return (
+            f"""WITH {head}, matches AS (
+            SELECT entity_id, {hrid} AS hrid FROM (
+                SELECT entity_id FROM passage_hits
+                UNION ALL SELECT entity_id FROM file_hits
+                UNION ALL SELECT entity_id FROM value_hits h WHERE {readable_value}
+                UNION ALL SELECT entity_id FROM note_hits h WHERE {readable_note}
+            ) hit
+        ) """,  # noqa: S608 - bound parameters and fixed source predicates
+            params,
+        )
     sql = f"""
         WITH {head},
              matches AS (
@@ -957,9 +1024,7 @@ def _scoped(
                    h.record_id, h.record_revision, h.entry_revision, NULL
             FROM value_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
-            JOIN readable_results r ON r.record_id = h.record_id
-            WHERE h.entry_id IS NULL
-               OR EXISTS (SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id)
+            WHERE {readable_value}
             UNION ALL
             SELECT h.entity_id, e.hrid, COALESCE(h.revision, x.revision), h.block_id, h.block_order,
                    {NOTE_PART} + h.part, h.number, 0, h.text, false, NULL, NULL, NULL, NULL,
@@ -967,11 +1032,9 @@ def _scoped(
             FROM note_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             JOIN iki_entity x ON x.id = h.entity_id
-            WHERE h.source_id IS NULL
-               OR EXISTS (SELECT 1 FROM readable_amended a WHERE a.source_id = h.source_id)
+            WHERE {readable_note}
         )
     """  # noqa: S608 - compiled permission queries and bound phrase parameters
-    params = tuple(p for _, _, cte_params in ctes for p in cte_params)
     return sql, params
 
 

@@ -620,3 +620,52 @@ def test_notebook_page_reads_only_its_children_and_links_during_and_after_a_load
                         for node in _nodes(root):
                             if node.get("Relation Name") == "iki_entity_project":
                                 assert node["Actual Rows"] <= len(keys)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_word_page_seeks_only_edits_newer_than_the_document(
+    lab: World, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests
+) -> None:
+    from uuid import UUID
+
+    from api_client import Api
+    from test_notebook_entries import make, prose
+    from test_scale_grid import _nodes
+    from test_scale_notebook_search import ENTRY, _copy, _page_statement
+
+    from iki_server.entities import notebooks, search
+
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    entry = UUID(make(lab, title="Solubility", body=[prose("buffer exchange")])["id"])
+    viewer = Api(lab.browser("viewer"))
+    with transaction.atomic(), connection.cursor() as cursor:
+        _copy(
+            "iki_entity",
+            "id",
+            entry,
+            {"id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"},
+            1,
+            10_000,
+        )
+        _copy("iki_notebook_edit", "entity_id", entry, {"entity_id": ENTRY}, 1, 10_000)
+        assert _sample("iki_notebook_edit") == 1
+        for fresh in (False, True):
+            if fresh:
+                cursor.execute("ANALYZE iki_notebook_edit")
+            with subtests.test(fresh=fresh), search.time_limit():
+                sql = _page_statement(viewer, {"type": notebooks.ENTRY, "q": "buffer exchange"})
+                cursor.execute(_EXPLAIN + sql)
+                plan = _plan(cursor)
+                probes = [
+                    n
+                    for n in _nodes(plan)
+                    if n.get("Relation Name") == "iki_notebook_edit" and n["Actual Loops"]
+                ]
+                assert probes, plan
+                for probe in probes:
+                    assert any(
+                        "entity_id" in n.get("Index Cond", "") and "sequence" in n["Index Cond"]
+                        for n in _nodes(probe)
+                    ), probe
+                    assert _visits(probe) < 10
+        transaction.set_rollback(True)
