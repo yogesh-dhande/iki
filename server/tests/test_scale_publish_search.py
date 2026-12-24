@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import statistics
 import time
 from contextlib import closing
@@ -13,25 +14,49 @@ import pytest
 from api_client import Api
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from org_world import build_world
-from test_scale_grid import TYPE, _copies, _nodes, _sql, fill
+from org_world import World, build_world
+from test_scale_grid import TYPE, _copies, _nodes, _sql, entity_id, fill
 
-from iki_server.entities import search, services
+from iki_server.entities import access, search, services
 from iki_server.entities.models import Entity
 
 
-def _check(plan: dict[str, Any], *, partial: bool = False) -> None:
-    """A nearly empty estimate can tie every index at one page. Allow one pass."""
+def _indexes() -> dict[str, str]:
+    # Read the leading column from the actual indexes. A later column in an
+    # Index Cond can still mean walking the entire index for each lookup.
+    return dict(
+        _sql("""
+        SELECT i.relname, CASE WHEN am.amname='btree' THEN pg_get_indexdef(i.oid,1,true)
+                              ELSE '' END
+        FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid
+        JOIN pg_am am ON am.oid=i.relam
+        WHERE x.indrelid IN ('iki_entity'::regclass,'iki__core_sequence'::regclass)
+    """)
+    )
 
-    def searches(node: dict[str, Any], table: str = "") -> int:
-        loops = node["Actual Loops"]
-        if not loops:
-            return 0
+
+def _shared(node: dict[str, Any]) -> int:
+    return int(node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0))
+
+
+def _check(
+    plan: dict[str, Any], indexes: dict[str, str], *, keys: int = 1, partial: bool = False
+) -> None:
+    """Allow a single linear pass under a near-empty estimate. Repeated
+    probes must seek on a leading key and cost only a few blocks per key."""
+    passes = 0
+
+    def visit(node: dict[str, Any], table: str = "") -> None:
+        nonlocal passes
+        if not node["Actual Loops"]:
+            return
         # A bitmap index scan inherits its heap's relation.
         table = node.get("Relation Name", table)
-        total = sum(searches(child, table) for child in node.get("Plans", []))
+        children = node.get("Plans", [])
+        for child in children:
+            visit(child, table)
         if table not in {"iki_entity", "iki__core_sequence"}:
-            return total
+            return
         assert node.get("Rows Removed by Index Recheck", 0) <= 1, node
         if node["Node Type"] not in {
             "Index Scan",
@@ -39,18 +64,25 @@ def _check(plan: dict[str, Any], *, partial: bool = False) -> None:
             "Bitmap Index Scan",
             "Seq Scan",
         }:
-            return total
-        index = node.get("Index Name", "")
-        assert "trgm" not in index and index != "iki_entity_hrid_idx", node
-        probes = node.get("Index Searches", loops)
-        if partial and node.get("Index Cond"):
-            # Only the unique key can lead an explicit point lookup on these tables.
-            assert "pkey" in index, node
-        assert max(loops, probes) <= 1 or "pkey" in index, node
-        return total + (max(loops, probes) if table == "iki_entity" else 0)
+            return
+        index = node.get("Index Name")
+        leading = indexes[index] if index else ""
+        assert not index or leading, node  # no trigram point lookups
+        cond = node.get("Index Cond", "")
+        searches = max(node["Actual Loops"], node.get("Index Searches", 0))
+        if leading and re.search(rf"\b{re.escape(leading)} = ", cond):
+            # PG18 can report a search for each element of ANY. Exclude
+            # subplans such as the separate project membership check.
+            blocks = _shared(node) - sum(_shared(child) for child in children)
+            assert searches <= keys and blocks <= 8 * keys, (keys, blocks, node)
+        else:
+            assert not (partial and cond), node
+            assert searches <= 1, node
+            if table == "iki_entity":
+                passes += 1
 
-    probes = searches(plan)
-    assert partial or probes <= 1, plan
+    visit(plan)
+    assert passes <= 1, plan
 
 
 @pytest.mark.parametrize(
@@ -75,22 +107,45 @@ def test_reject_unbounded_point_lookup(index: str, loops: int, probes: int) -> N
                         "Index Name": index,
                         "Actual Loops": loops,
                         "Index Searches": probes,
+                        "Index Cond": "(id = ANY (batch.ids))",
                     }
                 ],
-            }
+            },
+            {
+                "iki_entity_hrid_id": "hrid",
+                "iki_entity_pkey": "id",
+                "iki_entity_hrid_idx": "",
+                "name_trgm": "",
+            },
         )
+
+
+def test_allow_a_bounded_primary_key_probe_per_key() -> None:
+    node = {
+        "Node Type": "Index Scan",
+        "Relation Name": "iki_entity",
+        "Index Name": "iki_entity_pkey",
+        "Actual Loops": 2,
+        "Index Searches": 200,
+        "Index Cond": "(id = ANY (batch.ids))",
+        "Shared Hit Blocks": 800,
+    }
+    _check(node, {"iki_entity_pkey": "id"}, keys=200)
+    with pytest.raises(AssertionError):
+        _check(dict(node, **{"Shared Hit Blocks": 2000}), {"iki_entity_pkey": "id"}, keys=200)
 
 
 def _blocks(statements: list[str], indexed: bool, *, partial: bool = False) -> int:
     blocks = 0
+    indexes = _indexes()
     with search.time_limit(indexed_joins=indexed):
         for sql in statements:
             if not sql.lstrip().startswith(("SELECT", "WITH")) or "set_config(" in sql:
                 continue
             ((result,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + sql)
             plan = result[0]["Plan"]
-            _check(plan, partial=partial)
-            blocks += plan["Shared Hit Blocks"] + plan["Shared Read Blocks"]
+            _check(plan, indexes, keys=1001 if partial else 1, partial=partial)
+            blocks += _shared(plan)
     assert blocks
     return blocks
 
@@ -138,10 +193,42 @@ def _partial(viewer: Api, grid: dict[str, Any], collection: str, *, fresh: bool)
     assert rejected < 10_000, (fresh, rejected)
 
 
+def _two_batches(world: World, template: Entity) -> None:
+    # The one committed record takes the small-scope path. Exercise the
+    # shared continuation lookup with two batches against the same indexes.
+    viewer = world.users["viewer"]
+    size = search._HIT_BATCH
+    ids = [template.pk, *(entity_id(i) for i in range(1, 2 * size))]
+    with access.projects_read_now(viewer), search.time_limit():
+        projects = access.resolved_projects(viewer)
+        assert projects is not None
+        scope = access.PageLinks(projects, None)
+        rows = search._queryset(viewer, search.Search(type=TYPE), page_links=scope)
+        lookup, params = search._batch_sql(rows, "pk", links=scope)
+        ((result,),) = _sql(
+            "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) SELECT hit.* "  # noqa: S608 - compiled lookup, values bound separately
+            "FROM (VALUES (%s::uuid[]), (%s::uuid[])) batch(ids) "
+            f"CROSS JOIN LATERAL ({lookup} OFFSET 0) hit",
+            [ids[:size], ids[size:], *params],
+        )
+    plan = result[0]["Plan"]
+    assert plan["Actual Rows"] == 1
+    scans = [
+        n for n in _nodes(plan) if n.get("Index Name") == "iki_entity_pkey" and n["Actual Loops"]
+    ]
+    print(  # noqa: T201 - Scale report
+        "Continuation probes",
+        [(n.get("Index Searches"), n["Actual Loops"], _shared(n)) for n in scans],
+        flush=True,
+    )
+    assert scans, plan
+    _check(plan, _indexes(), keys=len(ids))
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.scale
 @pytest.mark.parametrize("partial", [True, False], ids=["partial", "near-empty"])
-def test_search_during_first_publication(partial: bool) -> None:
+def test_search_during_first_publication(partial: bool, subtests: pytest.Subtests) -> None:
     if version := os.environ.get("IKI_SCALE_POSTGRES"):
         assert _sql("SELECT current_setting('server_version_num')::int / 10000") == [
             (int(version),)
@@ -224,6 +311,8 @@ def test_search_during_first_publication(partial: bool) -> None:
             else:
                 pytest.fail("Could not reproduce the near-empty estimate")
             samples = [_measure(viewer, p, str(template.pk)) for p in requests]
+            with subtests.test("continuation", rows=hi):
+                _two_batches(world, template)
             if hi == 1_000_000:
                 small = samples
             else:

@@ -248,11 +248,16 @@ def search_everything(
             "people": _people,
             "comments": _comments,
         }
-        for kind in kinds:
-            if kind in TEXT_KINDS and not (len(q) >= MIN_TEXT if kind == "comments" else records):
-                groups.append(_Group(kind))
-                continue
-            groups.append(_timed(kind, finders[kind], me, q, limit))
+        # All groups see the same committed data, with a savepoint per
+        # group so one timeout still leaves the others available.
+        with snapshot():
+            for kind in kinds:
+                if kind in TEXT_KINDS and not (
+                    len(q) >= MIN_TEXT if kind == "comments" else records
+                ):
+                    groups.append(_Group(kind))
+                    continue
+                groups.append(_timed(kind, finders[kind], me, q, limit))
     return {
         "q": q,
         "groups": [
@@ -277,7 +282,7 @@ def _timed(
 ) -> _Group:
     """The group, or an empty one without a count if its search ran out of time."""
     try:
-        with snapshot(), search.time_limit(TIME_LIMIT_MS, pages=False):
+        with search.time_limit(TIME_LIMIT_MS, pages=False):
             return find(me, q, limit)
     except search.TooSlow:
         return _Group(kind, total=None)

@@ -23,7 +23,9 @@ def snapshot(using: str = DEFAULT_DB_ALIAS, *, writable: bool = False) -> Iterat
     with transaction.atomic(using=using):
         if not outer:
             with connection.cursor() as cursor:
-                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-                if not writable:
-                    cursor.execute("SET TRANSACTION READ ONLY")
+                cursor.execute(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+                    if writable
+                    else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                )
         yield

@@ -1136,6 +1136,7 @@ def test_bound_titles_and_record_fetch_share_a_snapshot(
             c["sql"] for c in calls if "ILIKE" in c["sql"] and "iki__core_sequence" in c["sql"]
         ]
         assert " = ANY(" in title and "iki_entity" not in title
+        assert sum(c["sql"].startswith("SET TRANSACTION") for c in calls) == 1
     # The next request sees the revocation. Restoring only membership
     # reveals the project again, but not the unlinked record.
     assert viewer.post("/entities/search", query).status_code == 404
@@ -1146,3 +1147,13 @@ def test_bound_titles_and_record_fetch_share_a_snapshot(
     ProjectLink.objects.create(project=shared, entity_id=key)
     changed = viewer.post("/entities/search", query | {"q": "changed"}).json()
     assert [item["id"] for item in changed["items"]] == [key]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_search_everything_opens_one_snapshot_for_all_groups(world: World) -> None:
+    viewer = api_as(world, "viewer")
+    with CaptureQueriesContext(connection) as calls:
+        response = viewer.get("/search", q="protein")
+    assert response.status_code == 200, response.content
+    assert len(response.json()["groups"]) > 1
+    assert sum(c["sql"].startswith("SET TRANSACTION") for c in calls) == 1

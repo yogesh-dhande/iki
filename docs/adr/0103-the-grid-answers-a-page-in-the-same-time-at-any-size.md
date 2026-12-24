@@ -259,6 +259,13 @@ test keeps the writer transaction open on PostgreSQL 17 and 18. For
 a tenfold load increase it allows 12.5 times the median request time
 and shared blocks, with each 10M request under 15 seconds. It also
 checks index work because a single search can still walk an index.
+Allow one linear pass when estimates are near zero. Multiple probes
+must use a leading equality and stay within eight blocks per key.
+PostgreSQL 18 can count an index search for each element of an array.
+The same batch lookup checks all the hits and their permissions. On
+the performance seed this reduced the Entity probes for 1,301 globulin
+hits from 1,301 to 101 across 11 batches and their block reads from
+3,903 to 478.
 
 **Bound the ordered name search across types.** Above the link limit,
 a plain word ordered by record ID across types including notebooks

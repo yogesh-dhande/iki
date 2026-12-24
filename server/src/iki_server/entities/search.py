@@ -102,6 +102,7 @@ from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.accounts.models import User
+from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
@@ -1495,7 +1496,14 @@ def _key_batches(keys: str) -> str:
         ) g GROUP BY number"""  # noqa: S608 - compiled key query
 
 
-def _batch_sql(ordered: QuerySet[Entity], *fields: str) -> tuple[str, tuple[Any, ...]]:
+def _batch_sql(
+    ordered: QuerySet[Entity], *fields: str, links: access.PageLinks | None = None
+) -> tuple[str, tuple[Any, ...]]:
+    # Bind the whole batch to Entity. A scalar lookup paid a separate index
+    # descent per hit. Title and document hits still need the page's link
+    # check here. HRID continuation keys already come from readable links.
+    if links is not None:
+        ordered = ordered.filter(links.check(RawSQL("SELECT unnest(batch.ids)", ())))
     batch = Func(F("pk"), template="%(expressions)s = ANY(batch.ids)", output_field=BooleanField())
     sql, params = ordered.filter(batch).order_by().values(*fields).query.sql_with_params()
     return sql, params
@@ -1585,22 +1593,6 @@ def _window_sql(
     )
 
 
-def _checked_batch(
-    ordered: QuerySet[Entity], links: access.PageLinks, *fields: str
-) -> tuple[str, tuple[Any, ...]]:
-    """Check one batch of distinct hits. LIMIT keeps the lookup on each key."""
-    visible = ordered.filter(
-        links.check(RawSQL("SELECT id FROM title_keys", ())),
-        pk=RawSQL("item.id", (), output_field=UUIDField()),
-    ).order_by()
-    stmt, args = visible.values(*fields)[:1].query.sql_with_params()
-    return (
-        f"""WITH title_keys AS MATERIALIZED (SELECT unnest(batch.ids) AS id)
-        SELECT hit.* FROM title_keys item CROSS JOIN LATERAL ({stmt}) hit""",  # noqa: S608
-        args,
-    )
-
-
 def _text_page(
     ordered: QuerySet[Entity],
     hits: _TextHits,
@@ -1613,7 +1605,7 @@ def _text_page(
     fields = ("sort_value", "pk") if by_hrid else ("pk",)
     columns = "hrid, entity_id" if by_hrid else "entity_id"
     try:
-        lookup, params = _checked_batch(ordered, hits.links, *fields)
+        lookup, params = _batch_sql(ordered, *fields, links=hits.links)
         titles, title_params = _window_sql(
             ordered, hits.names, count, descending, position, lookup, params, by_hrid=by_hrid
         )
@@ -2237,24 +2229,34 @@ _LIMITED = (
 
 @contextmanager
 def time_limit(
-    ms: int = TIME_LIMIT_MS, *, pages: bool = True, indexed_joins: bool = False
+    ms: int = TIME_LIMIT_MS,
+    *,
+    pages: bool = True,
+    indexed_joins: bool = False,
+    consistent: bool = False,
 ) -> Iterator[None]:
     """Runs the block's queries in a transaction that cancels any taking longer than ``ms``.
     Raises :class:`TooSlow` if one does. Inside a transaction already (a trigger's firing,
     say), what it set is put back after the block, so what the transaction does next isn't
-    limited.
+    limited. A consistent page starts the snapshot in this transaction, so its
+    probe, selection and rendering use one snapshot and one timeout scope.
 
     ``pages`` plans the block's joins for pages deep into large tables, as below. Planning
     so takes longer: searching everything (ADR 0176) reads only the first few of each kind,
     and turns it off. When a bounded graph preview needs `indexed_joins`, it also avoids
     hash joins across the large relations it is reading a few keys from."""
+    outer = connection.in_atomic_block
     try:
-        with transaction.atomic():
+        with snapshot() if consistent else transaction.atomic():
             with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
-                )
-                before = cursor.fetchone()
+                # SET LOCAL expires at commit. Restore settings explicitly only
+                # when returning to a caller's transaction.
+                before = None
+                if outer:
+                    cursor.execute(
+                        "SELECT " + ", ".join(f"current_setting('{name}')" for name in _LIMITED)
+                    )
+                    before = cursor.fetchone()
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
                     [f"{ms}ms"],
