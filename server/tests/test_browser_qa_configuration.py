@@ -2,7 +2,7 @@
 """Admin → QA configuration (ADR 0392), as an Auditor keeps it for a qualification packet.
 
 Kinase Atlas is regulated, and its Admin chose Regulated QC for its purity checks. The
-Auditor opens the page from the admin sidebar, sees the project regulated, who made it so,
+Auditor opens the page from the admin sidebar, sees the project regulated, who turned it on,
 and the flow its new purity checks follow, then downloads the JSON: the very bytes the API
 sent the page. The page passes axe in each engine."""
 
@@ -63,7 +63,7 @@ def test_an_auditor_sees_a_regulated_projects_flow_and_downloads_what_the_api_se
         .filter(has_text=world.project.name)
     )
     expect(project).to_contain_text("Regulated")
-    expect(project).to_contain_text(admin.name)
+    expect(project).to_contain_text(f"Turned on by {admin.name}")
     expect(project).to_contain_text("Its own choice for Purity check")
 
     flow = (
@@ -92,4 +92,5 @@ def test_an_auditor_sees_a_regulated_projects_flow_and_downloads_what_the_api_se
     assert again.pop("generated_at") and report.pop("generated_at")
     assert again == report
     here = next(p for p in report["projects"] if p["id"] == str(world.project.pk))
-    assert here["regulated"] and here["regulated_changed_by"]["name"] == admin.name
+    assert here["regulated"] and here["regulated_changed_to"] is True
+    assert here["regulated_changed_by"]["name"] == admin.name

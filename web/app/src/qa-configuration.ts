@@ -118,12 +118,46 @@ export function flowRows(report: QaConfiguration): FlowRow[] {
 export function ownChoices(report: QaConfiguration, project: QaProject): string[] {
   return report.review_types
     .filter((t) => project.choice_overrides[t.entity_type])
-    .map((t) => t.label);
+    .map((t) => typeLabel(report, t.entity_type));
 }
 
-/** A record type's label, from the report, or its name where it has no review of its own. */
+/** A type's label, as the report gives it, or its qualified name where it gives none. */
 export function typeLabel(report: QaConfiguration, name: string): string {
-  return report.review_types.find((t) => t.entity_type === name)?.label ?? name;
+  return (
+    report.type_labels?.[name] ??
+    report.review_types.find((t) => t.entity_type === name)?.label ??
+    name
+  );
+}
+
+/**
+ * The lab role labels that name more than one role in the report: beside those, the role's
+ * name tells them apart. The report already disambiguates labels two roles share, so this is
+ * a guard for older documents.
+ */
+export function sharedRoleLabels(report: QaConfiguration): Set<string> {
+  const named = new Map<string, Set<string>>();
+  for (const choice of report.choices) {
+    for (const [slot, role] of Object.entries(choice.slots)) {
+      const label = choice.role_labels?.[slot];
+      if (!label) continue;
+      named.set(label, (named.get(label) ?? new Set()).add(role));
+    }
+  }
+  return new Set([...named].filter(([, roles]) => roles.size > 1).map(([label]) => label));
+}
+
+/**
+ * Who changed a project's regulation, and which way: "Turned on by Dorothy Hodgkin", "Turned
+ * off by unknown"; "Changed by …" where the report doesn't say which way; null for no
+ * recorded change.
+ */
+export function regulationChange(project: QaProject): string | null {
+  const name = project.regulated_changed_by?.name ?? "unknown";
+  if (project.regulated_changed_to === true) return `Turned on by ${name}`;
+  if (project.regulated_changed_to === false) return `Turned off by ${name}`;
+  if (project.regulated_changed_by || project.regulated_changed_at) return `Changed by ${name}`;
+  return null;
 }
 
 /** A flow's label with its procedure's: "Result review: Regulated QC", or its id if unlisted. */

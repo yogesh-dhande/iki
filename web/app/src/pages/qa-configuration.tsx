@@ -23,6 +23,8 @@ import {
   flowRows,
   ownChoices,
   plural,
+  regulationChange,
+  sharedRoleLabels,
   qaConfigurationQuery,
   span,
   typeLabel,
@@ -115,14 +117,15 @@ function Projects({ report }: { report: QaConfiguration }) {
             <tbody>
               {projects.map((p) => {
                 const own = ownChoices(report, p);
+                const changed = regulationChange(p);
                 return (
                   <tr key={p.id}>
                     <th scope="row">{p.name}</th>
                     <td>{p.regulated ? <Badge>Regulated</Badge> : "Not regulated"}</td>
                     <td>
-                      {p.regulated_changed_by || p.regulated_changed_at ? (
+                      {changed ? (
                         <>
-                          {p.regulated_changed_by?.name ?? "unknown"}
+                          {changed}
                           <span className="cell-meta">
                             {p.regulated_changed_at ? (
                               <When value={p.regulated_changed_at} />
@@ -177,14 +180,16 @@ function FlowRowCells({
   report,
   row,
   others,
+  shared,
 }: {
   report: QaConfiguration;
   row: FlowRow;
   others: boolean;
+  shared: Set<string>;
 }) {
   const type = (
     <th scope="row">
-      {row.type.label}
+      {typeLabel(report, row.type.entity_type)}
       <span className="cell-meta">
         <code>{row.type.entity_type}</code>
       </span>
@@ -261,8 +266,7 @@ function FlowRowCells({
         </span>
         {inherited ? (
           <span className="cell-meta">
-            Inherited from the choice for {typeLabel(report, choice.entity_type)} (
-            <code>{choice.entity_type}</code>)
+            Inherited from the choice for {typeLabel(report, choice.entity_type)}
           </span>
         ) : null}
         <span className="cell-meta">
@@ -278,11 +282,19 @@ function FlowRowCells({
       <td>
         {slots.length ? (
           <ul className="plain-list">
-            {slots.map(([slot, role]) => (
-              <li key={slot}>
-                <code>{slot}</code>: <code>{role}</code>
-              </li>
-            ))}
+            {slots.map(([slot, role]) => {
+              const label = choice.role_labels?.[slot];
+              return (
+                <li key={slot}>
+                  <code>{slot}</code>: {label ?? <code>{role}</code>}
+                  {label && shared.has(label) ? (
+                    <span className="cell-meta">
+                      <code>{role}</code>
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           "None"
@@ -360,6 +372,7 @@ function Stages({ flow }: { flow: QaFlow }) {
 function ReviewFlows({ report }: { report: QaConfiguration }) {
   const rows = flowRows(report);
   const overridden = new Set(rows.filter((r) => r.project).map((r) => r.type.entity_type));
+  const shared = sharedRoleLabels(report);
   return (
     <Section id="review-flows" title="Review flows">
       <p>
@@ -391,6 +404,7 @@ function ReviewFlows({ report }: { report: QaConfiguration }) {
                   report={report}
                   row={row}
                   others={overridden.has(row.type.entity_type)}
+                  shared={shared}
                 />
               ))}
             </tbody>

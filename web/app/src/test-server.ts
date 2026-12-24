@@ -730,11 +730,14 @@ export const WEBHOOK_EVENTS: Schemas["EventTypeOut"][] = [
 /** A protein lab's research and regulated work, as Admin → QA configuration reads it (ADR
  * 0392): the deployment's default for purity checks is Research, and Kinase Atlas, regulated,
  * chose Regulated QC for them, which its SEC purity checks inherit. Case findings follow their
- * case; the Sequencing Core chose how the requests sent to it are reviewed. */
+ * case; the Sequencing Core chose how the requests sent to it are reviewed. IEX purity checks
+ * follow the deployment's choice for chromatography results, a type with no review row of its
+ * own. Antibody Discovery was made regulated and turned back off. */
 const QA_IDS = {
   research: "0193b7a0-5d1e-7c40-9a51-0000000000c1",
   regulated: "0193b7a0-5d1e-7c40-9a51-0000000000c2",
   sequencing: "0193b7a0-5d1e-7c40-9a51-0000000000c3",
+  chromatography: "0193b7a0-5d1e-7c40-9a51-0000000000c4",
 } as const;
 const RESULT_REVIEW = "iki/core.result_review@1";
 const PURITY_REVIEW = "acme/protein.purity_review@1.0.0";
@@ -770,6 +773,7 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       regulated: true,
       regulated_changed_by: { id: "00000000-0000-7000-8000-0000000000u2", name: "Dorothy Hodgkin" },
       regulated_changed_at: "2026-12-02T16:40:00Z",
+      regulated_changed_to: true,
       choice_overrides: {
         "acme/protein.PurityCheck": QA_IDS.regulated,
         "acme/protein.SecPurityCheck": QA_IDS.regulated,
@@ -780,8 +784,12 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       name: "Antibody Discovery",
       archived: false,
       regulated: false,
-      regulated_changed_by: null,
-      regulated_changed_at: null,
+      regulated_changed_by: {
+        id: "00000000-0000-7000-8000-0000000000u4",
+        name: "Rosalind Franklin",
+      },
+      regulated_changed_at: "2026-12-10T11:20:00Z",
+      regulated_changed_to: false,
       choice_overrides: {},
     },
     {
@@ -791,6 +799,7 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       regulated: false,
       regulated_changed_by: null,
       regulated_changed_at: null,
+      regulated_changed_to: null,
       choice_overrides: { "acme/protein.SequencingRequest": QA_IDS.sequencing },
     },
     {
@@ -800,9 +809,18 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       regulated: false,
       regulated_changed_by: null,
       regulated_changed_at: null,
+      regulated_changed_to: null,
       choice_overrides: {},
     },
   ],
+  type_labels: {
+    "acme/protein.CaseFinding": "Case finding",
+    "acme/protein.ChromatographyResult": "Chromatography result",
+    "acme/protein.IexPurityCheck": "IEX purity check",
+    "acme/protein.PurityCheck": "Purity check",
+    "acme/protein.SecPurityCheck": "SEC purity check",
+    "acme/protein.SequencingRequest": "Sequencing request",
+  },
   review_types: [
     {
       entity_type: "acme/protein.CaseFinding",
@@ -810,6 +828,13 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       pinned_at: "reference",
       follows_field: "case",
       default_choice_id: null,
+    },
+    {
+      entity_type: "acme/protein.IexPurityCheck",
+      label: "IEX purity check",
+      pinned_at: "creation",
+      follows_field: null,
+      default_choice_id: QA_IDS.chromatography,
     },
     {
       entity_type: "acme/protein.PurityCheck",
@@ -842,6 +867,7 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       flow_id: `${RESULT_REVIEW}/research`,
       starter: PURITY_REVIEW,
       slots: { reviewer: "qc_reviewer" },
+      role_labels: { reviewer: "QC reviewer" },
       chosen_at: "2026-11-20T18:05:00Z",
     },
     {
@@ -852,6 +878,7 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       flow_id: `${RESULT_REVIEW}/regulated_qc`,
       starter: PURITY_REVIEW,
       slots: { analyst: "qc_analyst", reviewer: "qc_reviewer", qa: "qa_approver" },
+      role_labels: { analyst: "QC analyst", reviewer: "QC reviewer", qa: "QA approver" },
       chosen_at: "2026-12-02T16:42:00Z",
     },
     {
@@ -861,8 +888,20 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
       entity_type: "acme/protein.SequencingRequest",
       flow_id: `${RESULT_REVIEW}/research`,
       starter: null,
+      // Its roles' labels left out, as a report from before they were given.
       slots: { reviewer: "sequencing_lead" },
       chosen_at: "2026-12-09T22:15:00Z",
+    },
+    {
+      id: QA_IDS.chromatography,
+      source: "deployment",
+      project_id: null,
+      entity_type: "acme/protein.ChromatographyResult",
+      flow_id: `${RESULT_REVIEW}/research`,
+      starter: null,
+      slots: { reviewer: "qc_reviewer" },
+      role_labels: { reviewer: "QC reviewer" },
+      chosen_at: "2026-11-18T15:30:00Z",
     },
   ],
   review_flows: [

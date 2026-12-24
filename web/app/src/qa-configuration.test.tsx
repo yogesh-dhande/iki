@@ -112,14 +112,14 @@ describe("Admin → QA configuration", () => {
       [
         "Antibody Discovery",
         "Not regulated",
-        "No change recorded",
+        expect.stringMatching(/^Turned off by Rosalind Franklin10 Dec 2026, \d\d:20 /) as string,
         "No",
         "The deployment’s defaults",
       ],
       [
         "Kinase Atlas",
         "Regulated",
-        expect.stringMatching(/^Dorothy Hodgkin2 Dec 2026, \d\d:40 /) as string,
+        expect.stringMatching(/^Turned on by Dorothy Hodgkin2 Dec 2026, \d\d:40 /) as string,
         "No",
         "Its own choice for Purity check, SEC purity check; the deployment’s defaults for the rest",
       ],
@@ -295,13 +295,22 @@ describe("Admin → QA configuration", () => {
         undefined,
         undefined,
       ],
+      // Inherited from the choice for a type with no review row of its own, named by its label.
+      [
+        "IEX purity checkacme/protein.IexPurityCheckPinned when a record is made",
+        "Every project",
+        "Researchiki/core.result_review@1/research",
+        "Deployment defaultInheritedInherited from the choice for Chromatography resultNot from a starter",
+        "reviewer: QC reviewer",
+        "18 Nov 2026, TIME",
+      ],
       // The deployment's default, where a project hasn't chosen.
       [
         "Purity checkacme/protein.PurityCheckPinned when a record is made",
         "Every project without its own choice",
         "Researchiki/core.result_review@1/research",
         "Deployment defaultFrom the starter acme/protein.purity_review@1.0.0",
-        "reviewer: qc_reviewer",
+        "reviewer: QC reviewer",
         "20 Nov 2026, TIME",
       ],
       // Kinase Atlas's own.
@@ -310,7 +319,7 @@ describe("Admin → QA configuration", () => {
         "Kinase Atlas",
         "Regulated QCiki/core.result_review@1/regulated_qc",
         "The project’s own choiceFrom the starter acme/protein.purity_review@1.0.0",
-        "analyst: qc_analystreviewer: qc_reviewerqa: qa_approver",
+        "analyst: QC analystreviewer: QC reviewerqa: QA approver",
         "2 Dec 2026, TIME",
       ],
       // SEC purity checks inherit purity checks' choices: the deployment's, and Kinase Atlas's.
@@ -318,16 +327,16 @@ describe("Admin → QA configuration", () => {
         "SEC purity checkacme/protein.SecPurityCheckPinned when a record is made",
         "Every project without its own choice",
         "Researchiki/core.result_review@1/research",
-        "Deployment defaultInheritedInherited from the choice for Purity check (acme/protein.PurityCheck)From the starter acme/protein.purity_review@1.0.0",
-        "reviewer: qc_reviewer",
+        "Deployment defaultInheritedInherited from the choice for Purity checkFrom the starter acme/protein.purity_review@1.0.0",
+        "reviewer: QC reviewer",
         "20 Nov 2026, TIME",
       ],
       [
         "SEC purity checkacme/protein.SecPurityCheckPinned when a record is made",
         "Kinase Atlas",
         "Regulated QCiki/core.result_review@1/regulated_qc",
-        "The project’s own choiceInheritedInherited from the choice for Purity check (acme/protein.PurityCheck)From the starter acme/protein.purity_review@1.0.0",
-        "analyst: qc_analystreviewer: qc_reviewerqa: qa_approver",
+        "The project’s own choiceInheritedInherited from the choice for Purity checkFrom the starter acme/protein.purity_review@1.0.0",
+        "analyst: QC analystreviewer: QC reviewerqa: QA approver",
         "2 Dec 2026, TIME",
       ],
       // A request takes the choice of the project it's sent to, which may have none.
@@ -344,6 +353,7 @@ describe("Admin → QA configuration", () => {
         "Sequencing Core",
         "Researchiki/core.result_review@1/research",
         "The project’s own choiceNot from a starter",
+        // A role with no label in the report reads as its name.
         "reviewer: sequencing_lead",
         "9 Dec 2026, TIME",
       ],
@@ -446,8 +456,10 @@ describe("Admin → QA configuration", () => {
   });
 
   it("names whoever changed a project's regulation as recorded, or unknown", async () => {
-    const [kinase, ...rest] = QA_CONFIGURATION.projects;
-    if (!kinase) throw new Error("expected Kinase Atlas");
+    const [kinase, antibody, ...rest] = QA_CONFIGURATION.projects;
+    if (!kinase || !antibody) throw new Error("expected Kinase Atlas and Antibody Discovery");
+    const older = { ...antibody };
+    delete older.regulated_changed_to;
     serve({
       ...QA_CONFIGURATION,
       projects: [
@@ -455,11 +467,52 @@ describe("Admin → QA configuration", () => {
           ...kinase,
           regulated_changed_by: { id: "00000000-0000-7000-8000-0000000000u3", name: "unknown" },
         },
+        // A report from before it said which way: who and when, without a direction.
+        older,
         ...rest,
       ],
     });
     await opened({ read_audit: true });
-    const row = rows("Projects").find(([name]) => name === "Kinase Atlas");
-    expect(row?.[2]).toMatch(/^unknown2 Dec 2026, \d\d:40 /);
+    const changed: Record<string, string | undefined> = Object.fromEntries(
+      rows("Projects").map(([name, , last]) => [name ?? "", last]),
+    );
+    expect(changed["Kinase Atlas"]).toMatch(/^Turned on by unknown2 Dec 2026, \d\d:40 /);
+    expect(changed["Antibody Discovery"]).toMatch(/^Changed by Rosalind Franklin10 Dec 2026, /);
+    expect(changed["Sequencing Core"]).toBe("No change recorded");
+  });
+
+  it("names a role by its label, and adds its name where two roles share one", async () => {
+    const [research, regulated, ...rest] = QA_CONFIGURATION.choices;
+    if (!research || !regulated) throw new Error("expected the purity choices");
+    serve({
+      ...QA_CONFIGURATION,
+      choices: [
+        research,
+        {
+          ...regulated,
+          role_labels: { analyst: "QC analyst", reviewer: "Reviewer", qa: "Reviewer" },
+        },
+        ...rest,
+      ],
+    });
+    await opened({ manage_org: true });
+    const kinase = rows("Review flows").find(
+      ([type, projects]) => type?.startsWith("Purity check") && projects === "Kinase Atlas",
+    );
+    expect(kinase?.[4]).toBe(
+      "analyst: QC analystreviewer: Reviewerqc_reviewerqa: Reviewerqa_approver",
+    );
+  });
+
+  it("names a type by its review row, or by its qualified name, where the report gives no label", async () => {
+    const older = { ...QA_CONFIGURATION };
+    delete older.type_labels;
+    serve(older);
+    await opened({ manage_org: true });
+    const iex = rows("Review flows").find(([type]) => type?.startsWith("IEX purity check"));
+    expect(iex?.[3]).toContain(
+      "Inherited from the choice for acme/protein.ChromatographyResultNot from a starter",
+    );
+    expect(rows("Presets")[0]?.[1]).toBe("Purity checkacme/protein.PurityCheck");
   });
 });
