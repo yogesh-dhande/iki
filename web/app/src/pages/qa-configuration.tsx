@@ -635,7 +635,7 @@ const FRESH_SIGN_IN = {
 } as const;
 
 /** What each identity provider last said about a fresh sign-in after an idle sign-out: a
- * reading, dated, beside the setting. A report from before it was read has none. */
+ * reading, dated, beside the setting. A report from before these readings has none. */
 function FreshSignIns({ seen }: { seen: QaFreshSignInObservation[] }) {
   const providers = [...seen].sort((a, b) => a.provider_name.localeCompare(b.provider_name));
   return (
