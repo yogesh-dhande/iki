@@ -131,7 +131,7 @@ def _reached(verb: str, unit: str, state: dict[str, str], since: int) -> bool:
             return False
         if unit in {"iki-backup.service", "iki-restore-test.service"}:
             return active == "inactive" and sub == "dead" and _fresh(state, "InactiveEnter", since)
-        expected = {"running"} if unit == "k3s.service" else {"exited"}
+        expected = {"running"} if unit in {"k3s.service", "iki-audit.service"} else {"exited"}
     elif unit.endswith(".mount"):
         expected = {"mounted"}
     elif unit.endswith(".timer"):

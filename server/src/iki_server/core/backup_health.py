@@ -26,7 +26,7 @@ from opentelemetry import metrics
 from opentelemetry.metrics import CallbackOptions, Observation
 
 from iki_server.audit import log as audit
-from iki_server.audit.models import AuditEvent
+from iki_server.audit.models import AuditEvent, Pending, StreamCursor
 from iki_server.core import read_only, recovery, recovery_authority
 from iki_server.core.installer_backups import failures_since
 from iki_server.core.models import BackupAlert, BackupHealth, DeploymentMode, InstallerBackup
@@ -68,6 +68,8 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     "standby_wal_critical": ("critical", "The slot has consumed 75% of its WAL reserve."),
     "standby_rpo": ("critical", "The recovery standby is over {standby} behind."),
     "recovery_authority_unknown": ("critical", "Can't read recovery authority."),
+    "audit_drain": ("critical", "The audit publisher has not completed a window in five minutes."),
+    "audit_backlog": ("critical", "An audit receipt has waited over five minutes for publication."),
     "backups_not_configured": (
         "critical",
         "No backups are configured for this deployment yet.",
@@ -105,8 +107,8 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
 Pitr = Literal["enabled", "disabled", "unknown"]
 Replication = Literal["measured", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
-#: A check's state: "unknown" is one that can't be read.
-State = Literal["good", "warning", "failing", "unknown"]
+#: A pending check is waiting for its first result. An unknown one cannot be read.
+State = Literal["good", "warning", "failing", "unknown", "pending"]
 Unit = Literal["seconds", "days", "count", "percent"]
 CheckReason = Literal["release", "promotion"]
 #: Whether the provider's readings are current: none are collected for a deployment whose
@@ -1194,6 +1196,64 @@ def _standby_checks(generation: str, now: datetime, goals: Targets, provider: st
     return checks
 
 
+def _audit_checks(now: datetime) -> list[Check]:
+    cursor = StreamCursor.objects.filter(pk=1).first()
+    pending = Pending.objects.order_by("queued_at").values_list("queued_at", flat=True).first()
+    published = (cursor.acknowledged_at or cursor.sealed_at) if cursor else pending
+    checks = []
+    for key, label, at, note in (
+        (
+            "audit_drain",
+            "Audit publisher",
+            published,
+            "Age of the last completed window, or time waiting for publication.",
+        ),
+        ("audit_backlog", "Audit backlog", pending, "Age of the oldest queued receipt."),
+    ):
+        age = _age(now, at)
+        if key == "audit_backlog" and not pending:
+            age = 0
+        late = age is not None and age > 300
+        checks.append(
+            _check(
+                key,
+                label,
+                "failing" if late else "pending" if age is None else "good",
+                ALERTS[key][1]
+                if late
+                else note
+                if age is not None
+                else (
+                    "Nothing has been recorded yet, so nothing has gone to the independent "
+                    "audit log. The first event goes as soon as anything is recorded."
+                ),
+                key if late else None,
+                at=at,
+                measured=age,
+                target=300,
+            )
+        )
+    return checks
+
+
+def _audit_observations(_options: CallbackOptions) -> Iterable[Observation]:
+    close_old_connections()
+    try:
+        for check in _audit_checks(timezone.now()):
+            yield Observation(
+                check.measured if check.measured is not None else -1, {"condition": check.key}
+            )
+    finally:
+        close_old_connections()
+
+
+def observe_audit() -> None:
+    # Web processes keep reporting these even when the tasks runner is down.
+    metrics.get_meter("iki.backup").create_observable_gauge(
+        "iki.audit_lag", callbacks=[_audit_observations], unit="s"
+    )
+
+
 def status() -> Health:
     now = timezone.now()
     config = settings.IKI_BACKUP_HEALTH
@@ -1293,6 +1353,7 @@ def status() -> Health:
                 )
             )
 
+    checks.extend(_audit_checks(now))
     since = dict(BackupAlert.objects.values_list("code", "raised_at"))
     alerts = [
         Signal(

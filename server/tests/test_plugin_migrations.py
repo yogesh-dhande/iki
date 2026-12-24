@@ -936,7 +936,21 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     names = ("dna", "protein", "structure_prediction")
     out = build(migrated, *names)
     migrate(out, database)
+
+    def publish() -> list[dict[str, Any]]:
+        # The publisher reads committed receipts independently of the command.
+        ran = django(
+            out,
+            database,
+            "-c",
+            "import django; django.setup(); "
+            "from iki_server.audit import delivery; delivery.drain()",
+        )
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        return [json.loads(line) for line in ran.stdout.splitlines() if line.startswith("{")]
+
     report = sync(out, database)
+    first = publish()
 
     # Compare the deployed report to the source manifests, independently of the installed registry.
     directories = [migrated / name for name in names]
@@ -966,19 +980,15 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
     physical = [line for line in report.splitlines() if line.startswith("  Physical plan: ")]
     assert any("create word index" in line for line in physical)
     again = sync(out, database)
-    # Each sync records an audit event of its own, which its output logs.
-    events = [
-        [line for line in ran.splitlines() if "deployment.plugins_synced" in line]
-        for ran in (report, again)
-    ]
-    assert [len(logged) for logged in events] == [1, 1]
+    second = publish()
+    for messages in (first, second):
+        assert sum(m.get("event") == "deployment.plugins_synced" for m in messages) == 1
     assert query(
         database,
         "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.plugins_synced'",
     ) == [(2,)]
     # Each starting option commits one revision on the first sync only.
-    revisions = [line for line in report.splitlines() if '"revision_id"' in line]
-    created = [json.loads(line) for line in revisions]
+    created = [m for m in first if "revision_id" in m]
     assert len(created) == 4
     assert all(row["event"] == "revision.created" for row in created)
     assert sorted((row["revision_id"], row["target_id"]) for row in created) == query(
@@ -988,11 +998,9 @@ def test_sync_makes_hrids_identities_views_and_comments(migrated: Path, database
         " AND e.type IN ('acme/protein.MethodCategory', 'acme/protein.PurificationMethod')"
         " ORDER BY r.id",
     )
-    assert '"revision_id"' not in again
-    once = {*seeded, *installed, *physical, *events[0], *revisions}
-    assert [line for line in again.splitlines() if line not in events[1]] == [
-        line for line in report.splitlines() if line not in once
-    ]
+    assert not any("revision_id" in m for m in second)
+    once = {*seeded, *installed, *physical}
+    assert again.splitlines() == [line for line in report.splitlines() if line not in once]
     result = orm(
         out,
         database,

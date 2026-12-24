@@ -307,3 +307,23 @@ run "externally_administered_keys_are_read_only" {
     error_message = "No storage keys or aliases will enter state or be destroyed."
   }
 }
+
+run "application_windows_are_locked" {
+  assert {
+    condition     = aws_s3_bucket.audit.object_lock_enabled && !aws_s3_bucket.audit.force_destroy && one(aws_s3_bucket_versioning.audit.versioning_configuration).status == "Enabled" && one(one(one(aws_s3_bucket_object_lock_configuration.audit).rule).default_retention).mode == "COMPLIANCE" && one(one(one(aws_s3_bucket_object_lock_configuration.audit).rule).default_retention).days == 365
+    error_message = "Lock every version for a year by default."
+  }
+  assert {
+    condition     = aws_s3_bucket_public_access_block.audit.block_public_policy && one(one(aws_s3_bucket_server_side_encryption_configuration.audit.rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.audit.arn
+    error_message = "The archive must be private and use its own KMS key."
+  }
+}
+run "disposable_rehearsal" {
+  variables {
+    audit_archive = { locked = false, days = 1 }
+  }
+  assert {
+    condition     = !aws_s3_bucket.audit.object_lock_enabled && aws_s3_bucket.audit.force_destroy && length(aws_s3_bucket_object_lock_configuration.audit) == 0
+    error_message = "A rehearsal must be able to clean up its archive."
+  }
+}

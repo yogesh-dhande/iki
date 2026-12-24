@@ -300,12 +300,12 @@ def test_operators_make_registration_tokens_from_the_command_line(world: World) 
             )
 
 
-# Committed for real, so the audit event is logged while the command runs, as in a pod.
+# The tasks runner publishes the committed receipt independently of the command.
 @pytest.mark.django_db(transaction=True)
 def test_the_command_prints_only_the_token_even_where_logs_go_to_stdout(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # As in a container, where JSON logs (the audit event among them) go to stdout.
+    # As in a container, where JSON logs go to stdout.
     handler = logging.StreamHandler(sys.stdout)
     audit_logger = logging.getLogger("iki.audit")
     audit_logger.addHandler(handler)
@@ -320,7 +320,7 @@ def test_the_command_prints_only_the_token_even_where_logs_go_to_stdout(
         audit_logger.setLevel(level)
     captured = capsys.readouterr()
     assert re.fullmatch(r"iki_wreg_[A-Za-z0-9_-]+", captured.out), captured.out
-    assert "worker_registration.created" in captured.err
+    assert AuditEvent.objects.filter(action="worker_registration.created").exists()
     assert handler.stream is sys.stdout
 
 

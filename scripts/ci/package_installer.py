@@ -204,6 +204,7 @@ def package_installer(
         "systemd.py": (source / "systemd.py").read_bytes(),
         "apt-lock.sh": (source / "apt-lock.sh").read_bytes(),
         "backup.py": (source / "backup.py").read_bytes(),
+        "audit_file.py": (source / "audit_file.py").read_bytes(),
         "backup_pod.py": (source / "backup_pod.py").read_bytes(),
         "upgrade.py": (source / "upgrade.py").read_bytes(),
         "change_settings.py": (source / "change_settings.py").read_bytes(),

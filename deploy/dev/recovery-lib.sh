@@ -37,16 +37,44 @@ logs_hold_no_secret() {
   esac
 }
 
+deployed_last() {
+  psql_ -d iki -c "SELECT data->'candidate'->>'image_digest' FROM iki_audit_event
+    WHERE action='deployment.migration_finished' ORDER BY occurred_at DESC, id DESC LIMIT 1"
+}
+
+# Check the candidate in a read-only session against the serving database. Both images
+# identify their own builds. Budget another GiB for the fixture migrations and their WAL.
+deployment_preflight() {
+  local source=$1 candidate=$2 target=$3 identity before after
+  identity='
+import json
+from django.conf import settings
+from iki_server.entities import registry
+print(json.dumps(dict(version=settings.IKI_VERSION, build_revision=settings.IKI_BUILD_REVISION,
+                      plugin_lockfile_sha256=registry.installed()["lockfile_sha256"])))
+'
+  before=$(kc exec "pod/$source" -c web -- iki-server shell -c "$identity" | tail -1)
+  after=$(kc exec "pod/$candidate" -c web -- iki-server shell -c "$identity" | tail -1)
+  jq -n --argjson source "$before" --argjson candidate "$after" --arg digest "$digest" --arg target "$target" '{
+    source: ($source + {image_digest: $digest}),
+    candidate_image_digest: $target,
+    candidate_plugin_lockfile_sha256: $candidate.plugin_lockfile_sha256,
+    capacity: {available_bytes: 10737418240, extra_required_bytes: 1073741824, evidence: "Dev fixture capacity"}
+  }' | kc exec -i "pod/$candidate" -c web -- env IKI_DEPLOYMENT_IMAGE="iki-server@$target" \
+    IKI_DB_POOL=false PGOPTIONS="-c default_transaction_read_only=on" iki-server deployment_preflight --request /dev/stdin
+}
+
 # Runs the chart's migration Job (templates/migrate-job.yaml) beside the serving web pod, as
 # Helm runs it before an upgrade: rendered from the chart with this cluster's values, as the
 # Tiltfile renders them. Its database URLs come from the chart's own Secret references.
-#   migrate_job NAME [EVIDENCE [IMAGE DIGEST]]
+#   migrate_job NAME [EVIDENCE [IMAGE DIGEST [PREFLIGHT]]]
 # With an evidence file, the evidence reaches the Job as the chart's evidence Secret; without
 # one, the Job has neither evidence nor the dev cluster's recovery override. IMAGE and DIGEST
 # are the candidate build (Tilt's reference to it, and its digest); by default the serving
 # one. Sets migrate_state to Complete or Failed and writes the logs to $work/NAME.log.
 migrate_job() {
   local name="iki-migrate-$1-$suffix" evidence=${2:-} image=${3:-} candidate=${4:-$digest}
+  local preflight=${5:-}
   local uid conditions="" deadline=$((SECONDS + 1900)) here
   here=$(dirname "${BASH_SOURCE[0]}")
   local values=(-f "$here/values-dev.yaml")
@@ -56,10 +84,12 @@ migrate_job() {
   migrate_jobs+=("$name")
   if [[ -n "$evidence" ]]; then
     settings+=(--set "migrate.recovery.evidenceSecret=$name")
-    jq -n --arg name "$name" --arg suffix "$suffix" --rawfile evidence "$evidence" '{
+    if [[ -n "$preflight" ]]; then settings+=(--set "migrate.preflightSecret=$name"); fi
+    jq -n --arg name "$name" --arg suffix "$suffix" --rawfile evidence "$evidence" \
+      --rawfile report "${preflight:-/dev/null}" '{
       apiVersion: "v1", kind: "Secret", type: "Opaque", immutable: true,
       metadata: {name: $name, labels: {"iki.dev/restore-drill": $suffix}},
-      stringData: {"evidence.json": $evidence}
+      stringData: ({"evidence.json": $evidence} + (if $report == "" then {} else {"report.json": $report} end))
     }' | kc create -f - >/dev/null
   fi
   # The chart names the image by its digest; the pod runs Tilt's reference to the same build.

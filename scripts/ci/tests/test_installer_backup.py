@@ -292,7 +292,7 @@ def package(tmp_path: Path) -> Path:
     (directory / "release.json").write_text(json.dumps(RELEASE))
     for name in (
         "dependencies.json", "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py",
-        "backup_pod.py", "upgrade.py", "change_settings.py",
+        "audit_file.py", "backup_pod.py", "upgrade.py", "change_settings.py",
     ):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
@@ -610,6 +610,10 @@ class Cluster(Host):
         if part in {"point", "evidence"}:
             directory = Path(command[-1])
             self.stored[snapshot] = {p.name: p.read_bytes() for p in directory.iterdir()}
+            if part == "point":
+                archive = Path(command[-2])
+                assert archive.stat().st_mode & 0o077 == 0
+                self.stored[snapshot]["audit.jsonl"] = archive.read_bytes()
             assert all(p.stat().st_mode & 0o077 == 0 for p in directory.iterdir())
         return summary(snapshot)
 
@@ -637,6 +641,18 @@ class Cluster(Host):
 
 
 def configured(subject: backup.Backups, location: str = "/srv/iki-backup") -> None:
+    source = subject.paths.at("/var/log/pods/iki_iki-tasks_id/tasks/0.log")
+    source.parent.mkdir(parents=True, exist_ok=True)
+    common = {"logger": "iki.audit", "deployment": "local", "window_id": "example", "window": 1}
+    source.write_text(
+        "".join(
+            "now stdout F " + json.dumps({**common, **item}) + "\n"
+            for item in (
+                {"event": "recovery.point_prepared", "audit_id": MARKER},
+                {"event": "stream.checkpoint"},
+            )
+        )
+    )
     args = argparse.Namespace(
         backup_target=location, backup_region="us-east-1", backup_every="1h",
         restore_test_every="weekly", **{f"keep_{k}": v for k, v in backup.RETENTION.items()},
@@ -685,6 +701,9 @@ def test_a_point_holds_the_database_new_file_versions_and_the_keys(tmp_path: Pat
     [point] = cluster.snapshots["point"]
     stored = cluster.stored[point["id"]]
     assert json.loads(stored["keys.json"]) == KEYS
+    assert MARKER.encode() in stored["audit.jsonl"]
+    assert first["audit"]["bytes"] == len(stored["audit.jsonl"])
+    assert first["audit"]["sha256"] == install.sha256_bytes(stored["audit.jsonl"])
     assert json.loads(stored["point.json"])["keys"]["versions"] == install.secret_fingerprints(KEYS)
     assert [json.loads(line)["f"] for line in stored["objects.jsonl"].splitlines()] == [
         "files2", "files2",
@@ -1524,3 +1543,55 @@ def test_a_backup_a_shutdown_cuts_off_is_reported_once_iki_is_back(
     ]  # fmt: skip
     assert "machine shutting down" in cluster.reports[0]["message"]
     assert not (subject.work / "unsent.json").exists()
+
+
+def test_collector_keeps_whole_lines_through_rotation_and_restarts(tmp_path: Path) -> None:
+    import gzip
+
+    from deploy.installer import audit_file
+
+    cluster = Cluster([])
+    subject = manager(tmp_path, cluster)
+    configured(subject)
+    root = subject.paths.root
+    logs = subject.paths.at("/var/log/pods/iki_iki-tasks_id/tasks/0.log")
+    other = subject.paths.at("/var/log/pods/iki-runs_worker_id/tasks/0.log")
+    other.parent.mkdir(parents=True)
+    other.write_bytes(logs.read_bytes().replace(b"now", b"other"))
+    sealed = audit_file.collect(root)
+    archive = subject.paths.state_dir / "audit/audit.jsonl"
+    first = archive.read_bytes()
+    assert first.count(b"\n") == 2 and sealed == len(first)
+    assert archive.stat().st_mode & 0o077 == 0
+    # The writer died after appending, before it could advance the offsets.
+    with archive.open("ab") as stream:
+        stream.write(b'{"partial"')
+    logs.with_suffix(".log.old.gz").write_bytes(gzip.compress(logs.read_bytes()))
+    logs.write_bytes(b'later stderr F {}\nlater stdout F {"logger":"iki.audit"')
+    assert audit_file.collect(root) == sealed
+    assert archive.read_bytes() == first
+    with logs.open("ab") as stream:
+        stream.write(b',"event":"stream.checkpoint"}\n')
+    assert audit_file.collect(root) > sealed
+    assert archive.read_bytes().count(b"\n") == 3
+    with pytest.raises(OSError, match="marker"):
+        audit_file.snapshot(root, tmp_path / "missing", "not-a-marker", timeout=0)
+    archive.write_bytes(b"")
+    with pytest.raises(OSError, match="shorter"):
+        audit_file.collect(root)
+
+
+def test_restore_verifies_the_audit_file_separately(tmp_path: Path) -> None:
+    subject = manager(tmp_path, Cluster([]))
+    configured(subject)
+    digest = install.sha256_bytes(b"retained\n")
+
+    def verify(producer: list[str], consumer: list[str], **kwargs: Any) -> bytes:
+        assert producer[-2:] == ["p1", backup.AUDIT_FILE]
+        assert consumer == ["/usr/bin/sha256sum"]
+        return digest.encode() + b"  -\n"
+
+    subject.pipe = verify
+    subject.verify_audit(subject.configuration, "p1", {"audit": {"sha256": digest}})
+    with pytest.raises(install.InstallError, match="audit archive"):
+        subject.verify_audit(subject.configuration, "p1", {"audit": {"sha256": "0" * 64}})

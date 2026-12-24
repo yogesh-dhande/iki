@@ -51,3 +51,32 @@ run "refuses_too_short_a_retention" {
   }
   expect_failures = [var.retention_days]
 }
+
+run "committed_windows_have_their_own_lock_and_key" {
+  assert {
+    condition     = google_logging_project_bucket_config.audit.locked && !google_logging_project_bucket_config.this.locked && google_logging_project_bucket_config.audit.retention_days == 365 && one(google_logging_project_bucket_config.audit.cmek_settings).kms_key_name == var.kms_key && length(google_logging_project_exclusion.audit) == 0
+    error_message = "Lock only the application bucket and keep both routes through verification."
+  }
+  assert {
+    condition     = alltrue([for field in ["k8s_container", "cluster_name=\"iki-test\"", "namespace_name=\"iki\"", "container_name=\"tasks\"", "container_name=\"migrate\"", "jsonPayload.logger=\"iki.audit\""] : strcontains(google_logging_project_sink.audit.filter, field)])
+    error_message = "Collect the tasks runner and migrator in this deployment."
+  }
+}
+
+run "verified_route" {
+  variables {
+    audit_archive = { verified = true }
+  }
+  assert {
+    condition     = one(google_logging_project_exclusion.audit).filter == google_logging_project_sink.audit.filter
+    error_message = "Exclude exactly the routed entries from _Default."
+  }
+}
+
+run "disposable_archive_keeps_default" {
+  command = plan
+  variables {
+    audit_archive = { locked = false, verified = true }
+  }
+  expect_failures = [var.audit_archive]
+}

@@ -687,6 +687,7 @@ def variables(s: Settings, aws: Aws, state_key: str, certificate: str, me: str) 
         "zones": list(s.zones),
         "kubernetes_version": kubernetes_version(aws),
         "single_nat_gateway": True,
+        "audit_archive": {"locked": False, "days": 1},
         # The role this runs as administers the cluster, from this machine's address only.
         "admin_principal_arns": [s.role_arn],
         "public_access_cidrs": [me],
@@ -1167,6 +1168,8 @@ def stand_up(d: Deployment) -> None:
     # 5. Iki.
     digests = finish_build(d, build)
     registry = build_names(aws, s)["registry"]
+    aws.kubectl("apply", "-f", "-", input=aws.output("audit_collector"))
+    aws.kubectl("-n", "iki-audit", "rollout", "status", "daemonset/iki-audit", "--timeout=5m")
     (production / "values-aws.yaml").write_text(aws.output("helm_values"))
     live: dict[str, Any] = {
         "environment": "aws-live",
@@ -1436,6 +1439,40 @@ def test_the_alb_is_internal_and_named_only_inside_the_vpc(deployment: Deploymen
     ]
     alias = [r for r in records if r["Name"] == f"{s.host}." and r["Type"] == "A"]
     assert alias and alias[0]["AliasTarget"]["DNSName"].rstrip(".").endswith(host.strip()), records
+
+
+def test_audit_collector_delivers_retained_versions(deployment: Deployment, tmp_path: Path) -> None:
+    aws = deployment.aws
+    bucket = aws.output_json("audit_archive")["bucket"]
+    copies = iki_live.until(
+        "a versioned archive batch",
+        lambda: (
+            aws.aws_json(
+                "s3api", "list-object-versions", "--bucket", bucket, "--prefix", "windows/"
+            )
+            or {}
+        ).get("Versions"),
+        300,
+        10,
+    )
+    target = tmp_path / "windows.jsonl"
+    for copy in copies:
+        aws.aws(
+            "s3api",
+            "get-object",
+            "--bucket",
+            bucket,
+            "--key",
+            copy["Key"],
+            "--version-id",
+            copy["VersionId"],
+            str(target),
+        )
+        rows = [json.loads(line) for line in target.read_text().splitlines()]
+        assert all(item["logger"] == "iki.audit" for item in rows)
+        if any(item["event"] == "stream.checkpoint" for item in rows):
+            return
+    pytest.fail("The archive holds no complete window checkpoint.")
 
 
 def test_setup_storage_finds_the_bucket_as_iki_needs_it(deployment: Deployment) -> None:

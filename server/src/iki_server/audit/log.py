@@ -1,9 +1,9 @@
 """Recording audit events.
 
 Call :func:`record` in the same transaction as the change it describes, so
-the event exists exactly when the change does. Once the transaction
-commits, the event is also written to the ``iki.audit`` log stream for a
-SIEM.
+the event exists exactly when the change does. Its pending ID commits with it.
+The tasks runner publishes the committed event to the independent
+``iki.audit`` stream.
 
 Where a change came from (web, command line, ...), the client address and
 the request ID are taken from the current context, which
@@ -23,13 +23,11 @@ from uuid import UUID
 
 import structlog
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
-from django.db import models, transaction
+from django.db import models
 from django.http import HttpRequest, HttpResponseBase
 
 from iki_server.audit.models import Agent, AuditEvent, Via
 from iki_server.org.models import Project, Team
-
-logger = structlog.get_logger("iki.audit")
 
 #: Every action Iki records, with how the audit page describes it.
 ACTIONS: dict[str, str] = {
@@ -600,13 +598,7 @@ def record(
     )
     for listener in LISTENERS:
         listener(event, target)
-    on_commit(event)
     return event
-
-
-def on_commit(event: AuditEvent, *, using: str = "default") -> None:
-    """Stream an inserted event, including one written by a historical migration model."""
-    transaction.on_commit(lambda: _emit(event), using=using)
 
 
 #: Called with each event and its target as it's recorded, in the change's
@@ -614,23 +606,26 @@ def on_commit(event: AuditEvent, *, using: str = "default") -> None:
 LISTENERS: list[Callable[[AuditEvent, models.Model | None], None]] = []
 
 
-def _emit(event: AuditEvent) -> None:
-    logger.info(
-        event.action,
-        audit_id=str(event.id),
-        actor_id=str(event.actor_id) if event.actor_id else None,
-        actor=event.actor_label or None,
-        via=event.via,
-        target_type=event.target_type or None,
-        target_id=event.target_id or None,
-        target=event.target_label or None,
-        project_id=str(event.project_id) if event.project_id else None,
-        team_id=str(event.team_id) if event.team_id else None,
-        data=event.data or None,
-        client_ip=event.client_ip,
-        oauth_client=event.oauth_client or None,
-        agent=agent_data(event.agent),
-    )
+def message(event: AuditEvent) -> dict[str, Any]:
+    """The committed event, including the database clock used in recovery."""
+    return {
+        "event": event.action,
+        "occurred_at": event.occurred_at.isoformat(),
+        "audit_id": str(event.id),
+        "actor_id": str(event.actor_id) if event.actor_id else None,
+        "actor": event.actor_label or None,
+        "via": event.via,
+        "target_type": event.target_type or None,
+        "target_id": event.target_id or None,
+        "target": event.target_label or None,
+        "project_id": str(event.project_id) if event.project_id else None,
+        "team_id": str(event.team_id) if event.team_id else None,
+        "data": event.data or None,
+        "client_ip": event.client_ip,
+        "request_id": event.request_id or None,
+        "oauth_client": event.oauth_client or None,
+        "agent": agent_data(event.agent),
+    }
 
 
 def agent_data(agent: Agent | None) -> dict[str, Any] | None:

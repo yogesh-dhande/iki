@@ -273,9 +273,10 @@ def test_the_defect_is_every_seeded_stock_a_thousand_times_too_low() -> None:
         )
 
 
-def test_the_streams_point_is_the_databases_but_for_when_it_was_attempted() -> None:
+def test_the_streams_point_includes_the_database_event_time() -> None:
     point = {"attempt": ATTEMPT, "attempted_at": "2026-12-07T09:41:00Z", "recovery": {"x": 1}}
-    assert release.same_point(point, {**point, "attempted_at": "2026-12-07T09:41:00.001Z"})
+    assert release.same_point(point, dict(point))
+    assert not release.same_point(point, {**point, "attempted_at": "2026-12-07T09:41:00.001Z"})
     assert not release.same_point(point, {**point, "recovery": {"x": 2}})
 
 
@@ -509,3 +510,25 @@ def test_only_an_approved_preflight_goes_on_to_the_upgrade() -> None:
     refused = {"verdict": "refused", "approval": None, "reasons": [{"code": "source_mismatch"}]}
     with pytest.raises(AssertionError, match="source_mismatch"):
         release.approved_report(json.dumps(refused))
+
+
+def test_the_retained_route_waits_for_complete_windows() -> None:
+    from uuid import uuid4
+
+    from iki_server.audit import transport
+
+    window = transport.Window(str(uuid4()), 1, str(uuid4()))
+    ids = [uuid4() for _ in range(3)]
+    attempt = str(ids[0])
+    entries: list[dict[str, Any]] = []
+    for item in (
+        {"event": release.STARTED, "audit_id": attempt, "data": {"plan": "x" * 20000}},
+        {"event": release.FINISHED, "audit_id": str(ids[1]), "data": {"started": attempt}},
+        {"event": "file.added", "audit_id": str(ids[2]), "target_id": "certificate"},
+        {"event": transport.CHECKPOINT, "count": 3, "ids_sha256": transport.digest(ids)},
+    ):
+        lines = transport.lines({**item, "occurred_at": "2026-12-23T10:00:00Z"}, window)
+        entries.extend({"jsonPayload": json.loads(line)} for line in lines)
+    assert not release.retained_windows(entries[1:], attempt, "certificate")
+    assert not release.retained_windows(entries[:-1], attempt, "certificate")
+    assert len(release.retained_windows(entries[::-1], attempt, "certificate")) == len(entries)

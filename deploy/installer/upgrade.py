@@ -985,6 +985,7 @@ class Upgrade(install.ClusterTools):
                              patch)  # fmt: skip
 
     def take_point(self) -> None:
+        self.installer().install_audit()
         self.record["phase"] = "point"
         self.save()
         manager = self.backups()
@@ -1597,6 +1598,10 @@ class Upgrade(install.ClusterTools):
         install.write_private(self.directory / "attempt-events.json", json.dumps(events).encode())
         self.say(f"  The attempt wrote {len(events)} audit event{'' if len(events) == 1 else 's'}.")
 
+    # While the workloads are stopped, start the next window at the restored
+    # marker. Unacknowledged members remain in the transactional queue.
+    AUDIT_RESTORE = "SELECT iki_restore_audit_window(:'marker'::uuid);\n"
+
     def restore_database(self) -> None:
         """Into a new database, then swapped in: a restore that fails leaves the failed one."""
         rollback = self.record.setdefault("rollback", {})
@@ -1644,6 +1649,7 @@ class Upgrade(install.ClusterTools):
             self.psql(f"ALTER DATABASE {ROLLBACK_DATABASE} RENAME TO iki", database="postgres")
         # A dump carries no database-level grants: Iki's runtime role's, as its migrations give it.
         self.psql("GRANT CONNECT ON DATABASE iki TO iki_app", database="postgres")
+        self.psql_script(self.AUDIT_RESTORE, marker=self.record["point"]["marker"])
         rollback["database"] = "restored"
         self.save()
 
@@ -1686,6 +1692,7 @@ class Upgrade(install.ClusterTools):
                         consumer,
                         producer_env=manager.restic_env(configuration),
                     )  # fmt: skip
+                database.script(self.AUDIT_RESTORE, database="target", marker=point["marker"])
             # Iki connects to the restored database from now on: the Secrets name it.
             for name, uri in (
                 ("iki-db-runtime", uris["app"].to(target)),

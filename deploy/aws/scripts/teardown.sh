@@ -108,7 +108,7 @@ if aws eks describe-cluster --name "$deployment" >/dev/null 2>&1; then
   helm uninstall iki --namespace iki --wait --timeout 10m 2>/dev/null || true
   # Run pods' namespaces, and anything else Iki's provisioner left, while External
   # Secrets still runs: its ExternalSecrets carry a finalizer only it removes.
-  for ns in iki iki-runs; do
+  for ns in iki iki-runs iki-audit; do
     kubectl delete namespace "$ns" --ignore-not-found --wait=true --timeout=10m || true
   done
   helm uninstall external-secrets --namespace external-secrets --wait --timeout 5m 2>/dev/null || true

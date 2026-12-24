@@ -86,7 +86,7 @@ def line(event: str, data: dict[str, Any], audit_id: str, at: str = "") -> str:
             "event": event,
             "logger": "iki.audit",
             "level": "info",
-            "timestamp": at or timezone.now().isoformat(),
+            "occurred_at": at or timezone.now().isoformat(),
             "audit_id": audit_id,
             "data": data,
             "via": "cli",
@@ -148,7 +148,11 @@ def test_the_newest_attempt_is_chosen_unless_one_is_named(scenario: dict[str, An
     stream = scenario["stream"]
     first = json.loads(stream[2])
     later = {**first, "audit_id": str(uuid4())}
-    later["timestamp"] = (timezone.now() + timedelta(minutes=5)).isoformat()
+    later["timestamp"] = "1999-01-01T00:00:00Z"
+    later["occurred_at"] = (timezone.now() + timedelta(minutes=5)).isoformat()
+    legacy = {k: v for k, v in later.items() if k != "occurred_at"}
+    with pytest.raises(rollback.RollbackError, match="--attempt"):
+        rollback.point_from_stream([*stream, json.dumps(legacy)])
     unfinished = rollback.point_from_stream([*stream, json.dumps(later)])
     assert str(unfinished.attempt) == later["audit_id"]
     assert not unfinished.finished
@@ -215,6 +219,16 @@ def test_a_whole_rollback_passes_and_is_recorded(scenario: dict[str, Any]) -> No
     recorded = AuditEvent.objects.get(action=rollback.VERIFIED)
     assert recorded.data["attempt"] == str(point.attempt)
     assert recorded.actor_label == "Alice on call"
+
+    from iki_server.audit.models import StreamCursor
+    from iki_server.core import recovery_mode
+
+    recovery_mode.enable(
+        operator="Alice on call",
+        explanation="Checking evidence",
+        restored_at=point.recovery.restorable_at,
+    )
+    assert StreamCursor.objects.get().recovery_point == scenario["marker"].pk
 
 
 def test_rollback_preserves_the_plan_and_checks_the_restored_indexes(

@@ -73,6 +73,13 @@ groups:
             Background work (email, webhooks, run scheduling) may be stopped too.
   - name: iki.backups
     rules:
+      - alert: IkiAuditPublicationStalled
+        expr: max by (condition) (iki_audit_lag_seconds) > 300 or max by (condition) (iki_audit_lag_seconds) < 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Iki audit publication is overdue"
+          description: "Check the tasks runner and archive for {{ $labels.condition }}. See the disaster recovery runbook."
       - alert: IkiBackupProtectionCritical
         expr: max by (condition) (iki_backup_health_alert{severity="critical"}) == 1
         for: 5m

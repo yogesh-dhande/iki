@@ -28,6 +28,7 @@ def test_check_runs_the_product_checks_then_checks_what_they_left(
         "route",
         "set_up",
         "check",
+        "audit_archive",
         "provisioning",
         "rest_api",
         "webhooks",
@@ -72,6 +73,9 @@ def test_check_runs_the_product_checks_then_checks_what_they_left(
     assert "IKI_SEED_PROJECTS=p1,p2" in command.args
     assert command.kwargs["stdin"] == Path(sso.__file__).with_name("check_seed.py").read_text()
     order = [c[0] for c in seed.mock_calls if c[0] in steps]
+    assert order[order.index("check") + 1 : order.index("provisioning")] == (
+        ["audit_archive"] if fixtures else []
+    )
     assert order[order.index("run_scenarios") :] == [
         "run_scenarios",
         "kubectl",
@@ -228,3 +232,11 @@ def test_each_persona_has_their_own_authenticator(monkeypatch: pytest.MonkeyPatc
     assert first != other
     sso.totp("bob.one")
     assert clock[0] >= 1_000_001 * 30  # their own second code waits, as before
+
+
+def test_sign_in_checks_web_and_audit_logs_without_confusing_task_state_with_oauth() -> None:
+    sso.check_sign_in_logs("request", [{"event": "Task state=RUNNING"}])
+    with pytest.raises(SystemExit):
+        sso.check_sign_in_logs("/login/?code=test", [])
+    with pytest.raises(SystemExit):
+        sso.check_sign_in_logs("", [{"logger": "iki.audit", "data": {"url": "?state=test"}}])

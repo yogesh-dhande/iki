@@ -48,8 +48,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["tasks"]
           env:
-            # One database connection per task thread, plus housekeeping and probes.
-            {{- include "iki.env" (dict "ctx" . "service" "iki-tasks" "poolMaxSize" (add .Values.tasks.concurrency 2)) | nindent 12 }}
+            # One connection per task thread, plus housekeeping, probes and audit publication.
+            {{- include "iki.env" (dict "ctx" . "service" "iki-tasks" "poolMaxSize" (add .Values.tasks.concurrency 3)) | nindent 12 }}
             - name: IKI_TASKS_CONCURRENCY
               value: {{ .Values.tasks.concurrency | quote }}
             - name: IKI_TASKS_GRACE_SECONDS

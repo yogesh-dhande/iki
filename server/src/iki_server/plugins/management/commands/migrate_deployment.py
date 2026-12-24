@@ -10,6 +10,7 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import CommandError, CommandParser
 
+from iki_server.audit import delivery, transport
 from iki_server.audit.commands import OperatorCommand
 from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
@@ -117,6 +118,7 @@ class Command(OperatorCommand):
                             "deploying, so it needs no recovery point."
                         )
                     if attempt is not None:
+                        delivery.migrate(attempt)
                         self.stdout.write(f"Deployment audit record {attempt.pk}.")
                     report = self._migrate(role, analyst, options)
                     recovery.finish(
@@ -128,7 +130,12 @@ class Command(OperatorCommand):
                 with recovery.deploy_lock():
                     report = self._migrate(role, analyst, options)
                     recovery.finish(None, "", word_indexes=report.synced.word_indexes)
-        except (recovery.RecoveryError, version.UnsupportedPostgreSQLVersionError) as error:
+            delivery.migrate()
+        except (
+            transport.StreamError,
+            recovery.RecoveryError,
+            version.UnsupportedPostgreSQLVersionError,
+        ) as error:
             raise CommandError(str(error)) from error
         except DeployError as error:
             raise CommandError(str(error)) from None

@@ -107,6 +107,14 @@ refreshing hourly.
 
 ## 5. Iki
 
+The production root locks a separate Cloud Logging bucket for Iki's audit
+stream. Set `log_retention_days` before creating it. Locking is permanent.
+Use `audit_archive = { locked = false }` only for disposable tests. After
+installation, [verify the locked route](../../../docs/disaster-recovery.md#read-the-independent-audit-stream).
+Once recovery readers can see its checkpoints, set
+`audit_archive = { verified = true }` and apply to exclude this stream
+from `_Default`. Use the bucket view for operational queries.
+
 ```console
 out helm_values > deploy/gcp/production/values-gcp.yaml
 helm upgrade --install iki deploy/helm/iki --namespace iki \

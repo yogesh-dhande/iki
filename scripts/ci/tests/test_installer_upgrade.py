@@ -70,7 +70,8 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
     }
     (directory / "release.json").write_text(json.dumps(release))
     for name in ("dependencies.json", "install.py", "preflight.py", "systemd.py", "apt-lock.sh",
-                 "backup.py", "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
+                 "backup.py", "audit_file.py", "backup_pod.py", "upgrade.py",
+                 "change_settings.py"):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     stock = INSTALLER.parent / "stock-plugins"
     for name in ("stock_package.py", "reconcile.py"):
@@ -281,6 +282,9 @@ class Machine:
         machine = self
 
         class Steps:
+            def install_audit(self) -> None:
+                pass
+
             def check_readiness(self) -> None:
                 machine.readiness.append(machine.running)
 
@@ -1057,6 +1061,9 @@ def test_a_failed_component_upgrade_puts_k3s_and_the_component_back(
     attempts: list[str] = []
 
     class Steps:
+        def install_audit(self) -> None:
+            pass
+
         def preflight_role_secrets(self) -> None:
             pass
 

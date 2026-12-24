@@ -88,6 +88,7 @@ module "database" {
 }
 
 module "storage" {
+  audit_archive       = var.audit_archive
   source              = "../modules/storage"
   providers           = { aws = aws, aws.dr = aws.dr }
   name                = var.name

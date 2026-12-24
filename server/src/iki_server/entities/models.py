@@ -729,10 +729,10 @@ class RevisionQuerySet(models.QuerySet["Revision"]):
 
         if ignore_conflicts or update_conflicts:
             raise ValueError("Each revision must be a new row.")
-        created = super().bulk_create(objs, batch_size=batch_size)
-        for row in created:
-            stream.revision(row, using=self.db)
-        return created
+        with transaction.atomic(using=self.db, savepoint=False):
+            created = super().bulk_create(objs, batch_size=batch_size)
+            stream.revisions(created, using=self.db)
+            return created
 
 
 class Revision(models.Model):
@@ -809,8 +809,10 @@ class Revision(models.Model):
     def save(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - Django's signature
         from iki_server.audit import stream
 
-        super().save(*args, **kwargs)
-        stream.revision(self, using=self._state.db or "default")
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using, savepoint=False):
+            super().save(*args, **kwargs)
+            stream.revision(self, using=using)
 
     class Meta:
         db_table = "iki_revision"

@@ -452,6 +452,10 @@ def django_db_setup(
         from iki_server.plugins import sync
 
         sync.sync()  # HRID sequences and word indexes for the fixture plugins
+        # Do not age setup receipts during a test session with no tasks process.
+        from iki_server.audit.models import Pending
+
+        Pending.objects.all().delete()
     yield
     from django.db import connection
 

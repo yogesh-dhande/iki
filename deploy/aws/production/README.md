@@ -210,7 +210,21 @@ master's access later, see
 
 ## 5. Iki
 
+Install the pinned Fluent Bit collector before the migration Job. Restrict
+writes in the `iki-audit` namespace to the platform team. The DaemonSet
+reads pod logs and uses a private host directory for offsets and S3
+buffers. Preserve that directory through collector restarts and flush
+before retiring nodes. Its Pod Identity can upload to the archive prefix.
+Grant recovery reads separately and
+[verify the archive](../../../docs/disaster-recovery.md#read-the-independent-audit-stream).
+Each new version has compliance retention for 365 days by default.
+Keep the bucket and KMS key through retention, including on decommissioning.
+Use `audit_archive = { locked = false, days = 1 }` only for a disposable
+test deployment.
+
 ```console
+out audit_collector | kubectl apply -f -
+kubectl -n iki-audit rollout status daemonset/iki-audit
 out helm_values > deploy/aws/production/values-aws.yaml
 helm upgrade --install iki deploy/helm/iki --namespace iki \
   -f deploy/helm/values-production.yaml -f deploy/aws/production/values-aws.yaml

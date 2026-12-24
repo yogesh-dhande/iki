@@ -1,76 +1,67 @@
-"""The commit boundary for revision and migration log messages (ADR 0025)."""
+"""Commit revision receipts in the transaction that writes the history (ADR 0025)."""
 
-from functools import partial
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
-from django.db import transaction
-
 from iki_server.audit import log
-from iki_server.audit.models import AuditEvent
-from iki_server.core.postgresql import cursors
+from iki_server.audit.models import Pending
 from iki_server.entities.models import Revision
 
 
-def revision(row: Revision, *, using: str, project_id: UUID | None = None) -> None:
-    """Snapshot the revision before returning it to its caller. A historical model
-    from a plugin migration may predate agent attribution."""
+def _pending(row: Revision, project_id: UUID | None) -> Pending:
+    """Capture attribution while the historical migration model is still available."""
     agent = row.agent if getattr(row, "agent_id", None) else None
-    transaction.on_commit(
-        partial(
-            log.logger.info,
-            "revision." + row.kind,
-            revision_id=str(row.pk),
-            target_type="entity",
-            target_id=str(row.entity_id),
-            actor_id=str(row.user_id) if row.user_id else None,
-            via=row.via,
-            oauth_client=row.client or None,
-            agent=log.agent_data(agent),
-            project_id=str(place)
-            if (place := getattr(row, "project_id", None) or project_id)
-            else None,
-            data={
+    place = getattr(row, "project_id", None) or project_id
+    return Pending(
+        id=row.pk,
+        receipt={
+            "event": "revision." + row.kind,
+            "occurred_at": row.created_at.isoformat(),
+            "revision_id": str(row.pk),
+            "target_type": "entity",
+            "target_id": str(row.entity_id),
+            "actor_id": str(row.user_id) if row.user_id else None,
+            "via": row.via,
+            "oauth_client": row.client or None,
+            "agent": log.agent_data(agent),
+            "project_id": str(place) if place else None,
+            "data": {
                 "revision": row.number,
                 "changed_fields": list(row.changed_fields),
                 "reason": row.reason,
             },
-        ),
-        using=using,
+        },
     )
+
+
+def revision(row: Revision, *, using: str, project_id: UUID | None = None) -> None:
+    _pending(row, project_id).save(using=using, force_insert=True)
+
+
+def revisions(rows: Iterable[Revision], *, using: str) -> None:
+    Pending.objects.using(using).bulk_create(_pending(row, None) for row in rows)
 
 
 def insert(cursor: Any, sql: str, params: Any, *, using: str, **context: Any) -> None:  # noqa: ANN401 - SQL parameters
-    """One receipt per nonempty INSERT ... SELECT, in the same statement. The
-    digest covers sorted, fixed-width UUIDs. Only the summary crosses the wire."""
+    """One receipt per nonempty INSERT ... SELECT. Even a 10M-row operation queues
+    only its count, time range and the digest of its sorted, fixed-width UUIDs."""
     cursor.execute(
-        "WITH written AS (" + sql + " RETURNING id)"  # noqa: S608 - internal INSERT, bound parameters
-        " SELECT count(*), encode(sha256(string_agg(uuid_send(id), ''::bytea ORDER BY id)), 'hex')"
-        " FROM written",
+        "WITH written AS (" + sql + " RETURNING id, created_at)"  # noqa: S608 - internal INSERT, bound parameters
+        " SELECT count(*), encode(sha256(string_agg(uuid_send(id), ''::bytea ORDER BY id)), 'hex'),"
+        " min(created_at), max(created_at) FROM written",
         params,
     )
-    count, digest = cursor.fetchone()
+    count, digest, first, last = cursor.fetchone()
     if count:
-        transaction.on_commit(
-            partial(
-                log.logger.info,
-                "revision.inserted",
-                count=count,
-                revision_ids_sha256=digest,
-                **context,
-            ),
-            using=using,
-        )
-
-
-def migration_events(ids: list[UUID], *, using: str) -> None:
-    """Only rows returned by this operation, even if other transactions commit."""
-
-    def emit() -> None:
-        rows = AuditEvent.objects.using(using).filter(pk__in=ids).order_by("pk")
-        with cursors.rows(rows) as scan:
-            for event in scan:
-                log._emit(event)
-
-    if ids:
-        transaction.on_commit(emit, using=using)
+        pending = Pending()
+        pending.receipt = {
+            "event": "revision.inserted",
+            "receipt_id": str(pending.pk),
+            "count": count,
+            "revision_ids_sha256": digest,
+            "occurred_at": first.isoformat(),
+            "through": last.isoformat(),
+            **context,
+        }
+        pending.save(using=using, force_insert=True)

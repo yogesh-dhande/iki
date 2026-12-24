@@ -160,3 +160,22 @@ tests:
             exp_annotations:
               summary: "Iki backup health needs attention"
               description: "Backup health reports restore_drill_due. See the disaster recovery runbook."
+  - name: web observes an ageing audit queue when the tasks runner is silent
+    interval: 1m
+    input_series:
+      - series: 'iki_audit_lag_seconds{condition="audit_backlog",instance="web"}'
+        values: "301+60x10"
+      - series: 'iki_audit_lag_seconds{condition="audit_drain",instance="web"}'
+        values: "-1+0x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IkiAuditPublicationStalled
+        exp_alerts:
+          - exp_labels: { condition: audit_backlog, severity: critical }
+            exp_annotations:
+              summary: "Iki audit publication is overdue"
+              description: "Check the tasks runner and archive for audit_backlog. See the disaster recovery runbook."
+          - exp_labels: { condition: audit_drain, severity: critical }
+            exp_annotations:
+              summary: "Iki audit publication is overdue"
+              description: "Check the tasks runner and archive for audit_drain. See the disaster recovery runbook."
