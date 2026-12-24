@@ -318,7 +318,7 @@ function Stages({ flow }: { flow: QaFlow }) {
               <th scope="col">Locks the record</th>
               <th scope="col">Moved here by</th>
               <th scope="col">Signatures</th>
-              <th scope="col">Who may</th>
+              <th scope="col">Maker or independence rule</th>
             </tr>
           </thead>
           <tbody>
@@ -347,7 +347,7 @@ function Stages({ flow }: { flow: QaFlow }) {
                     <span className="cell-meta">Each by a different person</span>
                   ) : null}
                 </td>
-                <td>{stage.signer ?? "Anyone in its slots"}</td>
+                <td>{stage.signer ?? "None"}</td>
               </tr>
             ))}
           </tbody>

@@ -360,8 +360,8 @@ describe("Admin → QA configuration", () => {
         .slice(1)
         .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent)),
     ).toEqual([
-      ["Recordedrecorded", "No", "None", "None", "Anyone in its slots"],
-      ["Submittedsubmitted", "Yes", "analyst", "Authored", "Anyone in its slots"],
+      ["Recordedrecorded", "No", "None", "None", "None"],
+      ["Submittedsubmitted", "Yes", "analyst", "Authored", "None"],
       ["Reviewedreviewed", "Yes", "reviewer", "Reviewed", "Not whoever submitted it"],
       [
         "Releasedreleased",
