@@ -30,6 +30,18 @@ its SHA-256 against the one Iki recorded, without sending the file. A pack's pag
 also gives the `iki bundle verify` command, with the key this deployment signed it
 with.
 
+## Read the reasons for a notebook correction
+
+In the revision history, each explanation appears once under the checkpoint.
+The edit numbers show who gave it and when. For example, if the same
+explanation applies to edits 12 and 14, both appear together. Edit 13 can
+have a different explanation. A note marks an explanation the checkpoint
+writer gave, even if another writer already gave it.
+
+These details require read access to the entry's owning project. The copy
+shows block IDs from the numbered history only. A block added and removed
+in the draft stays out, along with the draft text and any later saves.
+
 ## What a linked pack follows
 
 A linked pack follows references, aliquots, transfers and material drawn into an
@@ -87,6 +99,10 @@ copy of each included file by content. The deployment's bundle limit
 also applies to the expanded pack including its manifest and signature.
 If the evidence exceeds the limit, the failed export names the record
 or, for a group, the record with the most evidence.
+
+The edit references can take up to 1 MiB per notebook entry and 16 MiB
+across a request. If they exceed either limit, Iki stops the export. Choose
+fewer entries or an earlier revision.
 
 ## Verify a pack offline
 

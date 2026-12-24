@@ -84,6 +84,14 @@ revision publishes each distinct reason once, including a reason supplied
 at the checkpoint. The first numbered edit of an imported notebook is
 recorded content under the same rule.
 
+The numbered edit keeps the checkpoint writer's own explanation in
+`supplied_reason`. An empty string means they supplied none. This distinction
+survives a repeated explanation, including one with line breaks. The
+revision's combined reason, the activity stream and the per-field CSV keep
+their existing units of publication. The inspection copy pairs each
+explanation with its writers using the numbered edit and its autosaves
+(ADR 0343).
+
 The next revision starts a new draft. A pending signature or a lifted lock
 still requires a reason on each save and checkpoint. Submitted results keep
 their protections.
