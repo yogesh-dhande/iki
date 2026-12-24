@@ -14,6 +14,7 @@ from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
+from iki_server.core.ids import uuid_array
 from iki_server.entities import access, search
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
@@ -787,6 +788,67 @@ def test_validating_search_text_does_not_look_for_matches(world: World) -> None:
         assert lookup.call_count == 2
 
 
+def test_scoped_word_only_counts_hits_after_link_overflow(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = world.users["viewer"]
+    project = world.project
+    n = ProjectLink.objects.filter(project=project).count()
+    wanted = search.Search(type=PROTEIN, project=project.pk, q="abl1")
+    with access.projects_read_now(user):
+        for link_limit, hit_limit, probes, by_hit in (
+            (n, 2, 0, False),  # An exact fit never counts hits.
+            (n - 1, 2, 1, True),  # One hit. Use it to look up the record.
+            (n - 1, 1, 1, False),  # Reaching the hit cap keeps the links plan.
+        ):
+            monkeypatch.setattr(search, "_LINK_LIMIT", link_limit)
+            monkeypatch.setattr(search, "_HIT_LIMIT", hit_limit)
+            for grid in (True, False):
+                with CaptureQueriesContext(connection) as calls:
+                    if grid:
+                        items, after = search.result_page(user, wanted, None, 2)
+                        assert after is None
+                    else:
+                        items = list(search.queryset(user, wanted))
+                assert [str(row.pk) for row in items] == [lab["abl1"]["id"]]
+                sql = [call["sql"] for call in calls]
+                counts = [s for s in sql if "COUNT(*)" in s and "ILIKE" in s]
+                assert len(counts) == probes
+                if probes:
+                    assert f"LIMIT {hit_limit}" in counts[0]
+                    assert any(" = ANY(ARRAY(" in s and "ILIKE" in s for s in sql) is by_hit
+
+
+def test_rare_word_rechecks_the_text_and_project_before_paging(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    user = world.users["outsider"]
+    other = Project.objects.create(team=world.other_team, name="Shared proteins")
+    ProjectMembership.objects.create(project=other, user=user, role=ProjectRole.VIEWER)
+    wanted = search.Search(type=PROTEIN, project=other.pk, q="PRT", sort="hrid")
+    links = [
+        ProjectLink.objects.create(project=other, entity_id=lab[name]["id"])
+        for name in ("src", "lacz", "mystery")
+    ]
+    # A lazy search must read current links. No private match can fill the page.
+    found = search.queryset(user, wanted)
+    links[0].delete()
+    visible = [lab[name]["id"] for name in ("lacz", "mystery")]
+    assert [str(pk) for pk in found.order_by("hrid").values_list("pk", flat=True)] == visible
+    first, after = search.result_page(user, wanted, None, 1)
+    assert after and [str(row.pk) for row in first] == visible[:1]
+    last, after = search.result_page(user, wanted, after, 1)
+    assert after is None and [str(row.pk) for row in last] == visible[1:]
+    # A probe finding no hits is not an empty result cached across snapshots.
+    new = search.queryset(user, search.Search(type=PROTEIN, project=other.pk, q="thiolase"))
+    made_record = made(
+        api_as(world), world.project, {"name": "thiolase", "sequence": "MAG"}, PROTEIN
+    )
+    ProjectLink.objects.create(project=other, entity_id=made_record["id"])
+    assert str(new.get().pk) == made_record["id"]
+
+
 def test_plain_text_starts_from_the_requested_links_and_rereads_them(
     world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1059,8 +1121,13 @@ def test_uuid_array_parameter_round_trips_through_postgres() -> None:
     first, last = UUID(int=0), UUID(int=2**128 - 1)
     with connection.cursor() as cursor:
         for keys in ((), (first,), (last, first, last)):
-            cursor.execute("SELECT %s::uuid[]", [access.uuid_array(keys)])
-            assert cursor.fetchone() == (list(keys),)
+            # History and notebook readers pair each key with its own revision.
+            numbers = list(range(1, len(keys) + 1))
+            cursor.execute(
+                "SELECT * FROM unnest(%s::uuid[], %s::integer[])",
+                [uuid_array(iter(keys)), numbers],
+            )
+            assert cursor.fetchall() == list(zip(keys, numbers, strict=True))
 
 
 def test_id_batches_need_a_readable_link_and_the_requested_project(

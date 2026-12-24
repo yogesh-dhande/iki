@@ -100,12 +100,15 @@ def test_server_does_not_start_without_its_rule_module(
 #: collector holds. It has a process of its own: a freeze in this one would hide other
 #: tests' leaks.
 STARTUP_OBJECTS = """
-import asyncio, gc, json
+import asyncio, gc, json, sys
+from contextlib import nullcontext
+from unittest.mock import patch
 
 thresholds = gc.get_threshold()
 
 from asgiref.testing import ApplicationCommunicator
 from iki_server.asgi import application
+from iki_server.entities import registry
 
 READY = {
     "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
@@ -115,15 +118,27 @@ READY = {
 
 async def main():
     lifespan = ApplicationCommunicator(application, {"type": "lifespan"})
-    await lifespan.send_input({"type": "lifespan.startup"})
-    started = await lifespan.receive_output(60)
+    warm = []
+    freeze = gc.freeze
+
+    def observe_freeze():
+        warm.extend(f.cache_info().currsize for f in (registry.types, registry._effective))
+        freeze()
+
+    broken = patch.object(registry, "plugin_from_dict", side_effect=ValueError("private type"))
+    plugin = broken if sys.argv[1] == "broken" else nullcontext()
+    with plugin, patch.object(gc, "freeze", observe_freeze):
+        await lifespan.send_input({"type": "lifespan.startup"})
+        started = await lifespan.receive_output(60)
     frozen, tracked = gc.get_freeze_count(), len(gc.get_objects())
     request = ApplicationCommunicator(application, READY)
     await request.send_input({"type": "http.request", "body": b""})
     answer = await request.receive_output(60)
+    loaded = bool(registry.types())
     await lifespan.send_input({"type": "lifespan.shutdown"})
     await lifespan.receive_output(60)
     print(json.dumps({
+        "warm": warm, "loaded": loaded,
         "started": started["type"], "frozen": frozen, "tracked": tracked,
         "status": answer["status"], "collecting": gc.isenabled(),
         "default_thresholds": gc.get_threshold() == thresholds,
@@ -133,12 +148,13 @@ asyncio.run(main())
 """
 
 
+@pytest.mark.parametrize("plugin", ["normal", "broken"])
 def test_startup_objects_are_left_out_of_garbage_collections(
-    role: tuple[str, str], tmp_path: Path
+    role: tuple[str, str], tmp_path: Path, plugin: str
 ) -> None:
     """Counts objects rather than timing the pauses they caused, which vary by machine."""
     done = subprocess.run(  # noqa: S603 - fixed argv
-        [sys.executable, "-c", STARTUP_OBJECTS],
+        [sys.executable, "-c", STARTUP_OBJECTS, plugin],
         env=server_env(role, tmp_path / "static"),
         capture_output=True,
         text=True,
@@ -149,6 +165,13 @@ def test_startup_objects_are_left_out_of_garbage_collections(
     process = json.loads(done.stdout.splitlines()[-1])
 
     assert process["started"] == "lifespan.startup.complete", done.stdout
+    assert process["loaded"], process
+    if plugin == "broken":
+        assert process["warm"] == [0, 0]
+        assert "record_type_warmup_failed" in done.stdout
+        assert "private type" not in done.stdout + done.stderr
+    else:
+        assert process["warm"] == [1, 1]
     # Startup loads hundreds of thousands of objects. Only what sends the answer is left.
     assert process["frozen"] > 100_000, process
     assert process["tracked"] < process["frozen"] / 10, process

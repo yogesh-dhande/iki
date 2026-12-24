@@ -6314,6 +6314,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/qa-configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the QA configuration report
+         * @description For Org Admins and Auditors. Tokens need all projects and read scope, plus admin
+         *     scope when relying on the Org Admin role. Keep this response as the JSON export.
+         */
+        get: operations["iki_server_api_qa_qa_configuration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quarantine-decisions": {
         parameters: {
             query?: never;
@@ -26318,6 +26339,351 @@ export interface components {
             /** To Choice */
             to_choice?: string | null;
             to_mode?: components["schemas"]["ScanMode"];
+        };
+        /** QaChoice */
+        QaChoice: {
+            /**
+             * Chosen At
+             * Format: date-time
+             */
+            chosen_at: string;
+            /**
+             * Entity Type
+             * @description The chosen type, possibly an ancestor of the reviewed type.
+             */
+            entity_type: string;
+            /** Flow Id */
+            flow_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Project Id */
+            project_id: string | null;
+            /**
+             * Role Labels
+             * @description The label of each bound lab role, keyed by slot as in slots.
+             */
+            role_labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Slots
+             * @description Lab roles bound to the slots when this choice was made.
+             */
+            slots: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "deployment" | "project";
+            /** Starter */
+            starter: string | null;
+        };
+        /** QaConfigurationOut */
+        QaConfigurationOut: {
+            /** Build Revision */
+            build_revision: string;
+            /** Choices */
+            choices: components["schemas"]["QaChoice"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            notebook: components["schemas"]["QaNotebook"];
+            /**
+             * Plugin Lock Digest
+             * @description SHA-256 of the plugin lockfile, or unknown.
+             */
+            plugin_lock_digest: string;
+            /** Presets */
+            presets: components["schemas"]["QaPreset"][];
+            /** Projects */
+            projects: components["schemas"]["QaProject"][];
+            recovery: components["schemas"]["QaRecovery"];
+            /** Release */
+            release: string;
+            retention: components["schemas"]["QaRetention"];
+            /** Review Flows */
+            review_flows: components["schemas"]["QaFlow"][];
+            /** Review Types */
+            review_types: components["schemas"]["QaReviewType"][];
+            scanning: components["schemas"]["QaScanning"];
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            sessions: components["schemas"]["QaSessions"];
+            signatures: components["schemas"]["QaSignatures"];
+            /**
+             * Type Labels
+             * @description Labels by qualified type for all review rows, choices and presets, including ancestors.
+             */
+            type_labels?: {
+                [key: string]: string;
+            };
+        };
+        /** QaFlow */
+        QaFlow: {
+            /** Flow */
+            flow: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Procedure */
+            procedure: string;
+            /** Procedure Label */
+            procedure_label: string;
+            /** Requires Second Factor */
+            requires_second_factor: boolean;
+            /** Stages */
+            stages: components["schemas"]["QaStage"][];
+        };
+        /** QaInstallerSchedule */
+        QaInstallerSchedule: {
+            /** Every Minutes */
+            every_minutes: number;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Restore Test Every Days */
+            restore_test_every_days: number | null;
+            retention: components["schemas"]["InstallerRetentionOut"];
+            /**
+             * Source
+             * @constant
+             */
+            source: "installer";
+        };
+        /** QaNotebook */
+        QaNotebook: {
+            /** Draft Window Seconds */
+            draft_window_seconds: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "fixed";
+        };
+        /** QaPreset */
+        QaPreset: {
+            /** Entity Type */
+            entity_type: string;
+            /** Flow Ids */
+            flow_ids: string[];
+            /** Label */
+            label: string;
+            /** Starter */
+            starter: string;
+            /** Suggested Flow Id */
+            suggested_flow_id: string | null;
+        };
+        /** QaProject */
+        QaProject: {
+            /** Archived */
+            archived: boolean;
+            /**
+             * Choice Overrides
+             * @description Effective project choices by reviewed type, including inherited choices. Other types use their default or follow a record. Existing records keep their pins.
+             */
+            choice_overrides: {
+                [key: string]: string;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Regulated */
+            regulated: boolean;
+            /** Regulated Changed At */
+            regulated_changed_at: string | null;
+            regulated_changed_by: components["schemas"]["QaRecordedPerson"] | null;
+            /**
+             * Regulated Changed To
+             * @description True when last turned on, false when turned off, null without a recorded change.
+             */
+            regulated_changed_to?: boolean | null;
+        };
+        /** QaRecordedPerson */
+        QaRecordedPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Name
+             * @description Name recorded at the change, or unknown if no name was recorded.
+             */
+            name: string;
+        };
+        /** QaRecovery */
+        QaRecovery: {
+            /** Expected Locked Days */
+            expected_locked_days: number | null;
+            installer_schedule: components["schemas"]["QaInstallerSchedule"] | null;
+            observation: components["schemas"]["QaWindow"];
+            /** Registration Window Days */
+            registration_window_days: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "deployment";
+        };
+        /** QaRetention */
+        QaRetention: {
+            /**
+             * Action Overrides Seconds
+             * @description Installed actions' declared durations before applying the deployment minimum.
+             */
+            action_overrides_seconds: {
+                [key: string]: number;
+            };
+            /** Default Seconds */
+            default_seconds: number;
+            /** Minimum Seconds */
+            minimum_seconds: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "deployment";
+        };
+        /** QaReviewType */
+        QaReviewType: {
+            /** Default Choice Id */
+            default_choice_id: string | null;
+            /** Entity Type */
+            entity_type: string;
+            /** Follows Field */
+            follows_field: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Pinned At
+             * @enum {string}
+             */
+            pinned_at: "creation" | "send" | "reference";
+        };
+        /** QaScanning */
+        QaScanning: {
+            /** Max Bytes */
+            max_bytes: number;
+            /**
+             * Oversize Policy
+             * @enum {string}
+             */
+            oversize_policy: "allow" | "refuse";
+            /**
+             * Registration Policy
+             * @enum {string}
+             */
+            registration_policy: "warn" | "copy" | "refuse";
+            /**
+             * Scanner
+             * @enum {string}
+             */
+            scanner: "clamd" | "custom";
+            /**
+             * Source
+             * @constant
+             */
+            source: "deployment";
+        };
+        /** QaSessions */
+        QaSessions: {
+            /** Absolute Hours */
+            absolute_hours: number;
+            /** Background Refresh Counts As Activity */
+            background_refresh_counts_as_activity: boolean;
+            /** Fresh Idp Login Requested After Idle */
+            fresh_idp_login_requested_after_idle: boolean;
+            /** Idle Minutes */
+            idle_minutes: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "deployment";
+            /** Waiting For Upload Counts As Activity */
+            waiting_for_upload_counts_as_activity: boolean;
+        };
+        /** QaSignatures */
+        QaSignatures: {
+            /**
+             * Assurance
+             * @enum {string}
+             */
+            assurance: "re_sign_in" | "oidc_acr" | "oidc_amr" | "entra_acrs" | "saml_context" | "passkey" | "unavailable";
+            /** Certification Recorded */
+            certification_recorded: boolean;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "oidc" | "saml" | "personal_passkey" | "none";
+            /** Requires Second Factor */
+            requires_second_factor: boolean;
+            /**
+             * Source
+             * @constant
+             */
+            source: "signing_policy";
+        };
+        /** QaStage */
+        QaStage: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Locks */
+            locks: boolean;
+            /**
+             * Signatures
+             * @description Required signature meanings. Parallel signatures require distinct people.
+             */
+            signatures: string[];
+            /**
+             * Signer
+             * @description The procedure's maker or independence rule.
+             */
+            signer: string | null;
+            /** Slots */
+            slots: string[];
+        };
+        /** QaWindow */
+        QaWindow: {
+            /**
+             * Freshness
+             * @enum {string}
+             */
+            freshness: "current" | "stale" | "never" | "not_collected";
+            /** Locked Days */
+            locked_days: number | "unknown";
+            /** Observed At */
+            observed_at: string | null;
+            /**
+             * Point In Time Recovery
+             * @enum {string}
+             */
+            point_in_time_recovery: "enabled" | "disabled" | "unknown";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "aws" | "gcp" | "installer" | "disabled" | "unknown";
         };
         /** QuarantineFilters */
         QuarantineFilters: {
@@ -64104,6 +64470,58 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_qa_qa_configuration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QaConfigurationOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */

@@ -231,8 +231,8 @@ Each page needs the permission it needs today.
   - Data: registries, plugins, the outside APIs plugins call, and webhooks.
   - Compute and cost: compute (overview, workers, Slurm clusters, quotas, volumes),
     and costs and budgets.
-  - Compliance: the audit log, electronic signatures and their meanings, and legal
-    holds.
+  - Compliance: the audit log, electronic signatures and their meanings, review
+    procedures, legal holds, and the QA configuration report.
 
   General settings, an admin list of projects and exports or backups have no page
   yet: each joins its group when it has one. Teams stay in the main sidebar, under

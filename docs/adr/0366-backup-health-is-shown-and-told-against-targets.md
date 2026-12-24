@@ -50,6 +50,15 @@ copy that is gone fails. One that can't be read is a warning, as unread file
 replication is. The collector's AWS role reads
 `rds:DescribeDBInstanceAutomatedBackups` only in the replica region.
 
+**The QA configuration report uses these readings.** It separates the file
+registration window and the expected locked retention from the observed
+window. Each observation names its source and observation time. An absent
+reading has no time. A stale reading keeps its date so the reader can tell
+when collection stopped. The measured window is `unknown` in both cases.
+On a single server the report also gives the installer's last reported
+backup interval, retention counts and restore test schedule, dated to
+the reporting run. See [ADR 0392](0392-regulated-corrections-and-pending-signatures.md).
+
 **Targets are the deployment's.** `backupHealth.targets` sets the database
 recovery point, the replica, file replication and the restore drill interval.
 Their defaults are the documented ones: 5 minutes for the database and its copy,

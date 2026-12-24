@@ -118,10 +118,14 @@ def require_fence(*, isolated: bool = True) -> None:
             )
         if isolated:
             cursor.execute("SELECT pg_stat_clear_snapshot()")
+            # PostgreSQL 17/18 hide backend_type from the owner for other roles.
+            # A connected client still has a visible login OID. Only a hidden
+            # worker without a session user can pass on that basis (ADR 0353).
             cursor.execute(
                 "SELECT count(*) FROM pg_stat_activity a "
                 "WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() "
                 "AND a.backend_type IS DISTINCT FROM 'autovacuum worker' "
+                "AND NOT (a.backend_type IS NULL AND a.usesysid IS NULL) "
                 "AND (a.backend_type IS DISTINCT FROM 'walsender' OR NOT EXISTS ("
                 "SELECT 1 FROM pg_stat_replication r WHERE r.pid = a.pid "
                 "AND r.state IN ('catchup', 'streaming')))"

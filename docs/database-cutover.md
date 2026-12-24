@@ -64,8 +64,11 @@ verifies a committed copy boundary and reconnects web pods to the destination.
    new sessions. Privileged sessions can override it. Drain or terminate the existing
    client sessions of this database and resolve its prepared transactions. Leave sessions
    for neighboring databases alone. The seal leaves autovacuum and positively identified
-   outbound streaming sessions in place. If the verifier cannot inspect an outbound
-   stream, disconnect it for the seal. Use a direct connection for the seal job.
+   outbound streaming sessions in place. A client still blocks the seal when PostgreSQL
+   hides its type from the verifier. The verifier can distinguish a hidden autovacuum
+   worker by its lack of a session user [as described in ADR 0353](adr/0353-database-cutover-seals-one-source-position.md).
+   If the verifier cannot inspect an outbound stream, disconnect it for the seal.
+   Use a direct connection for the seal job.
 
 5. Seal the source. This command makes one deliberate write, the
    `deployment.database_cutover_sealed` audit event, in an explicit read-write

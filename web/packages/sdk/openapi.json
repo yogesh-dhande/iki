@@ -40957,6 +40957,827 @@
         "title": "PutAwayIn",
         "type": "object"
       },
+      "QaChoice": {
+        "properties": {
+          "chosen_at": {
+            "format": "date-time",
+            "title": "Chosen At",
+            "type": "string"
+          },
+          "entity_type": {
+            "description": "The chosen type, possibly an ancestor of the reviewed type.",
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "flow_id": {
+            "title": "Flow Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "role_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The label of each bound lab role, keyed by slot as in slots.",
+            "title": "Role Labels",
+            "type": "object"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Lab roles bound to the slots when this choice was made.",
+            "title": "Slots",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "deployment",
+              "project"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "starter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starter"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "project_id",
+          "entity_type",
+          "flow_id",
+          "starter",
+          "slots",
+          "chosen_at"
+        ],
+        "title": "QaChoice",
+        "type": "object"
+      },
+      "QaConfigurationOut": {
+        "properties": {
+          "build_revision": {
+            "title": "Build Revision",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QaChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "notebook": {
+            "$ref": "#/components/schemas/QaNotebook"
+          },
+          "plugin_lock_digest": {
+            "description": "SHA-256 of the plugin lockfile, or unknown.",
+            "title": "Plugin Lock Digest",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/QaPreset"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/QaProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "recovery": {
+            "$ref": "#/components/schemas/QaRecovery"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/QaRetention"
+          },
+          "review_flows": {
+            "items": {
+              "$ref": "#/components/schemas/QaFlow"
+            },
+            "title": "Review Flows",
+            "type": "array"
+          },
+          "review_types": {
+            "items": {
+              "$ref": "#/components/schemas/QaReviewType"
+            },
+            "title": "Review Types",
+            "type": "array"
+          },
+          "scanning": {
+            "$ref": "#/components/schemas/QaScanning"
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/QaSessions"
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/QaSignatures"
+          },
+          "type_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels by qualified type for all review rows, choices and presets, including ancestors.",
+            "title": "Type Labels",
+            "type": "object"
+          }
+        },
+        "required": [
+          "schema_version",
+          "generated_at",
+          "release",
+          "build_revision",
+          "plugin_lock_digest",
+          "sessions",
+          "presets",
+          "projects",
+          "review_types",
+          "choices",
+          "review_flows",
+          "signatures",
+          "retention",
+          "recovery",
+          "scanning",
+          "notebook"
+        ],
+        "title": "QaConfigurationOut",
+        "type": "object"
+      },
+      "QaFlow": {
+        "properties": {
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "procedure": {
+            "title": "Procedure",
+            "type": "string"
+          },
+          "procedure_label": {
+            "title": "Procedure Label",
+            "type": "string"
+          },
+          "requires_second_factor": {
+            "title": "Requires Second Factor",
+            "type": "boolean"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/QaStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "procedure",
+          "procedure_label",
+          "flow",
+          "label",
+          "requires_second_factor",
+          "stages"
+        ],
+        "title": "QaFlow",
+        "type": "object"
+      },
+      "QaInstallerSchedule": {
+        "properties": {
+          "every_minutes": {
+            "title": "Every Minutes",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "restore_test_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Test Every Days"
+          },
+          "retention": {
+            "$ref": "#/components/schemas/InstallerRetentionOut"
+          },
+          "source": {
+            "const": "installer",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "observed_at",
+          "every_minutes",
+          "retention",
+          "restore_test_every_days"
+        ],
+        "title": "QaInstallerSchedule",
+        "type": "object"
+      },
+      "QaNotebook": {
+        "properties": {
+          "draft_window_seconds": {
+            "title": "Draft Window Seconds",
+            "type": "integer"
+          },
+          "source": {
+            "const": "fixed",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "draft_window_seconds"
+        ],
+        "title": "QaNotebook",
+        "type": "object"
+      },
+      "QaPreset": {
+        "properties": {
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "flow_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flow Ids",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "starter": {
+            "title": "Starter",
+            "type": "string"
+          },
+          "suggested_flow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Flow Id"
+          }
+        },
+        "required": [
+          "starter",
+          "label",
+          "entity_type",
+          "flow_ids",
+          "suggested_flow_id"
+        ],
+        "title": "QaPreset",
+        "type": "object"
+      },
+      "QaProject": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "choice_overrides": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "description": "Effective project choices by reviewed type, including inherited choices. Other types use their default or follow a record. Existing records keep their pins.",
+            "title": "Choice Overrides",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "regulated": {
+            "title": "Regulated",
+            "type": "boolean"
+          },
+          "regulated_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regulated Changed At"
+          },
+          "regulated_changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaRecordedPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "regulated_changed_to": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when last turned on, false when turned off, null without a recorded change.",
+            "title": "Regulated Changed To"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "archived",
+          "regulated",
+          "regulated_changed_by",
+          "regulated_changed_at",
+          "choice_overrides"
+        ],
+        "title": "QaProject",
+        "type": "object"
+      },
+      "QaRecordedPerson": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name recorded at the change, or unknown if no name was recorded.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "QaRecordedPerson",
+        "type": "object"
+      },
+      "QaRecovery": {
+        "properties": {
+          "expected_locked_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Locked Days"
+          },
+          "installer_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QaInstallerSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observation": {
+            "$ref": "#/components/schemas/QaWindow"
+          },
+          "registration_window_days": {
+            "title": "Registration Window Days",
+            "type": "integer"
+          },
+          "source": {
+            "const": "deployment",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "registration_window_days",
+          "expected_locked_days",
+          "observation",
+          "installer_schedule"
+        ],
+        "title": "QaRecovery",
+        "type": "object"
+      },
+      "QaRetention": {
+        "properties": {
+          "action_overrides_seconds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Installed actions' declared durations before applying the deployment minimum.",
+            "title": "Action Overrides Seconds",
+            "type": "object"
+          },
+          "default_seconds": {
+            "title": "Default Seconds",
+            "type": "integer"
+          },
+          "minimum_seconds": {
+            "title": "Minimum Seconds",
+            "type": "integer"
+          },
+          "source": {
+            "const": "deployment",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "default_seconds",
+          "minimum_seconds",
+          "action_overrides_seconds"
+        ],
+        "title": "QaRetention",
+        "type": "object"
+      },
+      "QaReviewType": {
+        "properties": {
+          "default_choice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Choice Id"
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "follows_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follows Field"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pinned_at": {
+            "enum": [
+              "creation",
+              "send",
+              "reference"
+            ],
+            "title": "Pinned At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_type",
+          "label",
+          "pinned_at",
+          "follows_field",
+          "default_choice_id"
+        ],
+        "title": "QaReviewType",
+        "type": "object"
+      },
+      "QaScanning": {
+        "properties": {
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "oversize_policy": {
+            "enum": [
+              "allow",
+              "refuse"
+            ],
+            "title": "Oversize Policy",
+            "type": "string"
+          },
+          "registration_policy": {
+            "enum": [
+              "warn",
+              "copy",
+              "refuse"
+            ],
+            "title": "Registration Policy",
+            "type": "string"
+          },
+          "scanner": {
+            "enum": [
+              "clamd",
+              "custom"
+            ],
+            "title": "Scanner",
+            "type": "string"
+          },
+          "source": {
+            "const": "deployment",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "scanner",
+          "max_bytes",
+          "oversize_policy",
+          "registration_policy"
+        ],
+        "title": "QaScanning",
+        "type": "object"
+      },
+      "QaSessions": {
+        "properties": {
+          "absolute_hours": {
+            "title": "Absolute Hours",
+            "type": "integer"
+          },
+          "background_refresh_counts_as_activity": {
+            "title": "Background Refresh Counts As Activity",
+            "type": "boolean"
+          },
+          "fresh_idp_login_requested_after_idle": {
+            "title": "Fresh Idp Login Requested After Idle",
+            "type": "boolean"
+          },
+          "idle_minutes": {
+            "title": "Idle Minutes",
+            "type": "integer"
+          },
+          "source": {
+            "const": "deployment",
+            "title": "Source",
+            "type": "string"
+          },
+          "waiting_for_upload_counts_as_activity": {
+            "title": "Waiting For Upload Counts As Activity",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source",
+          "idle_minutes",
+          "absolute_hours",
+          "background_refresh_counts_as_activity",
+          "waiting_for_upload_counts_as_activity",
+          "fresh_idp_login_requested_after_idle"
+        ],
+        "title": "QaSessions",
+        "type": "object"
+      },
+      "QaSignatures": {
+        "properties": {
+          "assurance": {
+            "enum": [
+              "re_sign_in",
+              "oidc_acr",
+              "oidc_amr",
+              "entra_acrs",
+              "saml_context",
+              "passkey",
+              "unavailable"
+            ],
+            "title": "Assurance",
+            "type": "string"
+          },
+          "certification_recorded": {
+            "title": "Certification Recorded",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "oidc",
+              "saml",
+              "personal_passkey",
+              "none"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "requires_second_factor": {
+            "title": "Requires Second Factor",
+            "type": "boolean"
+          },
+          "source": {
+            "const": "signing_policy",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "provider",
+          "assurance",
+          "requires_second_factor",
+          "certification_recorded"
+        ],
+        "title": "QaSignatures",
+        "type": "object"
+      },
+      "QaStage": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "locks": {
+            "title": "Locks",
+            "type": "boolean"
+          },
+          "signatures": {
+            "description": "Required signature meanings. Parallel signatures require distinct people.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Signatures",
+            "type": "array"
+          },
+          "signer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The procedure's maker or independence rule.",
+            "title": "Signer"
+          },
+          "slots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "locks",
+          "slots",
+          "signatures",
+          "signer"
+        ],
+        "title": "QaStage",
+        "type": "object"
+      },
+      "QaWindow": {
+        "properties": {
+          "freshness": {
+            "enum": [
+              "current",
+              "stale",
+              "never",
+              "not_collected"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "locked_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "unknown",
+                "type": "string"
+              }
+            ],
+            "title": "Locked Days"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "point_in_time_recovery": {
+            "enum": [
+              "enabled",
+              "disabled",
+              "unknown"
+            ],
+            "title": "Point In Time Recovery",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "aws",
+              "gcp",
+              "installer",
+              "disabled",
+              "unknown"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "observed_at",
+          "freshness",
+          "locked_days",
+          "point_in_time_recovery"
+        ],
+        "title": "QaWindow",
+        "type": "object"
+      },
       "QuarantineFilters": {
         "properties": {
           "cursor": {
@@ -113357,6 +114178,86 @@
         "summary": "A project's page header",
         "tags": [
           "project pages"
+        ]
+      }
+    },
+    "/api/v1/qa-configuration": {
+      "get": {
+        "description": "For Org Admins and Auditors. Tokens need all projects and read scope, plus admin\nscope when relying on the Org Admin role. Keep this response as the JSON export.",
+        "operationId": "iki_server_api_qa_qa_configuration",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QaConfigurationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Read the QA configuration report",
+        "tags": [
+          "deployment"
         ]
       }
     },

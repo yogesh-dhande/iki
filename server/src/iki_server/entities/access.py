@@ -46,6 +46,7 @@ from django.contrib.postgres.expressions import ArraySubquery
 from django.db.models import BooleanField, Case, Exists, F, Func, OuterRef, Q, QuerySet, When
 from django.db.models.expressions import RawSQL
 
+from iki_server.core.ids import uuid_array
 from iki_server.entities import registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.people import Namer
@@ -216,12 +217,6 @@ def held_entries(project: Project) -> QuerySet[Entity]:
     return Entity.objects.filter(registry__isnull=False).filter(
         Q(Exists(records)) | _listed(Q(registry_id=project.registry_id))
     )
-
-
-def uuid_array(keys: Sequence[UUID]) -> str:
-    """Bind as one %s::uuid[] parameter. Adapting every UUID separately
-    costs tens of milliseconds on a project with 10,000 links (ADR 0103)."""
-    return "{" + ",".join(key.hex for key in keys) + "}"
 
 
 def by_keys(keys: ArraySubquery | RawSQL) -> Q:
