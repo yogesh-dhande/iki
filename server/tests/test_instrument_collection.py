@@ -278,6 +278,22 @@ def test_resume_read_link_and_flag_without_replacing_bytes(world: World, s3: Any
     }
     assert now_linked["link"]["run"] is None
 
+    from iki_server.org.services import set_project_regulated
+
+    set_project_regulated(
+        world.project, True, by=world.users["admin"], reason="Instrument qualification"
+    )
+    url = f"/projects/{world.project.pk}/collected-files/{later['id']}/link"
+    target = {"entity_id": str(entity.pk)}
+    for why in ({}, {"reason": " "}):
+        refused = admin.post(url, {**target, **why})
+        assert refused.status_code == 409 and refused.json()["errors"][0]["pointer"] == "#/reason"
+    explanation = "Matched instrument and sample logs"
+    approved = admin.post(url, {**target, "reason": explanation})
+    assert approved.status_code == 200, approved.content
+    event = AuditEvent.objects.get(action="collection.linked", target_id=later["id"])
+    assert event.data["reason"] == explanation and event.actor == world.users["admin"]
+
     [restored, missing, changed] = admin.every(f"{public}/flags")
     assert (missing["kind"], missing["previous_sha256"], missing["observed_sha256"]) == (
         "missing",

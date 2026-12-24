@@ -655,6 +655,10 @@ function RunAgain({
   const [asking, setAsking] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [unagreed, setUnagreed] = useState(false);
+  // Its own reason, unless Iki needs one it doesn't give: what it changes may need one now,
+  // such as once its project is regulated (ADR 0392).
+  const [reason, setReason] = useState(run.reason);
+  const [asked, setAsked] = useState(false);
   const again = useApiMutation(async (consent: string[]) => {
     const inputs: Record<string, string[]> = {};
     for (const input of run.inputs) {
@@ -668,7 +672,7 @@ function RunAgain({
           project: run.project,
           inputs,
           params: run.params,
-          reason: run.reason,
+          reason: reason.trim(),
           reuse: false,
           // Its inputs were in the project; one taken out since is refused, saying so.
           add_to_project: false,
@@ -678,13 +682,34 @@ function RunAgain({
       }),
     );
   });
+  const problem = again.error ? problemOf(again.error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const asks = asked || refused !== undefined;
+  const reasonBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refused) reasonBox.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [refused, problem]);
   const close = () => {
     setAsking(false);
     setAgreed(false);
     setUnagreed(false);
     again.reset();
   };
+  const reasonField = asks ? (
+    <div ref={reasonBox}>
+      <TextField
+        label="Reason for this run"
+        value={reason}
+        onChange={setReason}
+        error={refused}
+        maxLength={2000}
+        multiline
+        help="What it changes needs a reason. It’s kept with the run and on each record it changes."
+      />
+    </div>
+  ) : null;
   const start = (consent: string[]) => {
+    if (refused) setAsked(true);
     again.mutate(consent, {
       onSuccess: (made) => {
         setAsking(false);
@@ -697,7 +722,8 @@ function RunAgain({
   if (!run.can.run_again) return null;
   return (
     <>
-      {again.error && !asking ? <ProblemAlert problem={problemOf(again.error)} /> : null}
+      {problem && !asking && !refused ? <ProblemAlert problem={problem} /> : null}
+      {asking ? null : reasonField}
       <div className="actions">
         <Button
           busy={again.isPending && !asking}
@@ -717,7 +743,7 @@ function RunAgain({
           confirmVariant="primary"
           cancelLabel="Don’t"
           busy={again.isPending}
-          problem={again.error ? problemOf(again.error) : undefined}
+          problem={refused ? undefined : problem}
           onCancel={close}
           onConfirm={() => {
             if (!agreed) {
@@ -739,6 +765,7 @@ function RunAgain({
             }}
             error={unagreed ? "Agree to send this data again, or don’t start the run." : undefined}
           />
+          {reasonField}
         </ConfirmDialog>
       ) : null}
     </>

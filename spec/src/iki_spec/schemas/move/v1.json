@@ -134,6 +134,7 @@
         "slug": { "type": "string", "minLength": 1, "maxLength": 100 },
         "team": { "type": "string", "maxLength": 100 },
         "archived": { "type": "boolean" },
+        "regulated": { "type": "boolean" },
         "bundle": {
           "description": "Its whole-project bundle (ADR 0378).",
           "type": "object",

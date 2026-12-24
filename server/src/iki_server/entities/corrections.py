@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from django.db import connection
+
 from iki_server.entities.models import Entity, RevisionKind
 
 KINDS = (RevisionKind.EDITED, RevisionKind.ARCHIVED, RevisionKind.RESTORED)
@@ -29,6 +31,14 @@ class Reasons:
             "archive_reason_required": self.regulated or self.pending or None,
         }
 
+    def take_requires_reason(self, current: Any) -> bool:  # noqa: ANN401 - one assignment value
+        # A list take only appends. A stale single assignment is replaced.
+        return (
+            self.reopened
+            or self.pending
+            or (self.regulated_data and current is not None and not isinstance(current, list))
+        )
+
     def missing(
         self, previous: Iterable[Any], *, archive: bool = False, shared: bool = False
     ) -> str:
@@ -41,7 +51,42 @@ class Reasons:
         return ""
 
 
-def rules(records: Sequence[Entity]) -> dict[UUID, Reasons]:
+def _regulated(records: Sequence[Entity], *, writing: bool) -> set[UUID]:
+    """A record follows its owner. An entry follows all projects holding it.
+
+    Writers already hold the record or shared entry lock. Share the project
+    locks in key order until commit so administrators cannot switch policy
+    between this decision and the write. Concurrent edits can share them.
+    """
+    owners = {r.pk: r.owner_project_id for r in records if r.owner_project_id}
+    entries = [r.pk for r in records if r.registry_id]
+    holders = (
+        list(
+            Entity.objects.filter(entry_id__in=entries)
+            .order_by()
+            .values_list("entry_id", "owner_project_id")
+            .distinct()
+        )
+        if entries
+        else []
+    )
+    projects = set(owners.values()) | {pk for _, pk in holders}
+    if not projects:
+        return set()
+    with connection.cursor() as cursor:
+        # Lock even the projects currently in Research. After waiting for a
+        # concurrent switch, PostgreSQL returns the updated row.
+        query = "SELECT id, regulated FROM iki_project WHERE id = ANY(%s::uuid[]) ORDER BY id"
+        if writing:
+            query += " FOR SHARE"
+        cursor.execute(query, [list(projects)])
+        enabled = {pk for pk, regulated in cursor if regulated}
+    return {record for record, pk in owners.items() if pk in enabled} | {
+        entry for entry, pk in holders if pk in enabled
+    }
+
+
+def rules(records: Sequence[Entity], *, writing: bool = False) -> dict[UUID, Reasons]:
     """Read the records' own pins and signatures, including on shared facts, in batches."""
     from iki_server.entities import notebook_library, protocols
     from iki_server.reviews import pins
@@ -49,12 +94,13 @@ def rules(records: Sequence[Entity]) -> dict[UUID, Reasons]:
 
     # These definitions are written as drafts and approved as immutable editions.
     editions = {notebook_library.TEMPLATE, protocols.VERSION}
+    protected = _regulated(records, writing=writing)
     pinned = pins.pins_of(records)
     pending = signatures.pending_targets(records)
     return {
         r.pk: Reasons(
-            regulated=(pin := pinned[r.pk]) is not None and pin.regulated,
-            records_data=r.type not in editions,
+            regulated=r.pk in protected or ((pin := pinned[r.pk]) is not None and pin.regulated),
+            records_data=r.pk in protected or r.type not in editions,
             pending=r.pk in pending,
             shared=r.entry_id in pending,
             reopened=r.has_been_locked and not r.locked_by,
@@ -67,6 +113,18 @@ def preserves_items(before: Sequence[Any] | None, after: Sequence[Any] | None) -
     """Each saved item must match a distinct item, in order, even with duplicates."""
     remaining = iter(after or ())
     return all(item in remaining for item in before or ())
+
+
+def _saved(record: Entity, name: str, value: Any) -> Any:  # noqa: ANN401 - a typed field's value
+    from iki_server.entities import notebook_library, protocols
+
+    # An unset sharing column already means that only the owner has access.
+    if name == notebook_library.SHARING and record.type in {
+        protocols.PROTOCOL,
+        notebook_library.TEMPLATE,
+    }:
+        return value or notebook_library.PRIVATE
+    return value
 
 
 def check(
@@ -82,7 +140,7 @@ def check(
 
     if kind not in KINDS:
         return
-    required = rules(records)
+    required = rules(records, writing=True)
     for record in records:
         rule = required[record.pk]
         if rule.reopened and kind == RevisionKind.EDITED:
@@ -90,7 +148,7 @@ def check(
                 {"reason": ["Give a reason for editing this record after its lock was lifted."]}
             )
         replaced = (
-            old
+            _saved(record, name, old)
             for name, old in previous[record.pk].items()
             if (field := shape(record.type).current_fields.get(name)) is None
             or field.type != "list"
@@ -124,6 +182,8 @@ def launch(
         names = fields[record.pk]
         previous = current.get(record.pk, {})
         shared = rule.shared and not names.isdisjoint(shape(record.type).entry_fields())
-        if why := rule.missing((previous.get(n) for n in replacements[record.pk]), shared=shared):
+        if why := rule.missing(
+            (_saved(record, n, previous.get(n)) for n in replacements[record.pk]), shared=shared
+        ):
             return why
     return ""

@@ -10,12 +10,12 @@
  * answer comes.
  */
 
-import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { fieldErrors, problemOf } from "./api";
 import { filesIn, type Draft } from "./entity-values";
 import { listed } from "./requests";
-import { CHECK_FIELDS, ErrorSummary, problemMessage } from "./ui";
+import { CHECK_FIELDS, ErrorSummary, problemMessage, TextField } from "./ui";
 import { useKept } from "./steady";
 
 type Checks = Record<string, string | false | undefined>;
@@ -125,5 +125,57 @@ export function useUploadWait(drafts: Iterable<Draft>, ready: string) {
         </p>
       </>
     ),
+  };
+}
+
+/**
+ * The Reason field of a dialog's change (ADR 0392): shown when `asked`, `required` when
+ * the change needs one, and whenever Iki refuses the change for want of one. The refusal is
+ * said at the field, and anything else in the dialog's alert (its `problem`).
+ */
+export function useDialogReason(
+  error: unknown,
+  asked: boolean,
+  required: boolean,
+  help = "Why, for the record. It’s kept in its history.",
+) {
+  const [value, setValue] = useState("");
+  const [missing, setMissing] = useState(false);
+  const problem = error ? problemOf(error) : undefined;
+  const refused = fieldErrors(problem)["reason"];
+  const needed = required || refused !== undefined;
+  const ref = useRef<HTMLDivElement>(null);
+  const ask = useReasonFocus(ref, refused);
+  return {
+    /** What to send: nothing when it's blank. */
+    body: value.trim() ? { reason: value.trim() } : {},
+    problem: refused ? undefined : problem,
+    /** Whether it can be sent: asks for the reason when it needs one and has none. */
+    ready(): boolean {
+      if (needed && !value.trim()) {
+        setMissing(true);
+        ask();
+        return false;
+      }
+      return true;
+    },
+    field:
+      asked || needed ? (
+        <div ref={ref}>
+          <TextField
+            label="Reason"
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              setMissing(false);
+            }}
+            error={refused ?? (missing ? "Give a reason for this change." : undefined)}
+            maxLength={2000}
+            optional={!needed}
+            multiline
+            help={help}
+          />
+        </div>
+      ) : null,
   };
 }

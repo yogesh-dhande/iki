@@ -195,14 +195,7 @@ def _secondary(tables: list[str]) -> tuple[list[str], list[str]]:
     return drop, create
 
 
-def fill(template: Entity, rows: int) -> None:
-    """``rows`` copies of ``template``, a project's record of a registry entry: for each, an
-    entry of its own, in each of the entry's tables, and the project's record of it, in
-    each of the record's tables and its project's.
-
-    One transaction loads them, as a restore can: the database checks the rules
-    restoring its indexes and unique constraints, and if any is broken, the copies and
-    the dropped indexes are rolled back together."""
+def _copies(template: Entity) -> list[tuple[str, dict[str, str], str, uuid.UUID]]:
     form = search.form_of(TYPE)
     assert form is not None and form.entry_model is not None
     assert template.entry_id is not None, "a protein's record has its registry entry"
@@ -218,6 +211,31 @@ def fill(template: Entity, rows: int) -> None:
         copies.append((each._meta.db_table, columns, str(each._meta.pk.column), template.pk))
     link = _columns(ProjectLink, LINK_ID, {"entity_id": ID})
     copies.append((ProjectLink._meta.db_table, link, "entity_id", template.pk))
+    return copies
+
+
+def _insert_copies(
+    copies: list[tuple[str, dict[str, str], str, uuid.UUID]], lo: int, hi: int
+) -> None:
+    for table, columns, key, source in copies:
+        names = ", ".join(f'"{c}"' for c in columns)
+        _sql(
+            f"INSERT INTO {table} ({names}) SELECT {', '.join(columns.values())} "  # noqa: S608
+            f"FROM {table} t, generate_series(%s::bigint, %s::bigint) n "
+            f'WHERE t."{key}" = %s',
+            [lo, hi, source],
+        )
+
+
+def fill(template: Entity, rows: int) -> None:
+    """``rows`` copies of ``template``, a project's record of a registry entry: for each, an
+    entry of its own, in each of the entry's tables, and the project's record of it, in
+    each of the record's tables and its project's.
+
+    One transaction loads them, as a restore can: the database checks the rules
+    restoring its indexes and unique constraints, and if any is broken, the copies and
+    the dropped indexes are rolled back together."""
+    copies = _copies(template)
     tables = list(dict.fromkeys(table for table, _, _, _ in copies))
     with transaction.atomic():
         drop, create = _secondary(tables)
@@ -229,14 +247,7 @@ def fill(template: Entity, rows: int) -> None:
         began = time.monotonic()
         for lo in range(1, rows + 1, CHUNK):
             hi = min(lo + CHUNK - 1, rows)
-            for table, columns, key, source in copies:
-                names = ", ".join(f'"{c}"' for c in columns)
-                _sql(
-                    f"INSERT INTO {table} ({names}) SELECT {', '.join(columns.values())} "  # noqa: S608
-                    f"FROM {table} t, generate_series(%s::bigint, %s::bigint) n "
-                    f'WHERE t."{key}" = %s',
-                    [lo, hi, source],
-                )
+            _insert_copies(copies, lo, hi)
             print(f"copied {hi:,} in {time.monotonic() - began:.0f}s", flush=True)  # noqa: T201
         _sql("SET LOCAL session_replication_role = DEFAULT")
         began = time.monotonic()
@@ -297,21 +308,12 @@ def test_a_grid_timeout_prints_its_plan_after_rollback(
     assert "actual time" not in plan
 
 
-def _timed(
-    client: Api, body: dict[str, Any], *, known_timeout: str | None = None
-) -> tuple[float, dict[str, Any]]:
+def _timed(client: Api, body: dict[str, Any]) -> tuple[float, dict[str, Any]]:
     """The median of five tries, after one to warm up; and what it answered."""
 
     def request() -> Response:
         with _explain_timeout(body):
             answer = client.call("POST", "/entities/search", body)
-        if (
-            known_timeout
-            and answer.status_code == 422
-            and answer.json().get("code") == "search_too_slow"
-        ):
-            print(f"Expected timeout: {known_timeout}")  # noqa: T201 - Scale runs with -s
-            pytest.xfail(known_timeout)
         assert answer.status_code == 200, (body, answer.content[:300])
         return answer
 
@@ -413,6 +415,22 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     fill(template, rows)
     _check_copies(world, rows)
     client = Api(world.browser("viewer"))
+    if rows == SMALL:
+        # Both sides of the capped count, with one shared selection for
+        # displayed keys and the count. Restore the original title afterwards.
+        with transaction.atomic():
+            for overflow in (False, True):
+                if overflow:
+                    _sql(
+                        "UPDATE iki__core_sequence SET name='extra protein' WHERE entity_id=%s",
+                        [template.pk],
+                    )
+                counted = client.get("/search", q="protein", kind="entities", per_kind=2)
+                assert counted.status_code == 200
+                [group] = counted.json()["groups"]
+                assert (group["total"], group["more_than_total"]) == (1000, overflow)
+                assert len(group["results"]) == 2
+            transaction.set_rollback(True)
     project = str(world.project.pk)
     grid = {"type": TYPE, "project": project, "limit": LIMIT}
 
@@ -646,6 +664,9 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
 
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)
+    if rows > SMALL:
+        with subtests.test("common word only outside the project"):
+            _unrelated_project(rows)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
     # measures the runner's load, not the grid. The answers and plans above are what this
@@ -653,6 +674,37 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     if rows > SMALL:
         slow = {name: f"{s:.2f}s" for name, s in took.items() if s > BUDGET}
         assert not slow, slow
+
+
+def _unrelated_project(rows: int) -> None:
+    """Above the 50,000-link limit, avoid collecting every other project's titles."""
+    world = build_world("unrelated")
+    created = entities.create(
+        world.users["admin"], TYPE, world.project, {"sequence": "MELPNVRQGTQLLL", "name": "Other"}
+    )
+    copies = _copies(Entity.objects.get(pk=created.entity.pk))
+    for _, columns, _, _ in copies:
+        if "name" in columns:
+            columns["name"] = "'Other ' || n"
+    with transaction.atomic():
+        _sql("SET LOCAL session_replication_role = replica")
+        _insert_copies(copies, rows + 1, rows + 59_999)
+    for table in dict.fromkeys(table for table, *_ in copies):
+        _sql(f"ANALYZE {table}")
+    assert ProjectLink.objects.filter(project=world.project).count() == 60_000
+    seconds, answer = _timed(
+        Api(world.browser("viewer")),
+        {
+            "type": TYPE,
+            "project": str(world.project.pk),
+            "limit": LIMIT,
+            "sort": {"field": "hrid"},
+            "q": "protein",
+        },
+    )
+    print(f"60,000 links, hits elsewhere: {seconds * 1000:.0f} ms")  # noqa: T201
+    assert answer["items"] == [] and answer["next_cursor"] is None
+    assert seconds <= BUDGET
 
 
 def _small_readers(
@@ -783,13 +835,8 @@ def _other_searches(
         name = f"embedded collection, {scope}"
         # Keep testing freeze and all other budgets even when the nested page times out.
         with subtests.test(name):
-            known = None
-            if scope == "both" and rows > search._LINK_LIMIT:
-                known = (
-                    "Wide dynamic collection (#804) sorts every project link and checks "
-                    "materialized matches while walking the whole entity table."
-                )
-            took[name], page = _timed(reader, {"collection": ref}, known_timeout=known)
+            took[name], page = _timed(reader, {"collection": ref})
+            assert took[name] <= 1.0
             assert [row["id"] for row in page["items"]] == [str(key) for key in selected]
             print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
         began = time.perf_counter()

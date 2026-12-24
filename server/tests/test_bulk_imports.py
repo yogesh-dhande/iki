@@ -93,12 +93,19 @@ def lines(*items: Any) -> bytes:
 
 
 def started(
-    world: World, make: Any, software: list[dict[str, str]] | None = None, **extra: Any
+    world: World,
+    make: Any,
+    software: list[dict[str, str]] | None = None,
+    *,
+    reason: str = "",
+    **extra: Any,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """An import run whose command wrote ``make(file_id)``'s lines to a creates file.
     Returns the run and the worker's answer. ``software``: what its action lists."""
     file_id = stored(world)
-    run = launch(api_as(world, "editor"), world.project, {}, IMPORT, params={"file": file_id})
+    run = launch(
+        api_as(world, "editor"), world.project, {}, IMPORT, params={"file": file_id}, reason=reason
+    )
     assert run.status_code == 201, run.content
     if software is not None:
         kept = ActionRun.objects.get(pk=run.json()["id"])
@@ -1673,3 +1680,23 @@ def test_an_import_retry_keeps_database_errors_out_of_history(
     )
     assert task.errors and any(record["event"] == "task_will_retry" for record in logs)
     assert "database" in body["error"]["message"]
+
+
+def test_a_file_match_uses_the_current_policy_and_the_launchers_reason(world: World) -> None:
+    from iki_server.org.services import set_project_regulated
+
+    def line(name: str) -> Any:
+        return lambda f: lines(protein(KINASES[0], name, f, lims_id="LIMS-1"))
+
+    first, _ = started(world, line("A"))
+    assert finished(world, first)["status"] == "succeeded"
+    change, _ = started(world, line("B"))
+    set_project_regulated(world.project, True, by=world.users["admin"], reason="Release testing")
+    failed = finished(world, change)
+    assert failed["status"] == "failed" and "saved value" in str(failed), failed
+    entity = Entity.objects.get(type="acme/protein.Protein", owner_project=world.project)
+    assert entity.revision == 1
+    reason = "Corrected the LIMS name"
+    retry, _ = started(world, line("B"), reason=reason)
+    assert finished(world, retry)["status"] == "succeeded"
+    assert entity.revisions.get(number=2).reason == reason

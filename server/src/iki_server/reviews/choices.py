@@ -200,7 +200,10 @@ def choose(
     if misfits:
         raise Refused(" ".join(misfits), field="procedure")
     bound = _binding(found, binding)
+    from iki_server.reviews import compose
+
     with transaction.atomic():
+        compose.lock(project, type_name)
         if problem := readiness.signing_problem(found, flow, lock=True):
             raise Refused(problem, field="flow")
         previous = (
@@ -248,7 +251,10 @@ def clear(user: User, *, project: Project | None, type_name: str, reason: str = 
     Returns whether there was one."""
     _require(user, project)
     reason = _reason(reason, required=project is None)
+    from iki_server.reviews import compose
+
     with transaction.atomic():
+        compose.lock(project, type_name)
         current = (
             Choice.objects.select_for_update()
             .filter(project=project, entity_type=type_name, superseded_at__isnull=True)

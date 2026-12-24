@@ -49,7 +49,9 @@ def applied(world: World, flow: str, **people: tuple[str, ...]) -> dict[str, Any
     body = setup(world, flow, **people)
     plan = api.post(f"/starters/{STARTER}/preview", body)
     assert plan.status_code == 200, plan.content
-    done = api.post(f"/starters/{STARTER}/apply", {**body, "plan": plan.json()["plan"]})
+    done = api.post(
+        f"/starters/{STARTER}/apply", {**body, "reason": "QC scope", "plan": plan.json()["plan"]}
+    )
     assert done.status_code == 200, done.content
     result: dict[str, Any] = done.json()
     return result
@@ -98,7 +100,7 @@ def test_an_independent_reviewer_needs_someone_else_to_record_the_work(world: Wo
         "records the work. Choose someone else for Reviewer, or add another project member "
         "with Editor access to record the work."
     )
-    stale = api.post(f"{path}/apply", {**body, "plan": plan.json()["plan"]})
+    stale = api.post(f"{path}/apply", {**body, "reason": "QC scope", "plan": plan.json()["plan"]})
     assert problem(stale, 409, "refused")["detail"] == separately["detail"]
     assert not Choice.objects.exists()
 
@@ -126,7 +128,7 @@ def test_regulated_qc_requires_signing_with_a_second_factor(world: World) -> Non
     from iki_server.accounts.models import IdentityProvider
 
     IdentityProvider.objects.filter(is_enabled=True).update(signing_assurance="re_sign_in")
-    again = api.post(f"{path}/apply", {**body, "plan": plan.json()["plan"]})
+    again = api.post(f"{path}/apply", {**body, "reason": "QC scope", "plan": plan.json()["plan"]})
     assert problem(again, 409, "refused")["detail"] == message
     assert not Choice.objects.exists()
 
@@ -170,7 +172,9 @@ def test_a_part_is_played_by_the_role_the_projects_admin_binds_it_to(world: Worl
     plan = api.post(f"/starters/{STARTER}/preview", body)
     assert plan.status_code == 200, plan.content
     assert plan.json()["slots"]["reviewer"] == other
-    done = api.post(f"/starters/{STARTER}/apply", {**body, "plan": plan.json()["plan"]})
+    done = api.post(
+        f"/starters/{STARTER}/apply", {**body, "reason": "QC scope", "plan": plan.json()["plan"]}
+    )
     assert done.status_code == 200, done.content
     choice = Choice.objects.get(project=world.project, superseded_at__isnull=True)
     assert choice.binding["reviewer"] == other

@@ -220,8 +220,8 @@ for kinase and 2,837 ms for globulin. The fixed limit leaves half the
 one-second page budget even for the most common word in the trial.
 It needs no estimate of the number of matches.
 
-For one type in a given project, reuse the existing `scoped_type`
-query. It already joins the project's links and checks each title by
+For a general predicate with one type in a given project, reuse the
+existing `scoped_type` query. It already joins the project's links and checks each title by
 key. Adding a second link check through an array made PostgreSQL
 estimate ten keys and one matching record. It joined the inherited
 tables for all 10,000 proteins before sorting, using 350,179 buffers.
@@ -240,6 +240,60 @@ Each cell gives five interleaved runs at each of 4 and 64 MiB.
 | Protein and NotebookEntry |         872 / 873 |      298 / 362 |
 | All                       |     1,059 / 1,063 |      347 / 355 |
 
+**Read a small project's keys, title matches and records in one snapshot.**
+For the grid of one type, read up to 50,001 links. If the project fits,
+bind those IDs to the title tables in one statement, then to the
+record and permission lookup in another. The title tables hold fields
+inherited from parent types. The final lookup checks the requested
+type, filters and current access before cutting the page. Materialize
+those rows before sorting. A limit on the lookup itself can make
+PostgreSQL walk the record ID index for a predicate on UUID alone.
+The array holds at most 50,000 keys (800,024 bytes in PostgreSQL).
+Above that limit keep the single-type project join. On a project
+with 60,000 links and ten million matching titles elsewhere it
+answered in a median of 411 ms over three runs. Collecting all those
+hits first timed out.
+
+Bind the hexadecimal UUIDs as one array parameter with a `::uuid[]`
+cast. Reuse the encoded value for the record and access checks.
+With 10,121 links the driver spent 48 ms formatting lists of UUIDs.
+The page took 256 ms with lists and 213 ms with hexadecimal text.
+Binary binding took 200 ms but required replacing Django's cursor.
+The text parameter keeps the ordinary ORM and tracing path.
+
+Start the repeatable-read snapshot before resolving projects. A later
+page takes a new snapshot. Read the displayed records' project links
+once for all their readable shares and keep the owner first.
+
+During a first large publication another connection can measure a large
+physical table with almost no committed rows. PostgreSQL can price every
+index at a page, even for an ID lookup on an index starting with HRID.
+A correlated lookup may then walk that index once per key. A bound
+array lets one pass answer the whole statement. The publication Scale
+test keeps the writer transaction open on PostgreSQL 17 and 18. For
+a tenfold load increase it allows 12.5 times the median shared blocks
+(hits plus reads). Runner load affects elapsed time, so the median
+wall-time ratio has a looser limit of 15. Every 10M request must
+still take less than 15 seconds. The test also
+checks index work because a single search can still walk an index.
+Allow one linear pass when estimates are near zero. Multiple probes
+must use a leading equality and stay within eight blocks per key.
+PostgreSQL 18 can count an index search for each element of an array.
+The same batch lookup checks all the hits and their permissions. On
+the performance seed this reduced the Entity probes for 1,301 globulin
+hits from 1,301 to 101 across 11 batches and their block reads from
+3,903 to 478.
+
+The wide continuation can still read a secondary index once per
+128-key batch at a zero estimate. In a forced two-batch lookup
+during publication of 100,000 records, PostgreSQL 17 read 3,618
+index blocks and PostgreSQL 18 read 4,962. The continuation test
+bounds these two batches separately from the real single-array
+requests. Stopping after a fixed number of batches would break
+the total and could require a cursor containing an unreadable key.
+Sorting every candidate together spilled several GiB and timed
+out on ten million matches.
+
 **Bound the ordered name search across types.** Above the link limit,
 a plain word ordered by record ID across types including notebooks
 can match millions of names. A nested loop rescanned a materialized
@@ -248,7 +302,8 @@ hit up front also timed out. A hashed lookup depended on both an
 accurate row estimate and enough memory to hold the full set.
 
 In the same SQL statement as the notebook search, read the first
-32,768 ordered (record ID, ID) keys past the cursor. Check each name
+32,768 ordered keys past the cursor. Use (record ID, ID) for record
+ID order and ID for creation order or the default order. Check each name
 and record ID by key, applying the usual visibility and filters.
 If a full window yields too few rows, take indexed name and record ID
 hits strictly beyond its last pair. Check those in batches and order
@@ -278,13 +333,19 @@ No page under the one-second budget crossed it.
 | 64 MiB      | Other wide requests        |       76 |          59 |   59 |  59 |      0 |    0 |
 | 64 MiB      | Total                      |      214 |         171 |  173 | 197 |     24 |    0 |
 
-A dynamic collection embedded in a wider search still has its own
-membership query. With three shared aldolase records, freezing the
+The previous embedded collection query evaluated membership separately. With three shared aldolase records, freezing the
 collection took 322 ms. After granting access to the large project,
 freezing took 4,129 ms and preserved the same three members. Reading
 the embedded collection then hit the 15-second limit on both versions
 of the link probe comparison. PostgreSQL sorted 10,021,801 links
 and checked the materialized matches during an ordered table walk.
+
+For a wide dynamic collection with a search term, start from distinct
+hits of the saved search. Check the saved and outer filters and both
+project scopes on each batch before ordering and limiting. When the
+outer type restriction already determines which types use the field,
+a name hit needs no second join back to the parent type. Freezing the
+collection still uses the saved search in its own order.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it. When no type is

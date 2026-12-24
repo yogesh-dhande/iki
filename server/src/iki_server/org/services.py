@@ -487,6 +487,46 @@ def set_project_time_zone(project: Project, zone: str, *, by: User) -> None:
         )
 
 
+def can_change_regulated(project: Project, by: User) -> bool:
+    if by.is_service_account or project.is_archived:
+        return False
+    if project.regulated:
+        return permissions.can(by, Action.ORG_MANAGE)
+    return permissions.can(by, Action.PROJECT_MANAGE, project)
+
+
+@transaction.atomic
+def set_project_regulated(project: Project, regulated: bool, *, by: User, reason: str) -> None:
+    from django.core.exceptions import PermissionDenied
+
+    locked = Project.objects.select_for_update().get(pk=project.pk)
+    permissions.forget(by)
+    if locked.regulated == regulated:
+        return
+    if not can_change_regulated(locked, by):
+        raise PermissionDenied
+    reason = reason.strip()
+    if not reason or len(reason) > 2000:
+        raise Refused(
+            "Give a reason for this change in 2,000 characters or fewer.",
+            field="reason",
+        )
+    locked.regulated = regulated
+    locked.regulated_changed_by = by
+    change = audit.record(
+        "project.regulated_changed",
+        actor=by,
+        target=locked,
+        project=locked,
+        data={"from": not regulated, "to": regulated, "reason": reason},
+    )
+    locked.regulated_changed_at = change.occurred_at
+    locked.save(update_fields=["regulated", "regulated_changed_by", "regulated_changed_at"])
+    project.regulated = regulated
+    project.regulated_changed_by = by
+    project.regulated_changed_at = locked.regulated_changed_at
+
+
 def set_project_archived(project: Project, archived: bool, *, by: User) -> None:
     with transaction.atomic():
         project.archived_at = timezone.now() if archived else None

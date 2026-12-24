@@ -769,8 +769,8 @@ function MethodDialog({
   const [reason, setReason] = useState(writing.draft.reason);
   const [missing, setMissing] = useState(false);
   const values = methodValues(choice, outsideId, outsideRevision, noMethod);
-  // Filling in a method not recorded yet needs no reason under a regulated flow; changing
-  // or clearing one that is does (ADR 0392).
+  // Filling in a method not recorded yet needs no reason where corrections are regulated;
+  // changing or clearing one that is does (ADR 0392).
   const saved = entity.values as Record<string, unknown>;
   const changed = Object.keys(values).filter((name) => {
     const was = saved[name];

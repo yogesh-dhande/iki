@@ -149,7 +149,15 @@ def configure(
         }
         plan = api.request("POST", f"/starters/{name}/preview", json=choice)
         if plan["changed"]:
-            api.request("POST", f"/starters/{name}/apply", json={**choice, "plan": plan["plan"]})
+            api.request(
+                "POST",
+                f"/starters/{name}/apply",
+                json={
+                    **choice,
+                    "reason": "Set up the training project for this assay.",
+                    "plan": plan["plan"],
+                },
+            )
     intake_path = f"/projects/{core}/intake"
     intake = api.request("GET", intake_path)
     if not (intake["types"] or intake["projects"] or intake["from_registry"]):

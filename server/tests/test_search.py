@@ -3,6 +3,7 @@
 import re
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from api_client import Api, problem
@@ -816,7 +817,8 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
             assert [str(row.pk) for row in items] == [lab["src"]["id"]]
             assert cursor is None
             sql = [call["sql"] for call in calls.captured_queries]
-            assert sum("LIMIT 1 OFFSET 3" in query for query in sql) == 1
+            probe_sql = "LIMIT 1 OFFSET 3" if kind is None else "HAVING count(*) <= 3"
+            assert sum(probe_sql in query for query in sql) == 1
             assert not any("first_keys" in query for query in sql)
             assert any("ANY(ARRAY(" in query for query in sql) is (kind is None)
         monkeypatch.setattr(search, "_LINK_LIMIT", 4)
@@ -839,6 +841,47 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
         assert [str(row.pk) for row in found] == [lab["mystery"]["id"]]
     ProjectMembership.objects.filter(project=shared, user=user).delete()
     assert search.queryset(user, wanted).count() == 0
+
+
+@pytest.mark.parametrize("sort", [None, "created_at", "hrid"])
+@pytest.mark.parametrize("descending", [False, True])
+def test_order_after_the_bounded_project_lookup(
+    world: World, lab: dict[str, Any], sort: str | None, descending: bool
+) -> None:
+    query: dict[str, Any] = {
+        "type": PROTEIN,
+        "project": str(world.project.pk),
+        "q": "PRT",
+        "where": {"field": "host", "op": "is_set", "value": True},
+    }
+    if sort:
+        query["sort"] = {"field": sort, "descending": descending}
+    with CaptureQueriesContext(connection) as calls:
+        names = find(world, query)
+    expected = ["abl1", "src", "lacz"]
+    assert names == (expected[::-1] if sort and descending else expected)
+    pages = [c["sql"] for c in calls if "WITH authorized AS MATERIALIZED" in c["sql"]]
+    assert len(pages) == 2
+    for statement in pages:
+        fetch, cut = statement.split("SELECT * FROM authorized")
+        assert " = ANY(" in fetch and "ORDER BY" not in fetch
+        assert "ORDER BY" in cut and "LIMIT 3" in cut
+
+
+def test_scoped_word_above_the_link_limit_checks_only_the_project(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = Project.objects.create(team=world.team, name="Selected proteins")
+    ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    ProjectLink.objects.create(project=shared, entity_id=lab["src"]["id"])
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    query = {"type": PROTEIN, "project": str(shared.pk), "sort": {"field": "hrid"}}
+    with CaptureQueriesContext(connection) as calls:
+        assert find(world, query | {"q": "abl1"}) == []
+        assert find(world, query | {"q": "src"}) == ["src"]
+    assert not any("first_keys" in call["sql"] for call in calls)
 
 
 def test_plain_text_pages_and_counts_match_across_the_link_limit(
@@ -1012,6 +1055,14 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                 assert f"hrid {op} '{boundary}'" in scan["Index Cond"], scan["Index Cond"]
 
 
+def test_uuid_array_parameter_round_trips_through_postgres() -> None:
+    first, last = UUID(int=0), UUID(int=2**128 - 1)
+    with connection.cursor() as cursor:
+        for keys in ((), (first,), (last, first, last)):
+            cursor.execute("SELECT %s::uuid[]", [access.uuid_array(keys)])
+            assert cursor.fetchone() == (list(keys),)
+
+
 def test_id_batches_need_a_readable_link_and_the_requested_project(
     world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1094,3 +1145,65 @@ def test_a_page_sorted_by_a_built_in_field_reads_it_in_order_from_an_index(
         plan = "\n".join(row[0] for row in cursor.fetchall())
     assert re.search(index, plan), plan
     assert not re.search(rf"Sort Key: .*\b{sort['sort']}\b", plan), plan
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bound_titles_and_record_fetch_share_a_snapshot(
+    world: World, lab: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+
+    viewer = api_as(world, "viewer")
+    shared = Project.objects.create(team=world.team, name="Screens")
+    grant = ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    key = lab["abl1"]["id"]
+    link = ProjectLink.objects.create(project=shared, entity_id=key)
+    query = {"type": PROTEIN, "project": str(shared.pk), "q": "abl1", "sort": {"field": "hrid"}}
+    original = search._linked_titles
+
+    def change(name: str, text: str, keys: tuple[Any, ...]) -> Any:
+        hit = original(name, text, keys)
+        # A concurrent rename, unlink and revocation after title matching.
+        with closing(connection.copy()) as other, other.cursor() as writer:
+            writer.execute("UPDATE iki__core_sequence SET name='changed' WHERE entity_id=%s", [key])
+            writer.execute("DELETE FROM iki_entity_project WHERE id=%s", [link.pk])
+            writer.execute(
+                f'DELETE FROM "{ProjectMembership._meta.db_table}" WHERE id=%s',  # noqa: S608 - model metadata
+                [grant.pk],
+            )
+        return hit
+
+    with monkeypatch.context() as during:
+        during.setattr(search, "_linked_titles", change)
+        with CaptureQueriesContext(connection) as calls:
+            response = viewer.post("/entities/search", query)
+        assert response.status_code == 200, response.content
+        [record] = response.json()["items"]
+        assert (record["id"], record["values"]["name"]) == (key, "abl1")
+        [title] = [
+            c["sql"] for c in calls if "ILIKE" in c["sql"] and "iki__core_sequence" in c["sql"]
+        ]
+        assert " = ANY(" in title and "iki_entity" not in title
+        assert sum(c["sql"].startswith("SET TRANSACTION") for c in calls) == 1
+    # The next request sees the revocation. Restoring only membership
+    # reveals the project again, but not the unlinked record.
+    assert viewer.post("/entities/search", query).status_code == 404
+    ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    assert viewer.post("/entities/search", query | {"q": "changed"}).json()["items"] == []
+    ProjectLink.objects.create(project=shared, entity_id=key)
+    changed = viewer.post("/entities/search", query | {"q": "changed"}).json()
+    assert [item["id"] for item in changed["items"]] == [key]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_search_everything_opens_one_snapshot_for_all_groups(world: World) -> None:
+    viewer = api_as(world, "viewer")
+    with CaptureQueriesContext(connection) as calls:
+        response = viewer.get("/search", q="protein")
+    assert response.status_code == 200, response.content
+    assert len(response.json()["groups"]) > 1
+    assert sum(c["sql"].startswith("SET TRANSACTION") for c in calls) == 1

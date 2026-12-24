@@ -74,9 +74,16 @@ The states each flow passes through are its route.
 **The setup API stays.** `GET /api/v1/starters` lists installed starters with their
 governed types, procedure, flows (each with its states, required roles, the slots that
 must be different people, and summary), slots and the project's current choice.
-Preview and apply take the same body and plan as before. Applying a starter for a type
-that another starter governs in the project replaces that choice, and the preview says
-so.
+The preview shows the effective choice a starter would replace, including
+an inherited project or deployment choice. It identifies the source and
+type, choice ID, versioned procedure, flow, starter and slot bindings.
+The plan covers that choice, the proposed procedure, flow and roles, and
+whether the project will require regulated corrections before and after
+setup (ADR 0392). Apply checks the plan under the same locks as choosing
+or clearing a procedure. A change needs a new preview before any grant is
+made. Switching flows in the same starter also shows what will change.
+Applying Regulated QC to a research project requires a reason. Choosing
+Research leaves a regulated project regulated.
 
 **The validator checks starters** against the procedure and every type they pin: the
 pairing is compatible (ADR 0301), each slot the flows use has a minimum role, and

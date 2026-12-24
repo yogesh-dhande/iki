@@ -1000,7 +1000,7 @@ def take(user: User, entity: Entity, name: str, *, expected_revision: int, reaso
             entity,
             {name: value},
             expected_revision=expected_revision,
-            reason=reason or f"Took it as {assignment.label}.",
+            reason=reason,
             taking=True,
         )
 

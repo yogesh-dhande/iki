@@ -342,7 +342,7 @@ LaunchReason = Annotated[
     str,
     Field(
         max_length=2000,
-        description="Ask the operator for their reason when updating a reopened record.",
+        description="Ask the operator why they are correcting a value or editing after reopening.",
     ),
 ]
 RunReason = Annotated[
@@ -2533,7 +2533,8 @@ def build() -> MCPServer:
         reason: Reason,
         hold_reason: HoldReason = "",
     ) -> CallToolResult:
-        """Changes the values at the revision you read. For a locked record, get_entity's
+        """Changes the values at the revision you read. Ask for the person's reason for a
+        correction and pass it verbatim. For a locked record, get_entity's
         can.correct says whether the person may correct it. Explain the return before saving:
         changing a value returns each locking field to the on_edit destination in
         describe_entity_type. The return and edit commit together with the person's reason.
@@ -3187,7 +3188,7 @@ def build() -> MCPServer:
         step: NotebookStepIn | None = None,
     ) -> CallToolResult:
         """Queues one run of an action. Its inputs, params and the person's role are
-        checked first. For changes to reopened records, ask the operator for their reason and
+        checked first. For corrections or edits after reopening, ask for the operator's reason and
         pass it verbatim. Iki records it on the revision. The error lists inputs outside the
         project so the person can add them in Iki. Runs on the container and VM
         tiers wait for the person to approve them in Iki; the answer says so. So do runs
