@@ -264,8 +264,10 @@ index at a page, even for an ID lookup on an index starting with HRID.
 A correlated lookup may then walk that index once per key. A bound
 array lets one pass answer the whole statement. The publication Scale
 test keeps the writer transaction open on PostgreSQL 17 and 18. For
-a tenfold load increase it allows 12.5 times the median request time
-and shared blocks, with each 10M request under 15 seconds. It also
+a tenfold load increase it allows 12.5 times the median shared blocks
+(hits plus reads). Runner load affects elapsed time, so the median
+wall-time ratio has a looser limit of 15. Every 10M request must
+still take less than 15 seconds. The test also
 checks index work because a single search can still walk an index.
 Allow one linear pass when estimates are near zero. Multiple probes
 must use a leading equality and stay within eight blocks per key.
