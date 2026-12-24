@@ -46,6 +46,40 @@ regulated corrections, the destination keeps that protection in the
 transaction that imports the project. The confirming admin's reason
 explains the switch. Older manifests make no change to the setting.
 
+### Recording the configuration for qualification
+
+An Org Admin or Auditor can keep a dated report with the lab's
+qualification packet. `GET /api/v1/qa-configuration` returns one
+private, non-cacheable JSON document. A token needs organization-wide
+access and read scope, plus admin scope if relying on the Org Admin role.
+This grants access to the listed policy metadata even for projects the
+reader cannot enter. It confers no access to their records. Reasons,
+membership lists, identity provider addresses, backup destinations,
+credential material and diagnostic messages stay out.
+
+The report names the running release, build revision and plugin lock
+digest where available. A read-only snapshot covers the database reads.
+The page saves the document it displayed so that a later change cannot
+alter the download. Its `schema_version` is 1. Readers tolerate new
+fields. A lab can request another copy after a change to compare the two.
+
+The report lists the correction setting separately from review choices,
+including for archived projects. A preset names the starter and version
+offering a flow. An active choice names the type it was made for, its
+source and the roles chosen for its slots. For each reviewed type, use
+the project's resolved override if present, otherwise the deployment's
+resolved default. Both already account for type inheritance. A record
+that follows a reference takes its pin from that record. Requests take
+the service's choice at send time. These choices describe new pins.
+Inspect an existing record's history for the pin actually used.
+
+Other sections give the deployment's session limits and activity rules,
+signing assurance, file scan policy, artifact retention including action
+overrides and the live minimum, and the fixed notebook draft window.
+A deployment setting reports the value in force even if it equals a
+shipped default. Equality cannot tell who supplied it. For measured
+recovery settings see [ADR 0366](0366-backup-health-is-shown-and-told-against-targets.md).
+
 ### What needs a reason
 
 In a regulated project, or for data protected by a regulated pin,

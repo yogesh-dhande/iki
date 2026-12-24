@@ -219,6 +219,7 @@ ORGANIZATION = [
     ("POST", "/webhooks", {"url": "https://hooks.example.com/b", "events": ["team.created"]}),
     ("PATCH", "/webhook-policy", {"project_webhooks": False}),
     ("GET", "/compute/workers", None),
+    ("GET", "/qa-configuration", None),
     ("GET", "/service-accounts", None),
     ("GET", "/users", None),
     ("POST", "/teams", {"name": "Genomics"}),

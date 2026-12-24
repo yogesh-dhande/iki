@@ -1847,6 +1847,7 @@ PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
 #: (method, OpenAPI path, how to build the request, expected status per principal)
 CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/me", fixed("/me"), row(200)),
+    ("GET", "/qa-configuration", fixed("/qa-configuration"), row(403, org_admin=200, auditor=200)),
     ("GET", "/backup-health", fixed("/backup-health"), ORG_ADMIN_ONLY),
     ("GET", "/time-zones", fixed("/time-zones"), row(200)),
     ("GET", "/deployment/calendar", fixed("/deployment/calendar"), row(200)),
