@@ -222,10 +222,6 @@ pass "reconciled the worker and webhook without repeating them, then resumed the
 # The migration Job, as the migrator, must stop before doing any work without evidence,
 # unless the database last finished deploying this very build with nothing to migrate
 # (ADR 0344, 2026-12-07): so on a fresh cluster, not after this test's own earlier run.
-deployed_last() {
-  psql_ -d iki -c "SELECT data->'candidate'->>'image_digest' FROM iki_audit_event
-    WHERE action='deployment.migration_finished' ORDER BY occurred_at DESC, id DESC LIMIT 1"
-}
 if [[ "$(deployed_last)" != "$digest" ]]; then
   migrate_job refused
   [[ "$migrate_state" == Failed ]] || fail "migration without recovery evidence was allowed"
@@ -262,24 +258,8 @@ pass "the same build with nothing to migrate needed no recovery point, and recor
 pass "Postgres stayed up throughout the restore drill"
 
 # Preflight through the candidate command with a read-only session while the web still serves.
-kc exec "pod/$OPS" -c web -- iki-server shell -c '
-import json
-from django.conf import settings
-from iki_server.entities import registry
-print(json.dumps([settings.IKI_VERSION, settings.IKI_BUILD_REVISION,
-                  registry.installed()["lockfile_sha256"]]))
-' | tail -1 | jq -e --arg digest "$digest" '{
-  source: {image_digest: $digest, version: .[0], build_revision: .[1], plugin_lockfile_sha256: .[2]},
-  candidate_image_digest: $digest,
-  candidate_plugin_lockfile_sha256: .[2],
-  capacity: {available_bytes: 10737418240, evidence: "Dev fixture capacity"}
-}' >"$work/preflight-request.json"
 for run in 1 2; do
-  # shellcheck disable=SC2016 # expanded by the pod's shell
-  kc exec -i "pod/$OPS" -c web -- sh -c '
-    export IKI_DEPLOYMENT_IMAGE="$1" IKI_DB_POOL=false PGOPTIONS="-c default_transaction_read_only=on"
-    exec iki-server deployment_preflight --request /dev/stdin
-  ' sh "$image" <"$work/preflight-request.json" >"$work/preflight-$run.json"
+  deployment_preflight "$OPS" "$OPS" "$digest" >"$work/preflight-$run.json"
   jq -e '.verdict == "approved" and .version_path.status == "direct"
     and .capacity.status == "sufficient" and (.plugins | length > 0)
     and (.migration_plan | last.phase == "plugin_sync")' "$work/preflight-$run.json" >/dev/null

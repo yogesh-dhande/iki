@@ -212,8 +212,19 @@ v2_digest="sha256:${image_id##*sha256:}"
 [[ "$v2_digest" =~ ^sha256:[a-f0-9]{64}$ && "$v2_digest" != "$v1_digest" ]] ||
   fail "1.1.0's image didn't load as an image of its own"
 pass "built 1.1.0's server image, as a deployment builds its own"
+# A standalone dev-recovery-ci starts from Tilt's unpinned install. Record the
+# serving build with the same verified point before asking about its successor.
+if [[ "$(deployed_last)" != "$v1_digest" ]]; then
+  migrate_job source "$work/evidence.json"
+  [[ "$migrate_state" == Complete ]] || fail "could not record the serving build: $(tail -30 "$work/source.log")"
+fi
+if ! deployment_preflight "$OPS" "$OPS2" "$v2_digest" >"$work/preflight.json" ||
+   ! jq -e '.verdict == "approved" and .approval' "$work/preflight.json" >/dev/null; then
+  fail "the candidate did not pass deployment preflight: $(cat "$work/preflight.json")"
+fi
+pass "the candidate approved the upgrade from the serving build in a read-only preflight"
 upgrade_at=$(now)
-migrate_job upgrade "$work/evidence.json" "$v2_ref" "$v2_digest"
+migrate_job upgrade "$work/evidence.json" "$v2_ref" "$v2_digest" "$work/preflight.json"
 [[ "$migrate_state" == Complete ]] || fail "the upgrade refused its verified point: $(tail -30 "$work/upgrade.log")"
 attempt=$(sed -n 's/^Deployment audit record \([0-9a-f-]*\)\.$/\1/p' "$work/upgrade.log" | head -1)
 [[ -n "$attempt" ]] || fail "the upgrade recorded no deploy record: $(tail -30 "$work/upgrade.log")"
@@ -274,16 +285,18 @@ kc delete pod "$OPS2" --wait=false >/dev/null
 
 # Wait for the new task runners to publish the scientist's receipt as well.
 certificate=$(jq -r .certificate_id "$work/entered.json")
+stock=$(jq -r .entity_id "$work/entered.json")
 deadline=$((SECONDS + 120))
 while true; do
   kc logs -l app.kubernetes.io/component=tasks -c tasks --since-time="$upgrade_at" --tail=-1 >"$work/incoming.log"
   cat "$work/upgrade.log" "$work/outgoing.log" "$work/incoming.log" >"$work/audit-stream.jsonl"
-  if jq -Rse --arg id "$certificate" '
+  if jq -Rse --arg id "$certificate" --arg stock "$stock" '
     [split("\n")[] | fromjson? | select(.logger == "iki.audit")] as $lines |
     [$lines[] | select(.event == "stream.checkpoint") | .window_id] as $sealed |
-    any($lines[]; .event == "file.added" and .target_id == $id and (.window_id | IN($sealed[])))
+    any($lines[]; .event == "file.added" and .target_id == $id and (.window_id | IN($sealed[]))) and
+    any($lines[]; .revision_id and .target_id == $stock and (.window_id | IN($sealed[])))
   ' "$work/audit-stream.jsonl" >/dev/null; then break; fi
-  ((SECONDS < deadline)) || fail "the archived stream lacks the certificate window"
+  ((SECONDS < deadline)) || fail "the archived stream lacks the certificate or stock revision window"
   sleep 1
 done
 
@@ -327,7 +340,7 @@ for _ in $(seq 1 150); do
   running=$(kc get jobs -o json | jq --arg moved "$moved" '($moved | split("\n")) as $names
     | [.items[] | select((.status.active // 0) > 0)
        | select(any(.metadata.ownerReferences[]?; .kind == "CronJob"
-           and ($names | index("cronjob/\(.name)"))))] | length')
+           and (.name as $owner | $names | index("cronjob/\($owner)"))))] | length')
   ((running == 0)) && break
   sleep 2
 done
@@ -445,8 +458,6 @@ wanted = {
     and e["audit_id"] == attempt,
     "its finish": lambda e: e["event"] == "deployment.migration_finished"
     and (e.get("data") or {}).get("started") == attempt,
-    # Records' changes are their revisions, in the database; what the stream holds of the
-    # scientist's work under 1.1.0 is the certificate's upload.
     f"{later}'s certificate": lambda e: e["event"] == "file.added"
     and e.get("target_id") == certificate,
 }
