@@ -223,7 +223,10 @@ Plugins before M1 are built out fully. The workbenches that replace desktop tool
 ## The M1 release
 
 M1 has no date yet; more steps may be added above before it. It is a signed
-release with its own LTS branch. Tagging it needs:
+release that starts Iki's first LTS line, supported for 24 months from its
+release ([ADR 0394](adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
+It doesn't wait for Django 6.2 LTS: a point release on the line moves to it.
+Tagging it needs:
 
 - a passing [Nightly](../.github/workflows/nightly.yml), with its PostgreSQL 17 and 18 shards passing at the exact commit (`7eaae357c` added testing on both majors);
 - a passing real-cloud run on Google Cloud and AWS, including the recovery

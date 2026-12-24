@@ -20,6 +20,9 @@ RDS and Cloud SQL, passing Nightly checks for both majors in the proposed
 window, and an upgrade rehearsal. Announce the planned shift in advance in
 the release notes. The release that adds the newly qualified major drops the
 oldest one at the same time and records both changes in its release notes.
+That release is a minor release: a point release on an LTS line keeps the
+majors its line supports
+([ADR 0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
 
 The server verifies the database version when it opens a connection and
 during readiness. Process startup and liveness remain independent of the database. Upgrade
