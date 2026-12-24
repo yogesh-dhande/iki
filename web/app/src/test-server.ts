@@ -754,7 +754,48 @@ export const QA_CONFIGURATION: Schemas["QaConfigurationOut"] = {
     absolute_hours: 24,
     background_refresh_counts_as_activity: false,
     waiting_for_upload_counts_as_activity: true,
-    fresh_idp_login_requested_after_idle: false,
+    fresh_idp_login_requested_after_idle: true,
+    // What each provider said at its latest sign-in after an idle sign-out: Okta confirmed a
+    // fresh one, Google gave an earlier one, the retired Shibboleth gave no time, and Entra ID
+    // hasn't had one yet.
+    fresh_sign_in_observations: [
+      {
+        provider_id: "0193b7a0-5d1e-7c40-9a51-0000000000d1",
+        provider_name: "Okta",
+        protocol: "oidc",
+        enabled: true,
+        source: "user.signed_in",
+        observed_at: "2026-12-24T15:12:00Z",
+        result: "confirmed",
+      },
+      {
+        provider_id: "0193b7a0-5d1e-7c40-9a51-0000000000d2",
+        provider_name: "Google",
+        protocol: "oidc",
+        enabled: true,
+        source: "user.signed_in",
+        observed_at: "2026-12-23T15:05:00Z",
+        result: "not_confirmed",
+      },
+      {
+        provider_id: "0193b7a0-5d1e-7c40-9a51-0000000000d3",
+        provider_name: "Shibboleth",
+        protocol: "saml",
+        enabled: false,
+        source: "user.signed_in",
+        observed_at: "2026-12-01T14:30:00Z",
+        result: "not_stated",
+      },
+      {
+        provider_id: "0193b7a0-5d1e-7c40-9a51-0000000000d4",
+        provider_name: "Entra ID",
+        protocol: "saml",
+        enabled: true,
+        source: "user.signed_in",
+        observed_at: null,
+        result: "unknown",
+      },
+    ],
   },
   presets: [
     {
