@@ -2810,6 +2810,7 @@ class Installer(ClusterTools):
         self.say(
             preflight.scan_summary(self.settings.scan_max_bytes, self.settings.scan_oversize_policy)
         )
+        self.say(preflight.session_summary(self.plan["sessions"]))
         steps = self.steps()
         for number, step in enumerate(steps, 1):
             label = f"[{number:>2}/{len(steps)}] {step.title}"

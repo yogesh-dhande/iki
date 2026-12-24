@@ -16,6 +16,7 @@
 - The cookie itself lasts until the browser closes.
 """
 
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -38,6 +39,29 @@ REFRESH_INTERVAL_SECONDS = 60
 #: don't count as the person being active.
 BACKGROUND_HEADER = "Iki-Background"
 ANONYMOUS_SESSION_SECONDS = 15 * 60
+
+
+def _fresh_cookie() -> str:
+    return f"{settings.SESSION_COOKIE_NAME}_fresh"
+
+
+def ask_for_fresh_sign_in(request: HttpRequest) -> bool:
+    """The expired cookie may arrive on the login POST itself, or on an earlier poll."""
+    return bool(
+        getattr(request, "iki_expired_session", False) or request.COOKIES.get(_fresh_cookie())
+    )
+
+
+def freshness(requested: float, stated: object) -> str:
+    """Observe the provider's answer without changing who may sign in."""
+    if (
+        not isinstance(stated, int | float)
+        or isinstance(stated, bool)
+        or (isinstance(stated, float) and not math.isfinite(stated))
+    ):
+        return "not_stated"
+    # Allow the same minute of clock skew as for signing.
+    return "confirmed" if requested - 60 <= stated <= time.time() + 60 else "not_confirmed"
 
 
 def passive[V: Callable[..., Any]](view: V) -> V:
@@ -68,6 +92,10 @@ class SessionPolicyMiddleware(MiddlewareMixin):
     def process_request(self, request: HttpRequest) -> None:
         session = request.session
         if not request.user.is_authenticated:
+            # Authentication has loaded the session. An expired (even already
+            # deleted) key is now gone, and SessionMiddleware will drop its cookie.
+            if request.COOKIES.get(settings.SESSION_COOKIE_NAME) and not session.session_key:
+                request.iki_expired_session = True  # type: ignore[attr-defined]
             return
         now = time.time()
         authenticated_at = session.get(AUTHENTICATED_AT)
@@ -97,6 +125,18 @@ class SessionPolicyMiddleware(MiddlewareMixin):
     def process_response(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:
         session = getattr(request, "session", None)
         user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated and request.COOKIES.get(_fresh_cookie()):
+            response.delete_cookie(_fresh_cookie(), samesite="Lax")
+        elif getattr(request, "iki_expired_session", False):
+            # No identity or credentials. Keep asking through cancellation and
+            # failed attempts, even if the anonymous sign-in session expires.
+            response.set_cookie(
+                _fresh_cookie(),
+                "1",
+                httponly=True,
+                secure=settings.SESSION_COOKIE_SECURE,
+                samesite="Lax",
+            )
         if (
             session is not None
             and session.modified

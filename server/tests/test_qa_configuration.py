@@ -19,6 +19,8 @@ from test_states import REVIEWER
 from test_token_reach import token_for
 
 from iki_server import __version__
+from iki_server.accounts.models import IdentityProvider
+from iki_server.audit import log as audit
 from iki_server.core import backup_health
 from iki_server.core.models import BackupHealth
 from iki_server.entities import registry
@@ -163,7 +165,8 @@ def test_the_report_lists_effective_values_and_action_overrides_without_secrets(
         "absolute_hours": 12,
         "background_refresh_counts_as_activity": False,
         "waiting_for_upload_counts_as_activity": True,
-        "fresh_idp_login_requested_after_idle": False,
+        "fresh_idp_login_requested_after_idle": True,
+        "fresh_sign_in_observations": [],
     }
     assert data["retention"] == {
         "source": "deployment",
@@ -219,6 +222,50 @@ def test_only_a_current_measurement_can_supply_the_observed_recovery_window(
     assert stale["locked_days"] == "unknown"
     assert stale["point_in_time_recovery"] == "unknown"
     assert stale["source"] == "aws" and stale["observed_at"]
+
+
+def test_freshness_is_the_last_requested_answer_for_each_provider() -> None:
+    world = build_world()
+    old = second_factor_provider()
+    audit.record("identity_provider.enabled", target=old)
+    old.is_enabled = False
+    old.enabled_at = None
+    old.save()
+    IdentityProvider.objects.create(display_name="Private draft", issuer="https://draft.example")
+    current = IdentityProvider.objects.create(
+        display_name="University", protocol="saml", issuer="https://uni.example", is_enabled=True
+    )
+    actor = world.users["admin"]
+    for result in ("confirmed", "not_confirmed"):
+        event = audit.record(
+            "user.signed_in",
+            actor=actor,
+            target=actor,
+            data={"identity_provider_id": str(old.pk), "fresh_sign_in": result},
+        )
+    audit.record("user.signed_in", actor=actor, target=actor)
+    sessions = report(world)["sessions"]
+    new, previous = sessions["fresh_sign_in_observations"]
+    assert new == {
+        "provider_id": str(current.pk),
+        "provider_name": "University",
+        "protocol": "saml",
+        "enabled": True,
+        "source": "user.signed_in",
+        "observed_at": None,
+        "result": "unknown",
+    }
+    observed = datetime.fromisoformat(previous.pop("observed_at"))
+    assert abs(observed - event.occurred_at) < timedelta(milliseconds=1)
+    assert previous == {
+        "provider_id": str(old.pk),
+        "provider_name": old.display_name,
+        "protocol": "oidc",
+        "enabled": False,
+        "source": "user.signed_in",
+        "result": "not_confirmed",
+    }
+    assert actor.email not in json.dumps(sessions)
 
 
 def test_queries_do_not_grow_per_project_or_flow(django_assert_max_num_queries: Any) -> None:

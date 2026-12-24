@@ -482,6 +482,14 @@ def test_a_resumed_install_skips_completed_steps_and_a_finished_one_changes_noth
     assert install.sha256_file(receipt) == resumed.receipt["sha256"]  # type: ignore[index]
     data = json.loads(receipt.read_text())
     assert data["release"] == RELEASE and data["installation_id"] == resumed.installation_id
+    defaults = yaml.safe_load((CHART / "values.yaml").read_text())["sessions"]
+    assert data["plan"]["sessions"] == {
+        "idle_minutes": defaults["idleTimeoutMinutes"],
+        "absolute_hours": defaults["maxAgeHours"],
+        "background_refresh_counts_as_activity": False,
+        "waiting_for_upload_counts_as_activity": True,
+    }
+    assert preflight.session_summary(data["plan"]["sessions"]) in out
     # The record and the receipt list the steps in the order they ran.
     assert list(data["steps"])[:3] == ["machine", "firewall", "k3s"]
     assert list(data["steps"])[-1] == "bootstrap"

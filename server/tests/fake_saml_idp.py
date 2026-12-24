@@ -158,6 +158,7 @@ class FakeSamlIdP:
         digest: str = OneLogin_Saml2_Constants.SHA256,
         tamper: bool = False,
         authn_instant: datetime | None = None,
+        omit_authn_instant: bool = False,
         authn_context: str = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
     ) -> str:
         """A base64 SAMLResponse. ``request=None`` makes an IdP-initiated response.
@@ -188,6 +189,8 @@ class FakeSamlIdP:
 </saml:AuthnStatement>
 {f"<saml:AttributeStatement>{statements}</saml:AttributeStatement>" if statements else ""}
 </saml:Assertion>"""
+        if omit_authn_instant:
+            assertion = assertion.replace(f' AuthnInstant="{_instant(authn_instant or now)}"', "")
         signing_key = _pem_key(key or self.key)
         cert_pem = self.cert.public_bytes(serialization.Encoding.PEM).decode()
         if sign_assertion:

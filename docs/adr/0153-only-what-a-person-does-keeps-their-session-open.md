@@ -40,6 +40,35 @@ A request without the header counts as activity, as before: forms and page
 loads are always the person's doing, and a client that doesn't know the
 header can only keep a session as it would have.
 
+### Signing back in after inactivity
+
+The default idle timeout remains 480 minutes and the absolute lifetime is
+24 hours. The installer shows both and explains how transfers count. A lab
+can check its effective values in the QA configuration report.
+
+At a shared bench the identity provider may still have a session when Iki's
+ends. When the browser presents a session cookie that no longer loads, Iki
+requests fresh authentication at the next sign-in. The first request can be
+a background read, and maintenance may already have removed the session.
+An HttpOnly browser-session cookie remembers only that a request is due. It
+survives an abandoned attempt. A stale anonymous or revoked session cookie
+can also trigger the request. A browser that has lost its cookies is
+indistinguishable from a first visit.
+
+Iki sends `max_age=0` with OpenID Connect and `ForceAuthn` with SAML. It
+keeps the request time with the individual sign-in state. On success it
+compares the ID token's `auth_time` or the signed assertion's
+`AuthnInstant` to the interval from request to sign-in, allowing one minute
+of clock skew in either direction. The existing sign-in event records the
+provider and whether the time confirmed fresh authentication, was outside
+the interval or was unavailable. The QA report shows the latest observation
+for each provider that has been enabled. Ordinary sign-ins leave it alone.
+
+This evidence helps the lab check its provider's policy. A stale or absent
+time alone cannot lock the lab out. All protocol validation still applies,
+including the SAML schema's required `AuthnInstant`. Signing a record keeps
+its separate requirement for verified reauthentication in [ADR 0124](0124-signing-signs-in-again-at-the-identity-provider.md).
+
 ## Consequences
 
 - An unattended tab signs out on time, whatever it polls or follows.

@@ -41192,6 +41192,69 @@
         "title": "QaFlow",
         "type": "object"
       },
+      "QaFreshSignInObservation": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "protocol": {
+            "enum": [
+              "oidc",
+              "saml"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "confirmed",
+              "not_confirmed",
+              "not_stated",
+              "unknown"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "source": {
+            "const": "user.signed_in",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "provider_name",
+          "protocol",
+          "enabled",
+          "source",
+          "observed_at",
+          "result"
+        ],
+        "title": "QaFreshSignInObservation",
+        "type": "object"
+      },
       "QaInstallerSchedule": {
         "properties": {
           "every_minutes": {
@@ -41582,6 +41645,13 @@
           "fresh_idp_login_requested_after_idle": {
             "title": "Fresh Idp Login Requested After Idle",
             "type": "boolean"
+          },
+          "fresh_sign_in_observations": {
+            "items": {
+              "$ref": "#/components/schemas/QaFreshSignInObservation"
+            },
+            "title": "Fresh Sign In Observations",
+            "type": "array"
           },
           "idle_minutes": {
             "title": "Idle Minutes",

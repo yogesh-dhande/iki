@@ -26445,6 +26445,35 @@ export interface components {
             /** Stages */
             stages: components["schemas"]["QaStage"][];
         };
+        /** QaFreshSignInObservation */
+        QaFreshSignInObservation: {
+            /** Enabled */
+            enabled: boolean;
+            /** Observed At */
+            observed_at: string | null;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "oidc" | "saml";
+            /**
+             * Provider Id
+             * Format: uuid
+             */
+            provider_id: string;
+            /** Provider Name */
+            provider_name: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "confirmed" | "not_confirmed" | "not_stated" | "unknown";
+            /**
+             * Source
+             * @constant
+             */
+            source: "user.signed_in";
+        };
         /** QaInstallerSchedule */
         QaInstallerSchedule: {
             /** Every Minutes */
@@ -26610,6 +26639,8 @@ export interface components {
             background_refresh_counts_as_activity: boolean;
             /** Fresh Idp Login Requested After Idle */
             fresh_idp_login_requested_after_idle: boolean;
+            /** Fresh Sign In Observations */
+            fresh_sign_in_observations?: components["schemas"]["QaFreshSignInObservation"][];
             /** Idle Minutes */
             idle_minutes: number;
             /**

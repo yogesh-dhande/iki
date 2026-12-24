@@ -229,6 +229,21 @@ afterwards. Once signed in, the owner
 can later [bring the lab in](#bring-your-lab-in) through your identity
 provider.
 
+### Sign-in on shared computers
+
+A session ends after 480 minutes without activity or 24 hours after sign-in,
+whichever comes first. Waiting for a file or bundle to upload counts as
+activity. A page that polls or receives live updates on its own leaves the
+idle deadline unchanged. The preflight plan and installation receipt include
+both limits.
+
+When a browser returns with an expired session cookie, Iki asks the identity
+provider to authenticate the person again. If the provider accepts an earlier
+sign-in instead, the person can still get in. Lock the workstation when you
+leave it. Check **Admin → QA configuration** for the effective limits and the
+last answer from each provider. With Helm, set `sessions.idleTimeoutMinutes`
+and `sessions.maxAgeHours` to match your lab's policy.
+
 ### Choose file scanning for your data
 
 The bundled ClamAV scanner defaults to 100 MiB per file. Iki refuses a new

@@ -96,6 +96,11 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
     assert result["schema_version"] == 1
     assert result["operation"] == "preflight"
     assert result["passed"] is True
+    preflight.print_plan(result["plan"], "Plan")
+    out = capsys.readouterr().out
+    assert "480 minutes without activity" in out and "24 hours after sign-in" in out
+    assert "Waiting for a file or bundle to upload counts as activity" in out
+    assert "Background refreshes do not" in out
     assert result["plan"]["k3s"]["architecture"] == "arm64"
     assert result["plan"]["k3s"]["version"] == lock["k3s"]["version"]
     assert result["plan"]["component_versions"] == {
