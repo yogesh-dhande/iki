@@ -244,8 +244,21 @@ def test_a_fact_is_set_once_and_then_only_by_a_registrar(world: World, rival: Pr
         422,
         "validation_failed",
     )
+    watchers = [
+        Webhook.objects.create(
+            project=project,
+            created_by=world.users[who],
+            url="https://hooks.example.org",
+            events=["entry.updated"],
+        )
+        for project, who in ((world.project, "admin"), (None, "org_admin"))
+    ]
     # A holder may set a fact the entry hasn't got.
     theirs = create(outsider, rival, {"sequence": SEQUENCE, "hazard": "bsl1"}).json()
+    for hook in watchers:
+        private = hook.deliveries.get().payload["data"]
+        assert private["actor"] is private["agent"] is None
+        assert "reason" not in private["revision"]
     assert theirs["values"]["hazard"] == "bsl1"
     assert editor.get(f"/entities/{mine['id']}").json()["values"]["hazard"] == "bsl1"
     # Editing a record can't change one that's set.
@@ -293,12 +306,22 @@ def test_a_fact_is_set_once_and_then_only_by_a_registrar(world: World, rival: Pr
     # And what it changed, to review it.
     number = revisions[0]["number"]
     detail = outsider.get(f"/entries/{mine['hrid']}/revisions/{number}").json()
+    assert detail["reason"] == event.data["reason"]
+    for hook in watchers:
+        data = hook.deliveries.get(payload__data__revision__number=number).payload["data"]
+        assert data["entry"]["id"] == mine["entry"]["id"]
+        assert data["revision"] == {
+            "number": number,
+            "kind": "curated",
+            "changed_fields": ["hazard"],
+        }
+        assert data["actor"] == {"id": str(event.actor_id), "name": event.actor_name}
     assert detail["changes"] == {"hazard": {"before": "bsl1", "after": "bsl2"}}
     assert detail["values"]["sequence"] == SEQUENCE and detail["user"]["name"]
     # The first revision, which the rival's project didn't make, says what it set but not
     # who made it, or when.
     first = outsider.get(f"/entries/{mine['hrid']}/revisions/1").json()
-    assert first["user"] is None and first["created_at"] is None
+    assert first["user"] is None and first["created_at"] is None and first["reason"] == ""
     assert first["values"]["ec_number"] == "1.1.1.1"
     problem(outsider.get(f"/entries/{mine['hrid']}/revisions/99"), 404, "not_found")
 
@@ -368,6 +391,11 @@ def test_a_registrar_supersedes_and_holders_move_their_records(
         url="https://hooks.example.org",
         events=["entry.superseded"],
     )
+    organization = Webhook.objects.create(
+        created_by=world.users["org_admin"],
+        url="https://hooks.example.org/org",
+        events=["entry.superseded"],
+    )
     # Only a registrar supersedes.
     problem(
         editor.post(
@@ -411,7 +439,13 @@ def test_a_registrar_supersedes_and_holders_move_their_records(
         assert successor["by"]["hrid"] == successor["by"]["title"] == right["hrid"]
     assert outsider.get(f"/entries/{right['entry']['id']}").status_code == 404
     data = Delivery.objects.get(webhook=hook, event="entry.superseded").payload["data"]
-    assert data["revision"]["reason"] == replacing["reason"]
+    assert (
+        Delivery.objects.get(webhook=organization, event="entry.superseded").payload["data"] == data
+    )
+    assert "reason" not in data["revision"] and replacing["reason"] not in str(data)
+    number = data["revision"]["number"]
+    revision_path = f"/entries/{data['entry']['id']}/revisions/{number}"
+    assert outsider.get(revision_path).json()["reason"] == replacing["reason"]
     assert data["replacement"] == {"id": right["entry"]["id"], "hrid": right["hrid"]}
     assert right["id"] not in str(data) and SEQUENCE not in str(data)
     notice = Notification.objects.get(

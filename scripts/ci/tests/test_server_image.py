@@ -62,6 +62,25 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
             assert step["if"] == "matrix.arch == 'amd64'"
 
 
+@pytest.mark.parametrize("guest", ["guest", "external"])
+def test_overlap_imports_the_packaged_installer(guest: str, tmp_path: Path) -> None:
+    script = (ROOT / f"scripts/ci/installer-vm-{guest}.sh").read_text()
+    before, _ = script.split("python3 -B ../installer_vm_check.py overlap", 1)
+    command = next(line for line in before.splitlines() if line.endswith(" ../deploy/installer"))
+    package = tmp_path / "installed"
+    package.mkdir()
+    (tmp_path / "deploy").mkdir()
+    other = tmp_path / "upgrade"
+    other.mkdir()
+    subprocess.run(  # noqa: S603 - run the guest's package link in the fixture
+        ["bash", "-ec", command],  # noqa: S607
+        cwd=package if guest == "guest" else other,
+        env={**os.environ, "installed": str(package)},
+        check=True,
+    )
+    assert (tmp_path / "deploy/installer").samefile(package)
+
+
 def test_native_drill_prepares_only_the_hosted_loopback_listener() -> None:
     script = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
     native = script.split("\nif (( native )); then\n", 1)[1].split("\nfi\n", 1)[0]
@@ -285,3 +304,29 @@ def test_migration_inputs(repo: Path, path: str, migrations: str) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     head = _commit(repo, path)
     assert _classify(repo, base, head)["migrations"] == migrations
+
+
+def test_server_drill_reports_failed_checks_and_keeps_the_exit_code(tmp_path: Path) -> None:
+    guest = (ROOT / "scripts/ci/installer-vm-guest.sh").read_text()
+    section = guest[guest.index("options=(") : guest.index("# apt-config")]
+    package = tmp_path / "package"
+    package.mkdir()
+    run = subprocess.run(  # noqa: S603 - the packaged preflight is stubbed
+        [  # noqa: S607
+            "bash",
+            "-euc",
+            """name=fixture
+runuser() {
+  echo '{"checks":[{"id":"ports","passed":false,"detail":"Free TCP 443."}]}'
+  return 7
+}
+"""
+            + section,
+        ],
+        cwd=package,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert run.returncode == 7
+    assert "FAIL ports: Free TCP 443." in run.stderr

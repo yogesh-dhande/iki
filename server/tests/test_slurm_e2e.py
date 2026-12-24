@@ -20,11 +20,12 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 import pytest
 from conftest import S3_ACCESS_KEY, S3_SECRET_KEY
@@ -185,12 +186,6 @@ def _with_image(plugins: Path) -> None:
     environment.write_text(re.sub(r"(?m)^image: .*$", f"image: {IMAGE}", text), encoding="utf-8")
 
 
-def _for_cluster(url: str) -> str:
-    """`url` on this machine, as the cluster's container reaches it."""
-    parts = urlsplit(url)
-    return urlunsplit(parts._replace(netloc=f"{HOST}:{parts.port}"))
-
-
 @pytest.fixture(scope="module")
 def compute_file(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """The deployment's compute, with colabfold on the `hpc1` cluster's `batch` partition."""
@@ -220,6 +215,7 @@ def compute_file(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
 
 @pytest.fixture(scope="module")
 def server(
+    cluster: Cluster,
     django_db_setup: None,
     django_db_blocker: Any,
     tmp_path_factory: pytest.TempPathFactory,
@@ -229,7 +225,16 @@ def server(
 ) -> Iterator[Server]:
     """The server, reachable from the cluster's container, with file storage."""
     variant = "slurm-" + hashlib.sha256(IMAGE.encode()).hexdigest()[:8]
-    with django_db_blocker.unblock(), app_role() as role:
+    # SeaweedFS listens on loopback. Give the login node a signed endpoint
+    # on the Docker bridge, leaving the server's direct connection alone.
+    with (
+        django_db_blocker.unblock(),
+        app_role() as role,
+        closing(ClusterProxy(cluster, _s3_endpoint)) as store,
+    ):
+        # Fail at setup if the worker cannot reach storage, before any job retries.
+        # An unsigned request may return 403, which still proves connectivity.
+        cluster.run("curl", "-sS", "--max-time", "5", "-o", "/dev/null", store.url)
         plugins = os.pathsep.join(
             p for p in (str(ensure_built(variant, _with_image)), os.environ.get("PYTHONPATH")) if p
         )
@@ -246,7 +251,7 @@ def server(
             IKI_FILES_BUCKET=_s3_bucket,
             IKI_FILES_PREFIX=PREFIX,
             IKI_FILES_ENDPOINT_URL=_s3_endpoint,
-            IKI_FILES_PUBLIC_ENDPOINT_URL=_for_cluster(_s3_endpoint),
+            IKI_FILES_PUBLIC_ENDPOINT_URL=store.url,
             AWS_ACCESS_KEY_ID=S3_ACCESS_KEY,
             AWS_SECRET_ACCESS_KEY=S3_SECRET_KEY,
         )
@@ -650,7 +655,7 @@ def test_a_cancel_reaches_a_cluster_job_while_its_heartbeats_fail(
 ) -> None:
     """Cancels reach a cluster's jobs by a watch of them all, besides their heartbeats
     (ADR 0167): with every heartbeat failing, a cancelled run's Slurm job is scancelled."""
-    flaky = FlakyServer(server)
+    flaky = ClusterProxy(cluster, server.url)
     try:
         run = launch(world, fold_seconds=600)
         node = login_node(flaky.url)
@@ -702,12 +707,12 @@ def test_a_login_node_restarting_keeps_its_jobs_secrets_hidden_and_its_log_whole
         assert log.count(line) == 1, (line, log)
 
 
-class FlakyServer:
-    """The server, through a proxy on this machine that answers 503 to the first
-    `failing` job heartbeats once armed, as a server restarting or overloaded would."""
+class ClusterProxy:
+    """Forward to a local service, keeping the Host header for signed requests.
+    When armed, answer 503 to the first `failing` job heartbeats."""
 
-    def __init__(self, server: Server) -> None:
-        target = urlsplit(server.url)
+    def __init__(self, cluster: Cluster, url: str) -> None:
+        target = urlsplit(url)
         host, port = target.hostname or "127.0.0.1", target.port
         self.failing = 0
         self.failed = 0
@@ -746,7 +751,8 @@ class FlakyServer:
             def log_message(self, *args: Any) -> None:
                 pass
 
-        self.http = ThreadingHTTPServer(("0.0.0.0", 0), Forward)  # noqa: S104 - the cluster's container
+        gateway = cluster.run("getent", "ahostsv4", HOST).split()[0]
+        self.http = ThreadingHTTPServer((gateway, 0), Forward)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.url = f"http://{HOST}:{self.http.server_address[1]}"
 
@@ -760,7 +766,7 @@ def test_a_login_node_keeps_its_job_through_a_server_that_cant_answer_as_it_star
 ) -> None:
     # The worker reaches the server through the proxy from the start: it's registered, and
     # signs in, there.
-    flaky = FlakyServer(server)
+    flaky = ClusterProxy(cluster, server.url)
     try:
         run = launch(world, fold_seconds=20)
         node = login_node(flaky.url)

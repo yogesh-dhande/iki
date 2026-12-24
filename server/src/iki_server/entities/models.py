@@ -36,6 +36,7 @@ from django.db.models.functions import Now, Upper
 
 from iki_server.core.ids import uuid7
 from iki_server.entities import hrids, identity, registry
+from iki_server.entities.page_order import tie
 from iki_server.org.models import Project
 
 #: A qualified type name, ``plugin.Type``.
@@ -133,17 +134,17 @@ class Entity(models.Model):
         verbose_name_plural = "entities"
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["type", "created_at"], name="iki_entity_type"),
-            models.Index(fields=["type", "updated_at", "id"], name="iki_entity_updated"),
+            models.Index("type", "updated_at", tie(), name="iki_entity_updated"),
             # When records changed, of every type: the lists' default order, newest first, which
             # names no type (ADR 0176). Read backwards, a page reads its rows and no more.
-            models.Index(fields=["updated_at", "id"], name="iki_entity_changed"),
+            models.Index("updated_at", tie(), name="iki_entity_changed"),
             # A type's entities by ID, as a page sorted by it reads them (ADR 0103). Records
             # share their entry's, so neither index of IDs below orders them all.
-            models.Index(fields=["type", "hrid", "id"], name="iki_entity_hrid_sorted"),
+            models.Index("type", "hrid", tie(), include=["id"], name="iki_entity_hrid_sorted"),
             GinIndex(fields=["hrid"], opclasses=["gin_trgm_ops"], name="iki_entity_hrid_trgm"),
             # Also serves record lookups by HRID and, in byte order, the IDs starting with what
             # someone typed (PRT-00): one range of it. Without a type, order ties by ID.
-            models.Index(fields=["hrid", "id"], name="iki_entity_hrid_id"),
+            models.Index("hrid", tie(), include=["id"], name="iki_entity_hrid_id"),
             models.Index(
                 fields=["entry"], name="iki_entity_records", condition=Q(entry__isnull=False)
             ),

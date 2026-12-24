@@ -19,6 +19,7 @@ from psycopg import sql
 
 from iki_server.entities import checking
 from iki_server.entities.models import Entity
+from iki_server.entities.page_order import RecordOrder
 from iki_server.entities.values import FOREIGN_KEYS, row_columns, to_json
 from iki_server.plugins.preflight_rules import projected_changes
 from iki_server.plugins.preflight_types import Record
@@ -154,11 +155,12 @@ def records(
 ) -> tuple[list[Record], bool]:
     """At most ``limit`` project records of one exact type and whether the page was capped.
 
-    (type, hrid, id) is an existing ordered index. Only the selected keys fetch values;
-    when a field is newly declared it needs no read from a plugin table at all.
+    The index orders records by type, HRID and UUID bytes. Only selected keys fetch values.
+    When a field is newly declared it needs no read from a plugin table at all.
     """
-    keys = Entity.objects.filter(type=qualified, registry__isnull=True, purged_at__isnull=True)
-    keys = keys.order_by("hrid", "id")
+    order = RecordOrder(one_type=qualified)
+    keys = Entity.objects.filter(order.scope(), registry__isnull=True, purged_at__isnull=True)
+    keys = keys.order_by(*order.columns())
     selected = list(
         keys.values_list(
             "id", "hrid", "owner_project_id", "owner_project__registry_id", "entry_id"

@@ -96,7 +96,6 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models import Field as ModelField
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
@@ -106,6 +105,7 @@ from iki_server.core.ids import uuid_array
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
+from iki_server.entities.page_order import RecordOrder
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
 from iki_server.org.calendar import Evaluation
 from iki_server.org.models import Project
@@ -1047,7 +1047,7 @@ def validate(user: User, search: Search, templated: Callable[[Any], bool] | None
     _queryset(user, search, validating=True, templated=templated)
 
 
-def queryset(user: User, search: Search) -> QuerySet[Entity]:
+def queryset(user: User, search: Search, *, paging: bool = False) -> QuerySet[Entity]:
     """The entities the user can read that match. Raises :class:`SearchError`.
 
     A collection can itself contain a text search. Resolve projects once for
@@ -1056,8 +1056,19 @@ def queryset(user: User, search: Search) -> QuerySet[Entity]:
     """
     if (search.q or search.collection) and access.resolved_projects(user) is None:
         with access.projects_read_now(user):
-            return _queryset(user, search)
-    return _queryset(user, search)
+            return _queryset(user, search, paging=paging)
+    return _queryset(user, search, paging=paging)
+
+
+def _record_order(search: Search) -> RecordOrder:
+    one_type = None
+    if (search.type or search.types) and "iki/core.Entity" not in search.types:
+        names = _text_types(search)
+        if len(names) == 1:
+            (one_type,) = names
+    return RecordOrder(
+        "hrid" if search.sort == "hrid" else "updated_at", search.descending, one_type
+    )
 
 
 def _queryset(
@@ -1065,6 +1076,7 @@ def _queryset(
     search: Search,
     *,
     validating: bool = False,
+    paging: bool = False,
     by_key: Sequence[uuid.UUID] | None = None,
     page_links: access.PageLinks | None = None,
     templated: Callable[[Any], bool] | None = None,
@@ -1102,10 +1114,18 @@ def _queryset(
         any_of |= {name} if search.exact_type else subtypes(name)
     if search.types and "iki/core.Entity" not in search.types:
         types = Q(type__in=sorted(any_of))
+    # Keep the type check on the row until page() can bind both ends of
+    # the ordered index, starting at the cursor if there is one.
+    row_check = keyed or (
+        paging
+        and search.sort in {"hrid", "updated_at"}
+        and not search.then
+        and _record_order(search).one_type is not None
+    )
     if types:
         # For a key lookup, test type on the row. Even a correlated equality on
         # the primary key can otherwise scan the whole type for each hit.
-        found = found.filter(Case(When(types, then=True), default=False) if keyed else types)
+        found = found.filter(Case(When(types, then=True), default=False) if row_check else types)
 
     if search.project is None and access.resolved_projects(user) is None:
         # Otherwise visible_of already uses the project IDs directly.
@@ -1570,6 +1590,7 @@ def _window_sql(
     OFFSET 0 keeps each visibility lookup within one batch of indexed hits.
     """
     direction, reverse, past = ("DESC", "ASC", "<") if descending else ("ASC", "DESC", ">")
+    hrids = RecordOrder(descending=descending)
     conditions = []
     bounds = names.bounds
     start: tuple[str, ...] = bounds or ()
@@ -1585,13 +1606,13 @@ def _window_sql(
             conditions.append("hrid >= %s AND hrid < %s")
     cursor: tuple[Any, ...] = ()
     if position:
-        conditions.append(f"(hrid, id) {past} (%s, %s)" if by_hrid else f"id {past} %s")
+        conditions.append(hrids.past_sql() if by_hrid else f"id {past} %s")
         cursor = position if by_hrid else (position[1],)
     columns = "hrid, id" if by_hrid else "id"
-    forward = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
-    backward = f"hrid {reverse}, id {reverse}" if by_hrid else f"id {reverse}"
-    early_order = f"w.hrid {direction}, w.id {direction}" if by_hrid else f"w.id {direction}"
-    beyond = "(v.hrid, v.id)" if by_hrid else "v.id"
+    forward = hrids.sql() if by_hrid else f"id {direction}"
+    backward = RecordOrder(descending=not descending).sql() if by_hrid else f"id {reverse}"
+    early_order = hrids.sql("w.") if by_hrid else f"w.id {direction}"
+    beyond = hrids.beyond_edge() if by_hrid else f"v.id {past} (SELECT id FROM edge)"  # noqa: S608
     where = "WHERE " + " AND ".join(conditions) if conditions else ""
     within = "AND v.hrid >= %s AND v.hrid < %s" if bounds else ""
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
@@ -1618,7 +1639,7 @@ def _window_sql(
     ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v({columns})
     WHERE (SELECT count(*) FROM early) < %s
       AND (SELECT count(*) FROM first_keys) = %s
-      AND {beyond} {past} (SELECT {columns} FROM edge) {within}
+      AND {beyond} {within}
     ORDER BY {forward} LIMIT %s)"""  # noqa: S608
     return sql, (
         *(index_args if names.linked_first else ()),
@@ -1658,17 +1679,17 @@ def _text_page(
     if hits.documents is None:
         return ordered.filter(access.by_keys(RawSQL(f"ARRAY({titles})", title_params)))[:count]  # noqa: S611
     documents, args = hits.documents
+    hrids = RecordOrder(descending=descending)
     predicate = ""
     if position is not None and by_hrid:
-        op = "<" if descending else ">"
-        predicate = f" WHERE ({columns}) {op} (%s, %s)"
+        predicate = " WHERE " + hrids.past_sql("entity_id")
         args = (*args, *position)
     # The link check only skips keys with no readable project, counting shares too.
     # The normal access and filter query decides every result before the page cut.
     # OFFSET 0 keeps the lookup on the entity side of each batch.
     keys = "hrid, id" if by_hrid else "id"
     direction = "DESC" if descending else "ASC"
-    sort = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    sort = hrids.sql() if by_hrid else f"id {direction}"
     # Grouping consecutive hits preserves their global order. The last
     # batch may supply only part of the page, so order its visible rows too.
     # Both branches take the page and look-ahead in the same order. The
@@ -1760,11 +1781,12 @@ def _linked_page(
     by_hrid = search.sort == "hrid"
     descending = search.sort is not None and search.descending
     direction, past = ("DESC", "<") if descending else ("ASC", ">")
-    order = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    hrids = RecordOrder(descending=descending)
+    order = hrids.sql() if by_hrid else f"id {direction}"
     where = ""
     after: tuple[Any, ...] = ()
     if position is not None:
-        where = f"WHERE (hrid, id) {past} (%s, %s)" if by_hrid else f"WHERE id {past} %s"
+        where = "WHERE " + (hrids.past_sql() if by_hrid else f"id {past} %s")
         after = position if by_hrid else (position[1],)
     try:
         # A field condition may join a subtype. Render the common Entity
@@ -1813,14 +1835,14 @@ def _plain_page(
                 rows = rows.filter(_linked_titles(next(iter(types)), text, keys))
             return _linked_page(rows, search, cursor, limit)
         # Above the cap, use the same choice as CSV, counts and other sorts.
-        rows = queryset(user, empty)
+        rows = queryset(user, empty, paging=True)
         if text:
             rows = rows.filter(_text_condition(user, text, types, project, None, documents=False))
         return page(rows, search, cursor, limit)
     if not text:
-        return page(queryset(user, search), search, cursor, limit)
+        return page(queryset(user, search, paging=True), search, cursor, limit)
     linked = _small_scope(user, project, types)
-    candidates = _queryset(user, empty, page_links=scope if linked is None else None)
+    candidates = _queryset(user, empty, paging=True, page_links=scope if linked is None else None)
     if keys_only:
         candidates = candidates.select_related(None).prefetch_related(None).only("pk")
     documents = None
@@ -1867,13 +1889,17 @@ def _collection_page(
     outer_search = replace(search, collection=None)
     if isinstance(member, Q) or not (member[1].q or "").strip():
         condition = _in_collection(user, member, validating=False)
-        return page(queryset(user, outer_search).filter(condition), search, cursor, limit)
+        return page(
+            queryset(user, outer_search, paging=True).filter(condition), search, cursor, limit
+        )
     hrid, wanted = member
     text = (wanted.q or "").strip()
     types = _text_types(wanted)
     if _small_scope(user, wanted.project, types) is not None:
         condition = _in_collection(user, member, validating=False)
-        return page(queryset(user, outer_search).filter(condition), search, cursor, limit)
+        return page(
+            queryset(user, outer_search, paging=True).filter(condition), search, cursor, limit
+        )
     with _collection_errors(hrid):
         inner = _queryset(user, replace(wanted, q=None), page_links=scope)
     outer = _queryset(user, outer_search, page_links=scope)
@@ -1911,7 +1937,7 @@ def result_page(
     by_id = not search.then and search.sort in (None, "created_at", "hrid")
     prefix_order = looks_like_hrid(text)
     if not text and not search.collection and not (search.project and search.type and by_id):
-        return page(queryset(user, search), search, cursor, limit)
+        return page(queryset(user, search, paging=True), search, cursor, limit)
     projects = access.resolved_projects(user)
     if projects is None:
         with access.projects_read_now(user):
@@ -1927,7 +1953,7 @@ def result_page(
             user, search, cursor, limit, text, _text_types(search), scope, keys_only=keys_only
         )
     if not prefix_order:
-        return page(queryset(user, search), search, cursor, limit)
+        return page(queryset(user, search, paging=True), search, cursor, limit)
     candidates = _queryset(user, replace(search, q=None), page_links=scope)
     if keys_only:
         candidates = candidates.prefetch_related(None).only("pk")
@@ -1989,6 +2015,7 @@ def _take(
     order: tuple[tuple[str, bool], ...] = (("pk", False),),
     after: Q | None = None,
     position: tuple[Any, uuid.UUID] | None = None,
+    record_order: RecordOrder | None = None,
 ) -> QuerySet[Entity]:
     """Take the same ordered, visible page from each branch, including the look-ahead.
 
@@ -2022,7 +2049,7 @@ def _take(
             # Sort just the authorized keys. With separate ORDER BY columns
             # PostgreSQL can walk the entire HRID index for one final ID.
             # Both parts of the pair are non-null and hrid is in byte order.
-            pair = Func(F("hrid"), F("pk"), function="ROW", output_field=ModelField())
+            pair = RecordOrder().pair()
             final = ordered.order_by(pair.desc() if order[-1][1] else pair.asc())
             # Continuation keys already come from readable links.
             continuation = ordered
@@ -2054,8 +2081,13 @@ def _take(
     # Only generated column numbers and directions enter the SQL. Django
     # compiles each subquery and all search values stay bound parameters.
     columns = ", ".join(f"k{i}" for i in range(len(order)))
-    sort = ", ".join(
-        f"v.k{i} DESC NULLS LAST" if down else f"v.k{i} ASC" for i, (_, down) in enumerate(order)
+    sort = (
+        RecordOrder("k0", record_order.descending).sql("v.", "k1")
+        if record_order
+        else ", ".join(
+            f"v.k{i} DESC NULLS LAST" if down else f"v.k{i} ASC"
+            for i, (_, down) in enumerate(order)
+        )
     )
     title_ids = f"SELECT DISTINCT id FROM ({hit_sql}) titles(id)"  # noqa: S608
     keys = RawSQL(  # noqa: S611 - query fragments above
@@ -2106,6 +2138,8 @@ def _page(
         return got, _encode(key, None, last.pk) if last is not None else None
     assert col is not None  # noqa: S101 - not by ID
     expression: Any = _sort_expression(col)
+    nullable = col.name not in {"hrid", "updated_at"}
+    pair = None if nullable else _record_order(search)
     if (
         col.field is None
         and search.type is not None
@@ -2115,11 +2149,11 @@ def _page(
         # Every entity's own columns (when it changed) are indexed after its type. The type's
         # table holds only it and its subtypes, but saying so lets that index serve.
         names = sorted(subtypes(search.type))
-        found = found.filter(type=names[0]) if len(names) == 1 else found.filter(type__in=names)
+        if not pair or not pair.one_type:
+            found = found.filter(type__in=names)
     ordered = found.annotate(sort_value=expression)
     value, pk = (_restore(col, after[0]), after[1]) if after is not None else (None, None)
     in_blanks = after is not None and value is None
-    nullable = col.name not in {"hrid", "updated_at"}
     rows: list[Entity] = []
     if not in_blanks:
         # Those with a value first, in an order its index reads: descending, that's with
@@ -2127,20 +2161,27 @@ def _page(
         # and ties newest first, as an index on the value and the ID reads backwards.
         valued = ordered.filter(sort_value__isnull=False) if nullable else ordered
         position = None
-        if after is not None:
-            near, past, tie = ("lte", "lt", "lt") if search.descending else ("gte", "gt", "gt")
-            position = Q(
-                Q(**{f"sort_value__{near}": value}),
-                Q(**{f"sort_value__{past}": value}) | Q(**{f"pk__{tie}": pk}),
+        if pair is not None:
+            if pk is not None and value is not None:
+                position = pair.past(value, pk)
+            elif matches is None:
+                valued = valued.filter(pair.scope())
+            valued = valued.order_by(*pair.columns())
+        else:
+            if after is not None:
+                near, past, tie = ("lte", "lt", "lt") if search.descending else ("gte", "gt", "gt")
+                position = Q(
+                    Q(**{f"sort_value__{near}": value}),
+                    Q(**{f"sort_value__{past}": value}) | Q(**{f"pk__{tie}": pk}),
+                )
+            by = (
+                expression.desc(nulls_first=True)
+                if search.descending
+                else expression.asc(nulls_last=True)
             )
-        by = (
-            expression.desc(nulls_first=True)
-            if search.descending
-            else expression.asc(nulls_last=True)
-        )
-        valued = valued.order_by(by, "-pk" if search.descending else "pk")
+            valued = valued.order_by(by, "-pk" if search.descending else "pk")
         order = (("sort_value", search.descending), ("pk", search.descending))
-        selected = _take(valued, limit + 1, matches, order, position, after)
+        selected = _take(valued, limit + 1, matches, order, position, after, pair)
         if not _indexed(col):
             _refuse_a_long_sort(selected, col, form)
         rows = list(selected)

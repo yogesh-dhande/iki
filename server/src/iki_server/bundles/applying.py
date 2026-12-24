@@ -581,8 +581,6 @@ def _written(locked: BundleImport, written: dict[str, Any]) -> None:
         "sha256": locked.sha256,
         "source": locked.trusted_as,
         "source_deployment": locked.source_deployment,
-        "reason": locked.reason,
-        **written,
     }
     audit.record(
         "bundle.imported",
@@ -591,6 +589,8 @@ def _written(locked: BundleImport, written: dict[str, Any]) -> None:
         project=locked.project,
         data={
             **data,
+            "reason": locked.reason,
+            **written,
             "planned_at": locked.planned_at.isoformat() if locked.planned_at else None,
             # Who the reviewed mapping said the bundle's people are here (ADR 0382).
             **_mapped(locked),
@@ -603,6 +603,13 @@ def _written(locked: BundleImport, written: dict[str, Any]) -> None:
         "bundle.imported",
         {
             **data,
+            **{key: value for key, value in written.items() if isinstance(value, int)},
+            "waiting": written["waiting"],
+            "members": {
+                key: value
+                for key, value in written.items()
+                if key != "waiting" and isinstance(value, dict)
+            },
             "project": events.project_data(locked.project),
             "actor": events.actor_data(locked.applied_by),
             "agent": audit.agent_data(audit.current_agent()),

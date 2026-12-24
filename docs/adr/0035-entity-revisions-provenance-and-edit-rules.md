@@ -116,13 +116,13 @@ changed field names, who made the change and how. Linking and unlinking
 send `entity.linked` and `entity.unlinked` to that project's webhooks
 (ADR 0031).
 
-`entity.*` payloads never carry the text of a change's reason. A receiver
-reads the reason and field values through
-`GET /api/v1/entities/{ref}/revisions/{number}` with its own token.
-Iki checks that token's access when it reads the revision. This applies to
-both webhook scopes regardless of the project's sharing settings.
-Registry notifications (`entry.*`) include a registrar's public reason
-for curating or superseding an entry.
+**Notification contents are governed by ADR 0031.** Entity and registry
+revision notifications carry the revision number, kind and changed field
+names. A receiver uses its own token to read the reason and field values at
+`GET /api/v1/entities/{ref}/revisions/{number}` or
+`GET /api/v1/entries/{ref}/revisions/{number}`. Iki checks access and
+registry attribution on each read (ADR 0115), including for curation and
+supersession. The rule covers both webhook scopes and every sharing setting.
 
 ## Consequences
 

@@ -37,17 +37,29 @@ options=(--hostname iki.example.org --data-dir /var/lib/iki-drill/iki --access o
 bundled=(--database bundled --object-store bundled --object-hostname files.example.org)
 provided=(--tls provided --certificate ../fixture.crt --private-key ../fixture.key --ca-file ../fixture.crt)
 
+# Show the failed checks even when the read-only command exits nonzero.
+preflight_rc=0
 runuser -u ubuntu -- strace -f -e trace=%file,%network -o ../preflight.trace \
   python3 -IB preflight.py preflight "${options[@]}" --address 8.8.8.8 \
-  "${bundled[@]}" "${provided[@]}" --backup-target /srv/iki-backup --json > ../report.json
-python3 -IB - "$name" <<'PY'
+  "${bundled[@]}" "${provided[@]}" --backup-target /srv/iki-backup --json > ../report.json || preflight_rc=$?
+python3 -IB - "$name" "$preflight_rc" <<'PY'
 import json
 import platform
 import sys
 from hashlib import sha256
 from pathlib import Path
 
-report = json.loads(Path("../report.json").read_text())
+rc = int(sys.argv[2])
+try:
+    report = json.loads(Path("../report.json").read_text())
+except json.JSONDecodeError:
+    print("No valid preflight report.", file=sys.stderr)
+    sys.exit(rc or 1)
+if rc:
+    for check in report["checks"]:
+        if not check["passed"]:
+            print(f"FAIL {check['id']}: {check['detail']}", file=sys.stderr)
+    sys.exit(rc)
 plan = report["plan"]
 assert report["schema_version"] == 1 and report["operation"] == "preflight"
 assert report["passed"] and all(check["passed"] for check in report["checks"]), report
