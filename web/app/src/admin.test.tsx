@@ -91,6 +91,7 @@ describe("the admin area", () => {
           ["Electronic signatures", "/admin/signatures/"],
           ["Review procedures", "/admin/review-procedures/"],
           ["Legal holds", "/admin/legal-holds/"],
+          ["QA configuration", "/admin/qa-configuration/"],
         ],
       ],
     ]);
@@ -107,6 +108,7 @@ describe("the admin area", () => {
           ["Audit log", "/admin/audit/"],
           ["Electronic signatures", "/admin/signatures/"],
           ["Legal holds", "/admin/legal-holds/"],
+          ["QA configuration", "/admin/qa-configuration/"],
         ],
       ],
     ]);

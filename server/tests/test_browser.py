@@ -4663,6 +4663,7 @@ def test_the_audit_log_reads_in_the_viewers_time_zone_under_the_apps_sidebar(
         "Audit log",
         "Electronic signatures",
         "Legal holds",
+        "QA configuration",
     ]
     assert admin.get_by_role("link", name="Audit log").get_attribute("aria-current") == "page"
     page.get_by_text("20 Nov 2026, 19:10:00 PST").wait_for()
