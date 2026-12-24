@@ -102,6 +102,7 @@ from django.db.models.functions import Concat, Left, Length, Lower, Right
 from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.accounts.models import User
+from iki_server.core.ids import uuid_array
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry, words
 from iki_server.entities.models import Entity, ProjectLink
@@ -1673,7 +1674,14 @@ def _text_page(
         ) batch
         CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({keys})
         ORDER BY hits.number, {sort} LIMIT %s))""",  # noqa: S608
-        (*title_params, max(count, _HIT_BATCH), *args, list(hits.links.projects), *params, count),
+        (
+            *title_params,
+            max(count, _HIT_BATCH),
+            *args,
+            uuid_array(hits.links.projects),
+            *params,
+            count,
+        ),
         output_field=ArrayField(UUIDField()),
     )
     return ordered.filter(access.by_keys(page_ids))[:count]
@@ -1712,7 +1720,7 @@ def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
             entries |= Q(entry_id__in=matches)
         else:
             own[model] = own.get(model, Q()) | match
-    bound = access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(keys)]))
+    bound = access.by_keys(RawSQL("%s::uuid[]", [uuid_array(keys)]))
     titles = [
         model._default_manager.filter(
             bound, Case(When(condition, then=True), default=False)
@@ -1722,7 +1730,7 @@ def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
     condition = entries | Q(hrid__containing=text)
     if titles:
         found = list(_union(titles).values_list("pk", flat=True))
-        condition |= access.by_keys(RawSQL("%s::uuid[]", [access.uuid_array(found)]))
+        condition |= access.by_keys(RawSQL("%s::uuid[]", [uuid_array(found)]))
     return Q(Case(When(condition, then=True), default=False))
 
 

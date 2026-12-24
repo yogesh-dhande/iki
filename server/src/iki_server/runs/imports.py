@@ -59,6 +59,7 @@ from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit import stream
 from iki_server.core import fence, import_statistics, standby_drain
+from iki_server.core.ids import uuid_array
 from iki_server.core.postgresql import cursors
 from iki_server.entities import (
     access,
@@ -1881,7 +1882,7 @@ def _created_batches(
             records = Entity.objects.raw(
                 "SELECT e.* FROM unnest(%s::uuid[]) AS keys(id)"
                 ' CROSS JOIN LATERAL (SELECT * FROM "iki_entity" WHERE id = keys.id LIMIT 1) e',
-                [[row[0] for row in rows]],
+                [uuid_array(row[0] for row in rows)],
             ).prefetch_related("owner_project")
             grouped: dict[str, list[Entity]] = defaultdict(list)
             for record in records:
