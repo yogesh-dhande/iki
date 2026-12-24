@@ -29,8 +29,10 @@ def end_sessions_of_inactive_users(instance: User, **_: Any) -> None:  # noqa: A
             )
 
 
-def record_sign_in(user: User, **_: Any) -> None:  # noqa: ANN401
-    audit.record("user.signed_in", actor=user, target=user)
+def record_sign_in(user: User, request: HttpRequest | None, **_: Any) -> None:  # noqa: ANN401
+    audit.record(
+        "user.signed_in", actor=user, target=user, data=getattr(request, "iki_fresh_sign_in", {})
+    )
 
 
 def remember_time_zone(request: HttpRequest | None, user: User, **_: Any) -> None:  # noqa: ANN401

@@ -4,12 +4,14 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from urllib.parse import urlsplit
 
 PREFIX = "iki-live-"
@@ -28,6 +30,18 @@ class LiveIdpError(RuntimeError):
 
 class LiveIdpUnavailableError(LiveIdpError):
     """A known provider account or licensing prerequisite for an optional check."""
+
+
+@contextmanager
+def signal_cleanup() -> Iterator[None]:
+    def interrupted(signum: int, frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def configure(provider: str) -> None:

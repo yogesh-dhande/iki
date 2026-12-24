@@ -66,6 +66,15 @@ make live-idp-setup PROVIDER=okta
 make live-idp PROVIDER=okta
 ```
 
+Keep one active credential on the dedicated `iki-live-oidc` app and leave
+the second slot free. Okta masks existing secrets. The check creates one
+temporary credential, uses the creation response in memory to configure
+Iki and records only IDs in `~/.config/iki-live/okta-oidc.ids`. On exit
+it deactivates and deletes that credential, then verifies the original
+is unchanged. After an interruption the next check can remove only the
+temporary ID in that receipt. If both slots are occupied and the extra
+credential has no receipt, the check stops for the operator to review.
+
 Start the dev cluster and configure Keycloak before the browser check. The
 check uses Iki’s recovery wizard against the local port at `localhost:8000`.
 It temporarily enables the chart’s public HTTPS egress rule beside the dev
@@ -74,6 +83,14 @@ the synthetic project and signing evidence for inspection. Use a dev cluster
 built from this checkout to record the signing callback as well as the
 initial login. Earlier images can capture SAML from the browser and redacted
 sign-in claims from the dev database.
+
+For each protocol the check signs in normally, waits 65 seconds so the
+original authentication is outside Iki’s clock allowance, then expires
+only that browser’s Iki session. It keeps the provider’s cookies. The check
+requires a 401 from Iki, checks the next request for OIDC `max_age=0` or
+SAML `ForceAuthn`, then checks the new sign-in event for the same person
+and provider. It prints `fresh_sign_in=confirmed`, `not_confirmed` or
+`not_stated`. A successful sign-in can have any of those results.
 
 Okta signs in a user with more than 100 group memberships. Iki uses SCIM for
 team membership. Okta’s org authorization server rejects an explicit group

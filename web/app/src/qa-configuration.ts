@@ -15,6 +15,7 @@ export type QaProject = Schemas["QaProject"];
 export type QaReviewType = Schemas["QaReviewType"];
 export type QaChoice = Schemas["QaChoice"];
 export type QaFlow = Schemas["QaFlow"];
+export type QaFreshSignInObservation = Schemas["QaFreshSignInObservation"];
 
 /** The report as the server sent it, and as the page reads it. */
 export interface QaReport {

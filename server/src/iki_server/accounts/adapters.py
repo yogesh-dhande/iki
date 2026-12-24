@@ -27,7 +27,7 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.http import HttpRequest
 from django.shortcuts import render
 
-from iki_server.accounts import google_workspace, linking, live_capture
+from iki_server.accounts import google_workspace, linking, live_capture, session_policy
 from iki_server.accounts.models import (
     IdentityProvider,
     Kind,
@@ -201,6 +201,19 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             claims = (sociallogin.account.extra_data or {}).get("id_token") or {}
             if not google_workspace.permits_domain(provider.google_workspace_domains, claims):
                 raise sign_in_error(request, "google_workspace_domain")
+        requested = sociallogin.state.get("fresh_sign_in_at")
+        if requested is not None:
+            if provider.is_saml:
+                stated = sociallogin._iki_auth_time
+            else:
+                # The ID token speaks for the provider. UserInfo cannot supply
+                # or override its authentication time.
+                token = (sociallogin.account.extra_data or {}).get("id_token") or {}
+                stated = token.get("auth_time")
+            request.iki_fresh_sign_in = {  # type: ignore[attr-defined]
+                "identity_provider_id": str(provider.pk),
+                "fresh_sign_in": session_policy.freshness(requested, stated),
+            }
         why = getattr(request, "iki_read_only_sign_in", "")
         if why:
             if not provider.is_enabled or not sociallogin.is_existing:

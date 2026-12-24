@@ -212,6 +212,23 @@ class PreflightParser(argparse.ArgumentParser):
 
 DEFAULT_SCAN_MAX_BYTES = 100 * 1024**2
 
+# The single-machine installer uses the chart's session defaults. Its tests
+# check that this disclosure matches the chart shipped with the release.
+SESSION_POLICY = {
+    "idle_minutes": 480,
+    "absolute_hours": 24,
+    "background_refresh_counts_as_activity": False,
+    "waiting_for_upload_counts_as_activity": True,
+}
+
+
+def session_summary(policy: dict[str, Any]) -> str:
+    return (
+        f"Sessions end after {policy['idle_minutes']} minutes without activity or "
+        f"{policy['absolute_hours']} hours after sign-in, whichever comes first. "
+        "Waiting for a file or bundle to upload counts as activity. Background refreshes do not."
+    )
+
 
 def scan_summary(max_bytes: int, policy: str) -> str:
     larger = (
@@ -700,6 +717,7 @@ def build_plan(
             "binary": k3s["binaries"].get(arch) if arch else None,
         },
         "access": ACCESS[args.access],
+        "sessions": SESSION_POLICY.copy(),
         "database": "CloudNativePG PostgreSQL"
         if args.database == "bundled"
         else "External PostgreSQL",
@@ -734,6 +752,7 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     for component, version in plan["component_versions"].items():
         print(f"  {component} {version}")
     print(f"  Access: {plan['access']}")
+    print(f"  {session_summary(plan['sessions'])}")
     print(f"  Database: {plan['database']}")
     print(f"  Object storage: {plan['object_store']}")
     scan = plan["file_scanning"]

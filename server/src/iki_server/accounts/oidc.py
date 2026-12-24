@@ -1,6 +1,7 @@
 """OpenID Connect discovery, used to check a provider before it is saved."""
 
 import json
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOA
 from django.http import Http404, HttpRequest, HttpResponse
 
 from iki_server import __version__
-from iki_server.accounts import google_workspace
+from iki_server.accounts import google_workspace, session_policy
 
 TIMEOUT = (5, 10)  # connect, read (seconds)
 MAX_BYTES = 512 * 1024
@@ -175,6 +176,16 @@ def _validate(issuer: str, doc: dict[str, Any], *, allow_http: bool) -> Provider
 
 
 class IkiOIDCProvider(OpenIDConnectProvider):  # type: ignore[misc]
+    def get_redirect_from_request_kwargs(self, request: HttpRequest) -> dict[str, Any]:
+        kwargs: dict[str, Any] = super().get_redirect_from_request_kwargs(request)
+        if session_policy.ask_for_fresh_sign_in(request):
+            # Set this after allauth merges request parameters. max_age=0 asks
+            # for reauthentication even on providers without prompt=login.
+            kwargs["auth_params"].pop("prompt", None)
+            kwargs["auth_params"]["max_age"] = "0"
+            kwargs["fresh_sign_in_at"] = time.time()
+        return kwargs
+
     def extract_uid(self, data: dict[str, Any]) -> str:
         if self.app.settings["server_url"] != discovery_url(CILOGON_ISSUER):
             return str(super().extract_uid(data))

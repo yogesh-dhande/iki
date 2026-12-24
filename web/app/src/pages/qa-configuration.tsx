@@ -3,9 +3,9 @@
  * configured, for a lab's qualification packet. Which projects are regulated, which review
  * flow new records of each type follow there and where that choice came from, signing,
  * retention, recovery, file scanning, notebook and session settings, and the presets the
- * installed starters offer. It holds configuration only: no record data, reasons or
- * credentials. "Download as JSON" saves the very response the page shows, read once, so
- * what's viewed and what's kept always agree.
+ * installed starters offer. It holds configuration, and dated readings marked as such: no
+ * record data, reasons or credentials. "Download as JSON" saves the very response the page
+ * shows, read once, so what's viewed and what's kept always agree.
  */
 
 import { ApiError } from "@ikisci/sdk";
@@ -31,6 +31,7 @@ import {
   type FlowRow,
   type QaConfiguration,
   type QaFlow,
+  type QaFreshSignInObservation,
   type QaReport,
 } from "../qa-configuration";
 import { ASSURANCE_LABEL } from "../signature-authentication";
@@ -65,8 +66,8 @@ function About({ report }: { report: QaConfiguration }) {
       <p>
         How this deployment is configured, for your qualification packet: which projects are
         regulated, which review flow each type of record follows, and the signing, retention,
-        recovery, file scanning, notebook and session settings. It holds configuration only, with no
-        record data, reasons or credentials.
+        recovery, file scanning, notebook and session settings. It holds configuration, and dated
+        readings marked as such, with no record data, reasons or credentials.
       </p>
       <p className="muted">
         Download as JSON saves exactly what this page shows, as it was when it was generated. Open
@@ -624,6 +625,70 @@ function Notebook({ report }: { report: QaConfiguration }) {
   );
 }
 
+const PROTOCOL = { oidc: "OpenID Connect", saml: "SAML" } as const;
+
+const FRESH_SIGN_IN = {
+  confirmed: "Confirmed: the provider reported a fresh sign-in",
+  not_confirmed: "Not confirmed: the provider reported an earlier sign-in",
+  not_stated: "Not stated: the provider didn’t say when the person signed in",
+  unknown: "unknown",
+} as const;
+
+/** What each identity provider last said about a fresh sign-in after an idle sign-out: a
+ * reading, dated, beside the setting. A report from before these readings has none. */
+function FreshSignIns({ seen }: { seen: QaFreshSignInObservation[] }) {
+  const providers = [...seen].sort((a, b) => a.provider_name.localeCompare(b.provider_name));
+  return (
+    <>
+      <h3 id="qa-fresh-sign-ins">Fresh sign-ins seen</h3>
+      <p className="muted">
+        The latest result for each identity provider, from its most recent sign-in after an idle
+        sign-out. A reading, not a setting.
+      </p>
+      {providers.length ? (
+        <div className="table-scroll">
+          <table className="table" aria-labelledby="qa-fresh-sign-ins">
+            <thead>
+              <tr>
+                <th scope="col">Identity provider</th>
+                <th scope="col">Protocol</th>
+                <th scope="col">Last result</th>
+                <th scope="col">Seen at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {providers.map((o) => (
+                <tr key={o.provider_id}>
+                  <th scope="row">
+                    {o.provider_name}
+                    {o.enabled ? null : (
+                      <>
+                        {" "}
+                        <Badge muted>Disabled</Badge>
+                      </>
+                    )}
+                  </th>
+                  <td>{PROTOCOL[o.protocol]}</td>
+                  <td>{FRESH_SIGN_IN[o.result]}</td>
+                  <td>
+                    {o.result !== "unknown" && o.observed_at ? (
+                      <When value={o.observed_at} />
+                    ) : (
+                      "unknown"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="empty">No sign-in after an idle sign-out has been recorded yet.</p>
+      )}
+    </>
+  );
+}
+
 function Sessions({ report }: { report: QaConfiguration }) {
   const s = report.sessions;
   return (
@@ -640,6 +705,13 @@ function Sessions({ report }: { report: QaConfiguration }) {
         <dt>Fresh sign-in at the identity provider after an idle sign-out</dt>
         <dd>{s.fresh_idp_login_requested_after_idle ? "Requested" : "Not requested"}</dd>
       </dl>
+      {s.fresh_idp_login_requested_after_idle ? (
+        <p className="muted">
+          Iki asks the identity provider to sign the person in again. It records whether the
+          provider confirms it did, and never refuses a sign-in when it doesn’t.
+        </p>
+      ) : null}
+      {s.fresh_sign_in_observations ? <FreshSignIns seen={s.fresh_sign_in_observations} /> : null}
     </Section>
   );
 }

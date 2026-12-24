@@ -80,6 +80,10 @@ Inspect an existing record's history for the pin actually used.
 Other sections give the deployment's session limits and activity rules,
 signing assurance, file scan policy, artifact retention including action
 overrides and the live minimum, and the fixed notebook draft window.
+For fresh sign-in after inactivity, the report separates the request
+policy from each current or previously enabled provider's last observed
+answer. The source is the successful sign-in event and its time. A provider
+with no such observation shows unknown. See [ADR 0153](0153-only-what-a-person-does-keeps-their-session-open.md).
 A deployment setting reports the value in force even if it equals a
 shipped default. Equality cannot tell who supplied it. For measured
 recovery settings see [ADR 0366](0366-backup-health-is-shown-and-told-against-targets.md).

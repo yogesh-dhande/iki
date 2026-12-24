@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from contextlib import nullcontext
 
 from .config import PROVIDERS, LiveIdpError, LiveIdpUnavailableError, configure
 from .entra import Entra
@@ -37,7 +38,8 @@ def main() -> int:
         else:
             from .browser import check_dev
 
-            check_dev(provider, args.provider)
+            with provider.temporary_oidc_secret() if isinstance(provider, Okta) else nullcontext():
+                check_dev(provider, args.provider)
     except LiveIdpError as error:
         sys.stderr.write(f"{error}\n")
         return 1

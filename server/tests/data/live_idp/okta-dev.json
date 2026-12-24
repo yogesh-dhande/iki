@@ -1,5 +1,5 @@
 {
-  "captured_on": "2026-12-02",
+  "captured_on": "2026-12-24",
   "events": [
     {
       "data": {
@@ -464,8 +464,6 @@
           "ver": 1
         },
         "userinfo": {
-          "claim5": "[redacted]",
-          "claim7": 1,
           "email": "person@example.test",
           "email_verified": true,
           "family_name": "[redacted]",
@@ -473,10 +471,32 @@
           "locale": "[redacted]",
           "name": "[redacted]",
           "preferred_username": "person@example.test",
-          "sub": "00000000-0000-4000-8000-000000000003"
+          "sub": "00000000-0000-4000-8000-000000000003",
+          "updated_at": 1,
+          "zoneinfo": "[redacted]"
         }
       },
       "kind": "oidc"
+    },
+    {
+      "data": {
+        "amr": ["pwd"],
+        "at_hash": "[redacted]",
+        "aud": "fixture-client",
+        "auth_time": 1799999995,
+        "email": "person@example.test",
+        "exp": 1800003600,
+        "iat": 1800000000,
+        "idp": "[redacted]",
+        "iss": "https://idp.example.test",
+        "jti": "[redacted]",
+        "name": "[redacted]",
+        "nonce": "[redacted]",
+        "preferred_username": "person@example.test",
+        "sub": "00000000-0000-4000-8000-000000000003",
+        "ver": 1
+      },
+      "kind": "oidc_signing"
     }
   ],
   "provider": "okta",

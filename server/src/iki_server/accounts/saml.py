@@ -20,21 +20,25 @@ import base64
 import binascii
 import hashlib
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from tempfile import TemporaryFile
 from typing import TYPE_CHECKING, Any, BinaryIO
 
+from allauth.socialaccount.models import SocialLogin
 from allauth.socialaccount.providers.saml.provider import SAMLProvider
+from allauth.socialaccount.providers.saml.utils import build_auth
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from django.conf import settings
+from django.http import HttpRequest, HttpResponseRedirect
 from django.utils import timezone
 from lxml import etree  # type: ignore[import-untyped]
 from onelogin.saml2.auth import OneLogin_Saml2_Auth
 from onelogin.saml2.constants import OneLogin_Saml2_Constants
 
-from iki_server.accounts import federation
+from iki_server.accounts import federation, session_policy
 from iki_server.accounts.oidc import DiscoveryError, check_url, fetch, open_document
 
 if TYPE_CHECKING:
@@ -139,7 +143,51 @@ def academic_subject(attributes: dict[str, list[str]], scopes: list[str]) -> str
     return None
 
 
+def _auth_time(auth: OneLogin_Saml2_Auth) -> float | None:
+    """Read AuthnInstant, never the later time at which the assertion was issued."""
+    # python3-saml keeps the validated, decrypted tree but has no AuthnInstant getter.
+    assertion = auth._last_response.find("{urn:oasis:names:tc:SAML:2.0:assertion}Assertion")
+    if assertion is None or assertion.get("ID") != auth.get_last_assertion_id():
+        return None
+    statement = assertion.find("{urn:oasis:names:tc:SAML:2.0:assertion}AuthnStatement")
+    if statement is None or not (value := statement.get("AuthnInstant")):
+        return None
+    try:
+        instant = datetime.fromisoformat(value)
+        return instant.timestamp() if instant.tzinfo else None
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
 class SamlProvider(SAMLProvider):  # type: ignore[misc]
+    def redirect(
+        self,
+        request: HttpRequest,
+        process: str,
+        next_url: str | None = None,
+        data: object = None,
+        **kwargs: object,
+    ) -> HttpResponseRedirect:
+        # allauth's SAML redirect doesn't expose python3-saml's force_authn.
+        auth = build_auth(request, self)
+        fresh = session_policy.ask_for_fresh_sign_in(request)
+        if fresh:
+            kwargs["fresh_sign_in_at"] = time.time()
+        url = auth.login(return_to="", force_authn=fresh)
+        self.stash_redirect_state(
+            request, process, next_url, data, state_id=auth.get_last_request_id(), **kwargs
+        )
+        return HttpResponseRedirect(url)
+
+    def sociallogin_from_response(
+        self, request: HttpRequest, response: OneLogin_Saml2_Auth
+    ) -> SocialLogin:
+        login: SocialLogin = super().sociallogin_from_response(request, response)
+        # Keep the time from the assertion python3-saml validated. allauth
+        # matches the response to the request state immediately after this.
+        login._iki_auth_time = _auth_time(response)
+        return login
+
     def extract_uid(self, data: OneLogin_Saml2_Auth) -> str:
         uid = academic_subject(data.get_attributes(), self.app.settings["scopes"])
         if uid is not None:

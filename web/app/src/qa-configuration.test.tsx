@@ -4,7 +4,8 @@
  * Download as JSON saves the very response shown, read once. Each record type's review flow
  * says whether it's a project's own choice, the deployment's default, or inherited from the
  * choice for a type it inherits from. A value nothing measured, and a name nobody recorded,
- * read as unknown.
+ * read as unknown. After an idle sign-out a fresh sign-in is requested, and what each identity
+ * provider last said about it is shown as a dated reading.
  */
 
 import { screen, waitFor, within } from "@testing-library/react";
@@ -92,7 +93,7 @@ describe("Admin → QA configuration", () => {
     expect(about["Generated"]).toMatch(/^24 Dec 2026, \d\d:\d\d:03 /);
     expect(
       within(screen.getByRole("region", { name: "This report" })).getByText(
-        /It holds configuration only, with no record data, reasons or credentials\./,
+        /It holds configuration, and dated readings marked as such, with no record data, reasons or credentials\./,
       ),
     ).toBeInTheDocument();
     // In the order a validation reader goes through them.
@@ -155,14 +156,18 @@ describe("Admin → QA configuration", () => {
       "A file registered in place": "Registered, and flagged when its lock can’t be verified",
     });
     expect(terms("Notebook")).toEqual({ "Draft window": "1 day, set by Iki" });
-    // The timeouts exactly as configured, and no claim of a fresh sign-in after one.
+    // The timeouts exactly as configured, and a fresh sign-in requested after one, without a
+    // claim that the provider gave it.
     expect(terms("Sessions")).toEqual({
       "Signed out after no activity for": "480 minutes",
       "Signed out, however active, after": "24 hours",
       "Background refreshes count as activity": "No",
       "Waiting for an upload counts as activity": "Yes",
-      "Fresh sign-in at the identity provider after an idle sign-out": "Not requested",
+      "Fresh sign-in at the identity provider after an idle sign-out": "Requested",
     });
+    expect(screen.getByRole("region", { name: "Sessions" })).toHaveTextContent(
+      "Iki asks the identity provider to sign the person in again. It records whether the provider confirms it did, and never refuses a sign-in when it doesn’t.",
+    );
     expect(rows("Presets")).toEqual([
       [
         "Purity reviewacme/protein.purity_review@1.0.0",
@@ -384,6 +389,96 @@ describe("Admin → QA configuration", () => {
     expect(
       within(region).getByRole("region", { name: "Result review: Regulated QC" }),
     ).toHaveTextContent("Second factor to signRequired");
+  });
+
+  it("gives each identity provider's latest fresh sign-in as a dated reading", async () => {
+    serve();
+    await opened({ read_audit: true });
+    const region = screen.getByRole("region", { name: "Sessions" });
+    expect(within(region).getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Fresh sign-ins seen",
+    );
+    expect(region).toHaveTextContent(
+      "The latest result for each identity provider, from its most recent sign-in after an idle sign-out. A reading, not a setting.",
+    );
+    expect(rows("Fresh sign-ins seen")).toEqual([
+      // A provider with no sign-in after an idle sign-out yet: no result, and no time.
+      ["Entra ID", "SAML", "unknown", "unknown"],
+      [
+        "Google",
+        "OpenID Connect",
+        "Not confirmed: the provider reported an earlier sign-in",
+        expect.stringMatching(/^23 Dec 2026, \d\d:05 /) as string,
+      ],
+      [
+        "Okta",
+        "OpenID Connect",
+        "Confirmed: the provider reported a fresh sign-in",
+        expect.stringMatching(/^24 Dec 2026, \d\d:12 /) as string,
+      ],
+      // Disabled since, and still listed.
+      [
+        "Shibboleth Disabled",
+        "SAML",
+        "Not stated: the provider didn’t say when the person signed in",
+        expect.stringMatching(/^1 Dec 2026, \d\d:30 /) as string,
+      ],
+    ]);
+    const shibboleth = within(screen.getByRole("table", { name: "Fresh sign-ins seen" })).getByRole(
+      "rowheader",
+      { name: /Shibboleth/ },
+    );
+    expect(within(shibboleth).getByText("Disabled")).toHaveClass("badge-muted");
+    expect(
+      within(screen.getByRole("table", { name: "Fresh sign-ins seen" })).getByRole("rowheader", {
+        name: "Okta",
+      }),
+    ).not.toHaveTextContent("Disabled");
+  });
+
+  it("says when no sign-in after an idle sign-out has been recorded yet", async () => {
+    serve({
+      ...QA_CONFIGURATION,
+      sessions: { ...QA_CONFIGURATION.sessions, fresh_sign_in_observations: [] },
+    });
+    await opened({ manage_org: true });
+    const region = screen.getByRole("region", { name: "Sessions" });
+    expect(within(region).getByRole("heading", { level: 3 })).toHaveTextContent(
+      "Fresh sign-ins seen",
+    );
+    expect(
+      within(region).getByText("No sign-in after an idle sign-out has been recorded yet."),
+    ).toBeInTheDocument();
+    expect(within(region).queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing more for a report from before the readings, and no error", async () => {
+    const sessions = { ...QA_CONFIGURATION.sessions };
+    delete sessions.fresh_sign_in_observations;
+    serve({ ...QA_CONFIGURATION, sessions });
+    await opened({ manage_org: true });
+    const region = screen.getByRole("region", { name: "Sessions" });
+    expect(terms("Sessions")["Signed out after no activity for"]).toBe("480 minutes");
+    expect(within(region).queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
+    expect(within(region).queryByRole("table")).not.toBeInTheDocument();
+    expect(region).not.toHaveTextContent("No sign-in after an idle sign-out");
+    expect(region).not.toHaveTextContent("A reading, not a setting.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Presets" })).toBeInTheDocument();
+  });
+
+  it("makes no claim of asking for a fresh sign-in where none is requested", async () => {
+    serve({
+      ...QA_CONFIGURATION,
+      sessions: { ...QA_CONFIGURATION.sessions, fresh_idp_login_requested_after_idle: false },
+    });
+    await opened({ read_audit: true });
+    expect(terms("Sessions")["Fresh sign-in at the identity provider after an idle sign-out"]).toBe(
+      "Not requested",
+    );
+    expect(screen.getByRole("region", { name: "Sessions" })).not.toHaveTextContent(
+      "Iki asks the identity provider",
+    );
   });
 
   it("reads a recovery window nothing measured as unknown, and gives the installer's schedule", async () => {

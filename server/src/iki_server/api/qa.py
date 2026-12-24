@@ -12,13 +12,15 @@ from typing import Literal
 from uuid import UUID
 
 from django.conf import settings
-from django.db.models import OuterRef, Subquery
-from django.db.models.functions import JSONObject
+from django.db.models import OuterRef, Q, Subquery, TextField
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast, JSONObject
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Router, Schema
 
 from iki_server import __version__
 from iki_server.accounts import signing
+from iki_server.accounts.models import IdentityProvider
 from iki_server.api import common
 from iki_server.api.problems import Problem
 from iki_server.api.recovery import InstallerRetentionOut
@@ -42,6 +44,16 @@ from iki_spec.model import ReviewProcedure
 router = Router(tags=["deployment"])
 
 
+class QaFreshSignInObservation(Schema):
+    provider_id: UUID
+    provider_name: str
+    protocol: Literal["oidc", "saml"]
+    enabled: bool
+    source: Literal["user.signed_in"]
+    observed_at: datetime | None
+    result: Literal["confirmed", "not_confirmed", "not_stated", "unknown"]
+
+
 class QaSessions(Schema):
     source: Literal["deployment"]
     idle_minutes: int
@@ -49,6 +61,7 @@ class QaSessions(Schema):
     background_refresh_counts_as_activity: bool
     waiting_for_upload_counts_as_activity: bool
     fresh_idp_login_requested_after_idle: bool
+    fresh_sign_in_observations: list[QaFreshSignInObservation] = Field(default_factory=list)
 
 
 class QaSignatures(Schema):
@@ -210,6 +223,48 @@ class QaConfigurationOut(Schema):
     recovery: QaRecovery
     scanning: QaScanning
     notebook: QaNotebook
+
+
+def _fresh_sign_ins() -> list[QaFreshSignInObservation]:
+    # Recovery disables earlier providers. Include those, but never a setup draft.
+    enabled = AuditEvent.objects.filter(
+        action="identity_provider.enabled", target_type="identityprovider"
+    ).values("target_id")
+    providers = list(
+        IdentityProvider.objects.alias(key=Cast("pk", TextField()))
+        .filter(Q(is_enabled=True) | Q(key__in=enabled))
+        .only("id", "display_name", "protocol", "is_enabled")
+        .order_by("-is_enabled", "display_name", "id")
+    )
+    if not providers:
+        return []
+    latest = {
+        key: (observed, result)
+        for key, observed, result in AuditEvent.objects.filter(
+            action="user.signed_in", data__has_key="fresh_sign_in"
+        )
+        .annotate(provider=KT("data__identity_provider_id"))
+        .order_by("provider", "-occurred_at", "-id")
+        .distinct("provider")
+        .values_list("provider", "occurred_at", "data__fresh_sign_in")
+    }
+    observations = []
+    for provider in providers:
+        observed, result = latest.get(str(provider.pk), (None, "unknown"))
+        observations.append(
+            QaFreshSignInObservation.model_validate(
+                {
+                    "provider_id": provider.pk,
+                    "provider_name": provider.display_name,
+                    "protocol": provider.protocol,
+                    "enabled": provider.is_enabled,
+                    "source": "user.signed_in",
+                    "observed_at": observed,
+                    "result": result,
+                }
+            )
+        )
+    return observations
 
 
 def _signatures() -> QaSignatures:
@@ -444,7 +499,8 @@ def _report() -> QaConfigurationOut:
             absolute_hours=settings.IKI_SESSION_MAX_AGE_SECONDS // 3600,
             background_refresh_counts_as_activity=False,
             waiting_for_upload_counts_as_activity=True,
-            fresh_idp_login_requested_after_idle=False,
+            fresh_idp_login_requested_after_idle=True,
+            fresh_sign_in_observations=_fresh_sign_ins(),
         ),
         presets=presets,
         type_labels={
