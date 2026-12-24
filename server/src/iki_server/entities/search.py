@@ -1251,6 +1251,21 @@ def looks_like_hrid(q: str) -> bool:
     return _HRID_START.fullmatch(q) is not None
 
 
+def _prefix_bounds(text: str) -> tuple[str, str]:
+    # A shaped prefix ends in '-' or an ASCII digit. In the HRID indexes' C
+    # collation the next byte ('.' after '-', ':' after '9') ends its range.
+    prefix = text.upper()
+    return prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
+
+
+def _hrid_match(text: str) -> Q:
+    if not looks_like_hrid(text):
+        return Q(hrid__containing=text)
+    # LIKE can choose the trigram index, or lose its range in a generic plan.
+    low, high = _prefix_bounds(text)
+    return Q(hrid__gte=low, hrid__lt=high)
+
+
 def indexed_page_joins(project: uuid.UUID | None, q: str | None) -> bool:
     """Keep scoped pages on their indexes. ID searches already probe by key,
     and need hash joins between the notebook hits and their access checks."""
@@ -1394,7 +1409,7 @@ def _text_sources(
         link_first=by_key,
         documents=documents,
     )
-    hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
+    hrid = _hrid_match(q)
     if by_key or scoped_type:
         direct |= hrid
     else:
@@ -1557,15 +1572,17 @@ def _window_sql(
     direction, reverse, past = ("DESC", "ASC", "<") if descending else ("ASC", "DESC", ">")
     conditions = []
     bounds = names.bounds
+    start: tuple[str, ...] = bounds or ()
     if bounds:
-        # A backward index scan can start at the prefix ceiling even with the
-        # pair in its index condition. Seek to the cursor's HRID on either
-        # scan, keeping the strict pair comparison to resume within a tie.
-        if position:
-            low, high = bounds
-            key = position[0]
-            bounds = (low, min(high, key)) if descending else (max(low, key), high)
-        conditions.append("hrid BETWEEN %s AND %s")
+        low, high = bounds
+        # Inside the range the strict pair alone starts the scan, including
+        # within ties. Repeating its HRID as a scalar bound makes PostgreSQL
+        # multiply the selectivities and sort a bitmap of the remaining keys.
+        if position and low <= position[0] < high:
+            start = (low,) if descending else (high,)
+            conditions.append("hrid >= %s" if descending else "hrid < %s")
+        else:
+            conditions.append("hrid >= %s AND hrid < %s")
     cursor: tuple[Any, ...] = ()
     if position:
         conditions.append(f"(hrid, id) {past} (%s, %s)" if by_hrid else f"id {past} %s")
@@ -1576,7 +1593,7 @@ def _window_sql(
     early_order = f"w.hrid {direction}, w.id {direction}" if by_hrid else f"w.id {direction}"
     beyond = "(v.hrid, v.id)" if by_hrid else "v.id"
     where = "WHERE " + " AND ".join(conditions) if conditions else ""
-    within = "AND v.hrid BETWEEN %s AND %s" if bounds else ""
+    within = "AND v.hrid >= %s AND v.hrid < %s" if bounds else ""
     head = ordered.filter(names.check, pk=RawSQL("w.id", (), output_field=UUIDField())).order_by()
     check, check_args = head.values("pk")[:1].query.sql_with_params()
     indexed, index_args = names.indexed.query.sql_with_params()
@@ -1605,7 +1622,7 @@ def _window_sql(
     ORDER BY {forward} LIMIT %s)"""  # noqa: S608
     return sql, (
         *(index_args if names.linked_first else ()),
-        *(bounds or ()),
+        *start,
         *cursor,
         _NAME_WINDOW,
         *check_args,
@@ -1832,7 +1849,7 @@ def _plain_page(
     direct, _ = _titles(
         user, text, types, None, scoped_type=False, documents=False, link_first=True, window=True
     )
-    hrid = Q(hrid__startswith=text.upper()) if looks_like_hrid(text) else Q(hrid__containing=text)
+    hrid = _hrid_match(text)
     check = Q(Case(When(direct | hrid, then=True), default=False))
     names = _Window(check & scope.check(RawSQL("SELECT id FROM first_keys", ())), _union(parts))
     return page(candidates, search, cursor, limit, matches=_TextHits(scope, names, documents))
@@ -1914,30 +1931,20 @@ def result_page(
     candidates = _queryset(user, replace(search, q=None), page_links=scope)
     if keys_only:
         candidates = candidates.prefetch_related(None).only("pk")
-    prefix = text.upper()
     window = None
-    ids = Q(hrid__startswith=prefix)
-    if search.sort == "hrid":
-        # In byte order (ADR 0103) the planner turns LIKE 'PRT-00%' into one range of
-        # the ordered indexes, but only for a literal: a generic plan of a prepared
-        # LIKE $1 has no range and walks the whole index. So the range is given too.
-        # Only digits can follow the hyphen: the last ID is the prefix padded with 9s.
-        width = Entity._meta.get_field("hrid").max_length
-        assert width is not None  # noqa: S101 - the HRID column has a fixed maximum length
-        upper = prefix.ljust(width, "9")
-        ids &= Q(hrid__gte=prefix, hrid__lte=upper)
-        if not search.then:
-            # If the bounded range didn't fill a page, continue from the reader's
-            # links. A reader with 25 records never needs to walk a million IDs.
-            linked = ProjectLink.objects.filter(project_id__in=projects)
-            if search.project in projects:
-                linked = linked.filter(project_id=search.project)
-            window = _Window(
-                scope.check(RawSQL("SELECT id FROM first_keys", ())),
-                linked.values("entity_id").distinct(),
-                (prefix, upper),
-                _few_links(linked),
-            )
+    ids = _hrid_match(text)
+    if search.sort == "hrid" and not search.then:
+        # If the bounded range didn't fill a page, continue from the reader's
+        # links. A reader with 25 records never needs to walk a million IDs.
+        linked = ProjectLink.objects.filter(project_id__in=projects)
+        if search.project in projects:
+            linked = linked.filter(project_id=search.project)
+        window = _Window(
+            scope.check(RawSQL("SELECT id FROM first_keys", ())),
+            linked.values("entity_id").distinct(),
+            _prefix_bounds(text),
+            _few_links(linked),
+        )
     # Even one project may hold millions of rows. Start from text hits, including
     # notebook passages, and check the project on each key in _take.
     _, parts = _titles(user, text, _text_types(search), None, scoped_type=False)
