@@ -1576,6 +1576,16 @@ def in_a_browser(user: str, ports: tuple[int, int]) -> None:
     ok("in Chromium, they created a project in the web app, with no errors or CSP violations")
 
 
+def verify_records_job() -> None:
+    name = f"iki-verify-{secrets.token_hex(6)}"
+    kubectl("create", "job", name, "--from=cronjob/iki-verify-records")
+    kubectl("wait", "--for=condition=complete", f"job/{name}", "--timeout=240s")
+    logs = kubectl("logs", f"job/{name}")
+    if "Verified " not in logs or " records." not in logs:
+        fail("the scheduled verification Job did not report a completed check")
+    ok("the weekly Job checked the deployment's records")
+
+
 def audit_archive() -> None:
     """Rehearse the exec path, CRI framing and offline verification in kind."""
     from iki_server.audit import archive, transport
@@ -8663,6 +8673,7 @@ def main() -> None:
         check("alice", admin, (args.iki_port, args.keycloak_port))
         if args.fixtures:
             audit_archive()
+            verify_records_job()
         scim = provisioning(admin)
         rest_api(admin)
         webhooks(admin)

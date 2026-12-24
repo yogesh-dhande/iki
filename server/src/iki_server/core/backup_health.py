@@ -20,13 +20,14 @@ import structlog
 from botocore.config import Config
 from django.conf import settings
 from django.db import close_old_connections, connection, transaction
+from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from google.auth.transport.requests import AuthorizedSession
 from opentelemetry import metrics
 from opentelemetry.metrics import CallbackOptions, Observation
 
 from iki_server.audit import log as audit
-from iki_server.audit.models import AuditEvent, Pending, StreamCursor
+from iki_server.audit.models import AuditEvent, Pending, RecordCheck, StreamCursor
 from iki_server.core import read_only, recovery, recovery_authority
 from iki_server.core.installer_backups import failures_since
 from iki_server.core.models import BackupAlert, BackupHealth, DeploymentMode, InstallerBackup
@@ -68,6 +69,19 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
     "standby_wal_critical": ("critical", "The slot has consumed 75% of its WAL reserve."),
     "standby_rpo": ("critical", "The recovery standby is over {standby} behind."),
     "recovery_authority_unknown": ("critical", "Can't read recovery authority."),
+    "records_mismatch": (
+        "critical",
+        "Record values differ from their history. Ask an Auditor to review the events.",
+    ),
+    "records_unavailable": ("warning", "Some record types were unavailable during verification."),
+    "records_interrupted": (
+        "warning",
+        "Record verification stopped. Run verify_records to resume.",
+    ),
+    "records_overdue": (
+        "warning",
+        "Record verification is overdue. Check the schedule and run verify_records.",
+    ),
     "audit_drain": ("critical", "The audit publisher has not completed a window in five minutes."),
     "audit_backlog": ("critical", "An audit receipt has waited over five minutes for publication."),
     "backups_not_configured": (
@@ -1196,6 +1210,62 @@ def _standby_checks(generation: str, now: datetime, goals: Targets, provider: st
     return checks
 
 
+def _record_check(now: datetime) -> Check:
+    key = "record_verification"
+    label = "Record verification"
+    progress = RecordCheck.objects.filter(pk=1).first()
+    limit = settings.IKI_RECORD_CHECK_DAYS * 86400
+    finished = progress.finished_at if progress else None
+    # Allow a fresh deployment its first scheduled interval. The migration time
+    # survives restarts even if no scheduler has ever managed to start.
+    baseline = (
+        finished
+        or MigrationRecorder(connection)
+        .migration_qs.filter(app="iki_audit", name="0012_record_check")
+        .values_list("applied", flat=True)
+        .first()
+    )
+    age = _age(now, baseline)
+    overdue = age is not None and age > limit
+    notes = []
+    alert = None
+    state: State = "unknown"
+    if progress and finished:
+        state = "good"
+        notes.append(
+            f"Last check took {spoken(timedelta(seconds=progress.last_seconds))}. "
+            f"{progress.last_checked:,} checked, {progress.last_mismatched:,} mismatched, "
+            f"{progress.last_unavailable:,} unavailable."
+        )
+        if progress.last_mismatched:
+            state, alert = "failing", "records_mismatch"
+        elif progress.last_unavailable:
+            state, alert = "warning", "records_unavailable"
+    else:
+        notes.append("No check has finished yet.")
+    if progress and progress.running:
+        stalled = progress.interrupted or now - progress.advanced_at > timedelta(minutes=15)
+        notes.append(
+            ("Interrupted" if stalled else "In progress") + f" after {progress.checked:,} records."
+        )
+        if stalled and not alert:
+            state, alert = "warning", "records_interrupted"
+    if overdue:
+        notes.append("The next result is overdue.")
+        if not alert:
+            state, alert = "warning", "records_overdue"
+    return _check(
+        key,
+        label,
+        state,
+        " ".join(notes),
+        alert,
+        at=finished,
+        measured=_age(now, finished),
+        target=limit,
+    )
+
+
 def _audit_checks(now: datetime) -> list[Check]:
     cursor = StreamCursor.objects.filter(pk=1).first()
     pending = Pending.objects.order_by("queued_at").values_list("queued_at", flat=True).first()
@@ -1351,6 +1421,7 @@ def status() -> Health:
             )
 
     checks.extend(_audit_checks(now))
+    checks.append(_record_check(now))
     since = dict(BackupAlert.objects.values_list("code", "raised_at"))
     alerts = [
         Signal(

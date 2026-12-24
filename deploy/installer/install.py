@@ -193,6 +193,31 @@ ExecStop=/usr/sbin/nft delete table inet iki_installer
 [Install]
 WantedBy=multi-user.target
 """
+
+
+def verification_timer() -> str:
+    from . import backup
+
+    return backup.timer_unit("Verify Iki records weekly", "Sun *-*-* 03:17:00 UTC", "0")
+
+
+VERIFY_SERVICE = """[Unit]
+Description=Start an Iki record verification Job
+After=k3s.service
+Requires=k3s.service
+
+[Service]
+Type=oneshot
+# Wait for installer operations before submitting the chart's Job. Its deadline,
+# database lock and progress cursor apply even when the machine restarts.
+ExecStart=/usr/bin/flock --shared --timeout 3600 /run/iki-installer.lock \\
+  /usr/local/bin/k3s kubectl -n iki create job iki-verify-${INVOCATION_ID} \\
+  --from=cronjob/iki-verify-records
+TimeoutStartSec=3700
+UMask=0077
+NoNewPrivileges=yes
+"""
+
 # k3s's own unit, as its installer writes it, without environment files: every
 # setting is in the recorded configuration file. It never starts without the firewall.
 K3S_UNIT = """[Unit]
@@ -2995,6 +3020,14 @@ class Installer(ClusterTools):
             control("daemon-reload")
             control("enable", "iki-audit.service")
             control("restart", "iki-audit.service")
+            self.owned_file(
+                self.paths.units / "iki-verify-records.service", VERIFY_SERVICE.encode()
+            )
+            timer = verification_timer()
+            self.owned_file(self.paths.units / "iki-verify-records.timer", timer.encode())
+            control("daemon-reload")
+            control("enable", "iki-verify-records.timer")
+            control("restart", "iki-verify-records.timer")
 
     def install_k3s(self) -> dict[str, Any]:
         k3s = self.dependencies["k3s"]

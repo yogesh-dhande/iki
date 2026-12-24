@@ -94,6 +94,7 @@ def test_chart_renders_expected_resources() -> None:
     kinds = sorted(f"{d['kind']}/{d['metadata']['name']}" for d in manifests())
     assert kinds == [
         "CronJob/iki-maintenance",
+        "CronJob/iki-verify-records",
         "Deployment/iki-tasks",
         "Deployment/iki-web",
         "Job/iki-migrate",
@@ -105,6 +106,7 @@ def test_chart_renders_expected_resources() -> None:
         "Service/iki-web",
         "ServiceAccount/iki-maintenance",
         "ServiceAccount/iki-tasks",
+        "ServiceAccount/iki-verify-records",
         "ServiceAccount/iki-web",
     ]
 
@@ -455,8 +457,26 @@ def test_database_ca_is_mounted_when_configured() -> None:
         assert "/etc/iki/db-ca" in mounts, name
 
 
+def test_record_check_runs_weekly_and_respects_recovery_and_installer_schedules() -> None:
+    def schedule(**values: Any) -> dict[str, Any]:
+        return dict(named(manifests(values), "CronJob", "iki-verify-records")["spec"])
+
+    spec = schedule()
+    assert spec["schedule"] == "17 3 * * 0" and spec["timeZone"] == "Etc/UTC"
+    assert "suspend" not in spec and spec["concurrencyPolicy"] == "Forbid"
+    job = spec["jobTemplate"]["spec"]
+    assert job["activeDeadlineSeconds"] == 14400 and job["backoffLimit"] == 0
+    pod = job["template"]["spec"]
+    assert pod["serviceAccountName"] == "iki-verify-records"
+    assert not pod["automountServiceAccountToken"]
+    assert pod["containers"][0]["args"] == ["verify_records"]
+    assert schedule(verifyRecords={"schedule": "30 2 * * *"})["schedule"] == "30 2 * * *"
+    assert schedule(backupHealth={"provider": "installer"})["suspend"]
+    assert schedule(recoveryMode=True)["suspend"]
+
+
 def test_maintenance_cronjob_runs_hourly() -> None:
-    (cron,) = by_kind(manifests(), "CronJob")
+    cron = named(manifests(), "CronJob", "iki-maintenance")
     assert cron["spec"]["schedule"] == "17 * * * *"
     assert cron["spec"]["concurrencyPolicy"] == "Forbid"
     (container,) = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
@@ -466,7 +486,7 @@ def test_maintenance_cronjob_runs_hourly() -> None:
         "iki-maintenance"
     )
     off = manifests({"maintenance": {"enabled": False}})
-    assert not by_kind(off, "CronJob")
+    assert [j["metadata"]["name"] for j in by_kind(off, "CronJob")] == ["iki-verify-records"]
     assert "iki-maintenance" not in [d["metadata"]["name"] for d in by_kind(off, "ServiceAccount")]
 
 
@@ -3307,6 +3327,7 @@ def test_every_iki_container_keeps_its_pool_minimum_within_its_maximum() -> None
         "Deployment/iki-provisioner/provisioner",
         "Deployment/iki-egress-proxy/egress-proxy",
         "CronJob/iki-maintenance/maintenance",
+        "CronJob/iki-verify-records/verify-records",
         "CronJob/iki-backup-health/collect",
         "Job/iki-operator-bootstrap/bootstrap",
     ):

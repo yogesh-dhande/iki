@@ -535,6 +535,14 @@ backupHealth:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { cpu: 250m, memory: 384Mi }
 
+verifyRecords:
+  # Sunday at 03:17 UTC. Allow a day for a late start before alerting.
+  schedule: "17 3 * * 0"
+  maxAgeDays: 8
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 1Gi }
+
 maintenance:
   # Hourly housekeeping, as a CronJob: deletes expired sessions, tokens and
   # finished tasks, and prunes rate-limit counters older than an hour.

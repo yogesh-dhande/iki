@@ -58,8 +58,8 @@ place until the restore passes verification. In a regional outage, isolate
 the old deployment at the cloud level if its Kubernetes API is unreachable.
 Keep it isolated on return until the workloads below are stopped.
 
-Hold the maintenance and backup-health CronJobs suspended before
-stopping any running maintenance Jobs. The commands skip a CronJob the
+Hold the maintenance, verification and backup-health CronJobs suspended before
+stopping their running Jobs. The commands skip a CronJob the
 release doesn't have. The fence holds each one under a field manager of
 its own, `iki-fence`, and takes the field from whoever set it before, so
 the hold always lands. A Helm upgrade neither conflicts with the hold nor
@@ -70,7 +70,7 @@ affected context.
 
 ```console
 set -euo pipefail
-for cronjob in iki-maintenance iki-backup-health; do
+for cronjob in iki-maintenance iki-verify-records iki-backup-health; do
   if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
     printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{"suspend":true}}' "$cronjob" |
       kubectl -n iki apply --server-side --field-manager=iki-fence --force-conflicts -f -
@@ -86,7 +86,7 @@ deleting run Jobs.
 ```console
 set -euo pipefail
 kubectl -n iki get jobs -o json |
-  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health"))) | .metadata.name' |
+  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-verify-records" or .name == "iki-backup-health"))) | .metadata.name' |
   while IFS= read -r job; do
     kubectl -n iki delete job "$job" --ignore-not-found --cascade=foreground
   done
@@ -118,7 +118,7 @@ mode is on, the CronJobs stay suspended until it ends.
 
 ```console
 set -euo pipefail
-for cronjob in iki-maintenance iki-backup-health; do
+for cronjob in iki-maintenance iki-verify-records iki-backup-health; do
   if kubectl -n iki get cronjob "$cronjob" -o name --ignore-not-found | grep -q .; then
     printf '{"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"%s"},"spec":{}}' "$cronjob" |
       kubectl -n iki apply --server-side --field-manager=iki-fence -f -
@@ -550,19 +550,37 @@ Org Admins see **Admin → Backup health** in the web app
 It lists each check with what was measured, its target and its state: good,
 warning, failing or can't be read. The checks are:
 
-| Check                       | Measured                                        | Default target                          |
-| --------------------------- | ----------------------------------------------- | --------------------------------------- |
-| Database recovery point     | Age of the latest local PITR point              | Five minutes                            |
-| Recovery standby            | Age of the last durably applied heartbeat       | 30 minutes on AWS, five on Google Cloud |
-| Failed backups              | Provider-reported failures in the last 24 hours | None                                    |
-| File replication lag        | Lag reported for the files bucket               | 15 minutes                              |
-| Last verified restore drill | Age of the successful drill receipt             | 90 days                                 |
+| Check                       | Measured                                         | Default target                          |
+| --------------------------- | ------------------------------------------------ | --------------------------------------- |
+| Audit publisher and backlog | Last completed window and oldest pending receipt | Five minutes                            |
+| Record verification         | Time since the last complete comparison          | Eight days                              |
+| Database recovery point     | Age of the latest local PITR point               | Five minutes                            |
+| Recovery standby            | Age of the last durably applied heartbeat        | 30 minutes on AWS, five on Google Cloud |
+| Failed backups              | Provider-reported failures in the last 24 hours  | None                                    |
+| File replication lag        | Lag reported for the files bucket                | 15 minutes                              |
+| Last verified restore drill | Age of the successful drill receipt              | 90 days                                 |
 
 The standby also reports the verified cutoff during a fence, locked history,
 source slot retention, authentication and the authority's reachability. Locked
 file retention and replication are checked separately. Access the same report
 through `GET /api/v1/backup-health`, Python `client.backup_health()` or the
 `get_backup_health` MCP tool.
+
+Record verification runs weekly at 03:17 UTC on Sunday. Set the Helm
+values `verifyRecords.schedule` (UTC cron) and `verifyRecords.maxAgeDays`
+together, allowing time for a delayed start and four hours to finish.
+On a single machine use the [installer timer](installer.md#record-verification).
+Check the `record_verification` reading even when backups are disabled.
+`iki_backup_health_alert` reports `records_mismatch`, `records_unavailable`,
+`records_interrupted` and `records_overdue`. Ask an Auditor to check the
+individual events before correcting a record. Reinstall missing types.
+For a missed start, verify the scheduler and the deployment fences.
+After lifting the fence, run the Job to resume from its last completed
+batch or start a new comparison if the previous one finished.
+
+```sh
+kubectl -n iki create job "iki-verify-$(date +%s)" --from=cronjob/iki-verify-records
+```
 
 Set targets with `backupHealth.targets` using `databaseMinutes`,
 `standbyMinutes`, `fileReplicationMinutes` and `restoreDrillDays`. The source

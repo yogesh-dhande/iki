@@ -43,6 +43,7 @@ ALLOWED_HOSTS: list[str] = env.list("IKI_ALLOWED_HOSTS")
 #: Name of this deployment (for example ``prod`` or ``dev``). Attached to logs and traces.
 IKI_ENVIRONMENT: str = env.str("IKI_ENVIRONMENT")
 IKI_RECOVERY_KEY_VERSIONS: dict[str, str] = env.json("IKI_RECOVERY_KEY_VERSIONS", default={})
+IKI_RECORD_CHECK_DAYS = env.int("IKI_RECORD_CHECK_DAYS", default=8)
 IKI_BACKUP_HEALTH: dict[str, Any] = env.json("IKI_BACKUP_HEALTH", default={})
 IKI_VERSION: str = __version__
 try:

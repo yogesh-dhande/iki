@@ -327,6 +327,12 @@ class FenceCluster:
             },
             {
                 "metadata": {
+                    "name": "iki-verify-records-123",
+                    "ownerReferences": [{"kind": "CronJob", "name": "iki-verify-records"}],
+                }
+            },
+            {
+                "metadata": {
                     "name": "iki-maintenance-29943760",
                     "ownerReferences": [{"kind": "CronJob", "name": "iki-maintenance"}],
                 }
@@ -382,6 +388,7 @@ def test_the_fence_deletes_the_cronjobs_finished_jobs_before_waiting_for_pods_to
     deleted = [
         at("-n iki delete job iki-backup-health-29943774 "),
         at("-n iki delete job iki-maintenance-29943760 "),
+        at("-n iki delete job iki-verify-records-123 "),
     ]
     waited = at("-n iki wait --for=delete pod ")
     assert suspended < min(deleted) and max(deleted) < at("-n iki scale deploy --all") < waited
@@ -403,7 +410,7 @@ def test_the_fence_holds_the_cronjobs_suspended_and_its_lift_lets_them_go() -> N
     assert json.loads(release.fence_hold("iki-maintenance", held=False))["spec"] == {}
     cluster = FenceCluster()
     release.hold_cronjobs(cluster, held=False)  # type: ignore[arg-type]
-    assert [json.loads(c[-1])["spec"] for c in cluster.calls] == [{}, {}]
+    assert [json.loads(c[-1])["spec"] for c in cluster.calls] == [{}, {}, {}]
     assert {c[:-1] for c in cluster.calls} == {
         ("-n", "iki", "apply", "--server-side", "--field-manager=iki-fence", "-f", "-")
     }

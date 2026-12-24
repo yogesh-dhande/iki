@@ -29,10 +29,12 @@ from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
-from iki_server.audit.models import AuditEvent
+from iki_server.audit.models import AuditEvent, RecordCheck
+from iki_server.core import backup_health, read_only
 from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
+from iki_server.entities.management.commands import verify_records
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.notifications.models import Notification
@@ -480,6 +482,7 @@ def test_uninstalled_record_type_cannot_be_verified(
     with pytest.raises(CommandError, match="couldn’t be checked") as error:
         call_command("verify_records")
     assert LOT in str(error.value)
+    assert backup_health._record_check(timezone.now()).alert == "records_unavailable"
     assert "failed verification" not in str(error.value)
     event = AuditEvent.objects.get(action="entity.verification_unavailable")
     assert event.target_id == made["id"]
@@ -515,6 +518,77 @@ def test_current_values_are_checked_separately_from_what_was_signed(lab: World) 
     event = AuditEvent.objects.get(action="entity.verification_failed")
     assert event.target_id == made["id"]
     assert event.data == {"revision": 2, "entry_revision": None}
+
+
+def test_verification_resumes_after_the_last_committed_key(
+    lab: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = lot(lab)
+    second = lot(lab, label="LOT B")
+    registry.model(LOT)._default_manager.filter(pk__in=[first["id"], second["id"]]).update(
+        label="Changed"
+    )
+    monkeypatch.setattr(verify_records, "BATCH", 1)
+    from iki_server.entities.consistency import check_current as real
+
+    def stop(keys: Any) -> Any:
+        if str(keys[0]) == second["id"]:
+            raise RuntimeError("lost worker")
+        return real(keys)
+
+    monkeypatch.setattr(verify_records, "check_current", stop)
+    with pytest.raises(RuntimeError, match="lost worker"):
+        call_command("verify_records")
+    progress = RecordCheck.objects.get()
+    assert str(progress.last_key) == first["id"] and progress.mismatched == 1
+    assert backup_health._record_check(timezone.now()).alert == "records_interrupted"
+    events = AuditEvent.objects.filter(action="entity.verification_failed")
+    assert events.get().actor_label == "iki-verify-records"
+    assert not Notification.objects.filter(kind="entity.verification_failed").exists()
+    monkeypatch.setattr(verify_records, "check_current", real)
+    with pytest.raises(CommandError, match=r"2 of .* records failed"):
+        call_command("verify_records")
+    assert events.count() == 2
+    assert Notification.objects.filter(kind="entity.verification_failed").count() == 1
+    report = backup_health._record_check(timezone.now())
+    assert report.alert == "records_mismatch" and "2 mismatched" in report.note
+    assert first["id"] not in report.note and second["id"] not in report.note
+
+
+def test_verification_deadline_fence_and_result_age(
+    lab: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+
+    lot(lab)
+    with closing(connection.copy()) as peer, peer.cursor() as other:
+        other.execute("SELECT pg_advisory_lock(hashtextextended(%s,0))", [verify_records.LOCK])
+        with pytest.raises(CommandError, match="already running"):
+            call_command("verify_records")
+        other.execute("SELECT pg_advisory_unlock(hashtextextended(%s,0))", [verify_records.LOCK])
+    read_only.set_mode(enabled=True, explanation="Upgrading", operator="Ada")
+    with pytest.raises(CommandError, match="fenced"):
+        call_command("verify_records")
+    read_only.set_mode(enabled=False, explanation="Complete", operator="Ada")
+    assert not RecordCheck.objects.exists()
+    later = timezone.now() + dt.timedelta(days=9)
+    assert backup_health._record_check(later).alert == "records_overdue"
+    assert dt.timedelta(hours=4) == verify_records.LIMIT
+    with monkeypatch.context() as patcher:
+        patcher.setattr(verify_records, "LIMIT", dt.timedelta(0))
+        with pytest.raises(CommandError, match="four hours"):
+            call_command("verify_records")
+    assert RecordCheck.objects.get().interrupted
+    call_command("verify_records")
+    done = RecordCheck.objects.get()
+    assert done.last_success == done.finished_at and done.last_checked > 0
+    assert backup_health._record_check(timezone.now()).state == "good"
+    assert backup_health._record_check(later).alert == "records_overdue"
+    # A hard kill leaves only the database clock at the last batch.
+    RecordCheck.objects.update(running=True, advanced_at=timezone.now() - dt.timedelta(minutes=16))
+    stalled = backup_health._record_check(timezone.now())
+    assert stalled.alert == "records_interrupted" and stalled.at == done.finished_at
 
 
 def test_a_change_to_the_record_lapses_its_pending_signatures(lab: World) -> None:

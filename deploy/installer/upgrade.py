@@ -978,6 +978,12 @@ class Upgrade(install.ClusterTools):
         self.hold_cronjobs(suspend=True)
 
     def hold_cronjobs(self, *, suspend: bool) -> None:
+        # The verify-records CronJob is always suspended on this installation.
+        # The timer waits on our lock. Stop a Job it submitted before we took it.
+        if suspend:
+            self.kubectl("-n", NAMESPACE, "delete", "jobs",
+                         "-l", "app.kubernetes.io/component=verify-records",
+                         "--wait=true", "--timeout=120s")  # fmt: skip
         for name in CRONJOBS:
             if self.get("cronjob", "-n", NAMESPACE, name) is not None:
                 patch = json.dumps({"spec": {"suspend": suspend}})

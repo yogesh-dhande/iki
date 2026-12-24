@@ -789,6 +789,8 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert machine.points.taken == [POINT["id"], POINT["id"]] and machine.points.tested == 1
     # The point the upgrade started from is kept past retention; the new release's first isn't.
     assert machine.points.kept == [True, False]
+    assert host.ran("delete", "jobs", "-l", "app.kubernetes.io/component=verify-records")
+    assert not host.ran("patch", "cronjob", "iki-verify-records")
     for name in ("iki-maintenance", "iki-backup-health"):
         assert not host.ran("patch", name)  # neither exists on this machine
     # The migration Job gets the approved report and the point's signed evidence, nothing else.

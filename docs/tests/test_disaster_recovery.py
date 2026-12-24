@@ -10,7 +10,7 @@ def test_both_clouds_suspend_the_maintenance_cronjob_before_restoring() -> None:
     fencing = runbook.split("## Fence the deployment\n")[1].split("\n## ", 1)[0]
     # Held under the fence's own field manager, which Helm upgrades neither conflict with nor
     # lift (deploy/dev/fence-upgrade-test.sh runs these blocks around real upgrades).
-    assert "for cronjob in iki-maintenance iki-backup-health; do" in fencing
+    assert "for cronjob in iki-maintenance iki-verify-records iki-backup-health; do" in fencing
     assert '"spec":{"suspend":true}}' in fencing
     hold = "kubectl -n iki apply --server-side --field-manager=iki-fence --force-conflicts -f -"
     assert fencing.count(hold) == 1
@@ -19,8 +19,8 @@ def test_both_clouds_suspend_the_maintenance_cronjob_before_restoring() -> None:
     assert "### Lift the fence\n" in fencing
     assert runbook.count("](#lift-the-fence)") >= 4
     assert (
-        '.kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health")'
-        in fencing
+        '.kind == "CronJob" and (.name == "iki-maintenance" or '
+        '.name == "iki-verify-records" or .name == "iki-backup-health")' in fencing
     )
     assert runbook.count("](#fence-the-deployment)") == 2
 

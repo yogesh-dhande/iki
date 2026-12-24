@@ -666,6 +666,28 @@ this laptop, because the guest is yours.
 It asks you to run it again with the installation's ID, then deletes the
 guest and everything in it. Backups stay where they are.
 
+## Record verification
+
+The persistent `iki-verify-records.timer` starts a record check every
+Sunday at 03:17 UTC, including before you configure backups. It catches
+a missed start after boot. See **Admin → Backup health** for the last
+result and any interruption. To resume, run
+`sudo systemctl start iki-verify-records.service`. The service submits a
+Job. Check the result in Iki after the Job finishes.
+
+To choose another weekly time, use
+`sudo systemctl edit iki-verify-records.timer` and reset the calendar
+before setting the new time. For example, for Saturday at 21:30 UTC use
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=Sat *-*-* 21:30:00 UTC
+```
+
+Run `sudo systemctl restart iki-verify-records.timer` and confirm the
+next start with `systemctl list-timers iki-verify-records.timer`.
+
 ## Back up and restore test
 
 Until backups are configured, the only copy of your records is on this

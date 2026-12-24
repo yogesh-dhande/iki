@@ -29,7 +29,9 @@ class BackupCheckOut(Schema):
         "with the single-machine installer's backups, backup_files, backup_keys and "
         "backup_copy too. A recovery standby adds recovery_standby, recovery_authority, "
         "standby_wal, standby_apply, standby_publisher_auth, standby_locked_backup "
-        "and standby_recovery_window."
+        "and standby_recovery_window. All deployments include audit_drain, audit_backlog "
+        "and record_verification. The last completed record check gives counts and duration "
+        "in note and completion time in at. Individual records are visible to Auditors."
     )
     label: str
     state: backup_health.State = Field(description="unknown: it can't be read.")

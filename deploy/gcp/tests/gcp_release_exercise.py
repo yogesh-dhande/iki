@@ -466,7 +466,7 @@ def busy(stderr: str) -> bool:
 
 
 #: The CronJobs a fence suspends, whose Jobs it deletes.
-FENCED_CRONJOBS = ("iki-maintenance", "iki-backup-health")
+FENCED_CRONJOBS = ("iki-maintenance", "iki-verify-records", "iki-backup-health")
 #: The field manager the fence holds them suspended under: Helm upgrades neither conflict with
 #: its hold nor lift it (docs/disaster-recovery.md#lift-the-fence).
 FENCE_MANAGER = "iki-fence"
