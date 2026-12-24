@@ -411,7 +411,7 @@ def awaiting(ids: Iterable[UUID]) -> list[UUID]:
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.id
             WHERE e.id = ANY(%s) AND e.purged_at IS NULL
               AND EXISTS (
-                  SELECT 1 FROM LATERAL (SELECT 1 FROM iki_notebook_edit n
+                  SELECT 1 FROM iki_notebook_edit n
                   WHERE n.entity_id = e.id AND n.revision IS NOT NULL
                     AND n.sequence > COALESCE(d.sequence, 0)
                   UNION ALL

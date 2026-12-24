@@ -842,6 +842,47 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
     assert search.queryset(user, wanted).count() == 0
 
 
+@pytest.mark.parametrize("sort", [None, "created_at", "hrid"])
+@pytest.mark.parametrize("descending", [False, True])
+def test_order_after_the_bounded_project_lookup(
+    world: World, lab: dict[str, Any], sort: str | None, descending: bool
+) -> None:
+    query: dict[str, Any] = {
+        "type": PROTEIN,
+        "project": str(world.project.pk),
+        "q": "PRT",
+        "where": {"field": "host", "op": "is_set", "value": True},
+    }
+    if sort:
+        query["sort"] = {"field": sort, "descending": descending}
+    with CaptureQueriesContext(connection) as calls:
+        names = find(world, query)
+    expected = ["abl1", "src", "lacz"]
+    assert names == (expected[::-1] if sort and descending else expected)
+    pages = [c["sql"] for c in calls if "WITH authorized AS MATERIALIZED" in c["sql"]]
+    assert len(pages) == 2
+    for statement in pages:
+        fetch, cut = statement.split("SELECT * FROM authorized")
+        assert " = ANY(" in fetch and "ORDER BY" not in fetch
+        assert "ORDER BY" in cut and "LIMIT 3" in cut
+
+
+def test_scoped_word_above_the_link_limit_checks_only_the_project(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = Project.objects.create(team=world.team, name="Selected proteins")
+    ProjectMembership.objects.create(
+        project=shared, user=world.users["viewer"], role=ProjectRole.VIEWER
+    )
+    ProjectLink.objects.create(project=shared, entity_id=lab["src"]["id"])
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    query = {"type": PROTEIN, "project": str(shared.pk), "sort": {"field": "hrid"}}
+    with CaptureQueriesContext(connection) as calls:
+        assert find(world, query | {"q": "abl1"}) == []
+        assert find(world, query | {"q": "src"}) == ["src"]
+    assert not any("first_keys" in call["sql"] for call in calls)
+
+
 def test_plain_text_pages_and_counts_match_across_the_link_limit(
     world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

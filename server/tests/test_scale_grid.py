@@ -214,6 +214,19 @@ def _copies(template: Entity) -> list[tuple[str, dict[str, str], str, uuid.UUID]
     return copies
 
 
+def _insert_copies(
+    copies: list[tuple[str, dict[str, str], str, uuid.UUID]], lo: int, hi: int
+) -> None:
+    for table, columns, key, source in copies:
+        names = ", ".join(f'"{c}"' for c in columns)
+        _sql(
+            f"INSERT INTO {table} ({names}) SELECT {', '.join(columns.values())} "  # noqa: S608
+            f"FROM {table} t, generate_series(%s::bigint, %s::bigint) n "
+            f'WHERE t."{key}" = %s',
+            [lo, hi, source],
+        )
+
+
 def fill(template: Entity, rows: int) -> None:
     """``rows`` copies of ``template``, a project's record of a registry entry: for each, an
     entry of its own, in each of the entry's tables, and the project's record of it, in
@@ -234,14 +247,7 @@ def fill(template: Entity, rows: int) -> None:
         began = time.monotonic()
         for lo in range(1, rows + 1, CHUNK):
             hi = min(lo + CHUNK - 1, rows)
-            for table, columns, key, source in copies:
-                names = ", ".join(f'"{c}"' for c in columns)
-                _sql(
-                    f"INSERT INTO {table} ({names}) SELECT {', '.join(columns.values())} "  # noqa: S608
-                    f"FROM {table} t, generate_series(%s::bigint, %s::bigint) n "
-                    f'WHERE t."{key}" = %s',
-                    [lo, hi, source],
-                )
+            _insert_copies(copies, lo, hi)
             print(f"copied {hi:,} in {time.monotonic() - began:.0f}s", flush=True)  # noqa: T201
         _sql("SET LOCAL session_replication_role = DEFAULT")
         began = time.monotonic()
@@ -658,6 +664,9 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
 
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)
+    if rows > SMALL:
+        with subtests.test("common word only outside the project"):
+            _unrelated_project(rows)
     # The budget is a page's at scale. At a thousand rows a page's time is the request's own
     # work, not the table's, and on a shared CI runner tracing every line for coverage it
     # measures the runner's load, not the grid. The answers and plans above are what this
@@ -665,6 +674,37 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     if rows > SMALL:
         slow = {name: f"{s:.2f}s" for name, s in took.items() if s > BUDGET}
         assert not slow, slow
+
+
+def _unrelated_project(rows: int) -> None:
+    """Above the 50,000-link limit, avoid collecting every other project's titles."""
+    world = build_world("unrelated")
+    created = entities.create(
+        world.users["admin"], TYPE, world.project, {"sequence": "MELPNVRQGTQLLL", "name": "Other"}
+    )
+    copies = _copies(Entity.objects.get(pk=created.entity.pk))
+    for _, columns, _, _ in copies:
+        if "name" in columns:
+            columns["name"] = "'Other ' || n"
+    with transaction.atomic():
+        _sql("SET LOCAL session_replication_role = replica")
+        _insert_copies(copies, rows + 1, rows + 59_999)
+    for table in dict.fromkeys(table for table, *_ in copies):
+        _sql(f"ANALYZE {table}")
+    assert ProjectLink.objects.filter(project=world.project).count() == 60_000
+    seconds, answer = _timed(
+        Api(world.browser("viewer")),
+        {
+            "type": TYPE,
+            "project": str(world.project.pk),
+            "limit": LIMIT,
+            "sort": {"field": "hrid"},
+            "q": "protein",
+        },
+    )
+    print(f"60,000 links, hits elsewhere: {seconds * 1000:.0f} ms")  # noqa: T201
+    assert answer["items"] == [] and answer["next_cursor"] is None
+    assert seconds <= BUDGET
 
 
 def _small_readers(

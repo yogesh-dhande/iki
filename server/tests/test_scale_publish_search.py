@@ -40,9 +40,14 @@ def _shared(node: dict[str, Any]) -> int:
 
 
 def _check(
-    plan: dict[str, Any], indexes: dict[str, str], *, keys: int = 1, partial: bool = False
+    plan: dict[str, Any],
+    indexes: dict[str, str],
+    *,
+    keys: int = 1,
+    partial: bool = False,
+    batches: int = 1,
 ) -> None:
-    """Allow a single linear pass under a near-empty estimate. Repeated
+    """Allow one linear pass per bound array under a near-empty estimate. Repeated
     probes must seek on a leading key and cost only a few blocks per key."""
     passes = 0
 
@@ -77,12 +82,12 @@ def _check(
             assert searches <= keys and blocks <= 8 * keys, (keys, blocks, node)
         else:
             assert not (partial and cond), node
-            assert searches <= 1, node
+            assert searches <= batches, node
             if table == "iki_entity":
-                passes += 1
+                passes += searches
 
     visit(plan)
-    assert passes <= 1, plan
+    assert passes <= batches, plan
 
 
 @pytest.mark.parametrize(
@@ -213,16 +218,19 @@ def _two_batches(world: World, template: Entity) -> None:
         )
     plan = result[0]["Plan"]
     assert plan["Actual Rows"] == 1
-    scans = [
-        n for n in _nodes(plan) if n.get("Index Name") == "iki_entity_pkey" and n["Actual Loops"]
-    ]
+    # At zero estimated rows a secondary index may tie the primary key.
+    # This forced two-array control permits one pass per batch, never one
+    # per hit. The real grid and search statements above each bind one array.
     print(  # noqa: T201 - Scale report
         "Continuation probes",
-        [(n.get("Index Searches"), n["Actual Loops"], _shared(n)) for n in scans],
+        [
+            (n["Index Name"], n.get("Index Searches"), n["Actual Loops"], _shared(n))
+            for n in _nodes(plan)
+            if "Index Name" in n and n["Actual Loops"]
+        ],
         flush=True,
     )
-    assert scans, plan
-    _check(plan, _indexes(), keys=len(ids))
+    _check(plan, _indexes(), keys=len(ids), batches=2)
 
 
 @pytest.mark.django_db(transaction=True)

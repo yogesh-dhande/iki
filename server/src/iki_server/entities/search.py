@@ -1700,6 +1700,39 @@ def _linked_titles(name: str, text: str, keys: tuple[uuid.UUID, ...]) -> Q:
     return Q(Case(When(condition, then=True), default=False))
 
 
+def _linked_page(
+    rows: QuerySet[Entity], search: Search, cursor: str | None, limit: int
+) -> tuple[list[Entity], str | None]:
+    """Order the authorized rows from at most _LINK_LIMIT project links."""
+    key = search.sort, search.descending
+    position = _decode(cursor, key) if cursor else None
+    by_hrid = search.sort == "hrid"
+    descending = search.sort is not None and search.descending
+    direction, past = ("DESC", "<") if descending else ("ASC", ">")
+    order = f"hrid {direction}, id {direction}" if by_hrid else f"id {direction}"
+    where = ""
+    after: tuple[Any, ...] = ()
+    if position is not None:
+        where = f"WHERE (hrid, id) {past} (%s, %s)" if by_hrid else f"WHERE id {past} %s"
+        after = position if by_hrid else (position[1],)
+    try:
+        # A field condition may join a subtype. Render the common Entity
+        # columns here, as for a search without a condition.
+        fields = [f.attname for f in Entity._meta.concrete_fields]
+        statement, params = rows.order_by().values(*fields).query.sql_with_params()
+    except EmptyResultSet:
+        return [], None
+    # Keep ORDER BY and LIMIT outside the key lookup. Otherwise PostgreSQL can
+    # walk (hrid, id) for an id-only predicate to get the requested order.
+    sql = f"""WITH authorized AS MATERIALIZED ({statement})
+        SELECT * FROM authorized {where} ORDER BY {order} LIMIT %s"""  # noqa: S608
+    got = list(Entity.objects.raw(sql, (*params, *after, limit + 1)).prefetch_related("created_by"))
+    if len(got) <= limit:
+        return got, None
+    last = got[limit - 1]
+    return got[:limit], _encode(key, last.hrid if by_hrid else None, last.pk)
+
+
 def _plain_page(
     user: User,
     search: Search,
@@ -1727,10 +1760,16 @@ def _plain_page(
             rows = _queryset(user, empty, by_key=keys)
             if keys and text:
                 rows = rows.filter(_linked_titles(next(iter(types)), text, keys))
-            return page(rows, search, cursor, limit)
+            return _linked_page(rows, search, cursor, limit)
+        # Keep the scoped_type join above the array limit too. A word can
+        # match ten million titles elsewhere and none in this project.
+        rows = queryset(user, empty)
+        if text:
+            rows = rows.filter(_text_condition(user, text, types, project, None, documents=False))
+        return page(rows, search, cursor, limit)
     if not text:
         return page(queryset(user, search), search, cursor, limit)
-    linked = None if scoped else _small_scope(user, project, types)
+    linked = _small_scope(user, project, types)
     candidates = _queryset(user, empty, page_links=scope if linked is None else None)
     if keys_only:
         candidates = candidates.select_related(None).prefetch_related(None).only("pk")

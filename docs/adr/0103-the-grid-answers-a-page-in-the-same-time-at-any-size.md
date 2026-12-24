@@ -245,10 +245,18 @@ For the grid of one type, read up to 50,001 links. If the project fits,
 bind those IDs to the title tables in one statement, then to the
 record and permission lookup in another. The title tables hold fields
 inherited from parent types. The final lookup checks the requested
-type, filters and current access before cutting the page. Start the
-repeatable-read snapshot before resolving projects. A later page takes
-a new snapshot. Read the displayed records' project links once for all
-their readable shares and keep the owner first.
+type, filters and current access before cutting the page. Materialize
+those rows before sorting. A limit on the lookup itself can make
+PostgreSQL walk the record ID index for a predicate on UUID alone.
+The array holds at most 50,000 keys (800,024 bytes in PostgreSQL).
+Above that limit keep the single-type project join. On a project
+with 60,000 links and ten million matching titles elsewhere it
+answered in a median of 411 ms over three runs. Collecting all those
+hits first timed out.
+
+Start the repeatable-read snapshot before resolving projects. A later
+page takes a new snapshot. Read the displayed records' project links
+once for all their readable shares and keep the owner first.
 
 During a first large publication another connection can measure a large
 physical table with almost no committed rows. PostgreSQL can price every
@@ -266,6 +274,16 @@ The same batch lookup checks all the hits and their permissions. On
 the performance seed this reduced the Entity probes for 1,301 globulin
 hits from 1,301 to 101 across 11 batches and their block reads from
 3,903 to 478.
+
+The wide continuation can still read a secondary index once per
+128-key batch at a zero estimate. In a forced two-batch lookup
+during publication of 100,000 records, PostgreSQL 17 read 3,618
+index blocks and PostgreSQL 18 read 4,962. The continuation test
+bounds these two batches separately from the real single-array
+requests. Stopping after a fixed number of batches would break
+the total and could require a cursor containing an unreadable key.
+Sorting every candidate together spilled several GiB and timed
+out on ten million matches.
 
 **Bound the ordered name search across types.** Above the link limit,
 a plain word ordered by record ID across types including notebooks
