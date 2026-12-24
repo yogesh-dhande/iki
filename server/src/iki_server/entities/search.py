@@ -1657,6 +1657,8 @@ def _text_page(
         return ordered.none()
     if hits.documents is None:
         return ordered.filter(access.by_keys(RawSQL(f"ARRAY({titles})", title_params)))[:count]  # noqa: S611
+    from iki_server.entities import notebook_search
+
     documents, args = hits.documents
     predicate = ""
     if position is not None and by_hrid:
@@ -1675,19 +1677,23 @@ def _text_page(
     # final lookup counts a record found by both its title and its body once.
     # Build one array of at most two pages including look-ahead. IN (subquery)
     # let PostgreSQL walk the HRID index and rescan both pages for each row.
+    # A readable note is independent of the document. Keep that fact when
+    # the same entry also matches in an out-of-date document.
     page_ids = RawSQL(  # noqa: S611 - compiled queries, fixed columns and directions
         f"""ARRAY(({titles}) UNION ALL (SELECT checked.id FROM (
-            SELECT number, array_agg(id) AS ids FROM (
-                SELECT (row_number() OVER (ORDER BY {sort}) - 1) / %s AS number, id
-                FROM ({documents} SELECT DISTINCT {columns} FROM matches{predicate}) hit({keys})
+            SELECT number, array_agg(id) AS ids, array_agg(id) FILTER (WHERE note) AS notes FROM (
+                SELECT (row_number() OVER (ORDER BY {sort}) - 1) / %s AS number, id, note
+                FROM ({documents} SELECT {columns}, bool_or(note) FROM matches{predicate}
+                      GROUP BY {columns}) hit({keys}, note)
             ) ranked GROUP BY number ORDER BY number
         ) hits
         CROSS JOIN LATERAL (
-            SELECT array_agg(DISTINCT entity_id) AS ids FROM (
-                SELECT r.entity_id, r.project_id FROM unnest(hits.ids) h(k)
+            SELECT array_agg(entity_id) AS ids FROM (
+                SELECT DISTINCT r.entity_id FROM unnest(hits.ids) h(k)
                 CROSS JOIN LATERAL (SELECT entity_id, project_id FROM iki_entity_project
-                    WHERE entity_id=h.k OFFSET 0) r OFFSET 0
-            ) links WHERE project_id = ANY(%s::uuid[])
+                    WHERE entity_id=h.k OFFSET 0) r
+                WHERE r.project_id = ANY(%s::uuid[]) OFFSET 0
+            ) links WHERE entity_id = ANY(hits.notes) OR {notebook_search.CURRENT_IN_BATCH}
         ) batch
         CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({keys})
         ORDER BY hits.number, {sort} LIMIT %s))""",  # noqa: S608

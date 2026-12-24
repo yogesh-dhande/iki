@@ -402,7 +402,7 @@ def _explain(client: Api, body: dict[str, Any]) -> None:
         print("\n".join(row[0] for row in cursor.fetchall()))  # noqa: T201 - the report
 
 
-def _check_deep_page(client: Api, body: dict[str, Any], remaining: int) -> None:
+def _check_page_work(client: Api, body: dict[str, Any], remaining: int) -> None:
     """Only hits past the cursor get a lookup, even if the planner expects very few."""
     statement = _page_statement(client, body)
     with search.time_limit(), connection.cursor() as cursor:
@@ -425,6 +425,15 @@ def _check_deep_page(client: Api, body: dict[str, Any], remaining: int) -> None:
     ]
     # The name continuation has its own WindowAgg, idle on this fixture.
     assert [n for n in ranked if n] == [remaining], ranked
+
+    # The first batch fills the page here. Incremental Sort can request the
+    # first row of the next batch to find the end of the first sort group.
+    # Neither lookup should run for the rest of the matching documents.
+    for table in ("iki_notebook_search_document", "iki_notebook_edit"):
+        checks = sum(
+            node["Actual Loops"] for node in nodes(plan) if node.get("Relation Name") == table
+        )
+        assert 0 < checks <= min(remaining, 2 * search._HIT_BATCH), (table, checks)
 
 
 class Writer(threading.Thread):
@@ -620,11 +629,14 @@ def test_notebook_search_at_a_labs_size(
         assert _ids(answer["items"])[0] == entry_id(position + 1)
         assert took[name] <= 1.0, took[name]
 
+    with subtests.test("freshness on the opening page"), monkeypatch.context() as wide:
+        wide.setattr(search, "_LINK_LIMIT", 0)
+        _check_page_work(viewer, common, entries + 1)
     if entries == SMALL:
         # Exercise the wide plan even on the small fixture.
         with subtests.test("work past a deep cursor"), monkeypatch.context() as wide:
             wide.setattr(search, "_LINK_LIMIT", 0)
-            _check_deep_page(viewer, later, entries + 1 - position)
+            _check_page_work(viewer, later, entries + 1 - position)
 
     name = f"{phrase}, counted"
     with subtests.test(name):

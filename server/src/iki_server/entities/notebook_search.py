@@ -794,6 +794,24 @@ def page_candidates(
     return _scoped(user, " ".join(query.split()), project, None, texts=False, page=page)
 
 
+_CURRENT = """
+    NOT EXISTS (
+        SELECT 1 FROM LATERAL (SELECT 1 FROM iki_notebook_edit n
+        WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
+          AND n.sequence > d.sequence LIMIT 1) newer
+    )
+"""
+
+# Keep this lookup correlated with the linked key. Checking all documents before
+# the page cut reads the edit index once per hit even for a one-page request.
+CURRENT_IN_BATCH = f"""EXISTS (
+    SELECT 1 FROM LATERAL (
+        SELECT 1 FROM iki_notebook_search_document d
+        WHERE d.entity_id = links.entity_id AND {_CURRENT} LIMIT 1
+    ) current_document
+)"""  # noqa: S608 - fixed freshness predicate
+
+
 def _scoped(
     user: User,
     phrase: str,
@@ -804,13 +822,17 @@ def _scoped(
     page: DocumentPage | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     pattern = f"%{connection.ops.prep_for_like_query(phrase)}%"
-    current = """
-        NOT EXISTS (
-            SELECT 1 FROM LATERAL (SELECT 1 FROM iki_notebook_edit n
-            WHERE n.entity_id = d.entity_id AND n.revision IS NOT NULL
-              AND n.sequence > d.sequence LIMIT 1) newer
-        )
-    """
+    # Only the ordered wide page checks freshness as it consumes batches of hits.
+    # Other callers use these matches directly, including for counts and excerpts.
+    deferred = page is not None and page.links is None
+    revision = "NULL::integer" if deferred else "d.revision"
+
+    def document(alias: str) -> str:
+        if deferred:
+            return ""
+        return f"""JOIN iki_notebook_search_document d
+            ON d.entity_id = {alias}.document_id AND {_CURRENT}"""
+
     short = len(phrase) < MIN_PHRASE and project is None
     # A project's or a page's search starts from the entries in scope, the reader's own:
     # a project holds a small share of a deployment's entries. A search of every project
@@ -844,34 +866,33 @@ def _scoped(
         "SELECT NULL::uuid, NULL::text WHERE false",
     )
     ctes.append(("filenames(file_id, name) AS MATERIALIZED", files_sql, file_params))
-    if scoped or not short:
-        passages = """
-            FROM iki_notebook_search_passage p
-            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            WHERE p.file_id IS NULL AND p.passage ILIKE %s"""
-    else:
-        passages = """
-            FROM iki_notebook_search_passage p
-            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            WHERE false AND %s IS NOT NULL"""
+    passage = (
+        "p.file_id IS NULL AND p.passage ILIKE %s"
+        if scoped or not short
+        else "false AND %s IS NOT NULL"
+    )
     ctes.append(
         (
             "passage_hits AS MATERIALIZED",
-            f"""SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part,
+            f"""SELECT p.document_id AS entity_id, {revision} AS revision,
+                   p.block_id, p.block_order, p.part,
                    {"p.passage" if texts else "NULL::text AS passage"}
-            {passages}{within("p")} AND {current}""",
+            FROM iki_notebook_search_passage p
+            {document("p")}
+            WHERE {passage}{within("p")}""",  # noqa: S608 - fixed predicates
             (pattern, *position),
         )
     )
     ctes.append(
         (
             "file_hits AS MATERIALIZED",
-            f"""SELECT d.entity_id, d.revision, p.block_id, p.block_order, p.part,
+            f"""SELECT p.document_id AS entity_id, {revision} AS revision,
+                   p.block_id, p.block_order, p.part,
                    {"f.name" if texts else "NULL::text AS name"}
             FROM filenames f
             JOIN iki_notebook_search_passage p ON p.file_id = f.file_id
-            JOIN iki_notebook_search_document d ON d.entity_id = p.document_id
-            WHERE {current}{within("p")}""",  # noqa: S608 - fixed joins and predicates
+            {document("p")}
+            WHERE true{within("p")}""",  # noqa: S608 - fixed joins and predicates
             position,
         )
     )
@@ -908,13 +929,13 @@ def _scoped(
     ctes.append(
         (
             "value_hits AS MATERIALIZED",
-            f"""SELECT d.entity_id, d.revision, v.block_id, v.block_order, v.row_order,
+            f"""SELECT v.document_id AS entity_id, {revision} AS revision,
+                   v.block_id, v.block_order, v.row_order,
                    v.field_order, {"v.value" if texts else "NULL::text AS value"}, v.scalar,
                    v.row_id, v.field, v.unit, v.record_id,
                    v.revision AS record_revision, v.entry_revision, v.entry_id
             FROM filtered_values v
-            JOIN iki_notebook_search_document d ON d.entity_id = v.document_id
-            WHERE {current}""",  # noqa: S608 - fixed joins and predicates, bound parameters
+            {document("v")}""",  # noqa: S608 - fixed joins and predicates, bound parameters
             (),
         )
     )
@@ -996,11 +1017,11 @@ def _scoped(
         )
         return (
             f"""WITH {head}, matches AS (
-            SELECT entity_id, {hrid} AS hrid FROM (
-                SELECT entity_id FROM passage_hits
-                UNION ALL SELECT entity_id FROM file_hits
-                UNION ALL SELECT entity_id FROM value_hits h WHERE {readable_value}
-                UNION ALL SELECT entity_id FROM note_hits h WHERE {readable_note}
+            SELECT entity_id, {hrid} AS hrid, note FROM (
+                SELECT entity_id, false AS note FROM passage_hits
+                UNION ALL SELECT entity_id, false FROM file_hits
+                UNION ALL SELECT entity_id, false FROM value_hits h WHERE {readable_value}
+                UNION ALL SELECT entity_id, true FROM note_hits h WHERE {readable_note}
             ) hit
         ) """,  # noqa: S608 - bound parameters and fixed source predicates
             params,

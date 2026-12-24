@@ -166,6 +166,14 @@ including shares, to skip keys without a readable project. The usual
 access and filter query decides which records in each batch qualify.
 Keep their order across batches and within each batch.
 
+Check each batch's documents for a newer numbered edit before taking
+the page. Checking every matching passage first meant probing both the
+document and edit indexes 100,001 times for a common phrase, even if
+the first batch supplied the whole page. A matching note stands on its
+own when the document is out of date. Keep that fact when combining hits
+for the same entry, after checking access to the note's source. The
+checks on files and captured results still apply to their own hits.
+
 Each query takes a page and one extra row in the same order. Collect
 both sets of keys in one UUID array. Fetch records by primary key with
 `= ANY`, then take the page and extra row in order. An entry matching
