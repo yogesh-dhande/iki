@@ -2384,12 +2384,13 @@
             "title": "Reason"
           },
           "state": {
-            "description": "unknown: it can't be read.",
+            "description": "A pending check awaits its first result. An unknown check cannot be read.",
             "enum": [
               "good",
               "warning",
               "failing",
-              "unknown"
+              "unknown",
+              "pending"
             ],
             "title": "State",
             "type": "string"

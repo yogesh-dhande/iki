@@ -580,8 +580,8 @@ class BackupCheckOut(TypedDict):
     note: str
     #: Whether a release or promotion has paused the standby.
     reason: NotRequired[Literal['release', 'promotion'] | None]
-    #: unknown: it can't be read.
-    state: Literal['good', 'warning', 'failing', 'unknown']
+    #: A pending check awaits its first result. An unknown check cannot be read.
+    state: Literal['good', 'warning', 'failing', 'unknown', 'pending']
     #: Its target, in unit.
     target: int | None
     unit: Literal['seconds', 'days', 'count', 'percent']

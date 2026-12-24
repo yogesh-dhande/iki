@@ -256,6 +256,7 @@ export const BACKUP_CHECK_STATE: Record<Schemas["BackupCheckOut"]["state"], stri
   warning: "Warning",
   failing: "Failing",
   unknown: "Can’t be read",
+  pending: "Not yet",
 };
 
 /** Where a sample a request sent is (ADR 0335): its line's state. */

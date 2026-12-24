@@ -330,6 +330,35 @@ describe("backup health's words", () => {
 });
 
 describe("Admin → Backup health", () => {
+  it("keeps pending first readings neutral and counts only the unreadable check", async () => {
+    const records = check({
+      key: "record_verification",
+      label: "Record verification",
+      state: "pending",
+      note: "The first record check hasn't run yet. It's overdue if it hasn't finished 8 days after Iki was installed.",
+      target: 8 * 86400,
+    });
+    const audit = check({
+      key: "audit_drain",
+      label: "Audit publisher",
+      state: "pending",
+      note: "Nothing has been recorded yet, so nothing has gone to the independent audit log. The first event goes as soon as anything is recorded.",
+      target: 300,
+    });
+    const missing = check({ key: "database", label: "Database recovery point", state: "unknown" });
+    expect(tally([records, audit])).toBe("");
+    answer("GET /api/v1/backup-health", health({ checks: [records, audit, missing] }));
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    await renderApp("/admin/backup-health/");
+    const summary = await screen.findByRole("status", { name: "Summary" });
+    expect(summary).toHaveTextContent("1 can’t be read.");
+    expect(screen.getAllByText("Not yet", { selector: ".badge-muted" })).toHaveLength(4);
+    expect(rows().slice(0, 2)).toEqual([
+      [records.label + records.note, "Not yet", "No reading", "Within 8 days"],
+      [audit.label + audit.note, "Not yet", "No reading", "Within 5 minutes"],
+    ]);
+  });
+
   it("shows the last check and its counts while the next check is interrupted", async () => {
     const note =
       "Last check took 9 seconds. 512 checked, 0 mismatched, 0 unavailable. Interrupted after 500 records.";
@@ -717,7 +746,13 @@ describe("Admin → Backup health", () => {
     expect(details).toHaveTextContent(note);
     expect(details).not.toHaveAttribute("open");
     expect(row?.[1]).toBe(
-      { good: "Good", warning: "Warning", failing: "Failing", unknown: "Can’t be read" }[state],
+      {
+        good: "Good",
+        warning: "Warning",
+        failing: "Failing",
+        unknown: "Can’t be read",
+        pending: "Not yet",
+      }[state],
     );
     // The state is in words, not only colour, and its machinery isn't in the check's name.
     expect(row?.[0]?.split("Details")[0]).not.toMatch(/WAL|slot|subscri/);

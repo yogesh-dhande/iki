@@ -4,6 +4,8 @@ from unittest.mock import Mock
 
 import pytest
 from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from requests import HTTPError
 
@@ -327,9 +329,9 @@ def test_a_deployment_whose_protection_isnt_reported_says_each_part_cant_be_read
     assert status.source == "unknown"
     assert status.observation == "not_collected"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
-        "record_verification": ("unknown", None),
+        "record_verification": ("pending", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
         "file_replication": ("unknown", "file_replication_unknown"),
@@ -344,9 +346,9 @@ def test_a_deployment_without_pitr_fails_rather_than_passing_quietly(settings: A
     status = backup_health.status()
     assert status.pitr == "disabled"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
-        "record_verification": ("unknown", None),
+        "record_verification": ("pending", None),
         "database": ("failing", "pitr_disabled"),
         "file_replication": ("unknown", "file_replication_unknown"),
         "restore_drill": ("warning", "restore_drill_due"),
@@ -363,9 +365,9 @@ def test_the_single_machine_installer_says_it_has_no_backups_yet(settings: Any) 
     assert status.source == "installer"
     assert status.observation == "not_collected"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
-        "record_verification": ("unknown", None),
+        "record_verification": ("pending", None),
         "database": ("failing", "backups_not_configured"),
         "restore_drill": ("warning", "restore_drill_due"),
     }
@@ -386,9 +388,9 @@ def test_readings_the_provider_cant_give_are_unknown_not_good(
     status = backup_health.status()
     assert status.observation == "current"
     assert _checks(status) == {
-        "audit_drain": ("unknown", None),
+        "audit_drain": ("pending", None),
         "audit_backlog": ("good", None),
-        "record_verification": ("unknown", None),
+        "record_verification": ("pending", None),
         "database": ("unknown", "pitr_unknown"),
         "failed_backups": ("unknown", "backups_unknown"),
         "file_replication": ("unknown", "file_replication_unknown"),
@@ -508,3 +510,32 @@ def test_record_check_is_observed_even_when_backups_are_disabled(
         o.attributes == {"condition": "records_mismatch", "severity": "critical"} and o.value == 1
         for o in observations
     )
+
+
+@pytest.mark.django_db
+def test_publisher_awaits_its_first_window() -> None:
+    publisher, backlog = backup_health._audit_checks(timezone.now())
+    assert publisher.state == "pending" and publisher.alert is None
+    assert publisher.note == (
+        "Nothing has been recorded yet, so nothing has gone to the independent audit log. "
+        "The first event goes as soon as anything is recorded."
+    )
+    assert backlog.state == "good"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("days", "interval"), [(1, "24 hours"), (3, "3 days")])
+def test_first_readings_are_pending_until_due(settings: Any, days: int, interval: str) -> None:
+    settings.IKI_RECORD_CHECK_DAYS = days
+    installed = (
+        MigrationRecorder(connection)
+        .migration_qs.get(app="iki_audit", name="0012_record_check")
+        .applied
+    )
+    deadline = installed + timedelta(days=days)
+    check = backup_health._record_check(deadline)
+    assert check.state == "pending" and check.alert is None
+    assert interval + " after Iki was installed." in check.note
+    late = backup_health._record_check(deadline + timedelta(microseconds=1))
+    assert (late.state, late.alert) == ("warning", "records_overdue")
+    assert "overdue" in late.note and "hasn't run yet" not in late.note

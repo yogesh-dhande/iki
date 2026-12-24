@@ -121,8 +121,8 @@ ALERTS: dict[str, tuple[Literal["warning", "critical"], str]] = {
 Pitr = Literal["enabled", "disabled", "unknown"]
 Replication = Literal["measured", "unavailable", "unknown"]
 Severity = Literal["warning", "critical"]
-#: A check's state: "unknown" is one that can't be read.
-State = Literal["good", "warning", "failing", "unknown"]
+#: A pending check is waiting for its first result. An unknown one cannot be read.
+State = Literal["good", "warning", "failing", "unknown", "pending"]
 Unit = Literal["seconds", "days", "count", "percent"]
 CheckReason = Literal["release", "promotion"]
 #: Whether the provider's readings are current: none are collected for a deployment whose
@@ -1225,11 +1225,10 @@ def _record_check(now: datetime) -> Check:
         .values_list("applied", flat=True)
         .first()
     )
-    age = _age(now, baseline)
-    overdue = age is not None and age > limit
+    overdue = baseline is not None and now > baseline + timedelta(seconds=limit)
     notes = []
     alert = None
-    state: State = "unknown"
+    state: State = "pending"
     if progress and finished:
         state = "good"
         notes.append(
@@ -1241,8 +1240,14 @@ def _record_check(now: datetime) -> Check:
             state, alert = "failing", "records_mismatch"
         elif progress.last_unavailable:
             state, alert = "warning", "records_unavailable"
-    else:
+    elif overdue:
         notes.append("No check has finished yet.")
+    elif not (progress and progress.running):
+        interval = "24 hours" if limit == 86400 else spoken(timedelta(seconds=limit))
+        notes.append(
+            "The first record check hasn't run yet. It's overdue if it hasn't finished "
+            f"{interval} after Iki was installed."
+        )
     if progress and progress.running:
         stalled = progress.interrupted or now - progress.advanced_at > timedelta(minutes=15)
         notes.append(
@@ -1288,12 +1293,15 @@ def _audit_checks(now: datetime) -> list[Check]:
             _check(
                 key,
                 label,
-                "failing" if late else "unknown" if age is None else "good",
+                "failing" if late else "pending" if age is None else "good",
                 ALERTS[key][1]
                 if late
                 else note
                 if age is not None
-                else "Waiting for the first window.",
+                else (
+                    "Nothing has been recorded yet, so nothing has gone to the independent "
+                    "audit log. The first event goes as soon as anything is recorded."
+                ),
                 key if late else None,
                 at=at,
                 measured=age,

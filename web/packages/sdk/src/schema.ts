@@ -10076,10 +10076,10 @@ export interface components {
             reason?: ("release" | "promotion") | null;
             /**
              * State
-             * @description unknown: it can't be read.
+             * @description A pending check awaits its first result. An unknown check cannot be read.
              * @enum {string}
              */
-            state: "good" | "warning" | "failing" | "unknown";
+            state: "good" | "warning" | "failing" | "unknown" | "pending";
             /**
              * Target
              * @description Its target, in unit.

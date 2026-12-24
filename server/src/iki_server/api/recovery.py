@@ -34,7 +34,9 @@ class BackupCheckOut(Schema):
         "in note and completion time in at. Individual records are visible to Auditors."
     )
     label: str
-    state: backup_health.State = Field(description="unknown: it can't be read.")
+    state: backup_health.State = Field(
+        description="A pending check awaits its first result. An unknown check cannot be read."
+    )
     note: str = Field(description="Why it's in this state, in a sentence.")
     at: datetime | None = Field(
         description="The reading's time, or the verified standby cutoff during a fence."

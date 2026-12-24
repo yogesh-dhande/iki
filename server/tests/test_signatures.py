@@ -572,8 +572,15 @@ def test_verification_deadline_fence_and_result_age(
         call_command("verify_records")
     read_only.set_mode(enabled=False, explanation="Complete", operator="Ada")
     assert not RecordCheck.objects.exists()
+    initial = backup_health._record_check(timezone.now())
+    assert initial.state == "pending" and initial.alert is None
+    assert initial.note == (
+        "The first record check hasn't run yet. It's overdue if it hasn't finished "
+        "8 days after Iki was installed."
+    )
     later = timezone.now() + dt.timedelta(days=9)
-    assert backup_health._record_check(later).alert == "records_overdue"
+    missed = backup_health._record_check(later)
+    assert (missed.state, missed.alert) == ("warning", "records_overdue")
     assert dt.timedelta(hours=4) == verify_records.LIMIT
     with monkeypatch.context() as patcher:
         patcher.setattr(verify_records, "LIMIT", dt.timedelta(0))

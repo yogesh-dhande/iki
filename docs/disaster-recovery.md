@@ -571,6 +571,9 @@ values `verifyRecords.schedule` (UTC cron) and `verifyRecords.maxAgeDays`
 together, allowing time for a delayed start and four hours to finish.
 On a single machine use the [installer timer](installer.md#record-verification).
 Check the `record_verification` reading even when backups are disabled.
+“Not yet” means the first result is pending. If the first record check
+hasn't finished within the configured interval after installation, Iki
+shows an overdue warning. The audit publisher waits for the first event.
 `iki_backup_health_alert` reports `records_mismatch`, `records_unavailable`,
 `records_interrupted` and `records_overdue`. Ask an Auditor to check the
 individual events before correcting a record. Reinstall missing types.

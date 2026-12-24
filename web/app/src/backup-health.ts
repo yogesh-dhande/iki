@@ -173,6 +173,7 @@ export const STATE_TONE: Record<CheckState, string> = {
   warning: "badge-busy",
   failing: "badge-bad",
   unknown: "badge-bad",
+  pending: "badge-muted",
 };
 
 /** How the page's summary reads: critical if any alert is, otherwise any alert at all. */
@@ -181,7 +182,7 @@ export function overall(health: BackupHealth): "critical" | "attention" | "clear
   return health.alerts.length ? "attention" : "clear";
 }
 
-/** "2 failing, 1 can’t be read and 1 warning": how many checks are in each state. */
+/** "2 failing, 1 can’t be read and 1 warning": counts exclude pending checks. */
 export function tally(checks: BackupCheck[]): string {
   const counts = (["failing", "unknown", "warning"] as const)
     .map((state) => [state, checks.filter((c) => c.state === state).length] as const)
