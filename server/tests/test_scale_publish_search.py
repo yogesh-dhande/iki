@@ -49,6 +49,59 @@ def _near_empty(cursor: Any) -> None:
     pytest.fail("Could not reproduce the near-empty estimate")
 
 
+def _primary_probes(plan: dict[str, Any], keys: int) -> None:
+    """One primary-key probe at most per ID, including on a bitmap path."""
+    searches = 0
+    for node in _nodes(plan):
+        if node.get("Relation Name") != "iki_entity" or not node["Actual Loops"]:
+            continue
+        if node["Node Type"] == "Bitmap Heap Scan":
+            scans = [n for n in node["Plans"] if n["Node Type"] == "Bitmap Index Scan"]
+            (scan,) = scans
+        else:
+            scan = node
+        if "entry_id =" in scan.get("Index Cond", ""):
+            continue  # Holder lookup on entry_id, never a lookup by ID.
+        assert scan.get("Index Name") == "iki_entity_pkey", scan
+        assert "id = ANY" in scan["Index Cond"], scan
+        blocks = _shared(node) - sum(
+            _shared(p)
+            for p in node.get("Plans", [])
+            if p.get("Parent Relationship") in {"SubPlan", "InitPlan"}
+        )
+        assert blocks <= 8 * keys, (keys, blocks)
+        searches += max(scan["Actual Loops"], scan.get("Index Searches", 0))
+    assert searches <= keys and bool(searches) == bool(keys), (searches, keys)
+
+
+def _check_keys(world: World, size: int) -> None:
+    from test_scale_grid import ENTRY_ID
+
+    from iki_server.api import entities as entity_api
+
+    ids = [entity_id(i) for i in range(1, size + 1)]
+    entries = [row[0] for row in _sql(f"SELECT {ENTRY_ID} FROM generate_series(1, %s) n", [size])]  # noqa: S608
+    for missing in (False, True):
+        if missing:
+            ids[0] = entries[0] = entity_id(0)
+        rows = Entity.objects.filter(access.by_ids(ids)).order_by()
+        refs = Entity.objects.filter(access.by_ids(entries)).annotate(
+            registry_ref=entity_api._registry_ref()
+        )
+        viewer = world.users["viewer"]
+        with access.projects_read_now(viewer):
+            visible = access.visible_of(viewer, Entity, by_key=ids).order_by()
+        # Only the template has links. The copies must all fail visibility.
+        for found in (rows, refs, visible):
+            sql, params = found.query.sql_with_params()
+            ((data,),) = _sql(
+                "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + sql, list(params)
+            )
+            plan = data[0]["Plan"]
+            assert plan["Actual Rows"] == (0 if found is visible else size - int(missing))
+            _primary_probes(plan, size)
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("fresh", [False, True], ids=["near-empty", "fresh"])
 @pytest.mark.parametrize("rows", [10_000, pytest.param(100_000, marks=pytest.mark.scale)])
@@ -73,6 +126,23 @@ def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> Non
                 cursor.execute("SET default_statistics_target=1")
                 _near_empty(cursor)
 
+        for size in (2, 10_121, 50_000):
+            if size <= rows:
+                _check_keys(world, size)
+
+        from iki_server.api import entities as entity_api
+
+        with CaptureQueriesContext(connection) as calls:
+            refs = entity_api._entries_of(world.users["viewer"], [record])
+        (fetch,) = calls.captured_queries
+        assert refs[record.entry_id]["registry"] == {
+            "id": str(world.project.registry_id),
+            "name": world.project.registry.name,
+            "slug": world.project.registry.slug,
+        }
+        ((explain,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + fetch["sql"])
+        _primary_probes(explain[0]["Plan"], 1)
+
         def check(given: bool) -> None:
             with CaptureQueriesContext(connection) as ran:
                 pending = signatures.pending_targets([record])
@@ -80,12 +150,8 @@ def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> Non
             (statement,) = ran.captured_queries
             ((result,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement["sql"])
             plan = result[0]["Plan"]
-            # A signed record can need a pass for each side of the record/entry
-            # pair at zero estimates. Never walk the unrelated signature history.
-            if given and not fresh:
-                assert _shared(plan) < rows // 16, plan
-            else:
-                assert _shared(plan) < 64, plan
+            _primary_probes(plan, 2 if given else 0)
+            assert _shared(plan) < 64, plan
 
         check(False)
         signature = signed(record, world.users["admin"])
@@ -133,6 +199,8 @@ def _check(
         leading = indexes[index] if index else ""
         assert not index or leading, node  # no trigram point lookups
         cond = node.get("Index Cond", "")
+        if table == "iki_entity" and re.search(r"\bid = ANY", cond):
+            assert index == "iki_entity_pkey", node
         searches = max(node["Actual Loops"], node.get("Index Searches", 0))
         if leading and re.search(rf"\b{re.escape(leading)} = ", cond):
             # PG18 can report a search for each element of ANY. Exclude
@@ -152,6 +220,7 @@ def _check(
 @pytest.mark.parametrize(
     "index,loops,probes",
     [
+        ("iki_entity_hrid_id", 1, 1),
         ("iki_entity_hrid_id", 2, 2),
         ("iki_entity_pkey", 1, 3),
         ("iki_entity_hrid_idx", 1, 1),
@@ -277,9 +346,7 @@ def _two_batches(world: World, template: Entity) -> None:
         )
     plan = result[0]["Plan"]
     assert plan["Actual Rows"] == 1
-    # At zero estimated rows a secondary index may tie the primary key.
-    # This forced two-array control permits one pass per batch, never one
-    # per hit. The real grid and search statements above each bind one array.
+    # The two batches must also probe by primary key at zero estimates.
     print(  # noqa: T201 - Scale report
         "Continuation probes",
         [

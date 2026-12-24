@@ -331,6 +331,15 @@ index at a page, even for an ID lookup on an index starting with HRID.
 A correlated lookup may then walk that index once per key. A bound
 array lets one pass answer the whole statement.
 
+For a page of known IDs, `access.by_ids` takes the keys as rows and
+builds one UUID array for the primary key. The grid, its registry
+entries and both signature revision checks use this predicate. Read
+each registry reference only after finding the entry. With zero
+estimated rows on PostgreSQL 17, joining the registry first could
+walk the registry index even with an explicit order by ID. On 100,000
+records and their entries the join read 5,238 blocks for two IDs. The
+primary key needed four for the entries.
+
 For the grid’s correction rules, find signatures by active users on the
 page’s records, their entries and other holders of those entries.
 Exclude withdrawn signatures. Only then read the signed records
@@ -345,7 +354,8 @@ the median shared blocks
 wall-time ratio has a looser limit of 15. Every 10M request must
 still take less than 15 seconds. The test also
 checks index work because a single search can still walk an index.
-Allow one linear pass when estimates are near zero. Multiple probes
+Allow one linear pass for the range at near-zero estimates. A lookup
+by an array of record IDs must use the primary key. Multiple probes
 must use a leading equality and stay within eight blocks per key.
 PostgreSQL 18 can count an index search for each element of an array.
 The same batch lookup checks all the hits and their permissions. On
