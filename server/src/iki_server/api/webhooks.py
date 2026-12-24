@@ -4,7 +4,7 @@ Managing webhooks needs the ``webhooks`` scope: they send Iki's data to
 other systems, so a token doesn't get that power with ``write``.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -13,6 +13,7 @@ from django.db.models import OuterRef, QuerySet, Subquery
 from django.http import HttpRequest
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
+from pydantic.json_schema import models_json_schema
 
 from iki_server.api.common import caller, project, require, require_scope
 from iki_server.api.pagination import PageParams, page, page_sorted
@@ -27,9 +28,57 @@ router = Router(tags=["webhooks"])
 Scope = Literal["project", "org"]
 
 
+def document(schema: dict[str, Any]) -> None:
+    """Use the models that build the signed data to describe each webhook (OpenAPI 3.1)."""
+    _, definitions = models_json_schema(
+        [(e.data, "serialization") for v in events.VERSIONS.values() for e in v.events.values()],
+        ref_template="#/components/schemas/{model}",
+    )
+    components = schema["components"]["schemas"]
+    for name, model in definitions["$defs"].items():
+        if name in components:
+            raise ValueError(f"Duplicate API schema {name}")
+        components[name] = model
+    webhooks = schema["webhooks"] = {}
+    variants: dict[str, list[dict[str, Any]]] = {}
+    descriptions: dict[str, str] = {}
+    for version, contract in sorted(events.VERSIONS.items()):
+        for event in contract.events.values():
+            descriptions[event.key] = event.description
+            properties = {
+                "type": {"type": "string", "const": event.key},
+                "payload_version": {"type": "integer", "const": version},
+                "timestamp": {"type": "string", "format": "date-time"},
+                "data": {"$ref": event.schema_ref},
+            }
+            variants.setdefault(event.key, []).append(
+                {"type": "object", "properties": properties, "required": list(properties)}
+            )
+    for key, bodies in variants.items():
+        body = bodies[0] if len(bodies) == 1 else {"oneOf": bodies}
+        webhooks[key] = {
+            "post": {
+                "description": descriptions[key],
+                "parameters": [
+                    {"name": h, "in": "header", "required": True, "schema": {"type": "string"}}
+                    for h in ("webhook-id", "webhook-timestamp", "webhook-signature")
+                ],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": body}},
+                },
+                "responses": {"2XX": {"description": "Accepted by the receiver."}},
+            }
+        }
+
+
 class EventTypeOut(Schema):
     type: str
     description: str
+    payload_version: int
+    schema_ref: str = Field(
+        description="JSON Pointer to this version's data schema in the API OpenAPI document."
+    )
 
 
 class LastDelivery(Schema):
@@ -40,6 +89,15 @@ class LastDelivery(Schema):
 
 class WebhookOut(Schema):
     id: UUID
+    payload_version: int = Field(description="Version the subscription receives.")
+    latest_payload_version: int = Field(
+        description="Newest selectable version. PATCH payload_version to opt in."
+    )
+
+    @staticmethod
+    def resolve_latest_payload_version(_webhook: Webhook) -> int:
+        return events.latest()
+
     scope: Scope
     project: ProjectRef | None
     url: str
@@ -91,12 +149,22 @@ class WebhookCreated(WebhookOut):
 
 
 class WebhookIn(Schema):
+    payload_version: int = Field(
+        default_factory=events.latest,
+        strict=True,
+        description="Defaults to the current version at creation.",
+    )
     url: str = Field(max_length=2000, description="An https:// address.")
     description: str = Field("", max_length=300)
     events: list[str] = Field(min_length=1, description="Event types to send; see /webhook-events.")
 
 
 class WebhookPatch(Schema):
+    payload_version: int | None = Field(
+        None,
+        strict=True,
+        description="Choose any supported newer version. Omit to keep this version.",
+    )
     url: str | None = Field(None, max_length=2000)
     description: str | None = Field(None, max_length=300)
     events: list[str] | None = None
@@ -137,6 +205,14 @@ class AttemptOut(Schema):
 
 
 class DeliverySummary(Schema):
+    payload_version: int = Field(
+        description="Version of the original signed message, including on retries."
+    )
+
+    @staticmethod
+    def resolve_payload_version(delivery: Delivery) -> int:
+        return int(delivery.payload.get("payload_version", 1))
+
     id: UUID
     message_id: str = Field(description="The webhook-id header: the same when sent again.")
     event: str
@@ -205,8 +281,39 @@ def _delivery(webhook: Webhook, delivery_id: UUID) -> Delivery:
 # --- Events and policy -------------------------------------------------------------
 
 
+class PayloadVersionOut(Schema):
+    payload_version: int
+    introduced_in: str = Field(description="First Iki release with this version.")
+    summary: str
+    changes: list[str] = Field(
+        description="Changes from the preceding version, empty for the first."
+    )
+    docs_url: str | None
+    deprecated_on: date | None
+    sunset_on: date | None
+
+
+@router.get(
+    "/webhook-payload-versions",
+    response=Page[PayloadVersionOut],
+    summary="Supported webhook payload versions",
+)
+def webhook_payload_versions(request: HttpRequest, filters: Query[PageParams]) -> dict[str, Any]:
+    """Oldest first. A subscription can move to any newer version in this list."""
+    caller(request)
+    return page_sorted(
+        events.VERSIONS.values(),
+        filters,
+        by=("payload_version",),
+        key=lambda v: (v.payload_version,),
+    )
+
+
 class EventFilters(PageParams):
     scope: Scope = Field("project", description="A project's webhooks', or the organization's.")
+    payload_version: int | None = Field(
+        None, description="Which supported version's schemas to list. Defaults to the latest."
+    )
 
 
 @router.get(
@@ -215,15 +322,32 @@ class EventFilters(PageParams):
 def webhook_events(request: HttpRequest, filters: Query[EventFilters]) -> dict[str, Any]:
     """By type."""
     caller(request)
+    version = events.latest() if filters.payload_version is None else filters.payload_version
+    if version not in events.VERSIONS:
+        raise Problem(
+            422,
+            "Some fields are invalid.",
+            errors=[
+                {
+                    "parameter": "payload_version",
+                    "detail": f"Unsupported payload version {version}. Choose a listed version.",
+                }
+            ],
+        )
     return page_sorted(
         (
-            {"type": e.key, "description": e.description}
-            for e in events.for_scope(filters.scope)
+            {
+                "type": e.key,
+                "description": e.description,
+                "payload_version": version,
+                "schema_ref": e.schema_ref,
+            }
+            for e in events.VERSIONS[version].for_scope(filters.scope)
             if e.key != events.PING
         ),
         filters,
         by=("type",),
-        key=lambda e: (e["type"],),
+        key=lambda e: (str(e["type"]),),
     )
 
 
@@ -288,6 +412,7 @@ def _created(me: Any, found: Any, payload: WebhookIn) -> Status[Webhook]:  # noq
         url=payload.url.strip(),
         description=payload.description,
         chosen=payload.events,
+        payload_version=payload.payload_version,
         by=me,
     )
     shown = _with_last(Webhook.objects.filter(pk=webhook.pk)).get()
@@ -326,6 +451,7 @@ def patch_webhook(request: HttpRequest, webhook_id: UUID, payload: WebhookPatch)
         description=payload.description,
         chosen=payload.events,
         active=payload.active,
+        payload_version=payload.payload_version,
     )
     shown = _with_last(Webhook.objects.filter(pk=found.pk)).get()
     if not services.can_manage(caller(request), shown):

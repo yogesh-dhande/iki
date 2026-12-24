@@ -4,7 +4,7 @@
  * every project's webhooks send, and can turn any of them off.
  */
 
-import { unwrap } from "@ikisci/sdk";
+import { unwrap, type Problem } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
@@ -18,17 +18,20 @@ import {
   problemOf,
   useApiMutation,
   webhookEventsQuery,
+  webhookPayloadVersionsQuery,
   webhookPolicyQuery,
   webhookQuery,
   webhooksQuery,
   type DeliverySummary,
   type InventoryWebhook,
+  type PayloadVersion,
   type Project,
   type Webhook,
   type WebhookCreated,
   type WebhookScope,
 } from "../api";
 import { required, useForm } from "../forms";
+import { formatDate } from "../entities";
 import { usePageTitle } from "../layout";
 import {
   Badge,
@@ -254,6 +257,10 @@ function WebhookRow({
         <span className="row-meta">
           {webhook.description ? `${webhook.description} · ` : ""}
           {plural(webhook.events.length, "event")}
+          {` · Payload version ${String(webhook.payload_version)}`}
+          {webhook.latest_payload_version > webhook.payload_version
+            ? ` · Version ${String(webhook.latest_payload_version)} available`
+            : ""}
           {last ? (
             <>
               {" · "}
@@ -272,17 +279,26 @@ function WebhookRow({
 
 // --- Adding -------------------------------------------------------------------------
 
-function useEventChoices(scope: WebhookScope) {
-  const events = useQuery(webhookEventsQuery(scope));
+/** Where each event's schema is: `schema_ref` points into this document. */
+const OPENAPI = "/api/v1/openapi.json";
+
+/** The events to choose from, as `payloadVersion` describes them (the latest without one). */
+function useEventChoices(scope: WebhookScope, payloadVersion?: number) {
+  const events = useQuery(webhookEventsQuery(scope, payloadVersion));
   return {
     query: events,
     options: (events.data ?? []).map((e) => ({
       value: e.type,
       label: e.type,
-      description: e.description,
+      // `schema_ref` is a JSON Pointer into the OpenAPI document, not a page to open.
+      description: `${e.description} Payload version ${String(e.payload_version)}, schema ${e.schema_ref}.`,
     })),
   };
 }
+
+const EVENTS_HELP =
+  "Iki sends only these. Each message names the event and what changed. " +
+  `Each event’s schema is in the API’s OpenAPI document, at ${OPENAPI}.`;
 
 function AddWebhook({
   scope,
@@ -298,6 +314,8 @@ function AddWebhook({
   const [description, setDescription] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const events = useEventChoices(scope);
+  // New webhooks always start at the latest version Iki sends.
+  const latest = useQuery(webhookPayloadVersionsQuery).data?.at(-1)?.payload_version;
   const create = useApiMutation(
     async (body: { url: string; description: string; events: string[] }) =>
       project
@@ -364,9 +382,12 @@ function AddWebhook({
             onChange={setChosen}
             options={events.options}
             error={form.errors["events"]}
-            help="Iki sends only these. Each message names the event and what changed."
+            help={EVENTS_HELP}
           />
         )}
+        {latest !== undefined ? (
+          <p className="field-help">New webhooks receive the latest payload version, {latest}.</p>
+        ) : null}
         <Button type="submit" variant="primary" busy={create.isPending} busyText="Adding…">
           Add webhook
         </Button>
@@ -454,6 +475,7 @@ function WebhookDetail({
   project: Project | undefined;
   webhookId: string;
 }) {
+  const me = useSuspenseQuery(meQuery).data;
   const webhook = useQuery(webhookQuery(webhookId));
   const host = webhook.data ? hostOf(webhook.data.url) : undefined;
   usePageTitle(
@@ -476,6 +498,10 @@ function WebhookDetail({
   }
   const found = webhook.data;
   const status = statusOf(found);
+  // An archived project's webhooks can't be changed.
+  const canManage = project
+    ? project.can.manage_webhooks && !project.archived
+    : me.can.manage_webhooks;
   return (
     <>
       <p className="eyebrow">{links.list("All webhooks")}</p>
@@ -487,6 +513,7 @@ function WebhookDetail({
         <Details webhook={found} scope={scope} project={project} />
         <div className="stack">
           <OnOff webhook={found} />
+          <PayloadVersion webhook={found} canManage={canManage} />
           <Secret webhook={found} />
           <Delete webhook={found} scope={scope} project={project} />
         </div>
@@ -537,7 +564,13 @@ function TurnedOff({ webhook }: { webhook: Webhook }) {
 
 function usePatchWebhook(webhook: Webhook) {
   return useApiMutation(
-    async (patch: { url?: string; description?: string; events?: string[]; active?: boolean }) =>
+    async (patch: {
+      url?: string;
+      description?: string;
+      events?: string[];
+      active?: boolean;
+      payload_version?: number;
+    }) =>
       unwrap(
         await iki.PATCH("/api/v1/webhooks/{webhook_id}", {
           params: { path: { webhook_id: webhook.id } },
@@ -560,7 +593,8 @@ function Details({
   const [url, setUrl] = useState(webhook.url);
   const [description, setDescription] = useState(webhook.description);
   const [chosen, setChosen] = useState<string[]>(webhook.events);
-  const events = useEventChoices(scope);
+  // Its own version's events, so each schema is the one it receives.
+  const events = useEventChoices(scope, webhook.payload_version);
   const save = usePatchWebhook(webhook);
   const form = useForm(save.error, save.isPending);
   const readOnly = Boolean(project?.archived);
@@ -625,6 +659,7 @@ function Details({
                 onChange={setChosen}
                 options={events.options}
                 error={form.errors["events"]}
+                help={EVENTS_HELP}
               />
             )}
             <Button type="submit" variant="primary" busy={save.isPending} busyText="Saving…">
@@ -722,6 +757,197 @@ function OnOff({ webhook }: { webhook: Webhook }) {
       </div>
     </section>
   );
+}
+
+/**
+ * Which payload version its messages use (ADR 0031). An upgrade never changes it: the
+ * webhook keeps its version until someone who manages it moves it to a newer one.
+ */
+function PayloadVersion({ webhook, canManage }: { webhook: Webhook; canManage: boolean }) {
+  const versions = useQuery(webhookPayloadVersionsQuery);
+  const current = String(webhook.payload_version);
+  const all = versions.data ?? [];
+  const own = all.find((v) => v.payload_version === webhook.payload_version);
+  const newer = all.filter((v) => v.payload_version > webhook.payload_version);
+  return (
+    <section className="card">
+      <h2 className="section-title">Payload version {current}</h2>
+      {own ? <p>{own.summary}</p> : null}
+      <p>
+        Each message says which payload version it uses. Upgrading Iki doesn’t change it: this
+        webhook keeps its version until you move it to a newer one.
+      </p>
+      {own ? <Sunset version={own} /> : null}
+      {versions.isPending ? (
+        <Loading label="Loading payload versions…" />
+      ) : versions.isError ? (
+        <ProblemAlert problem={problemOf(versions.error)} />
+      ) : newer.length === 0 ? (
+        <p className="muted">This is the latest version.</p>
+      ) : (
+        <>
+          <p className="muted">
+            {newer.length === 1 ? "Version" : "Versions"}{" "}
+            {new Intl.ListFormat("en-GB").format(newer.map((v) => String(v.payload_version)))}{" "}
+            {newer.length === 1 ? "is" : "are"} available. Messages keep version {current} until you
+            move this webhook.
+          </p>
+          {canManage ? (
+            // Anew once it moves, so the choice starts from what's newer then.
+            <MoveVersion
+              key={webhook.payload_version}
+              webhook={webhook}
+              versions={all}
+              newer={newer}
+            />
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** When a deprecated version stops being sent, so its webhooks move in time. */
+function Sunset({ version }: { version: PayloadVersion }) {
+  const n = String(version.payload_version);
+  const deprecated = version.deprecated_on;
+  const sunset = version.sunset_on;
+  if (!deprecated && !sunset) return null;
+  return (
+    <p className="muted">
+      {deprecated ? (
+        <>
+          Version {n} was deprecated on <time dateTime={deprecated}>{formatDate(deprecated)}</time>
+          .{" "}
+        </>
+      ) : null}
+      {sunset ? (
+        <>
+          {deprecated ? "It" : `Version ${n}`} stops being sent on{" "}
+          <time dateTime={sunset}>{formatDate(sunset)}</time>. Move this webhook before then.
+        </>
+      ) : (
+        "Move this webhook to a newer version."
+      )}
+    </p>
+  );
+}
+
+function MoveVersion({
+  webhook,
+  versions,
+  newer,
+}: {
+  webhook: Webhook;
+  versions: readonly PayloadVersion[];
+  newer: readonly PayloadVersion[];
+}) {
+  const { say } = useMessages();
+  const latest = newer[newer.length - 1]?.payload_version ?? webhook.latest_payload_version;
+  const [choice, setChoice] = useState(String(latest));
+  const [confirming, setConfirming] = useState(false);
+  const move = usePatchWebhook(webhook);
+  const target = Number(choice);
+  const current = String(webhook.payload_version);
+  // What changes on the way: each version after the webhook's, up to the chosen one.
+  const between = versions.filter(
+    (v) =>
+      v.payload_version > webhook.payload_version &&
+      v.payload_version <= target &&
+      (v.changes.length > 0 || docsLink(v.docs_url)),
+  );
+  return (
+    <>
+      {newer.length > 1 ? (
+        <RadioField
+          label="Move to"
+          value={choice}
+          onChange={setChoice}
+          options={newer.map((v) => ({
+            value: String(v.payload_version),
+            label: `Version ${String(v.payload_version)}`,
+            description: v.summary,
+          }))}
+        />
+      ) : null}
+      <Button
+        onClick={() => {
+          move.reset();
+          setConfirming(true);
+        }}
+      >
+        Move to version {choice}
+      </Button>
+      <ConfirmDialog
+        isOpen={confirming}
+        title={`Move to payload version ${choice}?`}
+        confirmLabel={`Move to version ${choice}`}
+        confirmVariant="primary"
+        busy={move.isPending}
+        problem={move.error ? refusalOf(move.error) : undefined}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+        onConfirm={() => {
+          move.mutate(
+            { payload_version: target },
+            {
+              onSuccess: () => {
+                setConfirming(false);
+                say(`Moved the webhook to payload version ${choice}.`);
+              },
+            },
+          );
+        }}
+      >
+        <p>
+          Messages from now on use version {choice}. Messages already sent or queued keep version{" "}
+          {current}, and sending one again resends it as it was.
+        </p>
+        <p>Make sure your receiver accepts version {choice} before you move.</p>
+        {between.map((v) => {
+          const docs = docsLink(v.docs_url);
+          return (
+            <section key={v.payload_version}>
+              <h3 className="section-title">Version {v.payload_version}</h3>
+              {v.changes.length > 0 ? (
+                <ul>
+                  {v.changes.map((change) => (
+                    <li key={change}>{change}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {docs ? (
+                <p>
+                  <a href={docs} rel="noreferrer noopener" target="_blank">
+                    Version {v.payload_version} in the docs
+                  </a>
+                </p>
+              ) : null}
+            </section>
+          );
+        })}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** A refused move points at `payload_version`, which isn't a field here: say why instead. */
+function refusalOf(error: unknown): Problem {
+  const problem = problemOf(error);
+  const why = problem.errors?.find((e) => e.pointer === "#/payload_version");
+  return why ? { ...problem, detail: why.detail, errors: [] } : problem;
+}
+
+/** A docs address to link to: only web addresses, never a script. */
+function docsLink(url: string | null): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function Secret({ webhook }: { webhook: Webhook }) {
@@ -930,7 +1156,7 @@ function DeliveryRow({ webhook, delivery }: { webhook: Webhook; delivery: Delive
         </span>
         <span className="row-meta">
           <RelativeTime value={delivery.created_at} />
-          {" · "}
+          {` · Payload version ${String(delivery.payload_version)} · `}
           {plural(delivery.attempts.length, "attempt")}
           {last ? ` · ${attemptText(last)}` : ""}
           {delivery.redelivered_by ? ` · Sent again by ${delivery.redelivered_by.name}` : ""}
@@ -982,6 +1208,8 @@ function DeliveryDetails({ webhook, deliveryId }: { webhook: Webhook; deliveryId
         <dd>
           <code>{found.message_id}</code>
         </dd>
+        <dt>Payload version</dt>
+        <dd>{found.payload_version}</dd>
         {found.attempts.map((attempt, index) => (
           <AttemptRow key={attempt.at} index={index} attempt={attempt} />
         ))}

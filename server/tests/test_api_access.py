@@ -3002,6 +3002,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Webhooks: a project's are its Admins'; the org's are Org Admins', who can also
     # see where every project's webhook sends and turn it off.
     ("GET", "/webhook-events", fixed("/webhook-events"), row(200)),
+    ("GET", "/webhook-payload-versions", fixed("/webhook-payload-versions"), row(200)),
     ("GET", "/webhook-policy", fixed("/webhook-policy"), row(200)),
     (
         "PATCH",

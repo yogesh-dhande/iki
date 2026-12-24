@@ -1424,8 +1424,15 @@ def test_webhooks_show_their_deliveries_and_where_they_send(open_as: Any, world:
     )
     page = open_as("admin", "/projects/kinase-atlas/automation/webhooks/")
     page.get_by_role("link", name="eln.example.com").click()
+    # It receives the latest payload version, and each delivery says which it was sent with.
+    page.get_by_role("heading", name="Payload version 1").wait_for()
+    sent = page.get_by_role("listitem").filter(
+        has=page.get_by_role("button", name="Details of ping")
+    )
+    expect(sent).to_contain_text("Payload version 1")
     page.get_by_role("button", name="Details of ping").click()
     page.get_by_text("Message ID").wait_for()
+    expect(sent.locator("dt", has_text="Payload version").locator("+ dd")).to_have_text("1")
     assert_clean(page)
     page.context.close()
 

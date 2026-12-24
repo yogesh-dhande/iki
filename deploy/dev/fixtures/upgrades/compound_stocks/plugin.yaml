@@ -2,7 +2,7 @@
 #
 # A test fixture, never a shipped plugin: version 1.1.0 of the plugin the release exercise
 # upgrades (deploy/dev/release-exercise.sh, ADR 0344), with a deliberate defect. Its data
-# migration (0002) fills each stock's molar concentration a thousand times too low. Version
+# migration (0003) fills each stock's molar concentration a thousand times too low. Version
 # 1.0.0 is in deploy/dev/fixtures/plugins/compound_stocks. Both live under
 # deploy/dev/fixtures, which only a test build (`iki deploy build --test-only`) accepts.
 apiVersion: iki/v1

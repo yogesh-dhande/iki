@@ -8543,6 +8543,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhook-payload-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Supported webhook payload versions
+         * @description Oldest first. A subscription can move to any newer version in this list.
+         */
+        get: operations["iki_server_api_webhooks_webhook_payload_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhook-policy": {
         parameters: {
             query?: never;
@@ -8887,7 +8907,2508 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    "backup_health.alerted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Backup health conditions lasted (ADR 0366), such as the database's recovery point falling behind its target: `conditions`, each with its `code`, `severity` and `message`, and every condition `active` now. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookHealth"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "backup_health.alerted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "backup_health.cleared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Backup health conditions Org Admins were told of ended: `conditions`, and those still `active`. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookHealth"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "backup_health.cleared";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "budget.threshold_reached": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Spending on runs passes one of a budget's warning levels for the month: the project's own budget, for a project's webhooks. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookThreshold"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "budget.threshold_reached";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "bundle.imported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description An Org Admin imports a bundle from another deployment: one event for all its entities, with counts, in place of entity.created or entity.updated for each. Read the reason with GET /imports/{id} using data.import. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookBundle"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "bundle.imported";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.amount_moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A record's amount changes (ADR 0139). Organization webhooks identify the record, movement kind, actor and agent. Project webhooks also give the change and balance in the record's unit, the requested amount, purpose, operation and counterpart. A counterpart outside the project is `unreadable`. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookAmount"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.amount_moved";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone archives an entity. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.archived";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.assigned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone names people in a record's assignment field, or takes them off it (ADR 0122): `field`, and who was `added` and `removed`. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookAssignment"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.assigned";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone, or a run, creates an entity. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.created";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A save, a run's results or a deploy's check breaks a rule that holds records for review, such as a result outside its specification (ADR 0127): `hold`, with the rule and the revision it applies to. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookHeld"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.held";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.hold_lifted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone lifts a record's hold (ADR 0321). Includes the revision number. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.hold_lifted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.hold_reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone reviews a record's hold (ADR 0127). Includes the hold and review time. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookHoldReview"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.hold_reviewed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.imported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A run imports entities from a file, too many to tell of one by one: one event for all of them, in place of entity.created, or entity.updated for the records it matched, for each. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookImport"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.imported";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.linked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone adds an entity to the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookLink"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.linked";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.put_on_hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone puts a record on hold (ADR 0321), or a run extends a hold to what was made from a held record. Includes the revision number. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.put_on_hold";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.restored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone restores an entity. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.restored";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.state_changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone sets one of a record's state fields, with `state`: which field, and the states it went from and to (ADR 0125). */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookStateChange"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.state_changed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.unlinked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone takes an entity out of the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookLink"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.unlinked";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entity.updated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone, or a run, changes an entity. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntityEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entity.updated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entry.superseded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A registrar supersedes a registry entry the project has a record of with another. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntryEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entry.superseded";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "entry.updated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A registry entry the project has a record of gets values (ADR 0115): filled in by a holder, or a fact changed by a registrar. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookEntryEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "entry.updated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "org_role.granted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone gives a person an org role. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookOrgRole"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "org_role.granted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "org_role.revoked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone takes an org role away. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookOrgRole"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "org_role.revoked";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    ping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A test message: when the webhook is added, and when you ask. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookPing"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "ping";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone archives the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.archived";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone creates a project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.created";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.intake_changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone changes the request types the project takes as a service, or who from (ADR 0132). */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEdit"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.intake_changed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.lab_role_granted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone gives a member of the project, a person or a team, a lab role such as QA. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookLabRole"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.lab_role_granted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.lab_role_revoked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone takes a lab role away from a member of the project. Removing a member takes theirs away too, told as project.member_removed with their lab_roles. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookLabRole"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.lab_role_revoked";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.member_added": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone gives a person or team a role in the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookMembership"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.member_added";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.member_removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone removes a person or team from the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookRemoval"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.member_removed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.member_role_changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone changes a person's or team's role in the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookRoleChange"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.member_role_changed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.restored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone restores the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.restored";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.sharing_allowed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone allows sharing the project's entities with other projects. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.sharing_allowed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.sharing_restricted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone stops the project's entities being shared with other projects. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.sharing_restricted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "project.updated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone renames or redescribes the project. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookProjectEdit"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "project.updated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "request.receipt_completed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A service completes a receipt of a request's material (ADR 0180): the `request`, the `service`, and how many of its lines were matched, missing, extra, damaged or rejected (`outcomes`). */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookReceipt"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "request.receipt_completed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "request.received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A request comes to the project, as a service, from another project (ADR 0132): `asking_project`, and the records it sent. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookRequest"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "request.received";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "request.result_released": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A service releases a result of one of the project's requests back to it (ADR 0132): the result, its `request` and `service`. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookResult"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "request.result_released";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "request.submitted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone sends one of the project's requests to another project's service (ADR 0132): `service`, and the records it sent. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookRequest"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "request.submitted";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "storage.moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A record moves in storage or changes custody (ADR 0180). Organization webhooks identify the record, location event, movement kind, actor and agent. Project webhooks also give its previous and new container and position (null when hidden from the project), custodian and operation. Read the reason by location_event in location history. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookStorage"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "storage.moved";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "storage.reconciled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone completes a reconciliation of a container's contents with what's recorded in it (ADR 0180): how many were matched, missing, unexpected or in the wrong position (`findings`), and how many moved. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookReconciliation"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "storage.reconciled";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.archived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone archives a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.archived";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone creates a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.created";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.member_added": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone, or the identity provider, adds a person to a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamMember"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.member_added";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.member_removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone, or the identity provider, removes a person from a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamMember"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.member_removed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.restored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone restores a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.restored";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "team.updated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone renames or redescribes a team. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookTeamEdit"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "team.updated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "user.activated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone reactivates a person. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookUserEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "user.activated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "user.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A person signs in for the first time, or the identity provider provisions them. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookUserEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "user.created";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "user.deactivated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Someone deactivates a person. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookUserEvent"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "user.deactivated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         /** AcquiredOut */
@@ -13084,6 +15605,11 @@ export interface components {
             payload: {
                 [key: string]: unknown;
             };
+            /**
+             * Payload Version
+             * @description Version of the original signed message, including on retries.
+             */
+            payload_version: number;
             redelivered_by: components["schemas"]["PersonRef"] | null;
             /**
              * Status
@@ -13114,6 +15640,11 @@ export interface components {
              * @description The webhook-id header: the same when sent again.
              */
             message_id: string;
+            /**
+             * Payload Version
+             * @description Version of the original signed message, including on retries.
+             */
+            payload_version: number;
             redelivered_by: components["schemas"]["PersonRef"] | null;
             /**
              * Status
@@ -14282,6 +16813,11 @@ export interface components {
              */
             limit: number;
             /**
+             * Payload Version
+             * @description Which supported version's schemas to list. Defaults to the latest.
+             */
+            payload_version?: number | null;
+            /**
              * Scope
              * @description A project's webhooks', or the organization's.
              * @default project
@@ -14339,6 +16875,13 @@ export interface components {
         EventTypeOut: {
             /** Description */
             description: string;
+            /** Payload Version */
+            payload_version: number;
+            /**
+             * Schema Ref
+             * @description JSON Pointer to this version's data schema in the API OpenAPI document.
+             */
+            schema_ref: string;
             /** Type */
             type: string;
         };
@@ -16752,6 +19295,644 @@ export interface components {
             title: string;
             /** Type */
             type: string;
+        };
+        /** HookActor */
+        HookActor: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** HookAgent */
+        HookAgent: {
+            /** Client Id */
+            client_id: string;
+            /** Grant */
+            grant: string | null;
+            /** Mcp Session */
+            mcp_session: string | null;
+            /** Name */
+            name: string;
+            reported: components["schemas"]["HookReported"];
+        };
+        /** HookAlert */
+        HookAlert: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "warning" | "critical";
+        };
+        /**
+         * HookAmount
+         * @description Project subscriptions also receive the movement details and visible counterpart.
+         */
+        HookAmount: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /**
+             * Balance
+             * @default null
+             */
+            balance: string | null;
+            /**
+             * Change
+             * @default null
+             */
+            change: string | null;
+            /**
+             * Counterpart
+             * @default null
+             */
+            counterpart: string | null;
+            entity: components["schemas"]["HookEntity"];
+            /** @default null */
+            given: components["schemas"]["HookQuantity"] | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Operation
+             * @default null
+             */
+            operation: string | null;
+            /**
+             * Purpose
+             * @default null
+             */
+            purpose: ("routine" | "qa_sampling") | null;
+            /**
+             * Unit
+             * @default null
+             */
+            unit: string | null;
+        };
+        /** HookAssignment */
+        HookAssignment: {
+            actor: components["schemas"]["HookActor"] | null;
+            /** Added */
+            added: components["schemas"]["HookUser"][];
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            /** Field */
+            field: string;
+            /** Group */
+            group: string | null;
+            /** Label */
+            label: string;
+            project: components["schemas"]["HookProject"];
+            /** Removed */
+            removed: components["schemas"]["HookUser"][];
+            /** Revision */
+            revision: number;
+        };
+        /** HookBudget */
+        HookBudget: {
+            /** Id */
+            id: string;
+            scope: components["schemas"]["HookBudgetScope"];
+        };
+        /** HookBudgetScope */
+        HookBudgetScope: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "organization" | "team" | "project";
+            /** @default null */
+            project: components["schemas"]["HookProject"] | null;
+            /** @default null */
+            team: components["schemas"]["HookTeam"] | null;
+        };
+        /** HookBundle */
+        HookBundle: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Apps Renamed */
+            apps_renamed: number;
+            /** Breaking */
+            breaking: number;
+            /** Bundle */
+            bundle: string;
+            /** Created */
+            created: number;
+            /** Entry Revisions */
+            entry_revisions: number;
+            /** Files */
+            files: number;
+            /** Held */
+            held: number;
+            /**
+             * Import
+             * @description Read the import and its reason with GET /imports/{id}.
+             */
+            import: string;
+            /** Members */
+            members: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Placeholders */
+            placeholders: number;
+            project: components["schemas"]["HookProject"];
+            /** Registered */
+            registered: number;
+            /** Revisions */
+            revisions: number;
+            /** Runs */
+            runs: number;
+            /** Sha256 */
+            sha256: string;
+            /** Signatures */
+            signatures: number;
+            /** Source Deployment */
+            source_deployment: string;
+            /** Updated */
+            updated: number;
+            /** Waiting */
+            waiting: {
+                [key: string]: number;
+            };
+        };
+        /** HookEntity */
+        HookEntity: {
+            /** Archived */
+            archived: boolean;
+            entry: components["schemas"]["HookId"] | null;
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+            owner_project: components["schemas"]["HookId"];
+            /** Revision */
+            revision: number;
+            /** Type */
+            type: string;
+        };
+        /** HookEntityEvent */
+        HookEntityEvent: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            /** @description Read the reason with GET /entities/{ref}/revisions/{number}. */
+            revision: components["schemas"]["HookRevision"];
+        };
+        /** HookEntry */
+        HookEntry: {
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+            registry: components["schemas"]["HookId"];
+            /** Revision */
+            revision: number;
+            /** Superseded */
+            superseded: boolean;
+            /** Type */
+            type: string;
+        };
+        /**
+         * HookEntryEvent
+         * @description Read disclosed reasons at GET /entries/{ref}/revisions/{number}.
+         */
+        HookEntryEvent: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entry: components["schemas"]["HookEntry"];
+            /** @default null */
+            replacement: components["schemas"]["HookRecordRef"] | null;
+            revision: components["schemas"]["HookEntryRevision"];
+        };
+        /** HookEntryRevision */
+        HookEntryRevision: {
+            /** Changed Fields */
+            changed_fields: string[];
+            /** Kind */
+            kind: string;
+            /** Number */
+            number: number;
+        };
+        /** HookHealth */
+        HookHealth: {
+            /** Active */
+            active: components["schemas"]["HookAlert"][];
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Conditions */
+            conditions: components["schemas"]["HookAlert"][];
+        };
+        /** HookHeld */
+        HookHeld: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            hold: components["schemas"]["HookRuleHold"];
+            occurrence: components["schemas"]["HookOccurrence"];
+        };
+        /** HookHoldReview */
+        HookHoldReview: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            hold: components["schemas"]["HookRuleHold"];
+        };
+        /** HookId */
+        HookId: {
+            /** Id */
+            id: string;
+        };
+        /** HookImport */
+        HookImport: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Created */
+            created: number;
+            project: components["schemas"]["HookProject"];
+            /** Registered */
+            registered: number;
+            /** Reused */
+            reused: number;
+            run: components["schemas"]["HookRun"];
+            /** Updated */
+            updated: number;
+        };
+        /** HookLabRole */
+        HookLabRole: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            lab_role: components["schemas"]["HookLabel"];
+            member: components["schemas"]["HookMember"];
+            project: components["schemas"]["HookProject"];
+        };
+        /** HookLabel */
+        HookLabel: {
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
+        /** HookLink */
+        HookLink: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            project: components["schemas"]["HookProject"];
+        };
+        /** HookMember */
+        HookMember: {
+            /** @default null */
+            team: components["schemas"]["HookTeam"] | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "user" | "team" | "unknown";
+            /** @default null */
+            user: components["schemas"]["HookUser"] | null;
+        };
+        /** HookMembership */
+        HookMembership: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            member: components["schemas"]["HookMember"];
+            project: components["schemas"]["HookProject"];
+            /** Role */
+            role: string | null;
+        };
+        /** HookNamedProject */
+        HookNamedProject: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** HookOccurrence */
+        HookOccurrence: {
+            /** Entry Revision */
+            entry_revision: number | null;
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+        };
+        /** HookOrgRole */
+        HookOrgRole: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Role */
+            role: string;
+            user: components["schemas"]["HookUser"];
+        };
+        /** HookPing */
+        HookPing: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** @default null */
+            project: components["schemas"]["HookProject"] | null;
+            webhook: components["schemas"]["HookSubscription"];
+        };
+        /** HookPlace */
+        HookPlace: {
+            /** Container */
+            container: string;
+            /** Hrid */
+            hrid: string | null;
+            /** Position */
+            position: string | null;
+        };
+        /** HookProject */
+        HookProject: {
+            /** Allow Sharing */
+            allow_sharing: boolean;
+            /** Archived */
+            archived: boolean;
+            /** Created At */
+            created_at: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            team: components["schemas"]["HookTeamRef"];
+        };
+        /** HookProjectEdit */
+        HookProjectEdit: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Changed Fields */
+            changed_fields: string[];
+            project: components["schemas"]["HookProject"];
+        };
+        /** HookProjectEvent */
+        HookProjectEvent: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            project: components["schemas"]["HookProject"];
+        };
+        /** HookQuantity */
+        HookQuantity: {
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+        };
+        /** HookReceipt */
+        HookReceipt: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            /** Outcomes */
+            outcomes: {
+                [key: string]: number;
+            };
+            project: components["schemas"]["HookProject"];
+            receipt: components["schemas"]["HookId"];
+            service: components["schemas"]["HookNamedProject"];
+        };
+        /** HookReconciliation */
+        HookReconciliation: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            /** Findings */
+            findings: {
+                [key: string]: number;
+            };
+            /** Moved */
+            moved: number;
+            /** Operation */
+            operation: string;
+            /** Reconciliation */
+            reconciliation: string;
+        };
+        /** HookRecordRef */
+        HookRecordRef: {
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+        };
+        /** HookRemoval */
+        HookRemoval: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Lab Roles */
+            lab_roles: string[];
+            member: components["schemas"]["HookMember"];
+            project: components["schemas"]["HookProject"];
+            /** Role */
+            role: string | null;
+        };
+        /** HookReported */
+        HookReported: {
+            /** Model */
+            model: string | null;
+            /** Software */
+            software: string | null;
+        };
+        /** HookRequest */
+        HookRequest: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            asking_project: components["schemas"]["HookNamedProject"];
+            entity: components["schemas"]["HookEntity"];
+            project: components["schemas"]["HookProject"];
+            /** Sent */
+            sent: components["schemas"]["HookId"][];
+            service: components["schemas"]["HookNamedProject"];
+        };
+        /** HookResult */
+        HookResult: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            project: components["schemas"]["HookProject"];
+            request: components["schemas"]["HookRecordRef"];
+            service: components["schemas"]["HookNamedProject"];
+        };
+        /** HookRevision */
+        HookRevision: {
+            /** Changed Fields */
+            changed_fields: string[];
+            /** Kind */
+            kind: string;
+            /** Number */
+            number: number;
+            /** Via */
+            via: string;
+        };
+        /** HookRoleChange */
+        HookRoleChange: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            member: components["schemas"]["HookMember"];
+            /** Previous Role */
+            previous_role: string | null;
+            project: components["schemas"]["HookProject"];
+            /** Role */
+            role: string | null;
+        };
+        /** HookRuleHold */
+        HookRuleHold: {
+            /** Held At */
+            held_at: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Reviewed By */
+            reviewed_by: string[];
+            /** Revision */
+            revision: number;
+            /** Rule */
+            rule: string;
+        };
+        /** HookRun */
+        HookRun: {
+            /** Action */
+            action: string;
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+        };
+        /** HookStateChange */
+        HookStateChange: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            entity: components["schemas"]["HookEntity"];
+            /** @description Read the reason with GET /entities/{ref}/revisions/{number}. */
+            revision: components["schemas"]["HookRevision"];
+            state: components["schemas"]["HookTransition"];
+        };
+        /**
+         * HookStorage
+         * @description Project subscriptions also receive visible endpoints, custody and operation.
+         */
+        HookStorage: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /**
+             * Custodian
+             * @default null
+             */
+            custodian: string | null;
+            entity: components["schemas"]["HookEntity"];
+            /** @default null */
+            from: components["schemas"]["HookPlace"] | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Location Event
+             * @description Find this ID in GET /entities/{ref}/location/events to read the reason.
+             */
+            location_event: string;
+            /**
+             * Operation
+             * @default null
+             */
+            operation: string | null;
+            /** @default null */
+            to: components["schemas"]["HookPlace"] | null;
+        };
+        /** HookSubscription */
+        HookSubscription: {
+            /** Events */
+            events: string[];
+            /** Id */
+            id: string;
+        };
+        /** HookTeam */
+        HookTeam: {
+            /** Archived */
+            archived: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
+        /** HookTeamEdit */
+        HookTeamEdit: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Changed Fields */
+            changed_fields: string[];
+            team: components["schemas"]["HookTeam"];
+        };
+        /** HookTeamEvent */
+        HookTeamEvent: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            team: components["schemas"]["HookTeam"];
+        };
+        /** HookTeamMember */
+        HookTeamMember: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            team: components["schemas"]["HookTeam"];
+            user: components["schemas"]["HookUser"];
+        };
+        /** HookTeamRef */
+        HookTeamRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
+        /** HookThreshold */
+        HookThreshold: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Amount */
+            amount: string;
+            budget: components["schemas"]["HookBudget"];
+            /** Currency */
+            currency: string;
+            /** Enforce */
+            enforce: boolean;
+            /** Month */
+            month: string;
+            /** Spent */
+            spent: string;
+            /** Threshold */
+            threshold: number;
+        };
+        /** HookTransition */
+        HookTransition: {
+            field: components["schemas"]["HookLabel"];
+            from: components["schemas"]["HookLabel"] | null;
+            to: components["schemas"]["HookLabel"] | null;
+        };
+        /** HookUser */
+        HookUser: {
+            /** Active */
+            active: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "person" | "service";
+            /** Name */
+            name: string;
+        };
+        /** HookUserEvent */
+        HookUserEvent: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            user: components["schemas"]["HookUser"];
         };
         /** @enum {string} */
         IdentityBasis: "record_link" | "iki_id" | "position" | "choice" | "label";
@@ -23263,6 +26444,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[PayloadVersionOut] */
+        Page_PayloadVersionOut_: {
+            /** Items */
+            items: components["schemas"]["PayloadVersionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[PlaceOut] */
         Page_PlaceOut_: {
             /** Items */
@@ -24068,6 +27259,29 @@ export interface components {
              * @description The parts to sign again; all of them if left out.
              */
             numbers?: number[] | null;
+        };
+        /** PayloadVersionOut */
+        PayloadVersionOut: {
+            /**
+             * Changes
+             * @description Changes from the preceding version, empty for the first.
+             */
+            changes: string[];
+            /** Deprecated On */
+            deprecated_on: string | null;
+            /** Docs Url */
+            docs_url: string | null;
+            /**
+             * Introduced In
+             * @description First Iki release with this version.
+             */
+            introduced_in: string;
+            /** Payload Version */
+            payload_version: number;
+            /** Summary */
+            summary: string;
+            /** Sunset On */
+            sunset_on: string | null;
         };
         /** PeopleMappingIn */
         PeopleMappingIn: {
@@ -35411,6 +38625,16 @@ export interface components {
              */
             id: string;
             last_delivery: components["schemas"]["LastDelivery"] | null;
+            /**
+             * Latest Payload Version
+             * @description Newest selectable version. PATCH payload_version to opt in.
+             */
+            latest_payload_version: number;
+            /**
+             * Payload Version
+             * @description Version the subscription receives.
+             */
+            payload_version: number;
             project: components["schemas"]["ProjectRef"] | null;
             /**
              * Rotation Ends At
@@ -35442,6 +38666,11 @@ export interface components {
              * @description Event types to send; see /webhook-events.
              */
             events: string[];
+            /**
+             * Payload Version
+             * @description Defaults to the current version at creation.
+             */
+            payload_version?: number;
             /**
              * Url
              * @description An https:// address.
@@ -35478,6 +38707,16 @@ export interface components {
              */
             id: string;
             last_delivery: components["schemas"]["LastDelivery"] | null;
+            /**
+             * Latest Payload Version
+             * @description Newest selectable version. PATCH payload_version to opt in.
+             */
+            latest_payload_version: number;
+            /**
+             * Payload Version
+             * @description Version the subscription receives.
+             */
+            payload_version: number;
             project: components["schemas"]["ProjectRef"] | null;
             /**
              * Rotation Ends At
@@ -35503,6 +38742,11 @@ export interface components {
             description?: string | null;
             /** Events */
             events?: string[] | null;
+            /**
+             * Payload Version
+             * @description Choose any supported newer version. Omit to keep this version.
+             */
+            payload_version?: number | null;
             /** Url */
             url?: string | null;
         };
@@ -75189,6 +78433,8 @@ export interface operations {
                 limit?: number;
                 /** @description A project's webhooks', or the organization's. */
                 scope?: "project" | "org";
+                /** @description Which supported version's schemas to list. Defaults to the latest. */
+                payload_version?: number | null;
             };
             header?: never;
             path?: never;
@@ -75203,6 +78449,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EventTypeOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_webhooks_webhook_payload_versions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_PayloadVersionOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

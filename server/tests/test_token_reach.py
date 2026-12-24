@@ -85,6 +85,7 @@ REACHABLE = {
     # Reading HELM against the deployment's monomers: nothing is saved.
     ("POST", "/helm/read"),
     ("GET", "/webhook-events"),
+    ("GET", "/webhook-payload-versions"),
     ("GET", "/webhook-policy"),
     ("GET", "/signing-keys"),
     ("GET", "/storage/labels"),

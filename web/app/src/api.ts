@@ -39,6 +39,7 @@ export type Webhook = Schemas["WebhookOut"];
 export type WebhookCreated = Schemas["WebhookCreated"];
 export type Delivery = Schemas["DeliveryOut"];
 export type DeliverySummary = Schemas["DeliverySummary"];
+export type PayloadVersion = Schemas["PayloadVersionOut"];
 export type InventoryWebhook = Schemas["InventoryOut"];
 export type WebhookScope = "project" | "org";
 
@@ -532,14 +533,21 @@ export const TEAMS = ["teams"] as const;
 
 export const WEBHOOKS = ["webhooks"] as const;
 
-export function webhookEventsQuery(scope: WebhookScope) {
+/** The events a webhook may choose, as one payload version describes them (the latest without one). */
+export function webhookEventsQuery(scope: WebhookScope, payloadVersion?: number) {
   return queryOptions({
-    queryKey: ["webhook-events", scope],
+    queryKey: ["webhook-events", scope, payloadVersion ?? "latest"],
     queryFn: ({ signal }) =>
       everyPage(async (page) =>
         unwrap(
           await iki.GET("/api/v1/webhook-events", {
-            params: { query: { scope, ...page } },
+            params: {
+              query: {
+                scope,
+                ...(payloadVersion === undefined ? {} : { payload_version: payloadVersion }),
+                ...page,
+              },
+            },
             signal,
           }),
         ),
@@ -547,6 +555,18 @@ export function webhookEventsQuery(scope: WebhookScope) {
     staleTime: Infinity,
   });
 }
+
+/** The payload versions Iki can send, oldest first: a webhook can move to any newer one. */
+export const webhookPayloadVersionsQuery = queryOptions({
+  queryKey: ["webhook-payload-versions"],
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(
+        await iki.GET("/api/v1/webhook-payload-versions", { params: { query: page }, signal }),
+      ),
+    ),
+  staleTime: Infinity,
+});
 
 export const webhookPolicyQuery = queryOptions({
   queryKey: [...WEBHOOKS, "policy"],
