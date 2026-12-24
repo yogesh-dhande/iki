@@ -3,16 +3,14 @@
 #   installer-vm-guest.sh NAME MIRROR_PORT NEXT_NAME
 # NAME is the release installed first; NEXT_NAME the one the upgrade moves it to.
 set -euo pipefail
+drill_dir=/var/tmp/iki-installer-drill
+cd "$drill_dir"
+mirror_host=10.0.2.2
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  exec > /dev/console 2>&1
-  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
-fi
-drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
-mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
-cd "$drill_dir"
+exec > /dev/console 2>&1
+trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
 name=$1
 mirror_port=$2
 next_name=$3
@@ -32,6 +30,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=iki.example.org \
   -keyout ../fixture.key -out ../fixture.crt >/dev/null 2>&1
 chown ubuntu:ubuntu ../fixture.key
 chmod 600 ../fixture.key
+bash ../ports.sh
 install -o ubuntu -g ubuntu -m 600 /dev/null ../preflight.trace
 options=(--hostname iki.example.org --data-dir /var/lib/iki-drill/iki --access organization)
 bundled=(--database bundled --object-store bundled --object-hostname files.example.org)
@@ -159,15 +158,14 @@ timers_running() {
     systemctl is-active --quiet "$unit"
   done
 }
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  timers_running
-  grep -F "waits up to 15 minutes" ../report.txt
-  install -d -m 700 "$probe" "$probe/empty" /run/systemd/system/iki-firewall.service.d
-  cat > "$probe/apt.conf" <<'CONF'
+timers_running
+grep -F "waits up to 15 minutes" ../report.txt
+install -d -m 700 "$probe" "$probe/empty" /run/systemd/system/iki-firewall.service.d
+cat > "$probe/apt.conf" <<'CONF'
 Dir::Etc::Parts "/root/drill/daily/empty";
 APT::Periodic::Enable "0";
 CONF
-  cat > "$probe/flock" <<'SH'
+cat > "$probe/flock" <<'SH'
 #!/bin/sh
 set -eu
 cd /root/drill/daily
@@ -183,34 +181,31 @@ else
   timeout 300 sh -c 'until test -e release; do sleep 0.2; done'
 fi
 SH
-  chmod 700 "$probe/flock"
-  test "$(PATH="$probe:$PATH" sh -c 'command -v flock')" = "$probe/flock"
-  cat > /run/systemd/system/iki-firewall.service.d/drill.conf <<'CONF'
+chmod 700 "$probe/flock"
+test "$(PATH="$probe:$PATH" sh -c 'command -v flock')" = "$probe/flock"
+cat > /run/systemd/system/iki-firewall.service.d/drill.conf <<'CONF'
 [Service]
 ExecStartPre=/usr/bin/touch /root/drill/daily/firewall
 ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until test -e /root/drill/daily/blocked; do sleep 0.2; done'
 CONF
-  daily_job &
-  daily=$!
-  timeout 930 bash -c 'until test -e "$1/holding"; do kill -0 "$2" || exit 1; sleep 1; done' \
-    _ "$probe" "$daily" || { echo "The daily job did not acquire the lock."; exit 1; }
-fi
+daily_job &
+daily=$!
+timeout 930 bash -c 'until test -e "$1/holding"; do kill -0 "$2" || exit 1; sleep 1; done' \
+  _ "$probe" "$daily" || { echo "The daily job did not acquire the lock."; exit 1; }
 
 # Interrupt the first run while Helm installs Iki and its migration Job runs.
 setsid "${install_command[@]}" > ../install-1.log 2>&1 &
 first=$!
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  timeout 240 bash -c 'until grep -q "Waiting up to 15 minutes" ../install-1.log; do sleep 1; done' \
-    || { cat ../install-1.log; exit 1; }
-  test ! -e "$probe/firewall"
-  touch "$probe/release"
-  wait "$daily"
-  timeout 930 bash -c 'until test -e "$1/firewall"; do sleep 1; done' _ "$probe" \
-    || { cat ../install-1.log; exit 1; }
-  daily_job
-  test -e "$probe/resumed"
-  echo "Iki waited for Ubuntu, then Ubuntu waited for the firewall and resumed."
-fi
+timeout 240 bash -c 'until grep -q "Waiting up to 15 minutes" ../install-1.log; do sleep 1; done' \
+  || { cat ../install-1.log; exit 1; }
+test ! -e "$probe/firewall"
+touch "$probe/release"
+wait "$daily"
+timeout 930 bash -c 'until test -e "$1/firewall"; do sleep 1; done' _ "$probe" \
+  || { cat ../install-1.log; exit 1; }
+daily_job
+test -e "$probe/resumed"
+echo "Iki waited for Ubuntu, then Ubuntu waited for the firewall and resumed."
 until kubectl -n iki get job iki-migrate >/dev/null 2>&1; do
   if ! kill -0 "$first" 2>/dev/null; then
     cat ../install-1.log
@@ -232,7 +227,7 @@ assert not state["completed_at"]
 print("Interrupted during the Iki release, after", ", ".join(state["steps"]))
 PY
 
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then timers_running; fi
+timers_running
 step "Resume the interrupted install"
 "${install_command[@]}" 2>&1 | tee ../install-2.log
 grep -F 'Resuming Iki' ../install-2.log
@@ -314,30 +309,20 @@ timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../ses
   failed /srv/iki-backup
 
 backup_move_started=$(date +%s)
-if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  # The guest verifies NFS mounts. On the runner, use a fresh local repository for recovery.
-  step "Move the backups to a fresh local repository; the next restore test passes"
-  backup_mount=/srv/iki-backup-replacement
-  backup_target=$backup_mount
-  install -d -m 700 "$backup_mount"
-else
-  step "Move the backups to an NFS share; the next restore test passes"
-  backup_mount=/mnt/iki-backup
-  backup_target=nfs://127.0.0.1/srv/nfs-backup
-  packages install -y --no-install-recommends nfs-kernel-server >/dev/null
-  install -d -m 700 /srv/nfs-backup
-  install -d -m 755 /etc/exports.d
-  printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
-    > /etc/exports.d/iki-drill.exports
-  exportfs -ra
-fi
+step "Move the backups to an NFS share; the next restore test passes"
+backup_mount=/mnt/iki-backup
+backup_target=nfs://127.0.0.1/srv/nfs-backup
+packages install -y --no-install-recommends nfs-kernel-server >/dev/null
+install -d -m 700 /srv/nfs-backup
+install -d -m 755 /etc/exports.d
+printf '/srv/nfs-backup 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)\n' \
+  > /etc/exports.d/iki-drill.exports
+exportfs -ra
 python3 -IB install.py backup configure --backup-target "$backup_target" \
   --recovery-kit-out /root/drill/kits/replacement.txt 2>&1 | tee ../backup-2.log
 grep -F 'Restore test passed' ../backup-2.log
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  findmnt --target "$backup_mount" --types nfs4
-  grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
-fi
+findmnt --target "$backup_mount" --types nfs4
+grep -q '^Options=.*nosuid,nodev,noexec' '/etc/systemd/system/mnt-iki\x2dbackup.mount'
 timeout 900 python3 -B ../installer_vm_check.py health /root/drill/ca.crt ../session.json \
   passed "$backup_target"
 # The repository keys are in the kits and nowhere the installer printed or logged.
@@ -534,5 +519,5 @@ test "$status" = 1
 grep -F 'Iki never moves back to an earlier release' ../upgrade-back.log
 test "$(web_image)" = "$next_image"
 python3 -IB install.py status
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then timers_running; fi
+timers_running
 step "Installer drill passed"

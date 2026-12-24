@@ -50,16 +50,20 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
     steps = job["steps"]
     download = next(s for s in steps if s.get("uses", "").startswith("actions/download-artifact@"))
     assert download["with"]["artifact-ids"] == "${{ needs.server-wasm.outputs.artifact-id }}"
-    for arch, flags in (("amd64", ""), ("arm64", " --native")):
-        drill = next(
-            s for s in steps if s.get("run") == f"bash scripts/ci/test-installer-vm.sh{flags}"
-        )
-        assert drill["if"] == f"matrix.arch == '{arch}'"
-        assert steps.index(download) < steps.index(drill)
-        assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
-    for step in steps:
-        if "/dev/kvm" in step.get("run", "") or "qemu-system-" in step.get("run", ""):
-            assert step["if"] == "matrix.arch == 'amd64'"
+    (drill,) = (s for s in steps if "test-installer-vm.sh" in s.get("run", ""))
+    assert drill["run"] == "bash scripts/ci/test-installer-vm.sh"
+    assert "if" not in drill
+    assert steps.index(download) < steps.index(drill)
+    assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
+    machines = job["strategy"]["matrix"]["include"]
+    assert {row["arch"]: row["qemu"].split() for row in machines} == {
+        "amd64": ["qemu-system-x86"],
+        "arm64": ["qemu-system-arm", "qemu-efi-aarch64"],
+    }
+    tools = next(step for step in steps if "cloud-image-utils" in step.get("run", ""))
+    assert "if" not in tools
+    assert tools["env"]["QEMU_PACKAGES"] == "${{ matrix.qemu }}"
+    assert steps.index(tools) < steps.index(drill)
 
 
 @pytest.mark.parametrize("guest", ["guest", "external"])
@@ -81,13 +85,58 @@ def test_overlap_imports_the_packaged_installer(guest: str, tmp_path: Path) -> N
     assert (tmp_path / "deploy/installer").samefile(package)
 
 
-def test_native_drill_prepares_only_the_hosted_loopback_listener() -> None:
-    script = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
-    native = script.split("\nif (( native )); then\n", 1)[1].split("\nfi\n", 1)[0]
-    log = native.index("sudo ss -Hltpn 'sport = :443'")
-    release = native.index("sudo ss -K -4tn state listening 'src 127.0.0.2 and sport = :443'")
-    assert log < release < native.index('bash "$work/guest.sh"')
-    assert script.count("sudo ss -K") == 1
+@pytest.mark.parametrize(
+    ("guest", "prepared", "check"),
+    [
+        ("guest", "chmod 600 ../fixture.key", "strace -f"),
+        ("personal", 'cd "$name"', "python3 -IB preflight.py"),
+        ("external", "chmod 600 /root/drill/tls.key", "python3 -IB install.py install"),
+    ],
+)
+def test_guest_checks_443_after_setup(guest: str, prepared: str, check: str) -> None:
+    driver = (ROOT / "scripts/ci/test-installer-vm.sh").read_text()
+    assert '"ports.sh": root_path / "scripts/ci/installer-vm-ports.sh"' in driver
+    assert "ss -K" not in driver
+    script = (ROOT / f"scripts/ci/installer-vm-{guest}.sh").read_text()
+    assert script.index(prepared) < script.index("bash ../ports.sh") < script.index(check)
+
+
+@pytest.mark.parametrize("status", ["free", "taken", "unknown"])
+def test_port_check_stops_the_drill_and_names_the_listener(status: str) -> None:
+    script = ROOT / "scripts/ci/installer-vm-ports.sh"
+    run = subprocess.run(  # noqa: S603 - run the drill with a stand-in for ss
+        [  # noqa: S607
+            "bash",
+            "-ec",
+            """
+ss() {
+  [[ "$*" == "-Hltpn sport = :443" ]] || exit 3
+  case "$status" in
+    free) return 0 ;;
+    taken) echo 'LISTEN 0 128 127.0.0.2:443 *:* users:(("fixture",pid=42,fd=6))' ;;
+    unknown) return 2 ;;
+  esac
+}
+source "$1"
+echo preflight
+""",
+            "guest",
+            script,
+        ],
+        env={**os.environ, "status": status},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status == "free":
+        assert run.returncode == 0
+        assert run.stdout.strip() == "preflight"
+    else:
+        assert run.returncode == 1
+        assert not run.stdout
+        assert "Installer drill" in run.stderr and "TCP 443" in run.stderr
+        if status == "taken":
+            assert "127.0.0.2:443" in run.stderr and "fixture" in run.stderr
 
 
 @pytest.mark.parametrize("scenario", ["server", "personal", "external-17", "move-source"])

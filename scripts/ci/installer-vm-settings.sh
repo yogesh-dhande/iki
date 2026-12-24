@@ -471,7 +471,6 @@ change_email() {
 copy_database() {
   local new="host=$db_host port=$new_db_port user=postgres sslmode=verify-full sslrootcert=$drill_dir/db-new-ca.crt"
   local from="host=127.0.0.1 port=$1 user=postgres password=$admin_password dbname=iki_lab"
-  if [[ -n ${IKI_INSTALLER_DRILL_DIR:-} ]]; then from=${from/127.0.0.1/$db_host}; fi
   PGPASSWORD=$admin_password psql -qtAX -v ON_ERROR_STOP=1 "$new dbname=postgres" \
     -c 'DROP DATABASE iki_lab' -c 'CREATE DATABASE iki_lab OWNER iki_owner' \
     -c "COPY (SELECT 1) TO PROGRAM 'pg_dump --format=custom \"$from\" |
