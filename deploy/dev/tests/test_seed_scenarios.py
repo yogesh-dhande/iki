@@ -232,3 +232,11 @@ def test_each_persona_has_their_own_authenticator(monkeypatch: pytest.MonkeyPatc
     assert first != other
     sso.totp("bob.one")
     assert clock[0] >= 1_000_001 * 30  # their own second code waits, as before
+
+
+def test_sign_in_checks_web_and_audit_logs_without_confusing_task_state_with_oauth() -> None:
+    sso.check_sign_in_logs("request", [{"event": "Task state=RUNNING"}])
+    with pytest.raises(SystemExit):
+        sso.check_sign_in_logs("/login/?code=test", [])
+    with pytest.raises(SystemExit):
+        sso.check_sign_in_logs("", [{"logger": "iki.audit", "data": {"url": "?state=test"}}])
