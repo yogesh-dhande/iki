@@ -13,13 +13,14 @@ from django.db.models import OuterRef, QuerySet, Subquery
 from django.http import HttpRequest
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
+from pydantic.json_schema import models_json_schema
 
 from iki_server.api.common import caller, project, require, require_scope
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
 from iki_server.org.permissions import Action
-from iki_server.webhooks import events, services
+from iki_server.webhooks import events, payloads, services
 from iki_server.webhooks.models import Delivery, Webhook
 
 router = Router(tags=["webhooks"])
@@ -27,9 +28,49 @@ router = Router(tags=["webhooks"])
 Scope = Literal["project", "org"]
 
 
+def document(schema: dict[str, Any]) -> None:
+    """Use the models that build the signed data to describe each webhook (OpenAPI 3.1)."""
+    _, definitions = models_json_schema(
+        [(e.data, "serialization") for e in events.EVENTS.values()],
+        ref_template="#/components/schemas/{model}",
+    )
+    components = schema["components"]["schemas"]
+    for name, model in definitions["$defs"].items():
+        if name in components:
+            raise ValueError(f"Duplicate API schema {name}")
+        components[name] = model
+    webhooks = schema["webhooks"] = {}
+    for event in events.EVENTS.values():
+        properties = {
+            "type": {"type": "string", "const": event.key},
+            "payload_version": {"type": "integer", "const": payloads.CURRENT},
+            "timestamp": {"type": "string", "format": "date-time"},
+            "data": {"$ref": event.schema_ref},
+        }
+        body = {"type": "object", "properties": properties, "required": list(properties)}
+        webhooks[event.key] = {
+            "post": {
+                "description": event.description,
+                "parameters": [
+                    {"name": h, "in": "header", "required": True, "schema": {"type": "string"}}
+                    for h in ("webhook-id", "webhook-timestamp", "webhook-signature")
+                ],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": body}},
+                },
+                "responses": {"2XX": {"description": "Accepted by the receiver."}},
+            }
+        }
+
+
 class EventTypeOut(Schema):
     type: str
     description: str
+    payload_version: int
+    schema_ref: str = Field(
+        description="JSON Pointer to this version's data schema in the API OpenAPI document."
+    )
 
 
 class LastDelivery(Schema):
@@ -40,6 +81,15 @@ class LastDelivery(Schema):
 
 class WebhookOut(Schema):
     id: UUID
+    payload_version: int = Field(description="Version the subscription receives.")
+    latest_payload_version: int = Field(
+        description="Newest selectable version. PATCH payload_version to opt in."
+    )
+
+    @staticmethod
+    def resolve_latest_payload_version(_webhook: Webhook) -> int:
+        return payloads.CURRENT
+
     scope: Scope
     project: ProjectRef | None
     url: str
@@ -91,12 +141,22 @@ class WebhookCreated(WebhookOut):
 
 
 class WebhookIn(Schema):
+    payload_version: int = Field(
+        default_factory=lambda: payloads.CURRENT,
+        strict=True,
+        description="Defaults to the current version at creation.",
+    )
     url: str = Field(max_length=2000, description="An https:// address.")
     description: str = Field("", max_length=300)
     events: list[str] = Field(min_length=1, description="Event types to send; see /webhook-events.")
 
 
 class WebhookPatch(Schema):
+    payload_version: int | None = Field(
+        None,
+        strict=True,
+        description="Opt in to this version for new messages. Omit to keep the current selection.",
+    )
     url: str | None = Field(None, max_length=2000)
     description: str | None = Field(None, max_length=300)
     events: list[str] | None = None
@@ -137,6 +197,14 @@ class AttemptOut(Schema):
 
 
 class DeliverySummary(Schema):
+    payload_version: int = Field(
+        description="Version of the original signed message, including on retries."
+    )
+
+    @staticmethod
+    def resolve_payload_version(delivery: Delivery) -> int:
+        return int(delivery.payload.get("payload_version", 1))
+
     id: UUID
     message_id: str = Field(description="The webhook-id header: the same when sent again.")
     event: str
@@ -217,13 +285,18 @@ def webhook_events(request: HttpRequest, filters: Query[EventFilters]) -> dict[s
     caller(request)
     return page_sorted(
         (
-            {"type": e.key, "description": e.description}
+            {
+                "type": e.key,
+                "description": e.description,
+                "payload_version": payloads.CURRENT,
+                "schema_ref": e.schema_ref,
+            }
             for e in events.for_scope(filters.scope)
             if e.key != events.PING
         ),
         filters,
         by=("type",),
-        key=lambda e: (e["type"],),
+        key=lambda e: (str(e["type"]),),
     )
 
 
@@ -288,6 +361,7 @@ def _created(me: Any, found: Any, payload: WebhookIn) -> Status[Webhook]:  # noq
         url=payload.url.strip(),
         description=payload.description,
         chosen=payload.events,
+        payload_version=payload.payload_version,
         by=me,
     )
     shown = _with_last(Webhook.objects.filter(pk=webhook.pk)).get()
@@ -326,6 +400,7 @@ def patch_webhook(request: HttpRequest, webhook_id: UUID, payload: WebhookPatch)
         description=payload.description,
         chosen=payload.events,
         active=payload.active,
+        payload_version=payload.payload_version,
     )
     shown = _with_last(Webhook.objects.filter(pk=found.pk)).get()
     if not services.can_manage(caller(request), shown):

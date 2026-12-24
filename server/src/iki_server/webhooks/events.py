@@ -5,7 +5,7 @@ changes listed in ``FROM_AUDIT`` also become webhook events there, so a
 webhook message exists exactly when its change does, whichever way the
 change was made (the web, the API, SCIM, a command).
 
-Payloads follow the Standard Webhooks shape, ``{"type", "timestamp",
+Payloads follow the Standard Webhooks shape, ``{"type", "timestamp", "payload_version",
 "data"}``. ``data`` holds stable representations of what changed, plus
 ``actor``: who changed it (null for Iki itself or the identity provider).
 """
@@ -20,16 +20,22 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
 from iki_server.org.models import Project, ProjectRole, Team
+from iki_server.webhooks import payloads
 
 
 @dataclass(frozen=True)
 class EventType:
     key: str
+    data: type[payloads.HookData]
     description: str
     #: Sent to the project's webhooks.
     project: bool
     #: Sent to the organization's webhooks.
     org: bool
+
+    @property
+    def schema_ref(self) -> str:
+        return f"#/components/schemas/{self.data.__name__}"
 
 
 EVENTS: dict[str, EventType] = {}
@@ -43,60 +49,108 @@ def _register(*events: EventType) -> None:
 PING = "ping"
 
 _register(
-    EventType(PING, "A test message: when the webhook is added, and when you ask.", True, True),
-    EventType("project.created", "Someone creates a project.", project=False, org=True),
     EventType(
-        "project.updated", "Someone renames or redescribes the project.", project=True, org=True
+        PING,
+        payloads.HookPing,
+        "A test message: when the webhook is added, and when you ask.",
+        True,
+        True,
     ),
-    EventType("project.archived", "Someone archives the project.", project=True, org=True),
-    EventType("project.restored", "Someone restores the project.", project=True, org=True),
+    EventType(
+        "project.created",
+        payloads.HookProjectEvent,
+        "Someone creates a project.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "project.updated",
+        payloads.HookProjectEdit,
+        "Someone renames or redescribes the project.",
+        project=True,
+        org=True,
+    ),
+    EventType(
+        "project.archived",
+        payloads.HookProjectEvent,
+        "Someone archives the project.",
+        project=True,
+        org=True,
+    ),
+    EventType(
+        "project.restored",
+        payloads.HookProjectEvent,
+        "Someone restores the project.",
+        project=True,
+        org=True,
+    ),
     EventType(
         "project.sharing_allowed",
+        payloads.HookProjectEvent,
         "Someone allows sharing the project's entities with other projects.",
         project=True,
         org=True,
     ),
     EventType(
         "project.sharing_restricted",
+        payloads.HookProjectEvent,
         "Someone stops the project's entities being shared with other projects.",
         project=True,
         org=True,
     ),
     EventType(
         "project.member_added",
+        payloads.HookMembership,
         "Someone gives a person or team a role in the project.",
         project=True,
         org=True,
     ),
     EventType(
         "project.member_role_changed",
+        payloads.HookRoleChange,
         "Someone changes a person's or team's role in the project.",
         project=True,
         org=True,
     ),
     EventType(
         "project.member_removed",
+        payloads.HookRemoval,
         "Someone removes a person or team from the project.",
         project=True,
         org=True,
     ),
     EventType(
         "project.lab_role_granted",
+        payloads.HookLabRole,
         "Someone gives a member of the project, a person or a team, a lab role such as QA.",
         project=True,
         org=True,
     ),
     EventType(
         "project.lab_role_revoked",
+        payloads.HookLabRole,
         "Someone takes a lab role away from a member of the project. Removing a member takes "
         "theirs away too, told as project.member_removed with their lab_roles.",
         project=True,
         org=True,
     ),
-    EventType("entity.created", "Someone, or a run, creates an entity.", project=True, org=True),
-    EventType("entity.updated", "Someone, or a run, changes an entity.", project=True, org=True),
+    EventType(
+        "entity.created",
+        payloads.HookEntityEvent,
+        "Someone, or a run, creates an entity.",
+        project=True,
+        org=True,
+    ),
+    EventType(
+        "entity.updated",
+        payloads.HookEntityEvent,
+        "Someone, or a run, changes an entity.",
+        project=True,
+        org=True,
+    ),
     EventType(
         "entity.imported",
+        payloads.HookImport,
         "A run imports entities from a file, too many to tell of one by one: one event for "
         "all of them, in place of entity.created, or entity.updated for the records it "
         "matched, for each.",
@@ -105,15 +159,30 @@ _register(
     ),
     EventType(
         "bundle.imported",
+        payloads.HookBundle,
         "An Org Admin imports a bundle from another deployment: one event for all its "
-        "entities, with counts, in place of entity.created or entity.updated for each.",
+        "entities, with counts, in place of entity.created or entity.updated for each. "
+        "Read the reason with GET /imports/{id} using data.import.",
         project=True,
         org=True,
     ),
-    EventType("entity.archived", "Someone archives an entity.", project=True, org=True),
-    EventType("entity.restored", "Someone restores an entity.", project=True, org=True),
+    EventType(
+        "entity.archived",
+        payloads.HookEntityEvent,
+        "Someone archives an entity.",
+        project=True,
+        org=True,
+    ),
+    EventType(
+        "entity.restored",
+        payloads.HookEntityEvent,
+        "Someone restores an entity.",
+        project=True,
+        org=True,
+    ),
     EventType(
         "entity.state_changed",
+        payloads.HookStateChange,
         "Someone sets one of a record's state fields, with `state`: which field, and the "
         "states it went from and to (ADR 0125).",
         project=True,
@@ -121,6 +190,7 @@ _register(
     ),
     EventType(
         "entity.put_on_hold",
+        payloads.HookEntityEvent,
         "Someone puts a record on hold (ADR 0321), or a run extends a hold to what was made "
         "from a held record. Includes the revision number.",
         project=True,
@@ -128,12 +198,14 @@ _register(
     ),
     EventType(
         "entity.hold_lifted",
+        payloads.HookEntityEvent,
         "Someone lifts a record's hold (ADR 0321). Includes the revision number.",
         project=True,
         org=True,
     ),
     EventType(
         "entity.held",
+        payloads.HookHeld,
         "A save, a run's results or a deploy's check breaks a rule that holds records for "
         "review, such as a result outside its specification (ADR 0127): `hold`, with the "
         "rule and the revision it applies to.",
@@ -142,12 +214,14 @@ _register(
     ),
     EventType(
         "entity.hold_reviewed",
+        payloads.HookHoldReview,
         "Someone reviews a record's hold (ADR 0127). Includes the hold and review time.",
         project=True,
         org=True,
     ),
     EventType(
         "entity.amount_moved",
+        payloads.HookAmount,
         "A record's amount changes (ADR 0139). Organization webhooks identify the record, "
         "movement kind, actor and agent. Project webhooks also give the change and balance "
         "in the record's unit, the requested amount, purpose, operation and "
@@ -157,15 +231,17 @@ _register(
     ),
     EventType(
         "storage.moved",
+        payloads.HookStorage,
         "A record moves in storage or changes custody (ADR 0180). Organization webhooks "
-        "identify the record, movement kind, actor and agent. Project webhooks also give "
-        "its previous and new container and position (null when hidden from the project), "
-        "custodian, operation and reason.",
+        "identify the record, location event, movement kind, actor and agent. Project webhooks "
+        "also give its previous and new container and position (null when hidden from the "
+        "project), custodian and operation. Read the reason by location_event in location history.",
         project=True,
         org=True,
     ),
     EventType(
         "request.receipt_completed",
+        payloads.HookReceipt,
         "A service completes a receipt of a request's material (ADR 0180): the `request`, "
         "the `service`, and how many of its lines were matched, missing, extra, damaged or "
         "rejected (`outcomes`).",
@@ -174,6 +250,7 @@ _register(
     ),
     EventType(
         "storage.reconciled",
+        payloads.HookReconciliation,
         "Someone completes a reconciliation of a container's contents with what's recorded "
         "in it (ADR 0180): how many were matched, missing, unexpected or in the wrong "
         "position (`findings`), and how many moved.",
@@ -182,14 +259,22 @@ _register(
     ),
     EventType(
         "entity.assigned",
+        payloads.HookAssignment,
         "Someone names people in a record's assignment field, or takes them off it (ADR "
         "0122): `field`, and who was `added` and `removed`.",
         project=True,
         org=True,
     ),
-    EventType("entity.linked", "Someone adds an entity to the project.", project=True, org=True),
+    EventType(
+        "entity.linked",
+        payloads.HookLink,
+        "Someone adds an entity to the project.",
+        project=True,
+        org=True,
+    ),
     EventType(
         "request.submitted",
+        payloads.HookRequest,
         "Someone sends one of the project's requests to another project's service (ADR 0132): "
         "`service`, and the records it sent.",
         project=True,
@@ -197,6 +282,7 @@ _register(
     ),
     EventType(
         "request.received",
+        payloads.HookRequest,
         "A request comes to the project, as a service, from another project (ADR 0132): "
         "`asking_project`, and the records it sent.",
         project=True,
@@ -204,6 +290,7 @@ _register(
     ),
     EventType(
         "request.result_released",
+        payloads.HookResult,
         "A service releases a result of one of the project's requests back to it (ADR 0132): "
         "the result, its `request` and `service`.",
         project=True,
@@ -211,15 +298,21 @@ _register(
     ),
     EventType(
         "project.intake_changed",
+        payloads.HookProjectEdit,
         "Someone changes the request types the project takes as a service, or who from (ADR 0132).",
         project=True,
         org=True,
     ),
     EventType(
-        "entity.unlinked", "Someone takes an entity out of the project.", project=True, org=True
+        "entity.unlinked",
+        payloads.HookLink,
+        "Someone takes an entity out of the project.",
+        project=True,
+        org=True,
     ),
     EventType(
         "entry.updated",
+        payloads.HookEntryEvent,
         "A registry entry the project has a record of gets values (ADR 0115): filled in by a "
         "holder, or a fact changed by a registrar.",
         project=True,
@@ -227,12 +320,14 @@ _register(
     ),
     EventType(
         "entry.superseded",
+        payloads.HookEntryEvent,
         "A registrar supersedes a registry entry the project has a record of with another.",
         project=True,
         org=True,
     ),
     EventType(
         "budget.threshold_reached",
+        payloads.HookThreshold,
         "Spending on runs passes one of a budget's warning levels for the month: the "
         "project's own budget, for a project's webhooks.",
         project=True,
@@ -240,6 +335,7 @@ _register(
     ),
     EventType(
         "backup_health.alerted",
+        payloads.HookHealth,
         "Backup health conditions lasted (ADR 0366), such as the database's recovery point "
         "falling behind its target: `conditions`, each with its `code`, `severity` and "
         "`message`, and every condition `active` now.",
@@ -248,38 +344,82 @@ _register(
     ),
     EventType(
         "backup_health.cleared",
+        payloads.HookHealth,
         "Backup health conditions Org Admins were told of ended: `conditions`, and those "
         "still `active`.",
         project=False,
         org=True,
     ),
-    EventType("team.created", "Someone creates a team.", project=False, org=True),
-    EventType("team.updated", "Someone renames or redescribes a team.", project=False, org=True),
-    EventType("team.archived", "Someone archives a team.", project=False, org=True),
-    EventType("team.restored", "Someone restores a team.", project=False, org=True),
+    EventType(
+        "team.created", payloads.HookTeamEvent, "Someone creates a team.", project=False, org=True
+    ),
+    EventType(
+        "team.updated",
+        payloads.HookTeamEdit,
+        "Someone renames or redescribes a team.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "team.archived", payloads.HookTeamEvent, "Someone archives a team.", project=False, org=True
+    ),
+    EventType(
+        "team.restored", payloads.HookTeamEvent, "Someone restores a team.", project=False, org=True
+    ),
     EventType(
         "team.member_added",
+        payloads.HookTeamMember,
         "Someone, or the identity provider, adds a person to a team.",
         project=False,
         org=True,
     ),
     EventType(
         "team.member_removed",
+        payloads.HookTeamMember,
         "Someone, or the identity provider, removes a person from a team.",
         project=False,
         org=True,
     ),
     EventType(
         "user.created",
+        payloads.HookUserEvent,
         "A person signs in for the first time, or the identity provider provisions them.",
         project=False,
         org=True,
     ),
-    EventType("user.deactivated", "Someone deactivates a person.", project=False, org=True),
-    EventType("user.activated", "Someone reactivates a person.", project=False, org=True),
-    EventType("org_role.granted", "Someone gives a person an org role.", project=False, org=True),
-    EventType("org_role.revoked", "Someone takes an org role away.", project=False, org=True),
+    EventType(
+        "user.deactivated",
+        payloads.HookUserEvent,
+        "Someone deactivates a person.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "user.activated",
+        payloads.HookUserEvent,
+        "Someone reactivates a person.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "org_role.granted",
+        payloads.HookOrgRole,
+        "Someone gives a person an org role.",
+        project=False,
+        org=True,
+    ),
+    EventType(
+        "org_role.revoked",
+        payloads.HookOrgRole,
+        "Someone takes an org role away.",
+        project=False,
+        org=True,
+    ),
 )
+
+
+# Keep each supported version's builders through the reader overlap (ADR 0394).
+VERSIONS = {1: EVENTS}
 
 
 def for_scope(scope: str) -> list[EventType]:
@@ -299,7 +439,6 @@ def team_data(team: Team) -> dict[str, Any]:
         "id": str(team.pk),
         "name": team.name,
         "slug": team.slug,
-        "description": team.description,
         "archived": team.is_archived,
     }
 
@@ -309,7 +448,6 @@ def project_data(project: Project) -> dict[str, Any]:
         "id": str(project.pk),
         "name": project.name,
         "slug": project.slug,
-        "description": project.description,
         "team": {"id": str(project.team.pk), "name": project.team.name, "slug": project.team.slug},
         "archived": project.is_archived,
         "allow_sharing": project.allow_sharing,
@@ -317,11 +455,15 @@ def project_data(project: Project) -> dict[str, Any]:
     }
 
 
+def _name(user: User, recorded: str | None = None) -> str:
+    name = user.name if recorded is None else recorded
+    return "" if name.casefold() == user.email.casefold() else name
+
+
 def user_data(user: User) -> dict[str, Any]:
     return {
         "id": str(user.pk),
-        "email": user.email,
-        "name": user.get_full_name(),
+        "name": _name(user),
         "kind": "service" if user.is_service_account else "person",
         "active": user.is_active,
     }
@@ -353,10 +495,10 @@ def entry_data(entry: Any) -> dict[str, Any]:  # noqa: ANN401 - an Entity
     }
 
 
-def actor_data(actor: User | None) -> dict[str, Any] | None:
+def actor_data(actor: User | None, *, recorded: str | None = None) -> dict[str, Any] | None:
     if actor is None:
         return None
-    return {"id": str(actor.pk), "email": actor.email, "name": actor.get_full_name()}
+    return {"id": str(actor.pk), "name": _name(actor, recorded)}
 
 
 _ROLE_NAMES = {str(role.label): role.name.lower() for role in ProjectRole}
@@ -382,11 +524,7 @@ def _project(key: str) -> Builder:
             return None
         data: dict[str, Any] = {"project": project_data(target)}
         if key == "project.updated":
-            data["changes"] = {
-                field: {"from": change[0], "to": change[1]}
-                for field, change in event.data.items()
-                if isinstance(change, list) and len(change) == 2
-            }
+            data["changed_fields"] = sorted(event.data)
         return key, data
 
     return build
@@ -423,11 +561,7 @@ def _team(key: str) -> Builder:
             return None
         data: dict[str, Any] = {"team": team_data(team)}
         if key == "team.updated":
-            data["changes"] = {
-                field: {"from": change[0], "to": change[1]}
-                for field, change in event.data.items()
-                if isinstance(change, list) and len(change) == 2
-            }
+            data["changed_fields"] = sorted(event.data)
         if key in ("team.member_added", "team.member_removed") and isinstance(target, User):
             data["user"] = user_data(target)
         return key, data
@@ -525,7 +659,7 @@ def _request(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[
 def _intake(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[str, Any]] | None:
     if not isinstance(target, Project):
         return None
-    return event.action, {"project": project_data(target), "changes": event.data}
+    return event.action, {"project": project_data(target), "changed_fields": sorted(event.data)}
 
 
 def _amount_moved(
@@ -554,7 +688,7 @@ def _moved(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[st
 
     if not isinstance(target, Entity) or event.project is None:
         return None
-    keys = ("kind", "from", "to", "custodian", "operation", "reason")
+    keys = ("kind", "from", "to", "custodian", "operation", "location_event")
     return event.action, {"entity": entity_data(target), **{k: event.data.get(k) for k in keys}}
 
 
@@ -658,7 +792,7 @@ def from_audit(event: AuditEvent, target: models.Model | None) -> None:
     if built is None:
         return
     key, data = built
-    data["actor"] = actor_data(event.actor)
+    data["actor"] = actor_data(event.actor, recorded=event.actor_name)
     data["agent"] = audit.agent_data(event.agent)
     from iki_server.webhooks.services import emit
 

@@ -31,7 +31,7 @@ from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.setup.models import Installation
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
-from iki_server.webhooks import maintenance, sender, services, signing
+from iki_server.webhooks import events, maintenance, payloads, sender, services, signing
 from iki_server.webhooks.events import EVENTS
 from iki_server.webhooks.models import Delivery, DeliveryStatus, DisabledReason, Webhook
 from iki_server.webhooks.tasks import ATTEMPTS, SCHEDULE
@@ -391,10 +391,13 @@ def deliveries(hook: Webhook) -> list[Delivery]:
     return list(hook.deliveries.exclude(event="ping").order_by("id"))
 
 
-@pytest.mark.parametrize("event", [key for key in EVENTS if key.startswith("entity.")])
-def test_entity_deliveries_keep_change_reasons_in_iki(event: str) -> None:
+@pytest.mark.parametrize("event", list(EVENTS))
+def test_every_delivery_keeps_change_reasons_in_iki(event: str) -> None:
     data = {
         "reason": "Counted twice",
+        "actor": {"id": "42", "name": "private@example.org", "email": "private@example.org"},
+        "project": {"description": "A private note"},
+        "changes": {"name": ["First", "Second"]},
         "revision": {"number": 2, "changed_fields": ["reason"], "reason": "Corrected label"},
         "hold": {"review_reason": "Repeat measurement"},
         "occurrences": [{"revision": 2, "reason": "As measured"}],
@@ -402,12 +405,52 @@ def test_entity_deliveries_keep_change_reasons_in_iki(event: str) -> None:
     delivery = Delivery(event=event, payload={"type": event, "data": data})
     assert json.loads(services.body(delivery)) == {
         "type": event,
+        "payload_version": 1,
         "data": {
+            "actor": {"id": "42", "name": ""},
+            "project": {},
+            "changed_fields": ["name"],
             "revision": {"number": 2, "changed_fields": ["reason"]},
             "hold": {},
             "occurrences": [{"revision": 2}],
         },
     }
+
+
+def test_a_queued_message_has_the_same_boundary_in_the_log_and_on_redelivery(world: World) -> None:
+    hook = make(world, "https://hooks.example.com/p", ["project.updated"])
+    user = world.users["admin"]
+    message = services._payload(
+        "project.updated",
+        {
+            "project": {"id": str(world.project.pk), "description": "Private description"},
+            "changes": {"description": {"from": "Private before", "to": "Private after"}},
+            "actor": {"id": str(user.pk), "name": user.email, "email": user.email},
+            "agent": None,
+        },
+    )
+    delivery = hook.deliveries.create(
+        message_id="msg_queued", event="project.updated", payload=message
+    )
+    api = Api(world.browser("admin"))
+    path = f"/webhooks/{hook.pk}/deliveries/{delivery.pk}"
+    shown = api.get(path).json()["payload"]
+    assert shown == json.loads(services.body(delivery))
+    assert shown["data"]["changed_fields"] == ["description"]
+    assert "Private" not in str(shown) and user.email not in str(shown)
+    again = api.post(path + "/redeliver")
+    assert again.status_code == 202
+    repeated = Delivery.objects.get(pk=again.json()["id"])
+    assert repeated.payload == shown
+    assert services.body(repeated) == services.body(delivery)
+
+
+def test_actor_and_member_use_the_recorded_name_without_an_email_fallback(world: World) -> None:
+    user = world.users["editor"]
+    user.name = user.email
+    assert events.actor_data(user) == {"id": str(user.pk), "name": ""}
+    assert events.user_data(user)["name"] == ""
+    assert events.actor_data(user, recorded="Lin") == {"id": str(user.pk), "name": "Lin"}
 
 
 def test_project_changes_reach_the_projects_webhooks_and_the_orgs(world: World) -> None:
@@ -427,11 +470,13 @@ def test_project_changes_reach_the_projects_webhooks_and_the_orgs(world: World) 
     assert [d.payload for d in deliveries(theirs)] == [sent.payload]
     assert deliveries(elsewhere) == []
     assert sent.event == "project.updated"
-    assert set(sent.payload) == {"type", "timestamp", "data"}
+    assert set(sent.payload) == {"type", "timestamp", "payload_version", "data"}
     data = sent.payload["data"]
     assert data["project"]["name"] == "Kinase Atlas 2"
-    assert data["changes"]["name"] == {"from": "Kinase Atlas", "to": "Kinase Atlas 2"}
-    assert data["actor"]["email"] == "admin@example.com"
+    assert "name" in data["changed_fields"]
+    assert "changes" not in data and "description" not in data["project"]
+    assert "Kinases" not in str(data)
+    assert data["actor"] == {"id": str(world.users["admin"].pk), "name": world.users["admin"].name}
 
 
 def test_only_chosen_events_are_sent(world: World) -> None:
@@ -494,7 +539,6 @@ def test_membership_changes_say_who_and_which_role(world: World) -> None:
         "type": "user",
         "user": {
             "id": str(outsider.pk),
-            "email": "outsider@example.com",
             "name": "Outsider",
             "kind": "person",
             "active": True,
@@ -519,7 +563,8 @@ def test_org_events_reach_org_webhooks_only(world: World) -> None:
     org.set_active(world.users["editor"], False, by=world.users["org_admin"])
     sent = {d.event: d.payload["data"] for d in deliveries(hook)}
     assert set(sent) == {"team.member_added", "project.created", "user.deactivated"}
-    assert sent["team.member_added"]["user"]["email"] == "outsider@example.com"
+    assert sent["team.member_added"]["user"]["id"] == str(world.users["outsider"].pk)
+    assert "email" not in sent["team.member_added"]["user"]
     assert sent["team.member_added"]["team"]["name"] == "Structural Biology"
     assert sent["user.deactivated"]["user"]["active"] is False
     assert deliveries(project_hook) == []
@@ -754,7 +799,11 @@ def test_turning_off_project_webhooks_for_the_org_stops_them(world: World) -> No
 def test_audit_records_the_host_not_the_address(world: World) -> None:
     make(world, "https://hooks.example.com/p?token=s3cret", ["project.updated"])
     event = AuditEvent.objects.get(action="webhook.created")
-    assert event.data == {"host": "hooks.example.com", "events": ["project.updated"]}
+    assert event.data == {
+        "host": "hooks.example.com",
+        "events": ["project.updated"],
+        "payload_version": 1,
+    }
     assert "s3cret" not in event.target_label
 
 
@@ -777,12 +826,57 @@ def test_the_secret_is_shown_once(world: World) -> None:
     assert created.status_code == 201, created.content
     body = created.json()
     assert body["secret"].startswith("whsec_")
+    assert body["payload_version"] == body["latest_payload_version"] == 1
     assert body["last_delivery"]["event"] == "ping"
     shown = api.get(f"/webhooks/{body['id']}").json()
     assert "secret" not in shown
     listed = api.get(f"/projects/{world.project.pk}/webhooks").json()["items"]
     assert [w["id"] for w in listed] == [body["id"]]
     assert "secret" not in listed[0]
+
+
+def test_versions_are_selected_by_the_manager_and_retries_keep_the_signed_version(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = Api(world.browser("admin"))
+    url = f"/projects/{world.project.pk}/webhooks"
+    args = {"url": "https://hooks.example.com/p", "events": ["project.updated"]}
+    invalid = api.post(url, {**args, "payload_version": 2})
+    assert problem(invalid, 409, "refused")["errors"][0]["pointer"] == "#/payload_version"
+    assert api.post(url, {**args, "payload_version": True}).status_code == 422
+    created = api.post(url, {**args, "payload_version": 1}).json()
+    hook = Webhook.objects.get(pk=created["id"])
+    path = f"/webhooks/{hook.pk}"
+    assert api.patch(path, {"payload_version": 1}).json()["payload_version"] == 1
+    assert api.patch(path, {"description": "LIMS"}).json()["payload_version"] == 1
+    assert api.patch(path, {"payload_version": 2}).status_code == 409
+    with pytest.raises(services.Refused, match="Org Admins"):
+        services.update(hook, by=world.users["org_admin"], active=False, payload_version=1)
+    original = hook.deliveries.get()
+    assert json.loads(services.body(original))["payload_version"] == 1
+    # Model the reader overlap. A deployment upgrade changes only the default for new hooks.
+    monkeypatch.setitem(events.VERSIONS, 2, EVENTS)
+    monkeypatch.setattr(payloads, "CURRENT", 2)
+    view = api.get(path).json()
+    assert (view["payload_version"], view["latest_payload_version"]) == (1, 2)
+    assert (
+        api.post(url, {**args, "url": "https://hooks.example.com/new"}).json()["payload_version"]
+        == 2
+    )
+    assert (
+        services.ping(Webhook.objects.get(pk=hook.pk), by=world.users["admin"]).payload[
+            "payload_version"
+        ]
+        == 1
+    )
+    assert api.patch(path, {"payload_version": 2}).json()["payload_version"] == 2
+    hook.refresh_from_db()
+    assert services.ping(hook, by=world.users["admin"]).payload["payload_version"] == 2
+    again = services.redeliver(Delivery.objects.get(pk=original.pk), by=world.users["admin"])
+    assert again.message_id == original.message_id
+    assert services.body(again) == services.body(original)
+    assert again.payload["payload_version"] == 1
 
 
 def test_refused_addresses_point_at_the_field(world: World) -> None:
@@ -802,13 +896,16 @@ def test_deliveries_show_what_was_sent(world: World, receiver: tuple[Receiver, s
     api = Api(world.browser("admin"))
     (summary,) = api.get(f"/webhooks/{hook.pk}/deliveries").json()["items"]
     assert summary["status"] == "succeeded"
+    assert summary["payload_version"] == 1
     assert "payload" not in summary
     detail = api.get(f"/webhooks/{hook.pk}/deliveries/{summary['id']}").json()
     assert detail["payload"]["type"] == "ping"
+    assert detail["payload_version"] == detail["payload"]["payload_version"] == 1
     assert detail["attempts"][0]["status_code"] == 204
     again = api.post(f"/webhooks/{hook.pk}/deliveries/{summary['id']}/redeliver")
     assert again.status_code == 202
     assert again.json()["message_id"] == summary["message_id"]
+    assert again.json()["payload_version"] == 1
     assert api.get(f"/webhooks/{hook.pk}/deliveries", status="failed").json()["items"] == []
 
 
@@ -1040,6 +1137,10 @@ def test_the_event_catalog_lists_each_scopes_events(world: World) -> None:
     assert "project.updated" in project_events and "team.created" not in project_events
     assert {"team.created", "project.created", "user.created"} <= org_events
     assert "ping" not in project_events | org_events
+    assert project_events | org_events == set(EVENTS) - {"ping"}
+    for row in api.every("/webhook-events", scope="org"):
+        assert row["payload_version"] == 1
+        assert row["schema_ref"] == EVENTS[row["type"]].schema_ref
 
 
 # --- Housekeeping ---------------------------------------------------------------------------

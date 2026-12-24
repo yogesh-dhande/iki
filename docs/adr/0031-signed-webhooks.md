@@ -29,13 +29,35 @@ shouldn't (server-side request forgery, or SSRF).
   `id.timestamp.body`, under a 256-bit secret shown once as `whsec_…`.
 - **Libraries.** Receivers verify with the standard's libraries, in most
   languages, rather than code of ours.
-- **Body.** It is `{type, timestamp, data}`. `data` holds what changed, with
-  before and after for project and team updates, and who did it.
-  `entity.*` payloads never carry the text of a change's reason. Receivers
-  read it through the API with their own access (ADR 0035). Registry
-  notifications include the public reason for curation or supersession.
-- **Redelivery.** Sending a message again keeps its `webhook-id`, so
-  receivers can drop duplicates.
+- **Body.** Each signed message contains `type`, `timestamp`, `payload_version`
+  and `data`. The integer payload version starts at 1 and is independent of
+  the signature prefix.
+- **Redelivery.** Retries and manual redeliveries keep the original message
+  ID and payload version. Receivers can drop duplicates by ID.
+
+**Subscriptions choose their version.** A new subscription defaults to the
+latest version. Its manager may choose a supported `payload_version` on
+creation or change it by PATCH for future messages. Settings expose both
+`payload_version` and `latest_payload_version`. An upgrade preserves each
+subscription's choice. Within a release line, changes are additive. A new
+version can ship only at a minor release. Keep the preceding version
+available through the end of the first LTS line shipping its successor,
+at least 24 months under ADR 0394.
+
+**Builders define the contract.** Each builder selects its fields, including
+nested objects. The same models supply the data schemas for the OpenAPI
+`webhooks` section. The event catalog includes the current version and a
+`schema_ref` into that document for each selectable event.
+
+**Receivers read details with their own access.** This decision supersedes
+the notification rule in ADR 0035. Project and organization notifications
+identify revisions and changed fields. Attribution uses the person's ID,
+recorded name and agent where disclosed. Defined labels, states, counts,
+measurements and server-written alerts can travel with the event.
+Reasons, descriptions, field contents and email addresses stay in Iki.
+Project and team edits list changed field names. For a movement the receiver
+looks up `location_event` in the record's location history. For a bundle
+it reads the import by `import`. Each lookup checks the receiver's token.
 
 **Events come from the audit log.** Each audited change becomes an event in
 the same transaction, by way of a listener on `audit.record()`. So a change

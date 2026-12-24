@@ -9366,6 +9366,11 @@
             "title": "Payload",
             "type": "object"
           },
+          "payload_version": {
+            "description": "Version of the original signed message, including on retries.",
+            "title": "Payload Version",
+            "type": "integer"
+          },
           "redelivered_by": {
             "anyOf": [
               {
@@ -9387,6 +9392,7 @@
           }
         },
         "required": [
+          "payload_version",
           "id",
           "message_id",
           "event",
@@ -9440,6 +9446,11 @@
             "title": "Message Id",
             "type": "string"
           },
+          "payload_version": {
+            "description": "Version of the original signed message, including on retries.",
+            "title": "Payload Version",
+            "type": "integer"
+          },
           "redelivered_by": {
             "anyOf": [
               {
@@ -9461,6 +9472,7 @@
           }
         },
         "required": [
+          "payload_version",
           "id",
           "message_id",
           "event",
@@ -12147,6 +12159,15 @@
             "title": "Description",
             "type": "string"
           },
+          "payload_version": {
+            "title": "Payload Version",
+            "type": "integer"
+          },
+          "schema_ref": {
+            "description": "JSON Pointer to this version's data schema in the API OpenAPI document.",
+            "title": "Schema Ref",
+            "type": "string"
+          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -12154,7 +12175,9 @@
         },
         "required": [
           "type",
-          "description"
+          "description",
+          "payload_version",
+          "schema_ref"
         ],
         "title": "EventTypeOut",
         "type": "object"
@@ -17522,6 +17545,2373 @@
           "spans"
         ],
         "title": "HoldingRecordOut",
+        "type": "object"
+      },
+      "HookActor": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "HookActor",
+        "type": "object"
+      },
+      "HookAgent": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant"
+          },
+          "mcp_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Session"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reported": {
+            "$ref": "#/components/schemas/HookReported"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "grant",
+          "mcp_session",
+          "reported"
+        ],
+        "title": "HookAgent",
+        "type": "object"
+      },
+      "HookAlert": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "HookAlert",
+        "type": "object"
+      },
+      "HookAmount": {
+        "description": "Project subscriptions also receive the movement details and visible counterpart.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Balance"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Change"
+          },
+          "counterpart": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Counterpart"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "given": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "enum": [
+                  "routine",
+                  "qa_sampling"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Purpose"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "kind"
+        ],
+        "title": "HookAmount",
+        "type": "object"
+      },
+      "HookAssignment": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/HookUser"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/HookUser"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "entity",
+          "field",
+          "label",
+          "added",
+          "removed",
+          "revision",
+          "group"
+        ],
+        "title": "HookAssignment",
+        "type": "object"
+      },
+      "HookBudget": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/HookBudgetScope"
+          }
+        },
+        "required": [
+          "id",
+          "scope"
+        ],
+        "title": "HookBudget",
+        "type": "object"
+      },
+      "HookBudgetScope": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "organization",
+              "team",
+              "project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookTeam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "HookBudgetScope",
+        "type": "object"
+      },
+      "HookBundle": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apps_renamed": {
+            "title": "Apps Renamed",
+            "type": "integer"
+          },
+          "breaking": {
+            "title": "Breaking",
+            "type": "integer"
+          },
+          "bundle": {
+            "title": "Bundle",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "entry_revisions": {
+            "title": "Entry Revisions",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "import": {
+            "description": "Read the import and its reason with GET /imports/{id}.",
+            "title": "Import",
+            "type": "string"
+          },
+          "members": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Members",
+            "type": "object"
+          },
+          "placeholders": {
+            "title": "Placeholders",
+            "type": "integer"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "revisions": {
+            "title": "Revisions",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signatures": {
+            "title": "Signatures",
+            "type": "integer"
+          },
+          "source_deployment": {
+            "title": "Source Deployment",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          },
+          "waiting": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Waiting",
+            "type": "object"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "import",
+          "bundle",
+          "sha256",
+          "source_deployment",
+          "created",
+          "registered",
+          "updated",
+          "revisions",
+          "entry_revisions",
+          "files",
+          "placeholders",
+          "runs",
+          "apps_renamed",
+          "signatures",
+          "breaking",
+          "held",
+          "members",
+          "waiting"
+        ],
+        "title": "HookBundle",
+        "type": "object"
+      },
+      "HookEntity": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "$ref": "#/components/schemas/HookId"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type",
+          "revision",
+          "owner_project",
+          "archived",
+          "entry"
+        ],
+        "title": "HookEntity",
+        "type": "object"
+      },
+      "HookEntityEvent": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/HookRevision",
+            "description": "Read the reason with GET /entities/{ref}/revisions/{number}."
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "revision"
+        ],
+        "title": "HookEntityEvent",
+        "type": "object"
+      },
+      "HookEntry": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/HookId"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "superseded": {
+            "title": "Superseded",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type",
+          "revision",
+          "registry",
+          "superseded"
+        ],
+        "title": "HookEntry",
+        "type": "object"
+      },
+      "HookEntryEvent": {
+        "description": "Read disclosed reasons at GET /entries/{ref}/revisions/{number}.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry": {
+            "$ref": "#/components/schemas/HookEntry"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookRecordRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "revision": {
+            "$ref": "#/components/schemas/HookEntryRevision"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entry",
+          "revision"
+        ],
+        "title": "HookEntryEvent",
+        "type": "object"
+      },
+      "HookEntryRevision": {
+        "properties": {
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "kind",
+          "changed_fields"
+        ],
+        "title": "HookEntryRevision",
+        "type": "object"
+      },
+      "HookHealth": {
+        "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/HookAlert"
+            },
+            "title": "Active",
+            "type": "array"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/HookAlert"
+            },
+            "title": "Conditions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "conditions",
+          "active"
+        ],
+        "title": "HookHealth",
+        "type": "object"
+      },
+      "HookHeld": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "hold": {
+            "$ref": "#/components/schemas/HookRuleHold"
+          },
+          "occurrence": {
+            "$ref": "#/components/schemas/HookOccurrence"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "hold",
+          "occurrence"
+        ],
+        "title": "HookHeld",
+        "type": "object"
+      },
+      "HookHoldReview": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "hold": {
+            "$ref": "#/components/schemas/HookRuleHold"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "hold"
+        ],
+        "title": "HookHoldReview",
+        "type": "object"
+      },
+      "HookId": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "HookId",
+        "type": "object"
+      },
+      "HookImport": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "registered": {
+            "title": "Registered",
+            "type": "integer"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "integer"
+          },
+          "run": {
+            "$ref": "#/components/schemas/HookRun"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "run",
+          "created",
+          "updated",
+          "reused",
+          "registered"
+        ],
+        "title": "HookImport",
+        "type": "object"
+      },
+      "HookLabRole": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lab_role": {
+            "$ref": "#/components/schemas/HookLabel"
+          },
+          "member": {
+            "$ref": "#/components/schemas/HookMember"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "member",
+          "lab_role"
+        ],
+        "title": "HookLabRole",
+        "type": "object"
+      },
+      "HookLabel": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "HookLabel",
+        "type": "object"
+      },
+      "HookLink": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "entity"
+        ],
+        "title": "HookLink",
+        "type": "object"
+      },
+      "HookMember": {
+        "properties": {
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookTeam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "enum": [
+              "user",
+              "team",
+              "unknown"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookUser"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "HookMember",
+        "type": "object"
+      },
+      "HookMembership": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member": {
+            "$ref": "#/components/schemas/HookMember"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "member",
+          "role"
+        ],
+        "title": "HookMembership",
+        "type": "object"
+      },
+      "HookNamedProject": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "HookNamedProject",
+        "type": "object"
+      },
+      "HookOccurrence": {
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Revision"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "entry_revision"
+        ],
+        "title": "HookOccurrence",
+        "type": "object"
+      },
+      "HookOrgRole": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/HookUser"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "user",
+          "role"
+        ],
+        "title": "HookOrgRole",
+        "type": "object"
+      },
+      "HookPing": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookProject"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/HookSubscription"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "webhook"
+        ],
+        "title": "HookPing",
+        "type": "object"
+      },
+      "HookPlace": {
+        "properties": {
+          "container": {
+            "title": "Container",
+            "type": "string"
+          },
+          "hrid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hrid"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "required": [
+          "container",
+          "hrid",
+          "position"
+        ],
+        "title": "HookPlace",
+        "type": "object"
+      },
+      "HookProject": {
+        "properties": {
+          "allow_sharing": {
+            "title": "Allow Sharing",
+            "type": "boolean"
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "team": {
+            "$ref": "#/components/schemas/HookTeamRef"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "archived",
+          "team",
+          "allow_sharing",
+          "created_at"
+        ],
+        "title": "HookProject",
+        "type": "object"
+      },
+      "HookProjectEdit": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "changed_fields"
+        ],
+        "title": "HookProjectEdit",
+        "type": "object"
+      },
+      "HookProjectEvent": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project"
+        ],
+        "title": "HookProjectEvent",
+        "type": "object"
+      },
+      "HookQuantity": {
+        "properties": {
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "HookQuantity",
+        "type": "object"
+      },
+      "HookReceipt": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/HookId"
+          },
+          "service": {
+            "$ref": "#/components/schemas/HookNamedProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "entity",
+          "receipt",
+          "service",
+          "outcomes"
+        ],
+        "title": "HookReceipt",
+        "type": "object"
+      },
+      "HookReconciliation": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "findings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Findings",
+            "type": "object"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "reconciliation": {
+            "title": "Reconciliation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "reconciliation",
+          "findings",
+          "moved",
+          "operation"
+        ],
+        "title": "HookReconciliation",
+        "type": "object"
+      },
+      "HookRecordRef": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid"
+        ],
+        "title": "HookRecordRef",
+        "type": "object"
+      },
+      "HookRemoval": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lab_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lab Roles",
+            "type": "array"
+          },
+          "member": {
+            "$ref": "#/components/schemas/HookMember"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "member",
+          "role",
+          "lab_roles"
+        ],
+        "title": "HookRemoval",
+        "type": "object"
+      },
+      "HookReported": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software"
+          }
+        },
+        "required": [
+          "software",
+          "model"
+        ],
+        "title": "HookReported",
+        "type": "object"
+      },
+      "HookRequest": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asking_project": {
+            "$ref": "#/components/schemas/HookNamedProject"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "sent": {
+            "items": {
+              "$ref": "#/components/schemas/HookId"
+            },
+            "title": "Sent",
+            "type": "array"
+          },
+          "service": {
+            "$ref": "#/components/schemas/HookNamedProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "entity",
+          "asking_project",
+          "service",
+          "sent"
+        ],
+        "title": "HookRequest",
+        "type": "object"
+      },
+      "HookResult": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "request": {
+            "$ref": "#/components/schemas/HookRecordRef"
+          },
+          "service": {
+            "$ref": "#/components/schemas/HookNamedProject"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "entity",
+          "service",
+          "request"
+        ],
+        "title": "HookResult",
+        "type": "object"
+      },
+      "HookRevision": {
+        "properties": {
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "via": {
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "kind",
+          "changed_fields",
+          "via"
+        ],
+        "title": "HookRevision",
+        "type": "object"
+      },
+      "HookRoleChange": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member": {
+            "$ref": "#/components/schemas/HookMember"
+          },
+          "previous_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Role"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookProject"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "project",
+          "member",
+          "role",
+          "previous_role"
+        ],
+        "title": "HookRoleChange",
+        "type": "object"
+      },
+      "HookRuleHold": {
+        "properties": {
+          "held_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reviewed By",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "label",
+          "reviewed_by",
+          "revision",
+          "held_at",
+          "reviewed_at"
+        ],
+        "title": "HookRuleHold",
+        "type": "object"
+      },
+      "HookRun": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "action"
+        ],
+        "title": "HookRun",
+        "type": "object"
+      },
+      "HookStateChange": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/HookRevision",
+            "description": "Read the reason with GET /entities/{ref}/revisions/{number}."
+          },
+          "state": {
+            "$ref": "#/components/schemas/HookTransition"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "revision",
+          "state"
+        ],
+        "title": "HookStateChange",
+        "type": "object"
+      },
+      "HookStorage": {
+        "description": "Project subscriptions also receive visible endpoints, custody and operation.",
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "custodian": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custodian"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/HookEntity"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_event": {
+            "description": "Find this ID in GET /entities/{ref}/location/events to read the reason.",
+            "title": "Location Event",
+            "type": "string"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Operation"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookPlace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "entity",
+          "kind",
+          "location_event"
+        ],
+        "title": "HookStorage",
+        "type": "object"
+      },
+      "HookSubscription": {
+        "properties": {
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "events"
+        ],
+        "title": "HookSubscription",
+        "type": "object"
+      },
+      "HookTeam": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "archived"
+        ],
+        "title": "HookTeam",
+        "type": "object"
+      },
+      "HookTeamEdit": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "team": {
+            "$ref": "#/components/schemas/HookTeam"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "team",
+          "changed_fields"
+        ],
+        "title": "HookTeamEdit",
+        "type": "object"
+      },
+      "HookTeamEvent": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team": {
+            "$ref": "#/components/schemas/HookTeam"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "team"
+        ],
+        "title": "HookTeamEvent",
+        "type": "object"
+      },
+      "HookTeamMember": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team": {
+            "$ref": "#/components/schemas/HookTeam"
+          },
+          "user": {
+            "$ref": "#/components/schemas/HookUser"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "team",
+          "user"
+        ],
+        "title": "HookTeamMember",
+        "type": "object"
+      },
+      "HookTeamRef": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
+        "title": "HookTeamRef",
+        "type": "object"
+      },
+      "HookThreshold": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/HookBudget"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "enforce": {
+            "title": "Enforce",
+            "type": "boolean"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "string"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "budget",
+          "threshold",
+          "month",
+          "spent",
+          "amount",
+          "currency",
+          "enforce"
+        ],
+        "title": "HookThreshold",
+        "type": "object"
+      },
+      "HookTransition": {
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/HookLabel"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "from",
+          "to"
+        ],
+        "title": "HookTransition",
+        "type": "object"
+      },
+      "HookUser": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "service"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "active"
+        ],
+        "title": "HookUser",
+        "type": "object"
+      },
+      "HookUserEvent": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/HookUser"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "user"
+        ],
+        "title": "HookUserEvent",
         "type": "object"
       },
       "IdentityBasis": {
@@ -61262,6 +63652,16 @@
               }
             ]
           },
+          "latest_payload_version": {
+            "description": "Newest selectable version. PATCH payload_version to opt in.",
+            "title": "Latest Payload Version",
+            "type": "integer"
+          },
+          "payload_version": {
+            "description": "Version the subscription receives.",
+            "title": "Payload Version",
+            "type": "integer"
+          },
           "project": {
             "anyOf": [
               {
@@ -61305,6 +63705,8 @@
         },
         "required": [
           "id",
+          "payload_version",
+          "latest_payload_version",
           "scope",
           "project",
           "url",
@@ -61338,6 +63740,11 @@
             "minItems": 1,
             "title": "Events",
             "type": "array"
+          },
+          "payload_version": {
+            "description": "Defaults to the current version at creation.",
+            "title": "Payload Version",
+            "type": "integer"
           },
           "url": {
             "description": "An https:// address.",
@@ -61418,6 +63825,16 @@
               }
             ]
           },
+          "latest_payload_version": {
+            "description": "Newest selectable version. PATCH payload_version to opt in.",
+            "title": "Latest Payload Version",
+            "type": "integer"
+          },
+          "payload_version": {
+            "description": "Version the subscription receives.",
+            "title": "Payload Version",
+            "type": "integer"
+          },
           "project": {
             "anyOf": [
               {
@@ -61456,6 +63873,8 @@
         },
         "required": [
           "id",
+          "payload_version",
+          "latest_payload_version",
           "scope",
           "project",
           "url",
@@ -61511,6 +63930,18 @@
               }
             ],
             "title": "Events"
+          },
+          "payload_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opt in to this version for new messages. Omit to keep the current selection.",
+            "title": "Payload Version"
           },
           "url": {
             "anyOf": [
@@ -135332,5 +137763,3457 @@
       }
     }
   },
-  "servers": []
+  "servers": [],
+  "webhooks": {
+    "backup_health.alerted": {
+      "post": {
+        "description": "Backup health conditions lasted (ADR 0366), such as the database's recovery point falling behind its target: `conditions`, each with its `code`, `severity` and `message`, and every condition `active` now.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookHealth"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "backup_health.alerted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "backup_health.cleared": {
+      "post": {
+        "description": "Backup health conditions Org Admins were told of ended: `conditions`, and those still `active`.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookHealth"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "backup_health.cleared",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "budget.threshold_reached": {
+      "post": {
+        "description": "Spending on runs passes one of a budget's warning levels for the month: the project's own budget, for a project's webhooks.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookThreshold"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "budget.threshold_reached",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "bundle.imported": {
+      "post": {
+        "description": "An Org Admin imports a bundle from another deployment: one event for all its entities, with counts, in place of entity.created or entity.updated for each. Read the reason with GET /imports/{id} using data.import.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookBundle"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "bundle.imported",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.amount_moved": {
+      "post": {
+        "description": "A record's amount changes (ADR 0139). Organization webhooks identify the record, movement kind, actor and agent. Project webhooks also give the change and balance in the record's unit, the requested amount, purpose, operation and counterpart. A counterpart outside the project is `unreadable`.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookAmount"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.amount_moved",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.archived": {
+      "post": {
+        "description": "Someone archives an entity.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.archived",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.assigned": {
+      "post": {
+        "description": "Someone names people in a record's assignment field, or takes them off it (ADR 0122): `field`, and who was `added` and `removed`.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookAssignment"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.assigned",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.created": {
+      "post": {
+        "description": "Someone, or a run, creates an entity.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.created",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.held": {
+      "post": {
+        "description": "A save, a run's results or a deploy's check breaks a rule that holds records for review, such as a result outside its specification (ADR 0127): `hold`, with the rule and the revision it applies to.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookHeld"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.held",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.hold_lifted": {
+      "post": {
+        "description": "Someone lifts a record's hold (ADR 0321). Includes the revision number.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.hold_lifted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.hold_reviewed": {
+      "post": {
+        "description": "Someone reviews a record's hold (ADR 0127). Includes the hold and review time.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookHoldReview"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.hold_reviewed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.imported": {
+      "post": {
+        "description": "A run imports entities from a file, too many to tell of one by one: one event for all of them, in place of entity.created, or entity.updated for the records it matched, for each.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookImport"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.imported",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.linked": {
+      "post": {
+        "description": "Someone adds an entity to the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookLink"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.linked",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.put_on_hold": {
+      "post": {
+        "description": "Someone puts a record on hold (ADR 0321), or a run extends a hold to what was made from a held record. Includes the revision number.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.put_on_hold",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.restored": {
+      "post": {
+        "description": "Someone restores an entity.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.restored",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.state_changed": {
+      "post": {
+        "description": "Someone sets one of a record's state fields, with `state`: which field, and the states it went from and to (ADR 0125).",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookStateChange"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.state_changed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.unlinked": {
+      "post": {
+        "description": "Someone takes an entity out of the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookLink"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.unlinked",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entity.updated": {
+      "post": {
+        "description": "Someone, or a run, changes an entity.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntityEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entity.updated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entry.superseded": {
+      "post": {
+        "description": "A registrar supersedes a registry entry the project has a record of with another.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntryEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entry.superseded",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "entry.updated": {
+      "post": {
+        "description": "A registry entry the project has a record of gets values (ADR 0115): filled in by a holder, or a fact changed by a registrar.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookEntryEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "entry.updated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "org_role.granted": {
+      "post": {
+        "description": "Someone gives a person an org role.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookOrgRole"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "org_role.granted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "org_role.revoked": {
+      "post": {
+        "description": "Someone takes an org role away.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookOrgRole"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "org_role.revoked",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "ping": {
+      "post": {
+        "description": "A test message: when the webhook is added, and when you ask.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookPing"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "ping",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.archived": {
+      "post": {
+        "description": "Someone archives the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.archived",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.created": {
+      "post": {
+        "description": "Someone creates a project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.created",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.intake_changed": {
+      "post": {
+        "description": "Someone changes the request types the project takes as a service, or who from (ADR 0132).",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEdit"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.intake_changed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.lab_role_granted": {
+      "post": {
+        "description": "Someone gives a member of the project, a person or a team, a lab role such as QA.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookLabRole"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.lab_role_granted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.lab_role_revoked": {
+      "post": {
+        "description": "Someone takes a lab role away from a member of the project. Removing a member takes theirs away too, told as project.member_removed with their lab_roles.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookLabRole"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.lab_role_revoked",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.member_added": {
+      "post": {
+        "description": "Someone gives a person or team a role in the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookMembership"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.member_added",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.member_removed": {
+      "post": {
+        "description": "Someone removes a person or team from the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookRemoval"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.member_removed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.member_role_changed": {
+      "post": {
+        "description": "Someone changes a person's or team's role in the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookRoleChange"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.member_role_changed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.restored": {
+      "post": {
+        "description": "Someone restores the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.restored",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.sharing_allowed": {
+      "post": {
+        "description": "Someone allows sharing the project's entities with other projects.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.sharing_allowed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.sharing_restricted": {
+      "post": {
+        "description": "Someone stops the project's entities being shared with other projects.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.sharing_restricted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "project.updated": {
+      "post": {
+        "description": "Someone renames or redescribes the project.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookProjectEdit"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "project.updated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "request.receipt_completed": {
+      "post": {
+        "description": "A service completes a receipt of a request's material (ADR 0180): the `request`, the `service`, and how many of its lines were matched, missing, extra, damaged or rejected (`outcomes`).",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookReceipt"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "request.receipt_completed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "request.received": {
+      "post": {
+        "description": "A request comes to the project, as a service, from another project (ADR 0132): `asking_project`, and the records it sent.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookRequest"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "request.received",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "request.result_released": {
+      "post": {
+        "description": "A service releases a result of one of the project's requests back to it (ADR 0132): the result, its `request` and `service`.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookResult"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "request.result_released",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "request.submitted": {
+      "post": {
+        "description": "Someone sends one of the project's requests to another project's service (ADR 0132): `service`, and the records it sent.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookRequest"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "request.submitted",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "storage.moved": {
+      "post": {
+        "description": "A record moves in storage or changes custody (ADR 0180). Organization webhooks identify the record, location event, movement kind, actor and agent. Project webhooks also give its previous and new container and position (null when hidden from the project), custodian and operation. Read the reason by location_event in location history.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookStorage"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "storage.moved",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "storage.reconciled": {
+      "post": {
+        "description": "Someone completes a reconciliation of a container's contents with what's recorded in it (ADR 0180): how many were matched, missing, unexpected or in the wrong position (`findings`), and how many moved.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookReconciliation"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "storage.reconciled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.archived": {
+      "post": {
+        "description": "Someone archives a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.archived",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.created": {
+      "post": {
+        "description": "Someone creates a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.created",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.member_added": {
+      "post": {
+        "description": "Someone, or the identity provider, adds a person to a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamMember"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.member_added",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.member_removed": {
+      "post": {
+        "description": "Someone, or the identity provider, removes a person from a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamMember"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.member_removed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.restored": {
+      "post": {
+        "description": "Someone restores a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.restored",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "team.updated": {
+      "post": {
+        "description": "Someone renames or redescribes a team.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookTeamEdit"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "team.updated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "user.activated": {
+      "post": {
+        "description": "Someone reactivates a person.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookUserEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "user.activated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "user.created": {
+      "post": {
+        "description": "A person signs in for the first time, or the identity provider provisions them.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookUserEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "user.created",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "user.deactivated": {
+      "post": {
+        "description": "Someone deactivates a person.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookUserEvent"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "user.deactivated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    }
+  }
 }

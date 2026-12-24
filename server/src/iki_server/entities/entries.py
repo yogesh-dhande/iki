@@ -1126,9 +1126,9 @@ def announce(entry_id: Any, revision: Revision, user: User | None) -> None:  # n
             "number": revision.number,
             "kind": revision.kind,
             "changed_fields": revision.changed_fields,
-            "reason": revision.reason if public else "",
         },
-        "actor": events.actor_data(user) if public else None,
+        "actor": events.actor_data(user, recorded=revision.user_name) if public else None,
+        "agent": log.agent_data(revision.agent) if public else None,
     }
     if entry.superseded_by_id is not None:
         replacement = Entity.objects.get(pk=entry.superseded_by_id)
