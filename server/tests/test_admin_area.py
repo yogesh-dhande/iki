@@ -19,7 +19,7 @@ ORGANIZATION = [
     "Time zone",
 ]
 DATA = ["Registries", "Plugins", "Outside APIs", "Moves", "Webhooks"]
-COMPLIANCE = ["Audit log", "Electronic signatures", "Legal holds"]
+COMPLIANCE = ["Audit log", "Electronic signatures", "Legal holds", "QA configuration"]
 
 
 @pytest.fixture
@@ -66,7 +66,15 @@ def crumbs(html: str) -> list[str]:
                 ("Data", DATA),
                 ("Compute and cost", ["Costs and budgets"]),
                 ("Security", ["Backup health"]),
-                ("Compliance", ["Electronic signatures", "Review procedures", "Legal holds"]),
+                (
+                    "Compliance",
+                    [
+                        "Electronic signatures",
+                        "Review procedures",
+                        "Legal holds",
+                        "QA configuration",
+                    ],
+                ),
             ],
         ),
         (
@@ -176,6 +184,7 @@ def test_every_page_of_the_area_is_under_admin() -> None:
         "costs",
         "moves",
         "outside-apis",
+        "qa-configuration",
         "quarantine",
         "review-procedures",
         "time-zone",

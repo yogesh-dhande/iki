@@ -56,6 +56,7 @@ __all__ = [
     "governing",
     "installed",
     "misfits",
+    "nearest",
     "not_ready",
     "people_kind",
     "pin_of",
@@ -199,6 +200,11 @@ def _unfit(sentences: list[str]) -> ProcedureUnfit:
     )
 
 
+def nearest(lineage: Iterable[str], choices: Mapping[str, Choice]) -> Choice | None:
+    """The choice for this type or its nearest ancestor, within one scope."""
+    return next((choices[name] for name in lineage if name in choices), None)
+
+
 def chosen(project: Project, type_name: str) -> Choice | None:
     """The current choice for ``type_name``'s new records in ``project``: the project's for
     it or its nearest ancestor with one, else the deployment's, likewise."""
@@ -210,8 +216,9 @@ def chosen(project: Project, type_name: str) -> Choice | None:
             superseded_at__isnull=True,
         ).select_related("procedure")
     )
-    rows.sort(key=lambda c: (c.project_id is None, lineage.index(c.entity_type)))
-    return rows[0] if rows else None
+    return nearest(
+        lineage, {c.entity_type: c for c in rows if c.project_id is not None}
+    ) or nearest(lineage, {c.entity_type: c for c in rows if c.project_id is None})
 
 
 def _not_chosen(project: Project, type_name: str) -> ProcedureNotChosen:

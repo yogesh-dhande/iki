@@ -21,6 +21,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
 from django.db.models.expressions import RawSQL
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
+from iki_server.core.ids import uuid_array
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access
 from iki_server.entities.models import (
@@ -187,14 +188,14 @@ def _read_notes(bodies: Mapping[UUID, Sequence[Mapping[str, Any]]]) -> list[Note
         cursor.execute(
             """
             SELECT r.entity_id, r.number, r.reason FROM iki_revision r
-            WHERE r.entity_id = ANY(%s) AND r.kind = %s AND r.reason <> ''
+            WHERE r.entity_id = ANY(%s::uuid[]) AND r.kind = %s AND r.reason <> ''
               AND EXISTS (
                   SELECT 1 FROM iki_signature s
                   WHERE s.id = ANY(r.signatures) AND s.meaning = 'correction_return'
               )
             ORDER BY r.number
             """,
-            [list(bodies), RevisionKind.STATE_CHANGED],
+            [uuid_array(bodies), RevisionKind.STATE_CHANGED],
         )
         for entity_id, number, reason in cursor.fetchall():
             note(entity_id, "return", number, 0, reason, revision=number)
@@ -237,7 +238,7 @@ def _publish(
                     version = excluded.version
             RETURNING entity_id, sequence, revision
             """,
-            [VERSION, list(documents)],
+            [VERSION, uuid_array(documents)],
         )
         saved = {pk: (sequence, revision) for pk, sequence, revision in cursor}
     for pk, (sequence, revision) in documents.items():
@@ -251,7 +252,7 @@ def _publish(
                 (document_id, block_order, part, block_id, passage, file_id)
             """
             + _PASSAGES,
-            [list(saved), [sequence for sequence, _ in saved.values()]],
+            [uuid_array(saved), [sequence for sequence, _ in saved.values()]],
         )
     _replace_notes(bodies)
     return {pk: revision for pk, (_, revision) in saved.items()}
@@ -409,7 +410,7 @@ def awaiting(ids: Iterable[UUID]) -> list[UUID]:
             """
             SELECT e.id FROM iki_entity e
             LEFT JOIN iki_notebook_search_document d ON d.entity_id = e.id
-            WHERE e.id = ANY(%s) AND e.purged_at IS NULL
+            WHERE e.id = ANY(%s::uuid[]) AND e.purged_at IS NULL
               AND EXISTS (
                   SELECT 1 FROM iki_notebook_edit n
                   WHERE n.entity_id = e.id AND n.revision IS NOT NULL
@@ -419,7 +420,7 @@ def awaiting(ids: Iterable[UUID]) -> list[UUID]:
               )
             ORDER BY e.id
             """,
-            [list(ids), VERSION],
+            [uuid_array(ids), VERSION],
         )
         return [row[0] for row in cursor]
 
@@ -448,7 +449,7 @@ def differences(ids: Sequence[UUID]) -> set[UUID]:
                 SELECT * FROM iki_notebook_search_document WHERE entity_id = b.id LIMIT 1
             ) d
             """,
-            [list(ids)],
+            [uuid_array(ids)],
         )
         stored = set(cursor)
     changed = {row[0] for row in expected ^ stored}
@@ -461,18 +462,19 @@ def differences(ids: Sequence[UUID]) -> set[UUID]:
     )
     if not found:
         return changed
+    documents = uuid_array(found)
     with connection.cursor() as cursor:
         cursor.execute(
             f"""
             WITH kept AS (
                 SELECT document_id, block_order, part, block_id, passage, file_id
-                FROM iki_notebook_search_passage WHERE document_id = ANY(%s)
+                FROM iki_notebook_search_passage WHERE document_id = ANY(%s::uuid[])
             ), extracted AS ({_PASSAGES})
             SELECT document_id FROM (SELECT * FROM kept EXCEPT ALL SELECT * FROM extracted) extra
             UNION
             SELECT entity_id FROM (SELECT * FROM extracted EXCEPT ALL SELECT * FROM kept) missing
             """,  # noqa: S608 - fixed passage query with bound parameters
-            [list(found), list(found), [seq for seq, _, _ in found.values()]],
+            [documents, documents, [seq for seq, _, _ in found.values()]],
         )
         changed.update(row[0] for row in cursor)
     wanted = {pk: (seq, body) for pk, (seq, _, body) in found.items()}

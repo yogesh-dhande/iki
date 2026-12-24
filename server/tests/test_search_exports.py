@@ -182,8 +182,9 @@ def test_every_page_is_streamed(
     ]
 
 
+@pytest.mark.parametrize("scoped", [False, True])
 def test_text_download_rechecks_access_at_each_cursor(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World, monkeypatch: pytest.MonkeyPatch, scoped: bool
 ) -> None:
     monkeypatch.setattr(api_entities, "EXPORT_PAGE", 2)
     # A tie straddles both page boundaries. The UUID breaks the tie.
@@ -193,6 +194,10 @@ def test_text_download_rechecks_access_at_each_cursor(
     ]
     reader = api_as(world, "viewer")
     params = {"type": PROTEIN, "sort": "name", "q": "fragment"}
+    if scoped:
+        # Exercise the rare-hit path on every page of the project download.
+        monkeypatch.setattr(search, "_LINK_LIMIT", 2)
+        params["project"] = str(world.project.pk)
     _, rows = download(reader, **params)
     assert [row["UUID"] for row in by_header(rows)] == sorted(keys)
 

@@ -234,7 +234,9 @@ Tagging it needs:
   then, or when `make live-due` reports a change to covered code or shipped dependencies, never per commit;
 - a qualification packet for QA, for that exact release and plugin lock: what
   changed, verification results, the screen-reader paths tested and known
-  barriers, upgrade and restore steps, and room for the lab's own acceptance.
+  barriers, upgrade and restore steps, the lab's dated
+  [configuration report](adr/0392-regulated-corrections-and-pending-signatures.md#recording-the-configuration-for-qualification)
+  and room for the lab's own acceptance.
 
 ## After M1
 

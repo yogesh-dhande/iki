@@ -1618,6 +1618,52 @@ describe("an import", () => {
     });
   });
 
+  it("shows no outdated plan while it's planned again, and the new plan once it's planned", async () => {
+    const made = onImport();
+    if (!made.plan) throw new Error("planned() has a plan");
+    // Planning again, the import still carries the plan it had, and when that was planned.
+    const planning = { ...made, state: "planning" as const };
+    answer(`PUT /api/v1/imports/${made.id}/people-mapping`, respond(202, planning));
+    const { user } = await renderApp(PATH);
+    await screen.findByRole("heading", { name: "People" });
+    await within(card("People")).findByText("Priya Sharma");
+    await within(card("Entities")).findByText("ABL1");
+    // When each page of the plan was asked for, since the mapping was uploaded.
+    const kinds = ["entities", "people"];
+    const before = kinds.map((kind) => calls("GET", `/api/v1/imports/${made.id}/${kind}`).length);
+    const since = () =>
+      kinds.map((kind, i) =>
+        calls("GET", `/api/v1/imports/${made.id}/${kind}`)
+          .slice(before[i])
+          .map((call) => call.query.get("planned_at")),
+      );
+    answer(`GET /api/v1/imports/${made.id}`, planning);
+    await user.upload(
+      within(card("People")).getByLabelText("Upload a mapping"),
+      new File(["source,target\n"], "people.csv", { type: "text/csv" }),
+    );
+    expect(await screen.findByText("Planning the import again with people.csv.")).toBeVisible();
+    expect(screen.getByText("Iki is checking the bundle and planning the import…")).toBeVisible();
+    for (const heading of ["The plan", "Entities", "People", "Types"]) {
+      expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+    }
+    expect(screen.queryByText("1 entity is in conflict: see each one’s reason.")).toBeNull();
+    expect(screen.queryByText("ABL1")).toBeNull();
+    expect(since()).toEqual([[], []]);
+
+    const replacement = planned({
+      planned_at: "2026-11-15T10:01:00Z",
+      plan: { ...made.plan, problems: ["This sample has been revised here."] },
+    });
+    answer(`GET /api/v1/imports/${made.id}`, replacement);
+    await act(() => queryClient.invalidateQueries({ queryKey: ["imports", made.id], exact: true }));
+    expect(await screen.findByText("This sample has been revised here.")).toBeVisible();
+    expect(await within(card("Entities")).findByText("ABL1")).toBeVisible();
+    expect(await within(card("People")).findByText("Priya Sharma")).toBeVisible();
+    expect(screen.queryByText("Iki is checking the bundle and planning the import…")).toBeNull();
+    expect(since()).toEqual([[replacement.planned_at], [replacement.planned_at]]);
+  });
+
   it("says what the mapping did for each person, and which address can claim a placeholder", async () => {
     const made = onImport();
     const named = {

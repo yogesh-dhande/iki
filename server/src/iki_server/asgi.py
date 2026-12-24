@@ -40,6 +40,20 @@ def _freeze_startup_objects() -> None:
     gc.freeze()
 
 
+def _warm_record_types() -> None:
+    import structlog
+
+    from iki_server.entities import registry
+
+    try:
+        registry.preload()
+    except Exception as exc:
+        # The caches only retain successful loads. First use can try again.
+        structlog.get_logger("iki.startup").warning(
+            "record_type_warmup_failed", error_type=type(exc).__name__
+        )
+
+
 async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI callables
     from iki_server.core import backup_health
     from iki_server.mcp import runtime
@@ -56,6 +70,7 @@ async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI cal
                     await stack.enter_async_context(runtime.running())
                     # `serve` has loaded the URLs by now, but a worker process of its own hasn't.
                     import_module(settings.ROOT_URLCONF)
+                    _warm_record_types()
                     _freeze_startup_objects()
                 except Exception as exc:
                     await send({"type": "lifespan.startup.failed", "message": str(exc)})

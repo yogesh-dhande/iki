@@ -24,6 +24,7 @@ from iki_server.audit import log as audit
 from iki_server.bundles import export, exports, inspection_batches
 from iki_server.bundles.models import BundleExport, ExportState
 from iki_server.core import fence, standby_drain
+from iki_server.core.ids import uuid_array
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, comments, notebook_references, services
@@ -296,7 +297,7 @@ def _resolve_entries(wanted: list[tuple[Entity, int, int | None]]) -> list[Pin]:
                     ORDER BY s.revision DESC, s.signed_at DESC, s.id DESC LIMIT 1
                 ) latest
                 """,
-                [list(ids), list(numbers)],
+                [uuid_array(ids), list(numbers)],
             )
             signed = {(pk, number): entry for pk, number, entry in cursor.fetchall()}
     entries = services.entries_at([(e, n, signed.get((e.pk, n), entry)) for e, n, entry in wanted])

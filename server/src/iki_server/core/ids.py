@@ -10,6 +10,7 @@ import os
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 
 _COUNTER_BITS = 42  # rand_a (12 bits) and the top 30 of rand_b, as Python 3.14 does
 _RANDOM_BITS = 32
@@ -54,3 +55,9 @@ def uuid7() -> uuid.UUID:
         | rand_b
     )
     return uuid.UUID(int=value)
+
+
+def uuid_array(keys: Iterable[uuid.UUID]) -> str:
+    """Bind as one %s::uuid[] parameter. Adapting every UUID separately
+    costs tens of milliseconds on a project with 10,000 links (ADR 0103)."""
+    return "{" + ",".join(key.hex for key in keys) + "}"

@@ -112,6 +112,9 @@ export function ImportPage() {
     );
   }
   const made = found.data;
+  // Planning again, it still carries the plan it had: that plan is out of date, so neither it
+  // nor its pages show until the new one is planned.
+  const planning = made.state === "uploading" || made.state === "planning";
   return (
     <>
       {back}
@@ -120,9 +123,7 @@ export function ImportPage() {
         <Badge muted={made.state !== "planned"}>{BUNDLE_IMPORT_STATE[made.state]}</Badge>
       </h2>
       {made.state === "scanning" ? <Loading label="Scanning the bundle…" /> : null}
-      {made.state === "uploading" || made.state === "planning" ? (
-        <Loading label="Iki is checking the bundle and planning the import…" />
-      ) : null}
+      {planning ? <Loading label="Iki is checking the bundle and planning the import…" /> : null}
       {made.state === "applying" ? (
         <Loading label="Iki is importing it: everything at once, or nothing…" />
       ) : null}
@@ -133,7 +134,7 @@ export function ImportPage() {
       ) : null}
       {made.state === "applied" ? <Applied made={made} /> : null}
       <Source made={made} />
-      {made.plan ? <Plan made={made} plan={made.plan} /> : null}
+      {made.plan && !planning ? <Plan made={made} plan={made.plan} /> : null}
       {made.planned_at &&
       made.plan?.applicable &&
       (made.state === "planned" || made.state === "failed") ? (
