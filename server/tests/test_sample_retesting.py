@@ -211,6 +211,21 @@ def _regulated_corrections(
         "iki/samples.PlainSample",
         {"source": str(tube.pk), "purpose": str(work.pk), "analyst": str(world.users["editor"].pk)},
     )
+    amounts.draw(
+        world.users["editor"],
+        tube,
+        amounts.Given.of({"value": 5, "unit": "uL"}),
+        used_in=sample,
+        confirm=tube.hrid,
+    )
+    sample_path = f"/entities/{sample.pk}"
+    for state in ("received", "in_testing"):
+        advanced = analyst.post(
+            f"{sample_path}/states/status",
+            {"state": state},
+            headers={"If-Match": analyst.get(sample_path)["ETag"]},
+        )
+        assert advanced.status_code == 200, advanced.content
     set_project_regulated(world.project, True, by=world.users["admin"], reason="Release testing")
     for record, field, first, corrected in (
         (lot, "retest_on", "2090-01-01", "2090-01-02"),
