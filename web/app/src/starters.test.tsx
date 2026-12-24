@@ -424,6 +424,8 @@ describe("a plugin's starter", () => {
         procedure: "iki/core.result_review@1",
         flow: "research",
         slots: { analyst: LAB_ANALYST, reviewer: LAB_REVIEWER, qa: LAB_QA },
+        slot_labels: { analyst: "Analyst", reviewer: "Reviewer", qa: "QA" },
+        type_label: "Proteomics result",
         starter: `${SEARCH_REVIEW}@1.0.0`,
       },
     };
@@ -455,7 +457,7 @@ describe("a plugin's starter", () => {
     );
     expect(replaced).toEqual({
       "Chosen in": "The deployment’s defaults",
-      "For type": SEARCH_RESULT,
+      "For type": "Proteomics result",
       Procedure: "iki/core.result_review@1",
       Flow: "Research",
       "Who plays each part": "Analyst: Analyst, Reviewer: Reviewer, QA: Sample and result QA",
@@ -689,12 +691,10 @@ describe("a plugin's starter", () => {
       {
         ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
         plan: reviewed.plan,
-        reason: "",
       },
       {
         ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
         plan: now.plan,
-        reason: "",
       },
     ]);
   });
@@ -1048,6 +1048,8 @@ describe("a plugin's starter", () => {
         procedure: "iki/core.result_review@1",
         flow: "research",
         slots: {},
+        slot_labels: {},
+        type_label: "Proteomics result",
         starter: null,
       },
     });
@@ -1068,7 +1070,7 @@ describe("a plugin's starter", () => {
     );
     expect(replaced).toEqual({
       "Chosen in": "Assay Core",
-      "For type": SEARCH_RESULT,
+      "For type": "Proteomics result",
       Procedure: "iki/core.result_review@1",
       Flow: "Research",
       "Who plays each part": "The procedure’s own lab roles",
@@ -1089,7 +1091,7 @@ describe("a plugin's starter", () => {
     expect(applied.map((b) => [b.plan, b.reason])).toEqual([
       [reviewed.plan, "QA release is required for this assay."],
       [reviewed.plan, "QA release is required for this assay."],
-      [now.plan, ""],
+      [now.plan, undefined],
     ]);
   });
 
@@ -1111,6 +1113,8 @@ describe("a plugin's starter", () => {
           procedure: "app/assay_core.result_1a2b3c4d@3",
           flow: "approve",
           slots: { approver: LAB_QA },
+          slot_labels: { approver: "Approver" },
+          type_label: "Result",
           starter: "acme/assay_core.results@2.1.0",
         },
       }),
@@ -1132,10 +1136,10 @@ describe("a plugin's starter", () => {
     );
     expect(replaced).toEqual({
       "Chosen in": "Assay Core",
-      "For type": "iki/core.Result, which proteomics results inherit it from",
+      "For type": "Result, which proteomics results inherit it from",
       Procedure: "The review stages changed here, version 3",
       Flow: "approve",
-      "Who plays each part": "approver: Sample and result QA",
+      "Who plays each part": "Approver: Sample and result QA",
       "Set by": "acme/assay_core.results@2.1.0",
     });
     expect(

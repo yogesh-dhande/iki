@@ -6,7 +6,7 @@
 import { unwrap, type Schemas, ifMatch } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
+import { fieldErrors, iki, problemOf } from "./api";
 import {
   formatDate,
   formatDateTime,
@@ -175,14 +175,29 @@ export function dueText(due: string): { text: string; late: boolean } {
   };
 }
 
-/** Takes a record nobody is assigned, in one of its `can.take` fields. */
-export async function take(entity: Pick<Entity, "id" | "revision">, field: string) {
+/** Takes a record nobody is assigned, in one of its `can.take` fields, with the person's
+ * reason where the field is in `can.take_reason_required` (ADR 0392). A blank reason isn't
+ * sent: Iki refuses a take that needs one without it. */
+export async function take(entity: Pick<Entity, "id" | "revision">, field: string, reason = "") {
+  const why = reason.trim();
   return unwrap(
     await iki.POST("/api/v1/entities/{ref}/take", {
       params: { path: { ref: entity.id }, header: ifMatch(entity.revision) },
-      body: { field, reason: "" },
+      // The schema types the reason as always sent, since it has a default.
+      body: (why ? { field, reason: why } : { field }) as Schemas["TakeIn"],
     }),
   );
+}
+
+/** Whether taking a record in `field` needs the person's reason: its record says so, or Iki
+ * refused the take for want of one. */
+export function takeNeedsReason(
+  entity: Pick<Entity, "can">,
+  field: string,
+  error: unknown = null,
+): boolean {
+  if (entity.can.take_reason_required?.includes(field)) return true;
+  return error !== null && fieldErrors(problemOf(error))["reason"] !== undefined;
 }
 
 /** Names someone in an assignment field of many records at once. */

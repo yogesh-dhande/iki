@@ -6,7 +6,7 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { problemOf, projectsQuery, useApiMutation } from "../api";
 import { recordSearch, typeLabel, typesQuery, type EntityType } from "../entities";
@@ -15,6 +15,7 @@ import {
   dueText,
   personLabel,
   take,
+  takeNeedsReason,
   workQuery,
   workStateFields,
   workStates,
@@ -22,6 +23,7 @@ import {
   type WorkItem,
 } from "../people";
 import { Badge, Button, Loading, PageHeader, ProblemAlert, SelectField, useMessages } from "../ui";
+import { TakeDialog } from "./entity-work";
 import { WorkTabs } from "./work-tabs";
 
 /** Each type with assignment fields. */
@@ -167,6 +169,8 @@ function WorkRow({
   const { say } = useMessages();
   // Open work is taken here, as on the record's page: it's a revision, as any edit.
   const taking = useApiMutation((field: string) => take(entity, field));
+  // The field being taken with a reason, in its dialog (ADR 0392).
+  const [asking, setAsking] = useState<string | null>(null);
   const type = types?.find((t) => t.name === entity.type);
   const fields = item.fields.map(
     (name) => type?.fields.find((f) => f.name === name)?.label ?? name,
@@ -212,7 +216,9 @@ function WorkRow({
             .filter(Boolean)
             .join(" · ")}
         </span>
-        {taking.error ? <ProblemAlert problem={problemOf(taking.error)} /> : null}
+        {taking.error && !takeNeedsReason(entity, taking.variables, taking.error) ? (
+          <ProblemAlert problem={problemOf(taking.error)} />
+        ) : null}
       </div>
       {open ? (
         <div className="row-actions">
@@ -228,9 +234,20 @@ function WorkRow({
               busy={taking.isPending && taking.variables === name}
               busyText="Taking…"
               onClick={() => {
+                if (takeNeedsReason(entity, name)) {
+                  setAsking(name);
+                  return;
+                }
                 taking.mutate(name, {
                   onSuccess: () => {
                     say(`${entity.hrid} is yours, as ${fields[index] ?? name}.`);
+                  },
+                  onError: (error) => {
+                    // Iki needs a reason the record didn't say it would: ask for it.
+                    if (takeNeedsReason(entity, name, error)) {
+                      taking.reset();
+                      setAsking(name);
+                    }
                   },
                 });
               }}
@@ -239,6 +256,19 @@ function WorkRow({
             </Button>
           ))}
         </div>
+      ) : null}
+      {asking ? (
+        <TakeDialog
+          entity={entity}
+          field={asking}
+          label={fields[item.fields.indexOf(asking)] ?? asking}
+          onClose={() => {
+            setAsking(null);
+          }}
+          onTaken={() => {
+            say(`${entity.hrid} is yours, as ${fields[item.fields.indexOf(asking)] ?? asking}.`);
+          }}
+        />
       ) : null}
     </li>
   );

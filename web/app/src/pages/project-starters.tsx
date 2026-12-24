@@ -686,16 +686,15 @@ function Replaces({
   project: Project;
   label: (role: string) => string;
 }) {
-  // Its flow and parts are this starter's only when it's the same procedure.
+  // Its flow is this starter's only when it's the same procedure.
   const same = replaces.procedure === plan.procedure;
   const flow = same
     ? (starter.flows.find((f) => f.id === replaces.flow)?.label ?? replaces.flow)
     : replaces.flow;
   const composed = composedVersion(replaces.procedure);
-  const parts = Object.entries(replaces.slots).map(([slot, role]) => {
-    const part = same ? (starter.slots.find((s) => s.id === slot)?.label ?? slot) : slot;
-    return `${part}: ${label(role)}`;
-  });
+  const parts = Object.entries(replaces.slots).map(
+    ([slot, role]) => `${replaces.slot_labels[slot] ?? slot}: ${label(role)}`,
+  );
   const [stamp = "", version = ""] = (replaces.starter ?? "").split("@");
   const by = !replaces.starter
     ? "Chosen directly, not by a starter"
@@ -710,7 +709,7 @@ function Replaces({
         <dd>{replaces.source === "project" ? project.name : "The deployment’s defaults"}</dd>
         <dt>For type</dt>
         <dd>
-          <code>{replaces.type}</code>
+          {replaces.type_label}
           {replaces.type !== plan.result_type ? `, which ${starter.governs} inherit it from` : null}
         </dd>
         <dt>Procedure</dt>

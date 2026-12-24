@@ -1,4 +1,4 @@
-import { unwrap, type Schemas } from "@ikisci/sdk";
+import { unwrap } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
@@ -46,10 +46,7 @@ function usePatchProject(project: Project) {
       unwrap(
         await iki.PATCH("/api/v1/projects/{project_id}", {
           params: { path: { project_id: project.id } },
-          // Only a regulated switch sends a reason: Iki reads which fields a patch names, and
-          // an Org Admin's registry choice names only its registry. The schema types the
-          // reason as always sent, since it has a default.
-          body: patch as Schemas["ProjectPatch"],
+          body: patch,
         }),
       ),
   );

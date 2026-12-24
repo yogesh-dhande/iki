@@ -90,7 +90,8 @@ export async function applyStarter(
   return unwrap(
     await iki.POST("/api/v1/starters/{name}/apply", {
       params: { path: { name: id } },
-      body: { ...setup, plan, reason },
+      // A reason is sent only with the change that needs one.
+      body: { ...setup, plan, ...(reason ? { reason } : {}) },
     }),
   );
 }

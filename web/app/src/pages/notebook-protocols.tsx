@@ -14,6 +14,7 @@ import { useId, useState } from "react";
 
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
 import { formatDate } from "../entities";
+import { useDialogReason } from "../forms";
 import { usePageTitle } from "../layout";
 import { NOTEBOOK, today } from "../notebook";
 import {
@@ -500,7 +501,7 @@ function SharedMethod({ projectId, version }: { projectId: string; version: Prot
 
 function usePatchProtocol(protocol: Protocol) {
   const client = useQueryClient();
-  return useApiMutation(async (body: { title?: string; sharing?: Sharing }) => {
+  return useApiMutation(async (body: { title?: string; sharing?: Sharing; reason?: string }) => {
     const saved = unwrap(
       await iki.PATCH("/api/v1/notebook-protocols/{ref}", {
         params: { path: { ref: protocol.id }, header: ifMatch(protocol.revision) },
@@ -516,7 +517,9 @@ function RenameDialog({ protocol, onClose }: { protocol: Protocol; onClose: () =
   const [title, setTitle] = useState(protocol.title);
   const save = usePatchProtocol(protocol);
   const { say } = useMessages();
-  const problem = save.error ? problemOf(save.error) : undefined;
+  // In a regulated project, renaming it corrects its saved title (ADR 0392).
+  const corrects = protocol.correction_reason_required;
+  const reason = useDialogReason(save.error, corrects, corrects);
   return (
     <ConfirmDialog
       isOpen
@@ -525,11 +528,12 @@ function RenameDialog({ protocol, onClose }: { protocol: Protocol; onClose: () =
       confirmVariant="primary"
       confirmDisabled={!title.trim() || title.trim() === protocol.title}
       busy={save.isPending}
-      problem={problem}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { title: title.trim() },
+          { title: title.trim(), ...reason.body },
           {
             onSuccess: () => {
               onClose();
@@ -540,6 +544,7 @@ function RenameDialog({ protocol, onClose }: { protocol: Protocol; onClose: () =
       }}
     >
       <TextField label="Title" value={title} onChange={setTitle} maxLength={200} />
+      {reason.field}
     </ConfirmDialog>
   );
 }
@@ -558,6 +563,8 @@ function ShareDialog({
   const [sharing, setSharing] = useState<Sharing>(protocol.sharing ?? PRIVATE);
   const save = usePatchProtocol(protocol);
   const { say } = useMessages();
+  const corrects = protocol.correction_reason_required;
+  const reason = useDialogReason(save.error, corrects, corrects);
   return (
     <ConfirmDialog
       isOpen
@@ -566,11 +573,12 @@ function ShareDialog({
       confirmVariant="primary"
       confirmDisabled={!allowed || (sharing.scope === "projects" && !sharing.projects?.length)}
       busy={save.isPending}
-      problem={save.error ? problemOf(save.error) : undefined}
+      problem={reason.problem}
       onCancel={onClose}
       onConfirm={() => {
+        if (!reason.ready()) return;
         save.mutate(
-          { sharing },
+          { sharing, ...reason.body },
           {
             onSuccess: () => {
               onClose();
@@ -591,6 +599,7 @@ function ShareDialog({
         allowed={allowed}
         what="protocol"
       />
+      {reason.field}
     </ConfirmDialog>
   );
 }

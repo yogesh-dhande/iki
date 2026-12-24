@@ -456,6 +456,56 @@ describe("a rule's page", () => {
     ).toEqual({ entity_id: PLATE });
   });
 
+  it("links a file by hand in a regulated project only with a reason", async () => {
+    const PLATE = "00000000-0000-7000-8000-0000000000e1";
+    onRule(rule());
+    answer("GET /api/v1/projects", page([{ ...P, regulated: true }]));
+    answer("GET /api/v1/search", {
+      q: "PLT",
+      groups: [
+        {
+          kind: "entity",
+          label: "Records",
+          results: [
+            {
+              id: PLATE,
+              kind: "entity",
+              title: "Plate 12",
+              hrid: "PLT-000012",
+              detail: "Plate",
+              projects: [{ id: P.id, name: P.name, slug: P.slug }],
+            },
+          ],
+        },
+      ],
+      recent: [],
+    });
+    const LINK = `/api/v1/projects/${P.id}/collected-files/00000000-0000-7000-8000-0000000000c1/link`;
+    answer(`POST ${LINK}`, { entity_id: PLATE, run_id: null, created_at: NOW });
+    const { user } = await renderApp(`/projects/${P.slug}/files/collection/${RULE_ID}/`);
+    const files = section("Collected files");
+    await user.click(await files.findByRole("button", { name: "Link Plate-000012.csv" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Link Plate-000012.csv" });
+    await user.type(within(dialog).getByRole("combobox", { name: /Record or run/ }), "PLT");
+    await user.click(await within(dialog).findByRole("option", { name: /Plate 12/ }));
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
+    expect(reason).toHaveAccessibleDescription(
+      `Give a reason for this change. ${P.name} is regulated, so a link made by hand needs a reason. It’s kept with the link in the audit log.`,
+    );
+    expect(calls("POST", LINK)).toEqual([]);
+    await user.type(reason, "Exported under the plate's old barcode, PLT-12.");
+    await user.click(within(dialog).getByRole("button", { name: "Link" }));
+    await screen.findByText("Linked Plate-000012.csv to PLT-000012.");
+    expect(calls("POST", LINK)[0]?.body).toEqual({
+      entity_id: PLATE,
+      reason: "Exported under the plate's old barcode, PLT-12.",
+    });
+  });
+
   it("shows both checksums of a change at the source, and when it was seen", async () => {
     onRule(rule(), {
       flags: [
