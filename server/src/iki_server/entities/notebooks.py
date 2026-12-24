@@ -359,6 +359,7 @@ def checkpoint(
             expected_revision=revision,
             reason=given,
             _notebook_checkpoint=kind,
+            _checkpoint_reason=reason.strip(),
             _notebook_draft=previous if pending else None,
         )
 
@@ -372,7 +373,16 @@ def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> 
     else:
         before = after = _current(plan.entity)
     return write_checkpoints(
-        [Checkpoint(plan.entity, revision, after, before, plan.notebook_checkpoint or "checkpoint")]
+        [
+            Checkpoint(
+                plan.entity,
+                revision,
+                after,
+                before,
+                plan.notebook_checkpoint or "checkpoint",
+                supplied_reason=plan.checkpoint_reason,
+            )
+        ]
     )
 
 
@@ -383,6 +393,7 @@ class Checkpoint:
     body: list[dict[str, Any]]
     before: Sequence[dict[str, Any]] = ()
     kind: str = "checkpoint"
+    supplied_reason: str = ""
 
 
 def write_checkpoints(entries: Sequence[Checkpoint]) -> dict[UUID, int]:
@@ -405,6 +416,7 @@ def write_checkpoints(entries: Sequence[Checkpoint]) -> dict[UUID, int]:
             max(1, item.revision.number - 1),
             revision=item.revision,
             reason=item.revision.reason,
+            supplied_reason=item.supplied_reason,
         )
         for item in entries
     ]
@@ -433,6 +445,7 @@ def _edit(
     *,
     revision: Revision | None = None,
     reason: str = "",
+    supplied_reason: str = "",
 ) -> NotebookEdit:
     return NotebookEdit(
         entity=entity,
@@ -446,6 +459,7 @@ def _edit(
         agent=revision.agent if revision is not None else log.current_agent(),
         body=body,
         changes=block_changes(before, body),
+        supplied_reason=supplied_reason,
         reason=reason,
     )
 
