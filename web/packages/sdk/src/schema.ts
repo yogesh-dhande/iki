@@ -26494,8 +26494,20 @@ export interface components {
             regulated: boolean;
             /** Regulated Changed At */
             regulated_changed_at: string | null;
-            /** Regulated Changed By */
-            regulated_changed_by: string | null;
+            regulated_changed_by: components["schemas"]["QaRecordedPerson"] | null;
+        };
+        /** QaRecordedPerson */
+        QaRecordedPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Name
+             * @description Name recorded at the change, or unknown if no name was recorded.
+             */
+            name: string;
         };
         /** QaRecovery */
         QaRecovery: {

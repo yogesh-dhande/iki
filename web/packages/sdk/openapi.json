@@ -41322,14 +41322,12 @@
           "regulated_changed_by": {
             "anyOf": [
               {
-                "format": "uuid",
-                "type": "string"
+                "$ref": "#/components/schemas/QaRecordedPerson"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Regulated Changed By"
+            ]
           }
         },
         "required": [
@@ -41342,6 +41340,26 @@
           "choice_overrides"
         ],
         "title": "QaProject",
+        "type": "object"
+      },
+      "QaRecordedPerson": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name recorded at the change, or unknown if no name was recorded.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "QaRecordedPerson",
         "type": "object"
       },
       "QaRecovery": {

@@ -71,13 +71,18 @@ def test_the_report_explains_new_pins_and_keeps_project_regulation_separate() ->
     )
     set_project_regulated(world.project, True, by=admin, reason="Private project reason")
     applied(world, "research", **{REVIEWER: ("admin",)})
+    recorded = admin.name
+    admin.name = "A different name"
+    admin.save(update_fields=["name"])
     data = report(world)
     projects = {p["id"]: p for p in data["projects"]}
     here = projects[str(world.project.pk)]
-    assert here["regulated"] and here["regulated_changed_by"] == str(admin.pk)
+    assert here["regulated"]
+    assert here["regulated_changed_by"] == {"id": str(admin.pk), "name": recorded}
     assert datetime.fromisoformat(here["regulated_changed_at"]).tzinfo is not None
     archived = projects[str(world.archived.pk)]
     assert archived["archived"] and not archived["regulated"]
+    assert archived["regulated_changed_by"] is None
     assert not archived["choice_overrides"]
     types = {row["entity_type"]: row for row in data["review_types"]}
     assert types[PURITY]["default_choice_id"] == str(default.pk)
@@ -233,3 +238,17 @@ def test_installer_schedule_omits_destinations_and_run_messages(
     assert abs(datetime.fromisoformat(schedule["observed_at"]) - now) < timedelta(milliseconds=1)
     assert NAS not in json.dumps(data)
     assert "private restore path" not in json.dumps(data)
+
+
+def test_a_missing_recorded_name_never_exposes_an_address_or_a_later_name() -> None:
+    world = build_world()
+    admin = world.users["admin"]
+    admin.name = ""
+    admin.save(update_fields=["name"])
+    set_project_regulated(world.project, True, by=admin, reason="Release testing")
+    admin.name = "Name set after the change"
+    admin.save(update_fields=["name"])
+    data = report(world)
+    here = next(p for p in data["projects"] if p["id"] == str(world.project.pk))
+    assert here["regulated_changed_by"] == {"id": str(admin.pk), "name": "unknown"}
+    assert admin.email not in json.dumps(data)

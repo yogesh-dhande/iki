@@ -64,7 +64,10 @@ alter the download. Its `schema_version` is 1. Readers tolerate new
 fields. A lab can request another copy after a change to compare the two.
 
 The report lists the correction setting separately from review choices,
-including for archived projects. A preset names the starter and version
+including for archived projects. It gives the ID and recorded name of
+whoever last changed the setting. A later rename leaves that name alone.
+A missing name is shown as unknown, keeping email addresses private.
+A preset names the starter and version
 offering a flow. An active choice names the type it was made for, its
 source and the roles chosen for its slots. For each reviewed type, use
 the project's resolved override if present, otherwise the deployment's

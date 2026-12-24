@@ -12,6 +12,7 @@ from typing import Literal
 from uuid import UUID
 
 from django.conf import settings
+from django.db.models import OuterRef, Subquery
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Router, Schema
 
@@ -20,6 +21,7 @@ from iki_server.accounts import signing
 from iki_server.api import common
 from iki_server.api.problems import Problem
 from iki_server.api.recovery import InstallerRetentionOut
+from iki_server.audit.models import AuditEvent
 from iki_server.core import backup_health
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
@@ -110,12 +112,19 @@ class QaReviewType(Schema):
     default_choice_id: UUID | None
 
 
+class QaRecordedPerson(Schema):
+    id: UUID
+    name: str = Field(
+        description="Name recorded at the change, or unknown if no name was recorded."
+    )
+
+
 class QaProject(Schema):
     id: UUID
     name: str
     archived: bool
     regulated: bool
-    regulated_changed_by: UUID | None
+    regulated_changed_by: QaRecordedPerson | None
     regulated_changed_at: datetime | None
     choice_overrides: dict[str, UUID] = Field(
         description="Effective project choices by reviewed type, including inherited choices. "
@@ -321,9 +330,21 @@ def _projects(
             )
         )
     projects = []
-    for project in Project.objects.only(
-        "id", "name", "archived_at", "regulated", "regulated_changed_by", "regulated_changed_at"
-    ).order_by("id"):
+    # The switch stores its event's exact timestamp. Use the project/time index to
+    # read that name even after a rename, without disclosing an email or a reason.
+    change = AuditEvent.objects.filter(
+        project_id=OuterRef("pk"),
+        occurred_at=OuterRef("regulated_changed_at"),
+        actor_id=OuterRef("regulated_changed_by_id"),
+        action="project.regulated_changed",
+    )
+    for project in (
+        Project.objects.only(
+            "id", "name", "archived_at", "regulated", "regulated_changed_by", "regulated_changed_at"
+        )
+        .annotate(recorded_name=Subquery(change.values("actor_name")[:1]))
+        .order_by("id")
+    ):
         overrides = {}
         if rows := by_project.get(project.pk):
             overrides = {
@@ -337,7 +358,11 @@ def _projects(
                 name=project.name,
                 archived=project.is_archived,
                 regulated=project.regulated,
-                regulated_changed_by=project.regulated_changed_by_id,
+                regulated_changed_by=QaRecordedPerson(
+                    id=project.regulated_changed_by_id, name=project.recorded_name or "unknown"
+                )
+                if project.regulated_changed_by_id is not None
+                else None,
                 regulated_changed_at=project.regulated_changed_at,
                 choice_overrides=overrides,
             )
