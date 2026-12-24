@@ -10,7 +10,8 @@ started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 
 exec > /dev/console 2>&1
-trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
+# shellcheck source=scripts/ci/installer-vm-finish.sh
+. ./finish.sh
 name=$1
 mirror_port=$2
 mv installer.tar.gz "$name.tar.gz"

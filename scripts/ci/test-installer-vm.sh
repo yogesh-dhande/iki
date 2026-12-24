@@ -255,6 +255,8 @@ else:
         "browser-requirements.txt": Path("browser-requirements.txt"),
     }
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']"
+if scenario in ("server", "personal"):
+    files["finish.sh"] = root_path / "scripts/ci/installer-vm-finish.sh"
 with Path("user-data").open("w") as config:
     config.write("#cloud-config\nusers: [default]\n")
     # The server scenario exercises coexistence with the image's real daily jobs.

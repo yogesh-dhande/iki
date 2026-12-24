@@ -379,3 +379,39 @@ runuser() {
     )
     assert run.returncode == 7
     assert "FAIL ports: Free TCP 443." in run.stderr
+
+
+@pytest.mark.parametrize("status", [0, 7])
+def test_guest_failure_diagnostics_are_bounded_and_preserve_status(status: int) -> None:
+    script = ROOT / "scripts/ci/installer-vm-finish.sh"
+    run = subprocess.run(  # noqa: S603 - all guest commands are shell fixtures
+        [  # noqa: S607
+            "bash",
+            "-euc",
+            """
+k3s() { return 1; }
+timeout() {
+  [[ "$1 $2 $3 $4" == "-k 2s 15s k3s" ]] || return 125
+  for i in {1..100}; do echo "fixture $i"; done
+  return 124
+}
+sync() { :; }
+systemctl() { echo "$*"; }
+source "$1"
+exit "$2"
+""",
+            "guest",
+            script,
+            str(status),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert run.returncode == status
+    assert run.stdout.endswith(f"IKI_INSTALLER_DRILL_RC={status}\npoweroff --force --force\n")
+    if status:
+        assert run.stdout.count("fixture ") == 90
+        assert "fixture 100" in run.stdout
+    else:
+        assert "fixture" not in run.stdout
