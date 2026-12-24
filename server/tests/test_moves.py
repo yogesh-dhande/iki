@@ -24,7 +24,7 @@ from test_bundles import PDB, stored
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import moves, reading
+from iki_server.bundles import keys, moves, reading
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -171,8 +171,29 @@ def import_move(api: Api, world: World, moved: Moved, **extra: Any) -> dict[str,
     assert started.status_code in (200, 201), started.content
     body: dict[str, Any] = started.json()
     send(api, body, moved)
-    status: dict[str, Any] = api.get(f"/move-imports/{body['id']}").json()
+    response = api.get(f"/move-imports/{body['id']}")
+    assert response.status_code == 200, response.content
+    status: dict[str, Any] = response.json()
     return status
+
+
+def make_structure(world: World) -> Entity:
+    made = services.create(
+        world.users["admin"],
+        "acme/protein.ProteinStructure",
+        world.project,
+        {"structure": str(stored(world.project, PDB, "1alu.pdb").pk), "method": "xray"},
+    )
+    return cast("Entity", made.entity)
+
+
+def move_with_warning(world: World, tmp_path: Path, settings: Any) -> dict[str, Any]:
+    """The receiving lab allows the file, but its scanner has a lower size limit."""
+    moved = moved_from_elsewhere(world, tmp_path, lambda: make_structure(world))
+    trust(settings, moved)
+    settings.IKI_FILES_SCAN_MAX_BYTES = 12
+    settings.IKI_FILES_SCAN_OVERSIZE_POLICY = "allow"
+    return import_move(Api(world.browser("admin")), world, moved)
 
 
 def kinase_and_elisa(world: World) -> tuple[Project, Any]:
@@ -184,12 +205,7 @@ def kinase_and_elisa(world: World) -> tuple[Project, Any]:
     )
 
     def make() -> None:
-        structure = services.create(
-            world.users["admin"],
-            "acme/protein.ProteinStructure",
-            world.project,
-            {"structure": str(stored(world.project, PDB, "1alu.pdb").pk), "method": "xray"},
-        ).entity
+        structure = make_structure(world)
         services.create(
             world.users["admin"],
             "acme/protein.Protein",
@@ -410,6 +426,41 @@ def test_a_move_is_imported_planned_together_and_applied_in_order(
     }
     for made in BundleImport.objects.filter(move_project__move_id=status["id"]):
         assert made.source_deployment == moved.source_id
+
+
+def test_a_move_reports_the_source_policy_alongside_its_plan_warnings(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    status = move_with_warning(world, tmp_path, settings)
+    assert status["state"] == "review"
+    row = next(p for p in status["projects"] if p["source_project"] == str(world.project.pk))
+    assert row["regulated_source"] is False
+    plan = row["bundle_import"]["plan"]
+    assert plan["applicable"]
+    [warning] = plan["warnings"]
+    assert "1alu.pdb" in warning and "scan limit of 12 bytes" in warning
+
+
+def test_a_signed_move_without_projects_is_refused_before_it_is_saved(
+    world: World, tmp_path: Path, settings: Any
+) -> None:
+    moved = moved_from_elsewhere(world, tmp_path, lambda: None)
+    trust(settings, moved)
+    document = moved.document
+    del document["projects"]
+    manifest = json.dumps(document)
+    signature = keys.sign(keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY), manifest.encode())
+    refused = Api(world.browser("admin")).post(
+        "/move-imports",
+        {
+            "manifest": manifest,
+            "signature": base64.b64encode(signature).decode(),
+            "team": institute(world),
+        },
+    )
+    assert refused.status_code == 422, refused.content
+    assert "projects" in refused.json()["errors"][0]["detail"]
+    assert not Move.objects.exists()
 
 
 def test_a_move_from_this_deployment_or_an_untrusted_one_is_refused(

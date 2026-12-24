@@ -715,11 +715,16 @@ def test_an_admin_chooses_protocol_approval_and_a_scientists_protocol_is_approve
     card.get_by_role("button", name="Preview").click()
     plan = card.get_by_role("status", name="What applying will do")
     plan.get_by_text("Admin becomes Protocol approver.").wait_for()
+    card.get_by_role("textbox", name="Reason for making it regulated").fill(
+        "Every protocol needs independent approval."
+    )
     assert_clean(page)
     card.get_by_role("button", name="Apply").click()
     page.get_by_text(
         "Applied Notebook protocol approval with the Independent approval (Regulated QC) flow."
     ).wait_for()
+    world.project.refresh_from_db(fields=["regulated"])
+    assert world.project.regulated
     chosen = pins.chosen(world.project, protocols.VERSION)
     assert chosen is not None
     assert (chosen.procedure_id, chosen.flow) == (protocols.REVIEW_PROCEDURE, "regulated_qc")
