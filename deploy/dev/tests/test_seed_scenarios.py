@@ -28,6 +28,8 @@ def test_check_runs_the_product_checks_then_checks_what_they_left(
         "route",
         "set_up",
         "check",
+        "audit_archive",
+        "verify_records_job",
         "provisioning",
         "rest_api",
         "webhooks",
@@ -72,6 +74,9 @@ def test_check_runs_the_product_checks_then_checks_what_they_left(
     assert "IKI_SEED_PROJECTS=p1,p2" in command.args
     assert command.kwargs["stdin"] == Path(sso.__file__).with_name("check_seed.py").read_text()
     order = [c[0] for c in seed.mock_calls if c[0] in steps]
+    assert order[order.index("check") + 1 : order.index("provisioning")] == (
+        ["audit_archive", "verify_records_job"] if fixtures else []
+    )
     assert order[order.index("run_scenarios") :] == [
         "run_scenarios",
         "kubectl",
