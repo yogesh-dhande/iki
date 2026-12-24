@@ -102,6 +102,12 @@ def types() -> dict[str, EntityType]:
     return out
 
 
+def preload() -> None:
+    """Read both type maps once, before the first request needs their declarations."""
+    types()
+    _effective()
+
+
 def lab_lists() -> dict[str, EntityType]:
     """Every installed lab list (ADR 0270, ADR 0295), by its type's qualified name."""
     return {name: t for name, t in types().items() if t.is_lab_list}
