@@ -254,6 +254,10 @@ function WebhookRow({
         <span className="row-meta">
           {webhook.description ? `${webhook.description} · ` : ""}
           {plural(webhook.events.length, "event")}
+          {` · Payload version ${String(webhook.payload_version)}`}
+          {webhook.latest_payload_version > webhook.payload_version
+            ? ` · Version ${String(webhook.latest_payload_version)} available`
+            : ""}
           {last ? (
             <>
               {" · "}
@@ -272,17 +276,28 @@ function WebhookRow({
 
 // --- Adding -------------------------------------------------------------------------
 
+/** Where each event's schema is: `schema_ref` points into this document. */
+const OPENAPI = "/api/v1/openapi.json";
+
 function useEventChoices(scope: WebhookScope) {
   const events = useQuery(webhookEventsQuery(scope));
+  const found = events.data ?? [];
   return {
     query: events,
-    options: (events.data ?? []).map((e) => ({
+    options: found.map((e) => ({
       value: e.type,
       label: e.type,
-      description: e.description,
+      // `schema_ref` is a JSON Pointer into the OpenAPI document, not a page to open.
+      description: `${e.description} Payload version ${String(e.payload_version)}, schema ${e.schema_ref}.`,
     })),
+    /** What a new webhook receives: new webhooks always start at the latest. */
+    latest: found.length > 0 ? Math.max(...found.map((e) => e.payload_version)) : undefined,
   };
 }
+
+const EVENTS_HELP =
+  "Iki sends only these. Each message names the event and what changed. " +
+  `Each event’s schema is in the API’s OpenAPI document, at ${OPENAPI}.`;
 
 function AddWebhook({
   scope,
@@ -364,9 +379,14 @@ function AddWebhook({
             onChange={setChosen}
             options={events.options}
             error={form.errors["events"]}
-            help="Iki sends only these. Each message names the event and what changed."
+            help={EVENTS_HELP}
           />
         )}
+        {events.latest !== undefined ? (
+          <p className="field-help">
+            New webhooks receive the latest payload version, {events.latest}.
+          </p>
+        ) : null}
         <Button type="submit" variant="primary" busy={create.isPending} busyText="Adding…">
           Add webhook
         </Button>
@@ -454,6 +474,7 @@ function WebhookDetail({
   project: Project | undefined;
   webhookId: string;
 }) {
+  const me = useSuspenseQuery(meQuery).data;
   const webhook = useQuery(webhookQuery(webhookId));
   const host = webhook.data ? hostOf(webhook.data.url) : undefined;
   usePageTitle(
@@ -476,6 +497,10 @@ function WebhookDetail({
   }
   const found = webhook.data;
   const status = statusOf(found);
+  // An archived project's webhooks can't be changed.
+  const canManage = project
+    ? project.can.manage_webhooks && !project.archived
+    : me.can.manage_webhooks;
   return (
     <>
       <p className="eyebrow">{links.list("All webhooks")}</p>
@@ -487,6 +512,7 @@ function WebhookDetail({
         <Details webhook={found} scope={scope} project={project} />
         <div className="stack">
           <OnOff webhook={found} />
+          <PayloadVersion webhook={found} canManage={canManage} />
           <Secret webhook={found} />
           <Delete webhook={found} scope={scope} project={project} />
         </div>
@@ -537,7 +563,13 @@ function TurnedOff({ webhook }: { webhook: Webhook }) {
 
 function usePatchWebhook(webhook: Webhook) {
   return useApiMutation(
-    async (patch: { url?: string; description?: string; events?: string[]; active?: boolean }) =>
+    async (patch: {
+      url?: string;
+      description?: string;
+      events?: string[];
+      active?: boolean;
+      payload_version?: number;
+    }) =>
       unwrap(
         await iki.PATCH("/api/v1/webhooks/{webhook_id}", {
           params: { path: { webhook_id: webhook.id } },
@@ -625,6 +657,7 @@ function Details({
                 onChange={setChosen}
                 options={events.options}
                 error={form.errors["events"]}
+                help={EVENTS_HELP}
               />
             )}
             <Button type="submit" variant="primary" busy={save.isPending} busyText="Saving…">
@@ -720,6 +753,78 @@ function OnOff({ webhook }: { webhook: Webhook }) {
           </Button>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * Which payload version its messages use (ADR 0031). An upgrade never changes it: the
+ * webhook keeps its version until someone who manages it moves it to a newer one.
+ */
+function PayloadVersion({ webhook, canManage }: { webhook: Webhook; canManage: boolean }) {
+  const { say } = useMessages();
+  const [confirming, setConfirming] = useState(false);
+  const move = usePatchWebhook(webhook);
+  const current = String(webhook.payload_version);
+  const latest = String(webhook.latest_payload_version);
+  const newer = webhook.latest_payload_version > webhook.payload_version;
+  return (
+    <section className="card">
+      <h2 className="section-title">Payload version {current}</h2>
+      <p>
+        Each message says which payload version it uses. Upgrading Iki doesn’t change it: this
+        webhook keeps its version until you move it to a newer one.
+      </p>
+      {newer ? (
+        <>
+          <p className="muted">
+            Version {latest} is available. Messages keep version {current} until you move this
+            webhook.
+          </p>
+          {canManage ? (
+            <>
+              <Button
+                onClick={() => {
+                  move.reset();
+                  setConfirming(true);
+                }}
+              >
+                Move to version {latest}
+              </Button>
+              <ConfirmDialog
+                isOpen={confirming}
+                title={`Move to payload version ${latest}?`}
+                confirmLabel={`Move to version ${latest}`}
+                confirmVariant="primary"
+                busy={move.isPending}
+                problem={move.error ? problemOf(move.error) : undefined}
+                onCancel={() => {
+                  setConfirming(false);
+                }}
+                onConfirm={() => {
+                  move.mutate(
+                    { payload_version: webhook.latest_payload_version },
+                    {
+                      onSuccess: () => {
+                        setConfirming(false);
+                        say(`Moved the webhook to payload version ${latest}.`);
+                      },
+                    },
+                  );
+                }}
+              >
+                <p>
+                  Messages from now on use version {latest}. Messages already sent or queued keep
+                  version {current}, and sending one again resends it as it was.
+                </p>
+                <p>Make sure your receiver accepts version {latest} before you move.</p>
+              </ConfirmDialog>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <p className="muted">This is the latest version.</p>
+      )}
     </section>
   );
 }
@@ -930,7 +1035,7 @@ function DeliveryRow({ webhook, delivery }: { webhook: Webhook; delivery: Delive
         </span>
         <span className="row-meta">
           <RelativeTime value={delivery.created_at} />
-          {" · "}
+          {` · Payload version ${String(delivery.payload_version)} · `}
           {plural(delivery.attempts.length, "attempt")}
           {last ? ` · ${attemptText(last)}` : ""}
           {delivery.redelivered_by ? ` · Sent again by ${delivery.redelivered_by.name}` : ""}
@@ -982,6 +1087,8 @@ function DeliveryDetails({ webhook, deliveryId }: { webhook: Webhook; deliveryId
         <dd>
           <code>{found.message_id}</code>
         </dd>
+        <dt>Payload version</dt>
+        <dd>{found.payload_version}</dd>
         {found.attempts.map((attempt, index) => (
           <AttemptRow key={attempt.at} index={index} attempt={attempt} />
         ))}

@@ -2689,6 +2689,163 @@ describe("webhooks", () => {
     expect(await screen.findByText("Sent the project.updated message again.")).toBeVisible();
   });
 
+  it("says which payload version each webhook receives, and that it's the latest", async () => {
+    signedIn();
+    onWebhooks();
+    const { user } = await renderApp("/projects/kinase-atlas/automation/webhooks/");
+    const row = (await screen.findByRole("link", { name: "eln.example.com" })).closest("li");
+    expect(row).toHaveTextContent("Our ELN · 2 events · Payload version 1");
+    expect(row).not.toHaveTextContent("available");
+
+    onWebhook();
+    await user.click(screen.getByRole("link", { name: "eln.example.com" }));
+    const card = (await screen.findByRole("heading", { name: "Payload version 1" })).closest(
+      "section",
+    );
+    if (!card) throw new Error("no Payload version 1 card");
+    expect(within(card).getByText("This is the latest version.")).toBeVisible();
+    expect(within(card).queryByText(/is available/)).toBeNull();
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("moves a webhook to a newer payload version once confirmed", async () => {
+    signedIn();
+    const older = webhook({ latest_payload_version: 2 });
+    onWebhooks([older]);
+    answer(`PATCH /api/v1/webhooks/${older.id}`, () => {
+      const moved = { ...older, payload_version: 2 };
+      answer(`GET /api/v1/webhooks/${older.id}`, moved);
+      return moved;
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/automation/webhooks/");
+    const row = (await screen.findByRole("link", { name: "eln.example.com" })).closest("li");
+    expect(row).toHaveTextContent("Payload version 1 · Version 2 available");
+
+    onWebhook(older);
+    await user.click(screen.getByRole("link", { name: "eln.example.com" }));
+    const card = (await screen.findByRole("heading", { name: "Payload version 1" })).closest(
+      "section",
+    );
+    if (!card) throw new Error("no Payload version 1 card");
+    expect(
+      within(card).getByText(
+        "Version 2 is available. Messages keep version 1 until you move this webhook.",
+      ),
+    ).toHaveClass("muted");
+    await user.click(within(card).getByRole("button", { name: "Move to version 2" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    expect(dialog).toHaveTextContent(
+      "Messages from now on use version 2. Messages already sent or queued keep version 1, " +
+        "and sending one again resends it as it was.",
+    );
+    expect(dialog).toHaveTextContent("Make sure your receiver accepts version 2 before you move.");
+    expect(calls("PATCH")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Move to version 2" }));
+    expect(await screen.findByText("Moved the webhook to payload version 2.")).toBeVisible();
+    expect(calls("PATCH", `/api/v1/webhooks/${older.id}`)[0]?.body).toEqual({
+      payload_version: 2,
+    });
+    expect(await screen.findByRole("heading", { name: "Payload version 2" })).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Move to version/ })).toBeNull();
+  });
+
+  it("shows why a move to a newer payload version was refused", async () => {
+    signedIn();
+    const older = webhook({ latest_payload_version: 2 });
+    onWebhook(older);
+    answer(
+      `PATCH /api/v1/webhooks/${older.id}`,
+      problem(409, "refused", "This project is archived, so its webhooks can’t be changed."),
+    );
+    const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
+    await user.click(await screen.findByRole("button", { name: "Move to version 2" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    await user.click(within(dialog).getByRole("button", { name: "Move to version 2" }));
+    expect(
+      await within(dialog).findByText(
+        "This project is archived, so its webhooks can’t be changed.",
+      ),
+    ).toBeVisible();
+    expect(calls("PATCH")[0]?.body).toEqual({ payload_version: 2 });
+  });
+
+  it("offers the move only to those who can manage the webhook", async () => {
+    signedIn();
+    const older = webhook({ latest_payload_version: 2 });
+    onWebhook(older);
+    // An archived project's webhooks can't be changed: the version shows, the move doesn't.
+    onProjectPage({ archived: true });
+    await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
+    expect(await screen.findByRole("heading", { name: "Payload version 1" })).toBeVisible();
+    expect(screen.getByText(/Version 2 is available/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Move to version 2" })).toBeNull();
+
+    cleanup();
+    queryClient.clear();
+    onWebhook(older);
+    onProjectPage({
+      my_role: "editor",
+      can: {
+        read: true,
+        edit: true,
+        manage: false,
+        manage_members: false,
+        manage_webhooks: false,
+        export: false,
+        import_bundles: false,
+        change_registry: false,
+        change_regulated: false,
+        run: [],
+      },
+    });
+    await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
+    expect(
+      await screen.findByText("Only the project’s Admins can manage its webhooks."),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Move to version 2" })).toBeNull();
+  });
+
+  it("shows the payload version each delivery was sent with", async () => {
+    signedIn();
+    const before = delivery({ id: "00000000-0000-7000-8000-0000000000d0", payload_version: 1 });
+    const after = delivery({
+      payload_version: 2,
+      payload: { type: "project.updated", payload_version: 2, data: {} },
+    });
+    onWebhook(webhook({ payload_version: 2, latest_payload_version: 2 }), [after, before]);
+    answer(`GET /api/v1/webhooks/${HOOK.id}/deliveries/${after.id}`, after);
+    const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${HOOK.id}/`);
+    const deliveries = (await screen.findByRole("heading", { name: "Deliveries" })).closest(
+      "section",
+    );
+    if (!deliveries) throw new Error("no Deliveries card");
+    const [newest, oldest] = await within(deliveries).findAllByRole("listitem");
+    if (!newest || !oldest) throw new Error("not both deliveries");
+    expect(newest).toHaveTextContent("Payload version 2 · 2 attempts");
+    expect(oldest).toHaveTextContent("Payload version 1 · 2 attempts");
+    await user.click(within(newest).getByRole("button", { name: "Details of project.updated" }));
+    const version = await within(newest).findByText("Payload version", {
+      selector: "dt",
+    });
+    expect(version.nextElementSibling).toHaveTextContent(/^2$/);
+  });
+
+  it("shows each event's payload version and schema, and what a new webhook receives", async () => {
+    signedIn();
+    onWebhooks([]);
+    await renderApp("/projects/kinase-atlas/automation/webhooks/");
+    const updated = await screen.findByRole("checkbox", { name: "project.updated" });
+    expect(updated).toHaveAccessibleDescription(
+      "Someone renames or redescribes the project. " +
+        "Payload version 1, schema #/components/schemas/HookProjectEdit.",
+    );
+    expect(screen.getByRole("group", { name: "Events" })).toHaveAccessibleDescription(
+      /Each event’s schema is in the API’s OpenAPI document, at \/api\/v1\/openapi\.json\./,
+    );
+    expect(screen.getByText("New webhooks receive the latest payload version, 1.")).toBeVisible();
+  });
+
   it("are Org Admins' to manage in settings", async () => {
     signedIn();
     answer("GET /api/v1/projects", page([]));
