@@ -249,7 +249,7 @@ type, filters and current access before cutting the page. Materialize
 those rows before sorting. A limit on the lookup itself can make
 PostgreSQL walk the record ID index for a predicate on UUID alone.
 The array holds at most 50,000 keys (800,024 bytes in PostgreSQL).
-Above that limit keep the single-type project join. On a project
+Above that limit the single-type project join suits common words. On a project
 with 60,000 links and ten million matching titles elsewhere it
 answered in a median of 411 ms over three runs. Collecting all those
 hits first timed out.
@@ -260,6 +260,46 @@ With 10,121 links the driver spent 48 ms formatting lists of UUIDs.
 The page took 256 ms with lists and 213 ms with hexadecimal text.
 Binary binding took 200 ms but required replacing Django's cursor.
 The text parameter keeps the ordinary ORM and tracing path.
+
+**Count text hits only when the project overflows the link limit.**
+For one type in one project, a rare word can leave a page short even
+after the last match. Looking for another record by testing each
+linked title took over 15 seconds for ten matches in ten million
+proteins. Starting from titles for every word also timed out when the
+ten million matches were in other projects.
+
+Keep the link probe first. Only above 50,000 links, count up to 1,001
+distinct candidate IDs for a word of at least three characters. Limit
+each source before combining them. The same record can match its title
+and its record ID. Each source supplies unique IDs, so if one reaches
+the cap the union must also reach it. At the cap keep the project join.
+Below it, look up the hits by key. A limit can bound the rows returned
+by a trigram scan without bounding the work to build its bitmap.
+
+On ten million proteins, the median time in milliseconds for both
+probes over five warm runs was as follows. Limiting each side to
+50,001 had taken 1,103 ms for kinase at 4 MiB. The smaller hit cap
+leaves room for the page itself within a second.
+
+| Word     | Candidate IDs | 4 MiB | 64 MiB |
+| -------- | ------------: | ----: | -----: |
+| Aldolase |            10 |   8.4 |    8.3 |
+| Kinase   |        ≥1,001 |  51.2 |   35.4 |
+| Globulin |        ≥1,001 |  11.2 |   11.1 |
+
+A warm page of all ten aldolases took 58–59 ms and the CSV took
+46–48 ms. The first request took 1,495 ms, including 10 ms for the
+two statements matching text. With 60,000 links and all ten million
+matching titles elsewhere, the project join returned an empty page
+in 416–675 ms.
+
+The count chooses a plan. It is never shown as a total. The search
+reads the matches again with its own filters and access checks before
+sorting or cutting a page. This includes CSV pages, which take a new
+snapshot at every cursor. Across types or projects the existing wide
+search already uses indexed hits or an ordered window. It needs no
+extra count. Searches for record IDs and short substrings keep their
+existing plans.
 
 Start the repeatable-read snapshot before resolving projects. A later
 page takes a new snapshot. Read the displayed records' project links

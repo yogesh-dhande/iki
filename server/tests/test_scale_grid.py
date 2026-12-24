@@ -477,6 +477,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
                 client, body | {"cursor": answer["next_cursor"]}
             )
             assert after["items"], name
+    _rare_project_word(client, grid, took, subtests, rows)
     # Test a single hit and ranges spanning almost all, some or none of a
     # page. A late cursor sits inside all three prefixes on the 10M fixture.
     anchor = min(3_333_333, rows // 2)
@@ -674,6 +675,45 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     if rows > SMALL:
         slow = {name: f"{s:.2f}s" for name, s in took.items() if s > BUDGET}
         assert not slow, slow
+
+
+def _rare_project_word(
+    client: Api, grid: dict[str, Any], took: dict[str, float], subtests: pytest.Subtests, rows: int
+) -> None:
+    """A short last page must not walk every link looking for another hit."""
+    expected = [str(entity_id(i)) for i in (1, 2, 3)]
+    wanted = {"type": TYPE, "project": grid["project"], "q": "aldolase"}
+    for field, descending in ((None, False), ("created_at", True), ("hrid", False), ("hrid", True)):
+        name = f"rare word in a project, {field or 'UUID'}, descending={descending}"
+        with subtests.test(name):
+            body = grid | wanted
+            if field:
+                body["sort"] = {"field": field, "descending": descending}
+            took[name], answer = _timed(client, body)
+            assert [item["id"] for item in answer["items"]] == (
+                expected[::-1] if descending else expected
+            )
+            assert answer["next_cursor"] is None
+            print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+    with subtests.test("rare word as CSV"):
+        times = []
+        for _ in range(6):
+            started = time.perf_counter()
+            response, csv_rows = download(client, **wanted, columns=["id"])
+            times.append(time.perf_counter() - started)
+            assert response.status_code == 200
+            assert [row["UUID"] for row in by_header(csv_rows)] == expected
+        took["rare word as CSV"] = statistics.median(times[1:])
+    with subtests.test("rare word across groups"):
+        elapsed, answer = _timed_call(
+            partial(client.get, "/search", q="aldolase", kind="entities", per_kind=2)
+        )
+        [group] = answer["groups"]
+        assert (group["total"], group["more_than_total"]) == (3, False)
+        assert [item["id"] for item in group["results"]] == expected[::-1][:2]
+        print(f"rare word, counted: {elapsed * 1000:.0f} ms")  # noqa: T201
+        if rows > SMALL:
+            assert elapsed <= 1.5
 
 
 def _unrelated_project(rows: int) -> None:
