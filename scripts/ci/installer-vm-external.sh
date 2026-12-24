@@ -271,6 +271,8 @@ dba iki_lab "SELECT count(*) FROM iki_audit_event WHERE action = 'deployment.mig
 # which the next restore test restores and records on it.
 grep -F 'Taking the first recovery point of iki_rollback' ../upgrade-failed.log
 step "Finish a backup while the restore test still needs its point"
+# After rollback use the original package to start the two services.
+ln -s "$installed" ../deploy/installer
 python3 -B ../installer_vm_check.py overlap
 test "$(systemctl show -P Result iki-restore-test.service)" = success
 dba iki_rollback "SELECT count(*) FROM iki_audit_event d JOIN iki_audit_event m

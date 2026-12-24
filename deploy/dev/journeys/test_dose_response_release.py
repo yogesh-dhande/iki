@@ -91,6 +91,9 @@ def apply_regulated_qc(page: Page, project: dict[str, Any]) -> None:
     expect(card.get_by_role("status", name="What applying will do")).to_contain_text(
         "follow the Regulated QC flow"
     )
+    card.get_by_role("textbox", name="Reason for making it regulated").fill(
+        "QA releases these results for lot decisions."
+    )
     card.get_by_role("button", name="Apply").click()
     toast(page, "Applied Dose-response plate assay with the Regulated QC flow.")
 
