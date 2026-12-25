@@ -267,6 +267,13 @@ describe("unwrap", () => {
 });
 
 describe("isProblem", () => {
+  it("narrows the remedy for a broad search", () => {
+    const error: unknown = { ...PROBLEM, code: "search_too_broad", narrow_by: "term" };
+    if (!isProblem(error, "search_too_broad")) throw new Error("unexpected problem");
+    const hint: "project" | "term" = error.narrow_by;
+    expect(hint).toBe("term");
+  });
+
   it("recognises problems", () => {
     expect(isProblem(PROBLEM)).toBe(true);
     expect(isProblem({ status: 500 })).toBe(false);

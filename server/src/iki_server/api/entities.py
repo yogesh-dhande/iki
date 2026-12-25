@@ -3343,7 +3343,8 @@ def _search_out(user: User, entities: list[Entity], wanted: search.Search) -> li
 @router.get("/entities", response=Page[EntitySearchOut], summary="Entities you can read")
 def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[str, Any]:
     """Oldest first. Filter by type to get one type and its subtypes. For conditions on
-    fields, and sorting, use ``POST /entities/search``."""
+    fields, and sorting, use ``POST /entities/search``. For ``search_too_broad`` (422),
+    ``narrow_by`` specifies ``project`` or ``term``."""
     me = caller(request)
     if filters.project:
         project(me, filters.project)
@@ -3357,7 +3358,7 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         run=filters.run,
     )
     with (
-        _searching(parameters=True, indexed_joins=filters.project is not None),
+        _searching(wanted, parameters=True, indexed_joins=filters.project is not None),
         access.projects_read_now(me),
     ):
         result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
@@ -3372,6 +3373,9 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
     Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
     also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
+
+    A text search over budget returns ``search_too_broad`` (422). For ``narrow_by``
+    of ``project``, supply a project. For ``term``, use a longer or more specific ``q``.
 
     Each kind of field takes its own operators, and every field takes ``is_set``:
 
@@ -3426,7 +3430,9 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     )
     with (
         _searching(
-            consistent=True, indexed_joins=search.indexed_page_joins(wanted.project, wanted.q)
+            wanted,
+            consistent=True,
+            indexed_joins=search.indexed_page_joins(wanted.project, wanted.q),
         ),
         access.projects_read_now(me),
     ):
@@ -3652,7 +3658,11 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
 
 @contextmanager
 def _searching(
-    *, parameters: bool = False, indexed_joins: bool = False, consistent: bool = False
+    wanted: search.Search | None = None,
+    *,
+    parameters: bool = False,
+    indexed_joins: bool = False,
+    consistent: bool = False,
 ) -> Iterator[None]:
     """Only read-only pages request a snapshot. Other searches can save results."""
     try:
@@ -3671,6 +3681,11 @@ def _searching(
             ],
         ) from error
     except search.TooSlow as error:
+        if not error.detail and wanted and (term := (wanted.q or "").strip()):
+            narrow_by = "term" if wanted.project or len(term) < 3 else "project"
+            raise Problem(
+                422, code="search_too_broad", extensions={"narrow_by": narrow_by}
+            ) from error
         raise Problem(
             422,
             error.detail

@@ -39550,6 +39550,7 @@
             "sandbox_unavailable": "#/components/schemas/Plain503Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
+            "search_too_broad": "#/components/schemas/SearchTooBroadProblem",
             "search_too_slow": "#/components/schemas/Plain422Problem",
             "sequence_unreadable": "#/components/schemas/Plain404Problem",
             "sheet_problems": "#/components/schemas/SheetProblemsProblem",
@@ -39666,6 +39667,9 @@
           },
           {
             "$ref": "#/components/schemas/HoldRoleRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchTooBroadProblem"
           },
           {
             "$ref": "#/components/schemas/SheetProblemsProblem"
@@ -39964,6 +39968,7 @@
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
             "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
+            "search_too_broad": "#/components/schemas/SearchTooBroadProblem",
             "search_too_slow": "#/components/schemas/Plain422Problem",
             "sheet_problems": "#/components/schemas/SheetProblemsProblem",
             "too_many": "#/components/schemas/Plain422Problem",
@@ -39991,6 +39996,9 @@
           },
           {
             "$ref": "#/components/schemas/HoldRoleRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchTooBroadProblem"
           },
           {
             "$ref": "#/components/schemas/SheetProblemsProblem"
@@ -53610,6 +53618,63 @@
           "query"
         ],
         "title": "SearchResultOut",
+        "type": "object"
+      },
+      "SearchTooBroadProblem": {
+        "description": "`search_too_broad` (422): The text search exceeded its budget. Narrow by project or use a more specific term.",
+        "properties": {
+          "code": {
+            "enum": [
+              "search_too_broad"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "What's wrong, and where: a body field or a parameter.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "narrow_by": {
+            "enum": [
+              "project",
+              "term"
+            ],
+            "type": "string"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              422
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "narrow_by"
+        ],
         "type": "object"
       },
       "SecretOut": {
@@ -75790,7 +75855,7 @@
     },
     "/api/v1/entities": {
       "get": {
-        "description": "Oldest first. Filter by type to get one type and its subtypes. For conditions on\nfields, and sorting, use ``POST /entities/search``.",
+        "description": "Oldest first. Filter by type to get one type and its subtypes. For conditions on\nfields, and sorting, use ``POST /entities/search``. For ``search_too_broad`` (422),\n``narrow_by`` specifies ``project`` or ``term``.",
         "operationId": "iki_server_api_entities_list_entities",
         "parameters": [
           {
@@ -76594,7 +76659,7 @@
     },
     "/api/v1/entities/search": {
       "post": {
-        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``review_required`` finds records with an open rule review. ``breaks`` finds records\nthat break a rule added or changed since the save, including rules a bundle brought.\nBoth take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.\nEach result's ``holds`` and ``breaches`` say which, and why. The earlier filter\nspelling ``held`` remains available, including on a type with a field named\n``review_required``.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
+        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nA text search over budget returns ``search_too_broad`` (422). For ``narrow_by``\nof ``project``, supply a project. For ``term``, use a longer or more specific ``q``.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``review_required`` finds records with an open rule review. ``breaks`` finds records\nthat break a rule added or changed since the save, including rules a bundle brought.\nBoth take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.\nEach result's ``holds`` and ``breaches`` say which, and why. The earlier filter\nspelling ``held`` remains available, including on a type with a field named\n``review_required``.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
         "operationId": "iki_server_api_entities_search_entities",
         "parameters": [],
         "requestBody": {

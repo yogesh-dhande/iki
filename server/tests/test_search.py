@@ -631,6 +631,32 @@ def test_the_api_says_when_a_search_ran_too_long(
     assert body["detail"].startswith("This search took too long.")
 
 
+@pytest.mark.parametrize(
+    ("term", "scoped", "hint"),
+    [("P1", False, "term"), ("protein", False, "project"), ("protein", True, "term")],
+)
+def test_a_text_timeout_only_discloses_how_to_narrow_it(
+    world: World, term: str, scoped: bool, hint: str
+) -> None:
+    api = api_as(world, "viewer")
+    params = {"q": term}
+    if scoped:
+        params["project"] = str(world.project.pk)
+    with patch("iki_server.api.entities._search_out", side_effect=search.TooSlow):
+        for response in (api.get("/entities", **params), api.post("/entities/search", params)):
+            refusal = problem(response, 422, "search_too_broad")
+            assert refusal["narrow_by"] == hint
+            assert set(refusal) == {
+                "type",
+                "title",
+                "detail",
+                "code",
+                "status",
+                "request_id",
+                "narrow_by",
+            }
+
+
 # --- Sorting and pages --------------------------------------------------------------------------
 
 

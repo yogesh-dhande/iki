@@ -105,6 +105,18 @@ service account may. What it changes is recorded as the person's, through
 the agent. It stops when the delegation expires or is revoked, or when either
 the person or the service account is deactivated, and it can't approve runs.
 
+### Text search budget
+
+`GET /entities` and `POST /entities/search` return HTTP 422
+(`application/problem+json`) with `code: "search_too_broad"` when a text
+search exceeds its budget. Check the required `narrow_by` member before
+retrying. For `project`, supply a project ID. For `term`, use a longer or
+more specific `q`. The problem carries no counts or matching records.
+The Python and TypeScript SDKs expose both fields on the problem. The MCP
+`search_entities` tool includes both in its error. A sort that needs an
+index still returns `search_too_slow`. The `GET /search` palette can return
+partial groups (ADR 0176).
+
 ### AI agents (MCP)
 
 Iki's MCP server is at `/mcp`, over Streamable HTTP (ADR 0013, ADR 0049).
