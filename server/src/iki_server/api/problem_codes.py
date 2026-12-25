@@ -335,6 +335,12 @@ CODES: dict[str, Code] = {
         ("errors",),
     ),
     "cannot_sign": Code(403, "You can't sign this, as `detail` says."),
+    "search_too_broad": Code(
+        422,
+        "The text search exceeded its budget. Narrow by project or use a more specific term.",
+        {"narrow_by": {"type": "string", "enum": ["project", "term"]}},
+        ("narrow_by",),
+    ),
     "search_too_slow": Code(422, "The search took too long: narrow it."),
     "sheet_problems": Code(
         422,

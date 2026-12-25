@@ -40,7 +40,7 @@ def _encode(pk: Any) -> str:  # noqa: ANN401 - a primary key
     return signing.Signer(salt=_SALT).sign_object(str(pk), compress=False)
 
 
-def _decode(cursor: str) -> str:
+def cursor_key(cursor: str) -> str:
     try:
         value = signing.Signer(salt=_SALT).unsign_object(cursor)
     except (signing.BadSignature, ValueError) as error:
@@ -66,7 +66,7 @@ def page[M: Model](
     queryset = queryset.order_by(f"-{key}" if newest_first else key)
     if params.cursor:
         after = "lt" if newest_first else "gt"
-        queryset = queryset.filter(**{f"{key}__{after}": _decode(params.cursor)})
+        queryset = queryset.filter(**{f"{key}__{after}": cursor_key(params.cursor)})
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]

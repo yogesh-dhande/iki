@@ -22,7 +22,7 @@ from functools import partial
 from typing import Any, cast
 
 import pytest
-from api_client import Api
+from api_client import Api, problem
 from browser import Response
 from django.db import OperationalError, connection, models, transaction
 from django.db.models.expressions import RawSQL
@@ -664,6 +664,16 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
         assert bool(answer["next_cursor"]) == (offset + LIMIT < len(selected_ids))
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
 
+    if rows in (10_000_000, 100_000_000):
+        # P1 starts many of the earliest names but just one at this end.
+        short = grid | {"q": "P1", "sort": {"field": "hrid"}}
+        name = "short term, dense end"
+        took[name], page = _timed(client, short)
+        expected_short = [str(entity_id(n)) for n in range(1, 190) if str(n).startswith("1")]
+        assert [item["id"] for item in page["items"]] == expected_short[:LIMIT]
+        assert page["next_cursor"]
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
+        _too_broad(client, short | {"sort": {"field": "hrid", "descending": True}}, "term")
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)
     if rows > SMALL:
@@ -717,6 +727,15 @@ def _rare_project_word(
             assert elapsed <= 1.5
 
 
+def _too_broad(client: Api, body: dict[str, Any], hint: str) -> None:
+    start = time.perf_counter()
+    refusal = problem(client.post("/entities/search", body), 422, "search_too_broad")
+    elapsed = time.perf_counter() - start
+    print(f"Refused before timeout, narrow by {hint}: {elapsed:.3f}s")  # noqa: T201
+    assert refusal["narrow_by"] == hint
+    assert elapsed < search.TIME_LIMIT_MS / 2000
+
+
 def _unrelated_project(rows: int) -> None:
     """Above the 50,000-link limit, avoid collecting every other project's titles."""
     world = build_world("unrelated")
@@ -733,6 +752,8 @@ def _unrelated_project(rows: int) -> None:
     for table in dict.fromkeys(table for table, *_ in copies):
         _sql(f"ANALYZE {table}")
     assert ProjectLink.objects.filter(project=world.project).count() == 60_000
+    if rows > search._CONTINUATION_HITS:
+        _too_broad(Api(world.browser("viewer")), {"type": TYPE, "q": "protein"}, "project")
     seconds, answer = _timed(
         Api(world.browser("viewer")),
         {

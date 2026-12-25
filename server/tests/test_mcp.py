@@ -615,6 +615,20 @@ async def test_tools_say_what_went_wrong(world: World) -> None:
     assert "(404" in sneaky
 
 
+async def test_search_reports_how_to_narrow_the_query(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.entities import search
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        raise search.TooSlow
+
+    token = await token_for(world)
+    monkeypatch.setattr(search, "result_page", slow)
+    refusal = error(await tool(token, "search_entities", q="protein"))
+    assert refusal.endswith("(422, search_too_broad)\n- narrow_by: project")
+
+
 async def test_tools_see_only_what_the_grant_allows(world: World) -> None:
     def other_project() -> tuple[Project, dict[str, Any]]:
         from test_api_entities import api_as

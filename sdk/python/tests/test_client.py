@@ -189,6 +189,19 @@ def test_problems_become_errors_that_say_what_was_wrong(fake: FakeIki, client: C
     )
 
 
+def test_search_keeps_the_narrowing_hint(fake: FakeIki, client: Client) -> None:
+    fake.on(
+        "POST",
+        "/api/v1/entities/search",
+        problem(422, "Unprocessable Content", "search_too_broad", narrow_by="term"),
+    )
+    with pytest.raises(iki.Invalid) as raised:
+        client.entities.search(q="P1").first()
+    refusal = raised.value.problem
+    assert refusal["code"] == "search_too_broad"
+    assert refusal["narrow_by"] == "term"
+
+
 def test_a_bad_parameter_is_named_as_the_parameter_it_is(fake: FakeIki, client: Client) -> None:
     """A query or path parameter's error names it, as ADR 0027 says: a stale cursor is
     the `cursor` parameter, not the body's `#`."""

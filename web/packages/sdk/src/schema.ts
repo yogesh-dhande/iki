@@ -1257,7 +1257,8 @@ export interface paths {
         /**
          * Entities you can read
          * @description Oldest first. Filter by type to get one type and its subtypes. For conditions on
-         *     fields, and sorting, use ``POST /entities/search``.
+         *     fields, and sorting, use ``POST /entities/search``. For ``search_too_broad`` (422),
+         *     ``narrow_by`` specifies ``project`` or ``term``.
          */
         get: operations["iki_server_api_entities_list_entities"];
         put?: never;
@@ -1367,6 +1368,9 @@ export interface paths {
          *     (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
          *     Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
          *     also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
+         *
+         *     A text search over budget returns ``search_too_broad`` (422). For ``narrow_by``
+         *     of ``project``, supply a project. For ``term``, use a longer or more specific ``q``.
          *
          *     Each kind of field takes its own operators, and every field takes ``is_set``:
          *
@@ -28161,7 +28165,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -28185,7 +28189,7 @@ export interface components {
         /** @description A 415 problem: one of these codes. */
         Problem415: components["schemas"]["Plain415Problem"];
         /** @description A 422 problem: one of these codes. */
-        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
+        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"];
         /** @description A 428 problem: one of these codes. */
         Problem428: components["schemas"]["Plain428Problem"];
         /** @description A 429 problem: one of these codes. */
@@ -33945,6 +33949,31 @@ export interface components {
              * @description A record's or request's type, qualified.
              */
             type: string | null;
+        };
+        /** @description `search_too_broad` (422): The text search exceeded its budget. Narrow by project or use a more specific term. */
+        SearchTooBroadProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "search_too_broad";
+            /** @description What went wrong, for people. */
+            detail: string;
+            /** @description What's wrong, and where: a body field or a parameter. */
+            errors?: components["schemas"]["ProblemError"][];
+            /** @enum {string} */
+            narrow_by: "project" | "term";
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 422;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
         };
         /** SecretOut */
         SecretOut: {

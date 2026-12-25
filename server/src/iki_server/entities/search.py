@@ -1328,6 +1328,13 @@ def _few_links(links: QuerySet[ProjectLink]) -> bool:
     return not links[_LINK_LIMIT:].exists()
 
 
+def _readable_links(
+    projects: tuple[uuid.UUID, ...], project: uuid.UUID | None
+) -> QuerySet[ProjectLink]:
+    links = ProjectLink.objects.filter(project_id__in=projects)
+    return links.filter(project_id=project) if project is not None else links
+
+
 def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | None:
     """Probe for one link past the cap, including shares. Only the plan depends
     on this answer. Read the links again in the search statement, where the
@@ -1335,9 +1342,7 @@ def _small_scope(user: User, project: uuid.UUID | None, types: set[str]) -> Q | 
     projects = access.resolved_projects(user)
     if projects is None:
         raise RuntimeError("Text search needs the reader’s projects resolved before matching.")
-    links = ProjectLink.objects.filter(project__in=projects)
-    if project is not None:
-        links = links.filter(project_id=project)
+    links = _readable_links(projects, project)
     if not _few_links(links):
         return None
     # Reuse the scoped_type plan. _queryset already joins this readable
@@ -1534,6 +1539,9 @@ class _Window:
     indexed: QuerySet[Any]
     bounds: tuple[str, str] | None = None
     linked_first: bool = False
+    # An unindexed substring can use the window only. A word can continue
+    # from at most this many index hits. None leaves the continuation intact.
+    hit_budget: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1548,6 +1556,8 @@ _HIT_BATCH = 128
 # 4,096 missed the first matching name after the notebooks. Even 16,384
 # left some one-in-a-hundred searches doing a full index lookup (ADR 0103).
 _NAME_WINDOW = 32_768
+_SHORT_LINKS = 500_000
+_CONTINUATION_HITS = 250_000
 
 
 def _key_batches(keys: str) -> str:
@@ -1625,7 +1635,7 @@ def _window_sql(
         source = f"""({indexed}) links(key) CROSS JOIN LATERAL (
             SELECT hrid, id FROM iki_entity WHERE id = links.key LIMIT 1
         ) linked"""  # noqa: S608
-    sql = f"""WITH first_keys AS MATERIALIZED (
+    window = f"""WITH first_keys AS MATERIALIZED (
         SELECT hrid, id FROM {source} {where}
         ORDER BY {forward} LIMIT %s
     ), early AS MATERIALIZED (
@@ -1633,26 +1643,49 @@ def _window_sql(
         ORDER BY {early_order} LIMIT %s
     ), edge AS (
         SELECT hrid, id FROM first_keys ORDER BY {backward} LIMIT 1
-    ) SELECT id FROM early
-    UNION ALL (SELECT v.id FROM (
-        {_key_batches(indexed)}
-    ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v({columns})
-    WHERE (SELECT count(*) FROM early) < %s
-      AND (SELECT count(*) FROM first_keys) = %s
-      AND {beyond} {within}
-    ORDER BY {forward} LIMIT %s)"""  # noqa: S608
-    return sql, (
+    ), needed AS MATERIALIZED (
+        SELECT 1 WHERE (SELECT count(*) FROM early) < %s
+                   AND (SELECT count(*) FROM first_keys) = %s
+    )"""  # noqa: S608
+    args = (
         *(index_args if names.linked_first else ()),
         *start,
         *cursor,
         _NAME_WINDOW,
         *check_args,
         count,
+        count,
+        _NAME_WINDOW,
+    )
+    take = "SELECT id FROM early"
+    more = "EXISTS (SELECT FROM needed)"
+    # A NULL key signals refusal even if there are no visible rows. Never
+    # let an incomplete candidate set produce a page or a cursor.
+    if names.hit_budget == 0:
+        return f"{window} {take} UNION ALL SELECT NULL::uuid FROM needed", args  # noqa: S608
+    if names.hit_budget is not None:
+        # LIMIT before deduplication. PostgreSQL need not read even one
+        # candidate when the ordered window already supplies the page.
+        window += f""", candidates(key) AS MATERIALIZED (
+            SELECT * FROM ({indexed}) hits WHERE {more} LIMIT %s
+        ), overflow AS MATERIALIZED (
+            SELECT 1 FROM candidates OFFSET %s LIMIT 1
+        )"""  # noqa: S608
+        args = (*args, *index_args, names.hit_budget + 1, names.hit_budget)
+        indexed, index_args = "SELECT DISTINCT key FROM candidates", ()
+        take += " UNION ALL SELECT NULL::uuid FROM overflow"
+        more += " AND NOT EXISTS (SELECT FROM overflow)"
+    sql = f"""{window} {take}
+    UNION ALL (SELECT v.id FROM (
+        {_key_batches(indexed)}
+    ) batch CROSS JOIN LATERAL ({lookup} OFFSET 0) v({columns})
+    WHERE {more} AND {beyond} {within}
+    ORDER BY {forward} LIMIT %s)"""  # noqa: S608
+    return sql, (
+        *args,
         _HIT_BATCH,
         *index_args,
         *params,
-        count,
-        _NAME_WINDOW,
         *(bounds or ()),
         count,
     )
@@ -1666,7 +1699,7 @@ def _text_page(
     descending: bool,
     position: tuple[Any, uuid.UUID] | None,
 ) -> QuerySet[Entity]:
-    """Combine up to count visible names and documents in one statement."""
+    """Combine up to count visible names and documents in the page snapshot."""
     fields = ("sort_value", "pk") if by_hrid else ("pk",)
     columns = "hrid, entity_id" if by_hrid else "entity_id"
     try:
@@ -1676,6 +1709,15 @@ def _text_page(
         )
     except EmptyResultSet:
         return ordered.none()
+    if hits.names.hit_budget is not None:
+        # At most a window's page plus a continuation page. The request's
+        # repeatable-read snapshot covers the documents and final fetch too.
+        with connection.cursor() as cursor:
+            cursor.execute(titles, title_params)
+            ids = [row[0] for row in cursor.fetchall()]
+        if None in ids:
+            raise TooSlow
+        titles, title_params = "SELECT unnest(%s::uuid[])", (uuid_array(ids),)
     if hits.documents is None:
         return ordered.filter(access.by_keys(RawSQL(f"ARRAY({titles})", title_params)))[:count]  # noqa: S611
     from iki_server.entities import notebook_search
@@ -1840,6 +1882,26 @@ def _plain_page(
             if keys and text:
                 rows = rows.filter(_linked_titles(next(iter(types)), text, keys))
             return _linked_page(rows, search, cursor, limit)
+        linked = None
+    else:
+        linked = _small_scope(user, project, types)
+    budget = None
+    if (
+        linked is None
+        and text
+        and not looks_like_hrid(text)
+        and not keys_only
+        and not (search.where or search.collection or search.run)
+    ):
+        if len(text) < 3:
+            # No trigram. Only the reader's own links count toward this
+            # limit, including shares. Small projects retain substring search.
+            readable = _readable_links(scope.projects, project)
+            if readable[_SHORT_LINKS:].exists():
+                budget = 0
+        elif project is None:
+            budget = _CONTINUATION_HITS
+    if scoped and budget is None:
         # Above the cap, use the same choice as CSV, counts and other sorts.
         rows = queryset(user, empty, paging=True)
         if text:
@@ -1847,7 +1909,6 @@ def _plain_page(
         return page(rows, search, cursor, limit)
     if not text:
         return page(queryset(user, search, paging=True), search, cursor, limit)
-    linked = _small_scope(user, project, types)
     candidates = _queryset(user, empty, paging=True, page_links=scope if linked is None else None)
     if keys_only:
         candidates = candidates.select_related(None).prefetch_related(None).only("pk")
@@ -1855,9 +1916,7 @@ def _plain_page(
     if has_documents:
         links = None
         if linked is not None:
-            readable = ProjectLink.objects.filter(project_id__in=scope.projects)
-            if project is not None:
-                readable = readable.filter(project_id=project)
+            readable = _readable_links(scope.projects, project)
             links = readable.values("entity_id").distinct()
         position = _decode(cursor, (search.sort, search.descending))[1] if cursor else None
         doc_page = notebook_search.DocumentPage(
@@ -1879,7 +1938,12 @@ def _plain_page(
     )
     hrid = _hrid_match(text)
     check = Q(Case(When(direct | hrid, then=True), default=False))
-    names = _Window(check & scope.check(RawSQL("SELECT id FROM first_keys", ())), _union(parts))
+    indexed = parts[0].union(*parts[1:], all=True) if budget else _union(parts)
+    names = _Window(
+        check & scope.check(RawSQL("SELECT id FROM first_keys", ())),
+        indexed,
+        hit_budget=budget,
+    )
     return page(candidates, search, cursor, limit, matches=_TextHits(scope, names, documents))
 
 
@@ -1931,6 +1995,16 @@ def _collection_page(
         limit,
         matches=_Matches(Q(Value(False)), _union(parts), None, scope),
     )
+
+
+def id_cursor(key: str | None) -> str | None:
+    """Continue the default ordering from a list cursor."""
+    if key is None:
+        return None
+    try:
+        return _encode((None, False), None, uuid.UUID(key))
+    except ValueError as error:
+        raise SearchError([("#/cursor", "Not a cursor from this API.")]) from error
 
 
 def result_page(

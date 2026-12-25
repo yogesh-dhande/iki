@@ -388,7 +388,7 @@ list of a million matches for each preceding notebook. Sorting every
 hit up front also timed out. A hashed lookup depended on both an
 accurate row estimate and enough memory to hold the full set.
 
-In the same SQL statement as the notebook search, read the first
+In the same snapshot as the notebook search, read the first
 32,768 ordered keys past the cursor. Use (record ID, ID) for record
 ID order and ID for creation order or the default order. Check each name
 and record ID by key, applying the usual visibility and filters.
@@ -402,6 +402,43 @@ With 4,096 keys, globulin timed out. With 16,384, kinase still took
 answered in 156 to 490 ms. The window depends only on the requested
 order and types once the link probe has ruled out a small scope.
 PostgreSQL work memory stays at the deployment setting.
+
+**Bound the work beyond the window.** A two-character substring has
+no trigram for the index to seek. For fewer than three characters and
+more than 500,000 readable project links, use the window alone. Probe
+for one link past the cap, including shares. A short window has reached
+the end. A full one must supply the page and its look-ahead to prove
+the answer. Otherwise ask for a narrower search.
+
+The same rule applies in either direction. What matters is where the
+matches sit relative to the cursor. On the ten million protein grid,
+record IDs have leading zeros and names run from `P1` to `P10000000`
+without padding. Searching for `P1` in ascending record ID order finds
+the 101st match at `P189`. Descending, the first name matches but the
+next is `P1999999`. Reaching the 101st at `P1999900` would visit
+8,000,101 proteins and their registry entries, about 16 million keys.
+Before the bound the first page took 82–83 ms ascending and reached
+the 15-second limit descending. The bounded read kept the ascending
+page and refused the descending one in 193 ms. Refusing both would
+discard an answer the window can prove.
+
+For a word across projects, the window can fall short when almost
+every hit is hidden. Only then read up to 250,001 name and ID hits.
+Count the work before deduplication so a union cannot collect millions
+of rows first. At most 250,000 hits proceed to the batch permission
+checks. This includes a word matching one protein in a hundred on
+the ten million record grid. These limits use actual rows. They apply
+to plain pages in ID, creation or record ID order. Project-scoped
+words, HRID prefixes, field conditions, runs and collections retain
+their own plans.
+
+On overflow, return no rows or cursor. The list and search endpoints
+return HTTP 422 `search_too_broad` with `narrow_by` set to `term` for
+short or project-scoped searches and `project` otherwise. The hint
+depends only on the request. It reveals no counts, matches or project
+identities. A text page that reaches the statement limit receives the
+same problem. A predicted unindexed sort remains `search_too_slow`.
+The palette keeps its capped counts and partial results (ADR 0176).
 
 On the same ten million proteins and 12,001 notebook entries, the
 replay checked IDs, order and continuation. The last two columns
