@@ -89,7 +89,10 @@ def test_a_compute_admin_compares_the_fingerprint_and_approves_a_machine(
     pending = machine(world, "pr12", FINGERPRINT, WorkerAdmission.PENDING)
     page = open_as("compute_admin", "/admin/compute/workers/", color_scheme)
     workers_card = page.get_by_role("region", name="Workers")
-    expect(workers_card.get_by_role("status")).to_contain_text("1 machine is waiting for approval.")
+    # The card has a status of its own for the cap on self-hosted workers, which can still
+    # be loading when the list and the machines waiting for approval are in.
+    waiting = workers_card.get_by_role("status").filter(has_text="waiting for approval")
+    expect(waiting).to_contain_text("1 machine is waiting for approval.")
     fits(page)
     assert_clean(page)
     workers_card.get_by_role("link", name="Show it").click()

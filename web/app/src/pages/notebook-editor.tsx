@@ -231,9 +231,13 @@ interface Slash {
   index: number;
 }
 
+/** Made once: `toLocaleTimeString` makes a formatter each call, and the status says three
+ * times each time the entry draws, a click into a block among them. */
+let savedAtTimes: Intl.DateTimeFormat | undefined;
+
 function savedAtText(at: number): string {
-  const time = new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `Saved at ${time}.`;
+  savedAtTimes ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  return `Saved at ${savedAtTimes.format(at)}.`;
 }
 
 /** Times as wide as any the status says it saved at (its digits are as wide as each other):
@@ -1981,8 +1985,11 @@ function ProseBlock(
       onPointerOver={(event) => {
         const chip = chipOf(event.target);
         const id = chip?.dataset["mention"];
+        // Measured only over a mention: reading where a block is lays out the whole entry
+        // first, which a long one takes a while to do, and the pointer crosses every block.
+        if (!chip || !id) return;
         const box = wrap.current?.getBoundingClientRect();
-        if (!chip || !id || !box) return;
+        if (!box) return;
         const at = chip.getBoundingClientRect();
         setHovered({ id, top: at.bottom - box.top + 4, left: at.left - box.left });
       }}
