@@ -2074,7 +2074,7 @@ def marked(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     schema = copy.deepcopy(schemas.load("entity-type"))
     original = schemas.load
 
-    def load(name: str, version: str = "v1") -> dict[str, Any]:
+    def load(name: str, version: str | None = None) -> dict[str, Any]:
         return schema if name == "entity-type" else original(name, version)
 
     monkeypatch.setattr(schemas, "load", load)
@@ -2724,7 +2724,8 @@ def test_every_schema_says_how_its_keys_are_versioned() -> None:
 
     now = releases.release(releases.iki())
     for name in schemas.NAMES:
-        text = files("iki_spec.schemas").joinpath(name, "v1.json").read_text("utf-8")
+        path = files("iki_spec.schemas").joinpath(name, f"{schemas.version_of(name)}.json")
+        text = path.read_text("utf-8")
         schema = json.loads(text, object_pairs_hook=no_duplicates)
         for where, prop in _properties(schema):
             for mark in ("x-iki-since", "x-iki-deprecated-since"):

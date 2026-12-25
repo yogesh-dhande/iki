@@ -94,7 +94,7 @@ def test_every_kind_of_revision_can_travel() -> None:
     from iki_server.entities.models import RevisionKind
 
     schema = json.loads(
-        (Path(iki_spec.__file__).parent / "schemas" / "bundle" / "v1.json").read_text()
+        (Path(iki_spec.__file__).parent / "schemas" / "bundle" / "v2.json").read_text()
     )
     kinds = schema["$defs"]["revision"]["properties"]["kind"]["enum"]
     assert sorted(kinds) == sorted(RevisionKind.values)

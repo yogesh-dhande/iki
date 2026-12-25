@@ -79,7 +79,7 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
     assert key["deployment"] == "test" and key["key"].startswith("ed25519:")
     lines = list(bundle.lines("signatures.ndjson"))
     assert [(line["state"], line["index"]) for line in lines] == [("in_review", 0), ("approved", 0)]
-    [record] = bundle.lines("entities.ndjson")
+    [record] = bundle.records("entities.ndjson")
     assert record["revisions"][1]["signatures"] == [lines[0]["id"]]
     found = offline.verify(bundle)
     assert [(v.status, v.valid) for v in found] == [("carried", True), ("pending", True)]
@@ -190,7 +190,7 @@ def test_a_bundle_with_no_signatures_checks_out_only_by_its_trusted_key(
 def test_offline_verification_finds_changed_history(world: World, tmp_path: Path) -> None:
     path = bundle_of(world, tmp_path, lambda: signed_lot(world))
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    [record] = bundle.lines("entities.ndjson")
+    [record] = bundle.records("entities.ndjson")
     line = next(bundle.lines("signatures.ndjson"))
     keys = {k["key"]: k["deployment"] for k in bundle.manifest["signing_keys"]}
     for h in record["history"]:
@@ -219,7 +219,7 @@ def test_offline_verification_reads_history_through_the_migrations_since(
     deployment's signing key."""
     path = bundle_of(world, tmp_path, lambda: signed_lot(world))
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    [record] = bundle.lines("entities.ndjson")
+    [record] = bundle.records("entities.ndjson")
     line = next(bundle.lines("signatures.ndjson"))
     assert line["since"] is None
     keys = {k["key"]: k["deployment"] for k in bundle.manifest["signing_keys"]}
@@ -266,7 +266,7 @@ def test_what_was_done_since_is_vouched_for_by_a_key_the_reader_trusts(
     by anyone else, they explain nothing."""
     path = bundle_of(world, tmp_path, lambda: signed_lot(world, yield_mg=5.0))
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    [record] = bundle.lines("entities.ndjson")
+    [record] = bundle.records("entities.ndjson")
     line = next(bundle.lines("signatures.ndjson"))
     signer = {k["key"]: k["deployment"] for k in bundle.manifest["signing_keys"]}
     # Its history, changed: its label and yield swapped, with renames said to explain it.
@@ -309,7 +309,7 @@ def test_offline_verification_finds_signed_fields_the_bundles_history_lacks(
     pass for history that holds what was signed."""
     path = bundle_of(world, tmp_path, lambda: signed_lot(world, yield_mg=5.0))
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    [record] = bundle.lines("entities.ndjson")
+    [record] = bundle.records("entities.ndjson")
     line = next(bundle.lines("signatures.ndjson"))
     keys = {k["key"]: k["deployment"] for k in bundle.manifest["signing_keys"]}
     assert offline._one(line, keys, record, {}).valid
@@ -448,7 +448,7 @@ def test_inspection_preserves_a_source_clock_ahead_of_the_request(
     assert all(datetime.fromisoformat(line["signed_at"]) == ahead for line in lines)
     (taken_back,) = [line["withdrawn"] for line in lines if line["withdrawn"]]
     assert datetime.fromisoformat(taken_back["at"]) == withdrawn
-    (history,) = bundle.lines("entities.ndjson")
+    (history,) = bundle.records("entities.ndjson")
     carried = Revision.objects.get(entity=record, number=2).signatures
     assert history["revisions"][1]["signatures"] == [str(pk) for pk in carried]
     (copy,) = bundle.lines("inspection.ndjson")

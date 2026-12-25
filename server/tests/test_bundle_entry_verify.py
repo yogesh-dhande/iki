@@ -9,24 +9,21 @@ key, doesn't check out.
 """
 
 import argparse
-import hashlib
 import io
 import json
-import tarfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import bundle_archives
 import pytest
 from api_client import Api
-from django.conf import settings
 from org_world import World
 from test_bundle_entry_history import FREE_BASE_CID, HRID, imatinib, signed
 from test_bundle_imports import PUBLIC, SOURCE, bundle_of, upload
 from test_bundle_imports import world as world  # a fixture
 
 from iki_cli import bundle as cli
-from iki_server.bundles import keys
 from iki_server.entities.models import Entity
 
 pytestmark = pytest.mark.django_db
@@ -60,35 +57,15 @@ def verify(path: Path) -> tuple[int, str, dict[str, Any] | None]:
 
 
 def resigned(path: Path, out: Path, change: Callable[[dict[str, Any]], None]) -> Path:
-    """The bundle with its entry's line changed by ``change``, listed again in ``bundle.json``
-    and signed again by its deployment's key: what only that key's holder could make."""
-    with tarfile.open(path, "r:gz") as old:
-        members = {}
-        for info in old:
-            stream = old.extractfile(info)
-            assert stream is not None
-            members[info.name] = stream.read()
-    lines = [json.loads(line) for line in members[ENTRIES].splitlines()]
+    """The bundle with its entry's line and history changed by ``change``, listed again in
+    ``bundle.json`` and signed again by its deployment's key: what only that key's holder
+    could make."""
+    found = bundle_archives.members(path)
+    lines = bundle_archives.records(found, ENTRIES)
     for line in lines:
         change(line)
-    members[ENTRIES] = b"".join(
-        json.dumps(line, ensure_ascii=False).encode() + b"\n" for line in lines
-    )
-    manifest = json.loads(members["bundle.json"])
-    for member in manifest["members"]:
-        if member["path"] == ENTRIES:
-            member["sha256"] = hashlib.sha256(members[ENTRIES]).hexdigest()
-            member["size"] = len(members[ENTRIES])
-    members["bundle.json"] = json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n"
-    members["bundle.json.sig"] = keys.sign(
-        keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY), members["bundle.json"]
-    )
-    with tarfile.open(out, "w:gz") as new:
-        for name, data in members.items():
-            info = tarfile.TarInfo(name)
-            info.size = len(data)
-            new.addfile(info, io.BytesIO(data))
-    return out
+    bundle_archives.put_records(found, ENTRIES, lines)
+    return bundle_archives.signed(found, out)
 
 
 def at(line: dict[str, Any], revision: int) -> dict[str, Any]:
@@ -153,13 +130,13 @@ def test_an_altered_entry_history_fails_offline(world: World, tmp_path: Path) ->
     code, said, _ = verify(altered)
     assert code == 1
     assert said == (
-        f"iki: {altered} doesn't check out: Registry entry {HRID}'s history isn't whole: its "
-        "revisions are numbered 1, 3, not 1 to 2, in order.\n"
+        f"iki: {altered} doesn't check out: {HRID}'s revisions in entry-history.ndjson aren't "
+        "numbered from 1 without a gap: 3 follows 1.\n"
     )
     # An import refuses it alike, before it plans anything.
     made = upload(Api(world.browser("admin")), world.project, altered)
     assert made["state"] == "refused"
     assert made["error"] == (
-        f"Registry entry {HRID}'s history isn't whole: its revisions are numbered 1, 3, not "
-        "1 to 2, in order."
+        f"{HRID}'s revisions in entry-history.ndjson aren't numbered from 1 without a gap: "
+        "3 follows 1."
     )

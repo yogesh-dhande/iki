@@ -13,8 +13,8 @@ so on. A comment's messages hang off its thread, an attempt's log off its job.
 Each new table needs an explicit classification (``test_bundle_coverage`` fails until it's made).
 
 Plugins' tables aren't here: a plugin's app holds only the tables Iki generates from its
-types (their values, entries, extensions, lists and history), which ``entities.ndjson`` and
-``entries.ndjson`` carry as history (:func:`iki_server.entities.values.shape`).
+types (their values, entries, extensions, lists and history), which ``entity-history.ndjson``
+and ``entry-history.ndjson`` carry as history (:func:`iki_server.entities.values.shape`).
 
 A table with no key to any of these isn't here, though a member may carry it: those are
 in :data:`UNKEYED`, such as the content-addressed run snapshots
@@ -44,7 +44,8 @@ ROOTS = (
 CARRIED: dict[str, str] = {
     "iki_entities.Entity": "entities.ndjson: each entity of the project, by its ID",
     "iki_entities.Revision": (
-        "entities.ndjson and entries.ndjson: every revision, with who, when, how and why"
+        "entity-history.ndjson and entry-history.ndjson: every revision, with who, when, "
+        "how and why"
     ),
     "iki_files.File": "files.ndjson, with the bytes of Iki's own files once each",
     "iki_files.Registration": "files.ndjson: a registered file's address and object version",

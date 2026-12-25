@@ -55,7 +55,7 @@ def test_bundle_of_the_original_keeps_both_signed_versions(
 
     path = bundle_of(world, tmp_path, signed_pair, source=SOURCE)
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    lines = {line["id"]: line for line in bundle.lines("entities.ndjson")}
+    lines = {line["id"]: line for line in bundle.records("entities.ndjson")}
     assert set(lines) == set(ids.values())
     assert lines[ids["source"]]["amendment_chain"]["current"]["id"] == ids["amended"]
     assert {result.record for result in offline.verify(bundle) if result.valid} == set(ids.values())
