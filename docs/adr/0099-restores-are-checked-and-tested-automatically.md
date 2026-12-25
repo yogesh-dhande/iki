@@ -1,6 +1,6 @@
 # 0099. Restores are checked, and tested automatically
 
-- Status: Accepted
+- Status: Accepted (refined by [0366](0366-backup-health-is-shown-and-told-against-targets.md))
 - Date: 2026-11-16
 - Refines: [0097](0097-reference-aws-infrastructure-in-opentofu.md)
 

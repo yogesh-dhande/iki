@@ -1,6 +1,6 @@
 # 0362. Comment threads stay on the revision they discuss
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Refines: [0018](0018-collaboration-and-assistant-outside-core.md),
   [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md),

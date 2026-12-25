@@ -1,6 +1,6 @@
 # 0059. Workers on people's computers fetch plugin code and build its environments
 
-- Status: Accepted
+- Status: Accepted (these are the team-owned self-hosted workers of [0112](0112-self-hosted-workers-belong-to-teams.md))
 - Date: 2026-11-12
 - Refines: [0047](0047-workers-run-only-the-code-a-run-was-launched-with.md),
   [0058](0058-workers-on-peoples-computers-sign-in-as-them.md)

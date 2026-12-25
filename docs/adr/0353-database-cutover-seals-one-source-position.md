@@ -1,10 +1,7 @@
 # 0353. Database cutover seals one source position
 
-Date: 2026-12-03
-
-## Status
-
-Accepted
+- Status: Accepted
+- Date: 2026-12-03
 
 ## Context
 

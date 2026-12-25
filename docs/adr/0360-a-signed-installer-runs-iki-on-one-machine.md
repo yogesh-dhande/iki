@@ -1,8 +1,9 @@
 # 0360. A signed installer runs Iki on one machine
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
-- Builds on ADR 0002, [0014](0014-kubernetes-only-deployment.md),
+- Amends: [0014](0014-kubernetes-only-deployment.md) (one machine runs Iki on single-node Kubernetes)
+- Builds on ADR 0002,
   [0350](0350-deployment-preflight-checks-one-upgrade-hop.md),
   [0358](0358-personal-setup-uses-a-passkey-for-one-owner.md) and
   [0359](0359-support-two-postgresql-majors.md).

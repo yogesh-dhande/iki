@@ -1,6 +1,6 @@
 # 0206. DNA sequence annotation records library matches and provenance
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-22
 - Related: [0085](0085-types-configure-ikis-own-viewers.md),
   [0138](0138-an-identity-reads-sequences-and-sets-of-parts-as-what-they-are.md),

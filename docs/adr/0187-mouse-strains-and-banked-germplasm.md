@@ -1,6 +1,6 @@
 # 0187. Register mouse strains by MGI accession and trace their banked germplasm
 
-- Status: Accepted
+- Status: Accepted (local strains and carriers: [0262](0262-a-mouse-strain-can-be-the-labs-own-and-a-carrier-says-what-it-is.md))
 - Date: 2026-11-22
 - Builds on [registry entries](0115-registries-keep-identities-projects-keep-records.md), [the graph](0123-queries-walk-the-graph-of-what-depends-on-what.md), [the amounts ledger](0139-a-records-amount-is-a-ledger-of-what-moved.md) and [storage](0180-where-material-is-and-how-its-received-moved-and-counted.md).
 

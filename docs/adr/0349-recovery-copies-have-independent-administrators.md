@@ -1,6 +1,6 @@
 # 0349. Recovery copies have independent administrators
 
-- Status: Accepted
+- Status: Accepted (refined by [0366](0366-backup-health-is-shown-and-told-against-targets.md))
 - Date: 2026-12-03
 - Builds on [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md)
   and [0347](0347-recovery-reconciles-outside-effects-before-dispatch.md)

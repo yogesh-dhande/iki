@@ -1,6 +1,6 @@
 # 0341. Team Admins manage their team’s roster
 
-- Status: Accepted
+- Status: Accepted (refined by [0364](0364-teams-are-the-web-apps-pages.md) and [0365](0365-a-roster-change-is-made-only-as-previewed.md))
 - Date: 2026-12-02
 - Refines: [0024](0024-project-access-and-org-admin-boundaries.md), [0026](0026-saml-and-scim-provisioning.md)
 

@@ -3,8 +3,8 @@
 - Status: Accepted, amended by [0348](0348-workers-prove-possession-of-a-machine-key.md)
 - Date: 2026-11-17
 - Supersedes: [0058](0058-workers-on-peoples-computers-sign-in-as-them.md)
-- Refines: [0009](0009-compute-tiers-and-templates.md),
-  [0043](0043-workers-lease-jobs.md)
+- Amends: [0009](0009-compute-tiers-and-templates.md) (its client tier becomes the self-hosted tier)
+- Refines: [0043](0043-workers-lease-jobs.md)
 
 ## Context
 

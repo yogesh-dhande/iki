@@ -1,6 +1,6 @@
 # 0046. How iki-worker runs a command
 
-- Status: Accepted
+- Status: Accepted (a Slurm cluster's worker holds many jobs, amended by [0133](0133-a-slurm-cluster-runs-container-tier-jobs-its-templates-place.md))
 - Date: 2026-11-10
 - Refines: [0010](0010-single-rust-worker.md), [0043](0043-workers-lease-jobs.md)
 - Extended by: [0287](0287-scripts-read-and-write-runs-with-one-vendored-helper.md),

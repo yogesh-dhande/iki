@@ -1,6 +1,6 @@
 # 0214. Recognize uploaded formats before recording them
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Refines: [0036](0036-files-content-addressed-uploads.md), [0177](0177-a-projects-files-are-found-by-name-and-say-what-uses-them.md), [0213](0213-plugins-declare-their-file-formats.md)
 

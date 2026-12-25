@@ -60,7 +60,8 @@ everything else, has no lifespan hook.
     `set_entity_archived`. They name the revision they were decided on
     (`If-Match`), and need a reason for the entity's history.
   - Starting runs: `run_action` and `run_batch`. Runs on the container and
-    VM tiers wait for the person's approval (ADR 0050), and the answer says
+    VM tiers, and runs that call outside APIs, wait for the person's approval
+    unless a pre-authorisation covers them (ADR 0050), and the answer says
     where they give it. `cancel_run` is marked destructive.
 - **Revisions name the app.** Each revision records the OAuth app it came
   through, as the audit log names it. An agent's change reads as made by

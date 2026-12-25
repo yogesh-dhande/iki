@@ -1,6 +1,6 @@
 # 0208. Whole-plasmid sequencing is checked against the plasmid's own sequence
 
-- Status: Accepted
+- Status: Accepted (refined by [0259](0259-a-whole-plasmid-result-names-the-caller-of-its-consensus.md))
 - Date: 2026-11-23
 - Refines: [0184](0184-a-plasmid-prep-links-to-reviewed-verification-evidence.md),
   [0163](0163-a-plasmid-is-a-record-about-a-sequence-not-a-kind-of-sequence.md),
