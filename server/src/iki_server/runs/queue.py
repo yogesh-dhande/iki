@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from datetime import datetime, timedelta
+from functools import cache, lru_cache
 from typing import Any, NamedTuple
 
 from django.conf import settings
@@ -55,8 +56,9 @@ from opentelemetry import metrics
 
 from iki_server.audit import log as audit
 from iki_server.core import recovery_receipts
+from iki_server.core.ids import uuid_array
 from iki_server.core.models import RecoveryKind
-from iki_server.entities import registry
+from iki_server.entities import access, registry
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.runs import (
@@ -77,6 +79,7 @@ from iki_server.runs import (
     slurm,
     workers,
 )
+from iki_server.runs.lease_reads import JobRead, Key
 from iki_server.runs.leases import HEARTBEAT_EVERY, LEASE_TTL, LogGap, Stale
 from iki_server.runs.models import (
     FINISHED,
@@ -246,8 +249,10 @@ TRIES = 64
 def _shortlist(
     candidates: QuerySet[Job],
     tier: str,
-    projects: list[uuid.UUID] | None = None,
-    labels: list[str] | None = None,
+    projects: tuple[uuid.UUID, ...] | None = None,
+    labels: tuple[str, ...] | None = None,
+    *,
+    tries: int,
 ) -> RawSQL | None:
     """The best of what ``candidates`` holds, as a subquery of job IDs, or None if it holds
     nothing by definition (a worker with no plugin it may run): each project's best
@@ -276,44 +281,56 @@ def _shortlist(
     held = ", ".join(["%s"] * len(HELD))
     scoped = " AND queued.project_id = ANY(%s::uuid[])" if projects is not None else ""
     labelled = " AND queued.labels <@ %s::varchar[]" if labels is not None else ""
+
+    # Take two keys at the same index position. If the second belongs to another
+    # project or label set, LEAD sees the end of the partition and gives NULL.
+    def pair(*, following: bool) -> str:
+        after = (
+            " AND (j.project_id, j.labels) > (queued.project_id, queued.labels)"
+            if following
+            else ""
+        )
+        return (
+            "SELECT project_id, labels, lead(priority) OVER w, lead(queued_at) OVER w,"  # noqa: S608
+            " lead(id) OVER w FROM ("
+            " SELECT project_id, labels, priority, queued_at, id FROM iki_job j"
+            f" WHERE j.state = %s AND j.tier = %s{after}"
+            " ORDER BY project_id, labels, priority DESC, queued_at, id LIMIT 2"
+            ") AS two WINDOW w AS (PARTITION BY project_id, labels"
+            " ORDER BY priority DESC, queued_at, id)"
+            " ORDER BY project_id, labels, priority DESC, queued_at, id LIMIT 1"
+        )
+
     # Every value is a parameter; what's interpolated is Django's own compiled SQL, the
     # placeholders for HELD, and constants.
     return RawSQL(  # noqa: S611
         # The projects with a job queued on the tier, and the labels those jobs need: from
         # the lowest, each step the next one up, as a skip scan of iki_job_queued_by_labels.
-        "WITH RECURSIVE queued(project_id, labels) AS ("  # noqa: S608 - see above
-        " (SELECT project_id, labels FROM iki_job WHERE state = %s AND tier = %s"
-        "  ORDER BY project_id, labels LIMIT 1)"
-        " UNION ALL"
-        " SELECT next.project_id, next.labels FROM queued CROSS JOIN LATERAL ("
-        "  SELECT j.project_id, j.labels FROM iki_job j WHERE j.state = %s AND j.tier = %s"
-        "  AND (j.project_id, j.labels) > (queued.project_id, queued.labels)"
-        "  ORDER BY j.project_id, j.labels LIMIT 1) next"
+        "WITH RECURSIVE queued(project_id, labels, second_priority, second_at, second_id) AS ("  # noqa: S608
+        f" ({pair(following=False)}) UNION ALL"
+        f" SELECT next.* FROM queued CROSS JOIN LATERAL ({pair(following=True)}) next"
         "), running AS ("
         f" SELECT project_id, count(*) AS n FROM iki_job WHERE state IN ({held})"
         "  AND packed_into_id IS NULL GROUP BY project_id"
         "), firsts AS MATERIALIZED ("
         " SELECT queued.project_id, queued.labels, head.id, head.priority, head.queued_at,"
-        "  coalesce(running.n, 0) AS active"
+        " queued.second_priority, queued.second_at, queued.second_id,"
+        " coalesce(running.n, 0) AS active"
         f" FROM queued CROSS JOIN LATERAL ({sql} LIMIT 1) head(id, priority, queued_at)"
         " LEFT JOIN running ON running.project_id = queued.project_id"
         f" WHERE true{scoped}{labelled}"
         " ORDER BY active, head.priority DESC, head.queued_at, head.id"
-        f" LIMIT {TRIES}"
+        f" LIMIT {tries}"
         "), cutoff AS ("
         " SELECT active, priority, queued_at, id FROM firsts"
-        f" ORDER BY active, priority DESC, queued_at, id OFFSET {TRIES - 1} LIMIT 1"
-        # The second queued job, even before testing if the worker can run it, ranks at
-        # least as high as the second eligible job. It costs one covering index probe.
+        f" ORDER BY active, priority DESC, queued_at, id OFFSET {tries - 1} LIMIT 1"
+        # The second raw key only bounds the rank of the second eligible job.
+        # Both the tail below and the lock still apply every eligibility check.
         "), expand AS MATERIALIZED ("
         " SELECT f.project_id, f.labels, f.active FROM firsts f LEFT JOIN cutoff c ON true"
-        " CROSS JOIN LATERAL ("
-        "  SELECT priority, queued_at, id FROM iki_job"
-        "  WHERE state = %s AND tier = %s AND project_id = f.project_id AND labels = f.labels"
-        "  ORDER BY priority DESC, queued_at, id LIMIT 1 OFFSET 1"
-        " ) next"
-        " WHERE c.id IS NULL OR (f.active, -next.priority::bigint, next.queued_at, next.id)"
-        "  < (c.active, -c.priority::bigint, c.queued_at, c.id)"
+        " WHERE f.second_id IS NOT NULL AND (c.id IS NULL OR"
+        " (f.active, -f.second_priority::bigint, f.second_at, f.second_id)"
+        " < (c.active, -c.priority::bigint, c.queued_at, c.id))"
         ") SELECT id FROM ("
         " SELECT id, priority, queued_at, active FROM firsts"
         " UNION ALL"
@@ -322,7 +339,7 @@ def _shortlist(
         # candidate in that group does too. Expand only groups that can contribute.
         f" CROSS JOIN LATERAL ({sql} LIMIT {EACH - 1} OFFSET 1) tail(id, priority, queued_at)"
         ") shortlisted ORDER BY active, priority DESC, queued_at, id"
-        f" LIMIT {TRIES}",
+        f" LIMIT {tries}",
         (
             JobState.QUEUED,
             tier,
@@ -330,38 +347,31 @@ def _shortlist(
             tier,
             *HELD,
             *params,
-            *([projects] if projects is not None else []),
-            *([labels] if labels is not None else []),
-            JobState.QUEUED,
-            tier,
+            *([list(projects)] if projects is not None else []),
+            *([list(labels)] if labels is not None else []),
             *params,
         ),
     )
 
 
-def worker_candidates(worker: Worker) -> QuerySet[Job]:
+def _requirements(worker: Worker) -> Q:
     """The ready queue for a worker's class, code, environment and capacity."""
     # A cluster's worker leases what its Slurm templates take, rather than what fits it.
     cluster = worker.slurm_cluster
     # Only a machine with the run's pinned reference data can execute it. A run
     # waiting for its first build has SQL NULL here and matches no machine.
     volumes = dict(worker.launch.volumes) if worker.launch is not None else {}
-    candidates = Job.objects.filter(
+    requirements = Q(
         Q() if cluster else _fits(worker),
         _runnable(worker),
-        # A later attempt waits for its run's checkpoint to be checked (ADR 0069).
-        checkpoints.ready_to_resume(),
-        # And one for the files it reads to be scanned (ADR 0234).
-        not_waiting_for_scan(),
         run__volumes=volumes,
         state=JobState.QUEUED,
         tier=worker.tier,
-        queued_at__lte=Now(),
     )
     if worker.launch is not None:
         # A machine Iki started runs its own environment's jobs (ADR 0061), and only those
         # whose actions take its kind of machine (ADR 0062).
-        candidates = candidates.filter(
+        requirements &= Q(
             Q(lifecycle="") | Q(lifecycle=launches.lifecycle(worker.launch)),
             Q(run__environment_image="")
             | Q(
@@ -373,8 +383,22 @@ def worker_candidates(worker: Worker) -> QuerySet[Job]:
     elif not cluster:
         # Customer images run on their launch or as a provisioned Slurm job, not on a
         # worker that registered its own environment under the same name.
-        candidates = candidates.filter(run__environment_image="")
-    return candidates
+        requirements &= Q(run__environment_image="")
+    return requirements
+
+
+def _candidates(requirements: Q) -> QuerySet[Job]:
+    return Job.objects.filter(
+        requirements,
+        # Evaluate readiness at each read, including when locking a shortlisted job.
+        checkpoints.ready_to_resume(),
+        not_waiting_for_scan(),
+        queued_at__lte=Now(),
+    )
+
+
+def worker_candidates(worker: Worker) -> QuerySet[Job]:
+    return _candidates(_requirements(worker))
 
 
 def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
@@ -388,13 +412,7 @@ def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
     its project, the claim is undone, and the attempt ends or waits as it would have queued.
     """
     now = timezone.now()
-    active = (
-        Job.objects.filter(project=OuterRef("project"), state__in=HELD, packed_into__isnull=True)
-        .values("project")
-        .annotate(n=Count("pk"))
-        .values("n")
-    )
-    candidates = worker_candidates(worker)
+    requirements = _requirements(worker)
     volumes = dict(worker.launch.volumes) if worker.launch is not None else {}
     scope: list[uuid.UUID] | None = None
     labels: list[str] | None = None
@@ -404,8 +422,8 @@ def lease(worker: Worker) -> tuple[Job, dict[str, Any]] | None:
         if not scope:
             return None
         labels = list(worker.labels)
-        candidates = candidates.filter(project__in=scope, labels__contained_by=labels)
-    claim = _claim(worker, candidates, active, scope, labels, volumes, now)
+        requirements &= Q(project__in=scope, labels__contained_by=labels)
+    claim = _claim(worker, requirements, scope, labels, volumes, now)
     if claim is None:
         return None
     try:
@@ -455,36 +473,69 @@ class _Claim(NamedTuple):
 
 def dispatchable(candidates: QuerySet[Job], tier: str, *, lock: bool = False) -> QuerySet[Job]:
     """Filter work held by quotas or enforced budgets. Claims check again with locks."""
+    return candidates.filter(_allowed(tier, lock=lock))
+
+
+def _allowed(tier: str, *, lock: bool) -> Q:
+    allowed = Q()
     stop = quotas.blocked(tier, lock=lock)
     if stop.organization:
-        return candidates.none()
+        return Q(pk__in=[])
     if stop.projects:
-        candidates = candidates.exclude(project__in=list(stop.projects))
+        allowed &= ~Q(project__in=list(stop.projects))
     if stop.teams:
-        candidates = candidates.exclude(project__team__in=list(stop.teams))
+        allowed &= ~Q(project__team__in=list(stop.teams))
     if tier not in costs.PRICED_TIERS:
         # Runs that call priced outside APIs cost on any tier (ADR 0130).
         spent = quotas.Blocked()
         budgets.hold(spent, tier, outside=True)
         if spent.organization:
-            candidates = candidates.exclude(outside=True)
+            allowed &= ~Q(outside=True)
         if spent.projects:
-            candidates = candidates.exclude(outside=True, project__in=list(spent.projects))
+            allowed &= ~Q(outside=True, project__in=list(spent.projects))
         if spent.teams:
-            candidates = candidates.exclude(outside=True, project__team__in=list(spent.teams))
-    return candidates
+            allowed &= ~Q(outside=True, project__team__in=list(spent.teams))
+    return allowed
+
+
+@lru_cache(maxsize=32)
+def _claim_reads(
+    requirements: Q,
+    tier: str,
+    scope: tuple[uuid.UUID, ...] | None,
+    labels: tuple[str, ...] | None,
+    tries: int,
+) -> tuple[RawSQL, JobRead] | None:
+    """Share compilation only between identical predicates, including their values."""
+    candidates = _candidates(requirements)
+    shortlist = _shortlist(candidates, tier, scope, labels, tries=tries)
+    if shortlist is None:
+        return None
+    active = (
+        Job.objects.filter(project=OuterRef("project"), state__in=HELD, packed_into__isnull=True)
+        .values("project")
+        .annotate(n=Count("pk"))
+        .values("n")
+    )
+    lock = JobRead.compile(
+        candidates.filter(access.by_keys(Key.IDS.parameter()))
+        .annotate(active=Coalesce(Subquery(active), 0))
+        .order_by("active", "-priority", "queued_at", "id")
+        .select_related("run")
+        .select_for_update(skip_locked=True, of=("self",))
+    )
+    return shortlist, lock
 
 
 def _claim(
     worker: Worker,
-    candidates: QuerySet[Job],
-    active: QuerySet[Any],
+    requirements: Q,
     scope: list[uuid.UUID] | None,
     labels: list[str] | None,
     volumes: dict[str, Any],
     now: datetime,
 ) -> _Claim | None:
-    """Claims the best of `candidates` that the worker's limits leave it, and the queued
+    """Claims the best job that the worker's limits leave it, and the queued
     jobs of its batch the same command can run with it (ADR 0055), then commits: the
     limits' locks are held for no longer. A pack is claimed whole, so no other lease takes
     part of it, or skips it while it's read."""
@@ -499,14 +550,22 @@ def _claim(
             leasable = slurm.leasable(worker)
             if leasable is None:
                 return None
-            candidates = candidates.filter(leasable)
+            requirements &= leasable
         elif worker.tier == "container" and (theirs := slurm.taken()) is not None:
             # Nor does any other worker lease a cluster's jobs.
-            candidates = candidates.exclude(theirs)
-        candidates = dispatchable(candidates, worker.tier, lock=True)
-        shortlist = _shortlist(candidates, worker.tier, scope, labels)
-        if shortlist is None:
+            requirements &= ~theirs
+        # Take quota locks and resolve every current limit even on a compilation hit.
+        requirements &= _allowed(worker.tier, lock=True)
+        reads = _claim_reads(
+            requirements,
+            worker.tier,
+            tuple(scope) if scope is not None else None,
+            tuple(labels) if labels is not None else None,
+            TRIES,
+        )
+        if reads is None:
             return None
+        shortlist, lock = reads
         with connection.cursor() as cursor:
             # Read first, so choosing among a few dozen jobs is planned as that. Were the
             # shortlist part of the choice, its estimate would dwarf the rest, and Postgres
@@ -515,14 +574,7 @@ def _claim(
             ids = [row[0] for row in cursor.fetchall()]
         if not ids:
             return None
-        job = (
-            candidates.filter(pk__in=ids)
-            .annotate(active=Coalesce(Subquery(active), 0))
-            .order_by("active", "-priority", "queued_at", "id")
-            .select_related("run")
-            .select_for_update(skip_locked=True, of=("self",))
-            .first()
-        )
+        job = lock.first({Key.IDS: uuid_array(ids)})
         if job is None:
             return None
         before = {name: getattr(job, name) for name in _CLAIMED}
@@ -563,31 +615,36 @@ def _claim(
     return _Claim(job, before, packed)
 
 
-def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
-    """Starts a job claimed for `worker`, and the runs packed with it, with what their
-    command reads; or, if it can't start after all, undoes its claim and ends it as it
-    would have ended queued. Call inside a transaction."""
+@cache
+def _start_read() -> JobRead:
     # Preserve the job-before-run lock order used by cancellation. The scalar subquery
     # locks the claimed job before the outer query can join and lock its run.
     locked = (
         Job.objects.select_for_update(of=("self",))
         .filter(
-            pk=claim.job.pk,
+            pk=Key.JOB.parameter(),
             state=JobState.LEASED,
-            lease_token=claim.job.lease_token,
+            lease_token=Key.TOKEN.parameter(),
             started_at__isnull=False,
         )
         .order_by()
         .values("pk")[:1]
     )
     has_inclusions = Exists(RunInclusion.objects.filter(run_id=OuterRef("run_id")))
-    job = (
+    return JobRead.compile(
         Job.objects.filter(pk=Subquery(locked))
         .select_related("run__requested_by", "run__project__team")
         .select_for_update(of=("self", "run"))
         .annotate(has_inclusions=has_inclusions)
-        .first()
+        .order_by("pk")
     )
+
+
+def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
+    """Starts a job claimed for `worker`, and the runs packed with it, with what their
+    command reads; or, if it can't start after all, undoes its claim and ends it as it
+    would have ended queued. Call inside a transaction."""
+    job = _start_read().first({Key.JOB: claim.job.pk, Key.TOKEN: claim.job.lease_token})
     if job is None or job.started_at is None:
         # It ended since it was claimed, as when its worker is revoked.
         return None
@@ -616,13 +673,15 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         _end_detached(job, plugin)
         return None
     # Those still packed into it: one whose run was cancelled since is already ended.
-    pack = list(
-        Job.objects.select_for_update(of=("self",))
-        .filter(pk__in=list(claim.packed), state=JobState.LEASED, packed_into=job)
-        .select_related("run__project")
-        .annotate(has_inclusions=has_inclusions)
-        .order_by("queued_at", "id")
-    )
+    pack = []
+    if claim.packed:
+        pack = list(
+            Job.objects.select_for_update(of=("self",))
+            .filter(pk__in=list(claim.packed), state=JobState.LEASED, packed_into=job)
+            .select_related("run__project")
+            .annotate(has_inclusions=Exists(RunInclusion.objects.filter(run_id=OuterRef("run_id"))))
+            .order_by("queued_at", "id")
+        )
     # What every run of the pack reads, read at once; each is decided as it would be alone.
     read = included.manifests(
         [run, *(member.run for member in pack)],
@@ -659,12 +718,13 @@ def _start(worker: Worker, claim: _Claim) -> tuple[Job, dict[str, Any]] | None:
         for name, value in claim.packed[member.pk].items():
             setattr(member, name, value)
         _unavailable(member, unread)
-    runs = [
-        run,
-        *ActionRun.objects.select_for_update()
-        .filter(pk__in=[m.run_id for m in members])
-        .order_by("id"),
-    ]
+    runs = [run]
+    if members:
+        runs.extend(
+            ActionRun.objects.select_for_update()
+            .filter(pk__in=[m.run_id for m in members])
+            .order_by("id")
+        )
     waits = [max((now - j.queued_at).total_seconds(), 0.0) for j in [job, *members]]
     template = job.template
     transaction.on_commit(lambda: _record_waits(job.tier, template, waits))

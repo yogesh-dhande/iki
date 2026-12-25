@@ -29,9 +29,11 @@ from test_api_entities import api_as
 from test_runs import launch, protein
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.ids import uuid_array
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog, leases, queue, workers
+from iki_server.runs.lease_reads import JobRead, Key
 from iki_server.runs.models import ActionRun, Job, JobLog, JobState, Worker
 from iki_server.runs.wakeup import waker
 from iki_spec import schemas
@@ -527,6 +529,25 @@ def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> No
     assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
 
 
+def test_reusing_lease_statements_binds_each_shortlist_and_token(world: World) -> None:
+    roomy = Worker.objects.get(pk=worker(world).credential)
+    small = Worker.objects.get(
+        pk=worker(world, {"cpu": 0.25, "memory": 16 * GI}, name="small").credential
+    )
+    first = queued(world)
+    one = queue.lease(roomy)
+    assert one is not None and str(one[0].run_id) == first["id"]
+
+    second = queued(world)
+    assert queue.lease(small) is None
+    hits = queue._claim_reads.cache_info().hits
+    two = queue.lease(roomy)
+    assert queue._claim_reads.cache_info().hits > hits
+    assert two is not None and str(two[0].run_id) == second["id"]
+    assert one[0].lease_token != two[0].lease_token
+    assert queue.lease(roomy) is None
+
+
 def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -545,11 +566,42 @@ def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
         Job.objects.filter(pk=job.pk).update(priority=priority)
         job_ids.append(job.pk)
 
-    shortlist = queue._shortlist(queue.worker_candidates(registered), registered.tier)
+    shortlist = queue._shortlist(
+        queue.worker_candidates(registered), registered.tier, tries=queue.TRIES
+    )
     assert shortlist is not None
     with connection.cursor() as cursor:
         cursor.execute(shortlist.sql, shortlist.params)
         assert cursor.fetchall() == [(pk,) for pk in job_ids[:2]]
+
+
+def test_the_second_job_must_still_be_eligible_when_locked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered = Worker.objects.get(pk=worker(world).credential)
+    head, second = [Job.objects.get(run_id=queued(world)["id"]) for _ in range(2)]
+    Job.objects.filter(pk=head.pk).update(priority=10)
+    original = JobRead.first
+    shortlisted = []
+
+    def before_lock(read: JobRead, keys: dict[Key, Any]) -> Job | None:
+        shortlisted.append(keys[Key.IDS])
+        # Another worker postponed the head. The next job now has to wait for a file.
+        now = timezone.now()
+        Job.objects.filter(pk=head.pk).update(queued_at=now + timedelta(hours=1))
+        Job.objects.filter(pk=second.pk).update(scan_wait_started_at=now)
+        return original(read, keys)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(JobRead, "first", before_lock)
+        assert queue.lease(registered) is None
+    assert shortlisted == [uuid_array([head.pk, second.pk])]
+    second.refresh_from_db()
+    assert second.state == JobState.QUEUED and second.lease_token is None
+
+    Job.objects.filter(pk=second.pk).update(scan_wait_ended_at=timezone.now())
+    lease = queue.lease(registered)
+    assert lease is not None and lease[0].pk == second.pk
 
 
 def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) -> None:

@@ -34,9 +34,13 @@ then ranks only those.**
   checkpoints, a client worker's owner and projects, quotas) before it
   limits. The query reads one eligible job per project and label group first,
   then expands only the groups that can still add a job to the best 64.
-  The 64th eligible head sets the cutoff. A covering index gives each
-  group's second queued job, which bounds how high any of that group's
-  remaining eligible jobs can rank.
+  The 64th eligible head sets the cutoff. Each seek in the covering index
+  takes two keys. The second key bounds the next eligible job's rank only
+  if it belongs to the same project and label set. The query still tests
+  eligibility before adding any job to the shortlist. In 19 paired plans
+  on the Scale queue this saved a separate seek for each of the 64 heads.
+  The median shortlist went from 1,491 to 1,266 shared blocks per claim
+  and from 4.11 to 3.48 ms, with the same IDs in the same order.
 - **Ranking them.** Running counts come from another new index,
   `iki_job_held`, over jobs that are leased or running. It holds about as
   many rows as there are workers, however long the history. The best 64
@@ -56,6 +60,23 @@ compiling took 46 ms against a 6.6 ms plan.
 At the same size, the query now takes 6.6 ms and the whole lease 60 ms.
 Its cost grows with the number of projects that have queued work. It no
 longer grows with the queue's depth or its history.
+
+**Compile the lock statements once.** A worker leases repeatedly with the
+same capabilities. Django builds the shortlist and the lock query from
+the same eligibility rules. A process keeps the last 32 sets of compiled
+statements, keyed by those rules and their values. Every claim still locks
+and checks quotas and budgets, resolves the worker's current scope and
+runs both queries. Only the second gets the IDs returned by the first.
+
+The separate start transaction binds the claimed ID and lease token to a
+fixed lock query. Django still decodes the related models on the calling
+thread's connection. The start checks authority, cancellation and files
+under the same locks as before. A single job needs no pack queries.
+
+On four CPUs shared with PostgreSQL and the workers, three alternating
+pairs on the Scale fixture measured a median 48.81 jobs/s with statement
+construction on each lease and 55.66 with compiled reads. The median of
+the three lease p99s fell from 600 to 502 ms.
 
 **`make check-scale-queue` measures it** and runs nightly in the Scale
 workflow, or alone on demand. It works like ADR 0103's grid test:
