@@ -1,0 +1,191 @@
+"""What writing, checking and planning a project's bundle hold (ADR 0400), measured.
+
+A project of tubes, each relabelled as it moves through the lab, is copied in bulk as the
+performance seed copies its records. Its whole project is exported, the bundle checked as
+``iki bundle verify`` checks it, and its import planned into another project: each in a
+process of its own, forked from the test's, whose peak resident memory Linux resets as it
+begins (proc(5), ``clear_refs``). So each step's rise is its own, from what the process
+held as it began.
+
+The tests' span exporter keeps every span a test makes, to read back; a deployment's sends
+them on in batches of a bounded queue. So each step's process stops it first, and what it
+holds is what a deployment's would.
+"""
+
+import hashlib
+import json
+import os
+import time
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from django.conf import settings
+from django.db import connections, transaction
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from org_world import World, build_world
+from psycopg import sql
+
+from iki_server.bundles import export, imports, reading
+from iki_server.entities import services
+from iki_server.entities.models import Entity
+from iki_server.org.models import (
+    OrgRole,
+    OrgRoleAssignment,
+    Project,
+    ProjectMembership,
+    ProjectRole,
+)
+from iki_server.samples import performance
+from iki_server.signatures import offline
+
+TUBE = "acme/protein.Tube"
+#: The test deployment's bundle signing key, which it trusts its own bundles by.
+PUBLIC = "ed25519:riAtz4Nv0SFcXARze-_ieUqB027N1ie892Fk7U0Ao-4"
+
+
+def _status(name: str) -> int:
+    """A line of /proc/self/status, in bytes."""
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith(f"{name}:"):
+            return int(line.split()[1]) * 1024
+    raise KeyError(name)
+
+
+def _peak_from_now() -> int:
+    """Resets the process's peak resident memory to what it holds now, and gives that."""
+    Path("/proc/self/clear_refs").write_text("5")
+    return _status("VmRSS")
+
+
+def _forked(step: Callable[[], dict[str, Any]], spans: InMemorySpanExporter) -> dict[str, Any]:
+    """What ``step`` gives, run in a process of its own."""
+    connections.close_all()
+    read, write = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - the child reports through the pipe
+        os.close(read)
+        spans.shutdown()
+        code = 0
+        try:
+            made = step()
+        except BaseException:
+            made = {"error": traceback.format_exc()}
+            code = 1
+        with os.fdopen(write, "w") as out:
+            json.dump(made, out, default=str)
+        os._exit(code)
+    os.close(write)
+    with os.fdopen(read) as given:
+        report: dict[str, Any] = json.load(given)
+    os.waitpid(pid, 0)
+    assert "error" not in report, report["error"]
+    return report
+
+
+def _timed(step: Callable[[], Any]) -> dict[str, Any]:
+    start = _peak_from_now()
+    began = time.perf_counter()
+    result = step()
+    return {
+        "seconds": time.perf_counter() - began,
+        "rise": _status("VmHWM") - start,
+        "result": result,
+    }
+
+
+def fill(world: World, records: int, revisions: int) -> None:
+    """``records`` tubes of ``revisions`` revisions each in the world's project."""
+    admin = world.users["admin"]
+    made = services.create(admin, TUBE, world.project, {"barcode": "RT-1"}).entity
+    for number in range(2, revisions + 1):
+        made = services.update(
+            admin,
+            Entity.objects.get(pk=made.pk),
+            {"barcode": f"RT-1-{number}"},
+            expected_revision=number - 1,
+            reason="Relabelled after the move.",
+        ).entity
+    performance._record_copies(
+        Entity.objects.get(pk=made.pk),
+        performance.Cohort(5, "Retains", records),
+        1,
+        records,
+        {"barcode": sql.SQL("'RT-' || n")},
+    )
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    seconds: float
+    #: How far its peak resident memory rose above what its process held as it began.
+    rise: int
+
+
+def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter) -> list[Step]:
+    """Export, verify and plan the import of a project of ``records`` tubes of
+    ``revisions`` revisions each: each step's time and rise. Its records are made and
+    undone in the export's own transaction, so the plan's project hasn't any of them, as
+    a project moving to another deployment finds it."""
+    world = build_world(prefix=f"m{records}x{revisions}-")
+    admin = world.users["admin"]
+    OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)
+
+    def exported() -> dict[str, Any]:
+        with transaction.atomic():
+            fill(world, records, revisions)
+            written = _timed(
+                lambda: (
+                    export.write(
+                        world.project, None, out, by=admin, reason="Moving", selection="All"
+                    ).counts
+                )
+            )
+            transaction.set_rollback(True)
+        return written
+
+    wrote = _forked(exported, spans)
+    assert wrote["result"]["revisions"] == records * revisions, wrote["result"]
+
+    def verified() -> dict[str, Any]:
+        bundle = reading.read(out, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=2**40)
+        return _timed(lambda: len(offline.verify(bundle)))
+
+    checked = _forked(verified, spans)
+    there = Project.objects.create(team=world.team, name="Moved retains", created_by=admin)
+    ProjectMembership.objects.create(
+        project=there, user=admin, role=ProjectRole.ADMIN, added_by=admin
+    )
+    sha = hashlib.sha256()
+    with out.open("rb") as archive:
+        for chunk in iter(lambda: archive.read(1024 * 1024), b""):
+            sha.update(chunk)
+    made = imports.start(
+        admin, there, name=out.name, size=out.stat().st_size, sha256=sha.hexdigest()
+    )
+
+    def planned() -> dict[str, Any]:
+        bundle = reading.read(out, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=2**40)
+
+        def plan() -> dict[str, Any]:
+            with transaction.atomic():
+                found = imports._Planner(made, bundle).plan()
+                transaction.set_rollback(True)
+            return dict(found["counts"])
+
+        return _timed(plan)
+
+    plan = _forked(planned, spans)
+    assert plan["result"]["new"] == records, plan["result"]
+    return [
+        Step("export", wrote["seconds"], wrote["rise"]),
+        Step("verify offline", checked["seconds"], checked["rise"]),
+        Step("plan the import", plan["seconds"], plan["rise"]),
+    ]
+
+
+def mib(n: float) -> str:
+    return f"{n / 1024 / 1024:,.1f} MiB"

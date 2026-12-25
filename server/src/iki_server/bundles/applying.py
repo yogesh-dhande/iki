@@ -35,7 +35,7 @@ import tempfile
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import asdict, dataclass, field
 from itertools import batched
 from pathlib import Path
@@ -1404,10 +1404,11 @@ class _Writer:
         from iki_server.signatures.models import Signature
 
         if reviews:
-            for verified in offline.verify(self.bundle, trusted):
-                if verified.id in reviews and not verified.valid:
-                    why = next(c.detail for c in verified.checks if not c.ok)
-                    raise reading.BundleError(f"Signature {verified.id} doesn't verify: {why}")
+            with closing(offline.verify(self.bundle, trusted)) as checked:
+                for verified in checked:
+                    if verified.id in reviews and not verified.valid:
+                        why = next(c.detail for c in verified.checks if not c.ok)
+                        raise reading.BundleError(f"Signature {verified.id} doesn't verify: {why}")
             # A prefix of the record's history may already have been here. Verify the
             # complete chain as imported, with this deployment's field and ID mappings.
             for signed in Signature.objects.filter(pk__in=reviews):
