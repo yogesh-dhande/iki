@@ -1157,7 +1157,7 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                     # Counting the same boundary twice can make the planner sort
                     # half a million keys to supply the first window.
                     condition = scan["Index Cond"]
-                    assert str(middle) in condition
+                    assert "uuid_send(id)" in condition and middle.hex in condition, condition
                     assert condition.count(boundary) == 1, condition
 
 

@@ -289,7 +289,7 @@ def found(
         raise Misdeclared(component.qualified_name) from error
     narrowed, index = refined(component, wanted, refinement)
     try:
-        return narrowed, search.queryset(user, narrowed)
+        return narrowed, search.queryset(user, narrowed, paging=True)
     except search.SearchError as error:
         mine = f"#/where/all/{index}"
         errors = [
