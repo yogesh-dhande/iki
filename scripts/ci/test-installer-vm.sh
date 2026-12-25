@@ -36,30 +36,19 @@
 # The server images are built here from this commit: the installed release, under a
 # revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
-# other pinned input comes from its upstream. Uses KVM when this host grants it, and
-# QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
+# other pinned input comes from its upstream. Arm requires KVM. On amd64, QEMU can
+# also run in software. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
-#                                  external-18, external-published and move (move isn't
-#                                  native, since it needs two machines)
+#                                  external-18, external-published and move
 #   IKI_INSTALLER_DRILL_CPUS, _MEMORY  each guest's size (default 8 and 12G); 4 and 9G is
 #                                  about the smallest server the installer accepts
-#   --native                       one scenario directly on a disposable ARM64 Actions runner
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-native=0
 scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 external-published move}
-if [[ ${1:-} == --native && $# == 1 ]]; then
-  if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
-        ${RUNNER_ARCH:-} != ARM64 || $(uname -m) != aarch64 ||
-        ! "$scenarios" =~ ^(server|personal|external-1[78])$ ]]; then
-    echo "Native installation requires a disposable hosted ARM64 runner and one scenario." >&2
-    exit 2
-  fi
-  native=1
-elif [[ $# != 0 ]]; then
-  echo "Usage: $0 [--native]" >&2
+if [[ $# != 0 && ( $# != 1 || $1 != --parallel ) ]]; then
+  echo "Usage: $0 [--parallel]" >&2
   exit 2
 fi
 work=$(mktemp -d)
@@ -73,23 +62,49 @@ cleanup() {
   if [[ -n "$mirror_pid" ]]; then kill "$mirror_pid" 2>/dev/null || true; fi
   if (( ${#services[@]} )); then docker rm --force "${services[@]}" >/dev/null 2>&1 || true; fi
   if [[ -n "$exchange_pid" ]]; then kill "$exchange_pid" 2>/dev/null || true; fi
-  if (( native )); then
-    sudo rm -rf -- "$work"
-  else
-    rm -rf -- "$work"
-  fi
+  rm -rf -- "$work"
 }
 trap cleanup EXIT
 
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
-  aarch64) arch=arm64 ;;
+  aarch64)
+    arch=arm64
+    # Emulation cannot meet the installer deadlines. Check before building images.
+    if ! python3 -IB -c 'import fcntl, os, sys; sys.exit(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xae00) != 12)'; then
+      echo "The Arm installer drill needs working KVM." >&2
+      exit 2
+    fi
+    ;;
   *) echo "Use an amd64 or arm64 Linux host." >&2; exit 2 ;;
 esac
 # Ubuntu 24.04, published 2026-11-23, for running QEMU where the host has none.
 qemu_base=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 # The server images and the two installer archives, from this commit.
-bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+if [[ ${1:-} == --parallel ]]; then
+  # The four independent scenarios share only the read-only build. Wait for every
+  # guest even if one fails, and keep each guest's console together in the report.
+  bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+  declare -A guests=()
+  for scenario in server personal external-17 external-18; do
+    IKI_INSTALLER_DRILL_INPUTS=$work IKI_INSTALLER_DRILL_SCENARIOS=$scenario \
+      bash scripts/ci/test-installer-vm.sh > "$work/$scenario.log" 2>&1 &
+    guests[$scenario]=$!
+  done
+  status=0
+  for scenario in "${!guests[@]}"; do
+    rc=0
+    wait "${guests[$scenario]}" || rc=$?
+    cat "$work/$scenario.log"
+    echo "Installer guest $scenario RC=$rc"
+    if (( rc )); then status=1; fi
+  done
+  exit "$status"
+elif [[ -n "${IKI_INSTALLER_DRILL_INPUTS:-}" ]]; then
+  ln -s "$IKI_INSTALLER_DRILL_INPUTS"/{server,inputs.env,iki-installer-*.tar.gz,iki-installer-*.tar.gz.sha256} "$work/"
+else
+  bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+fi
 # shellcheck source=/dev/null
 . "$work/inputs.env"
 name="iki-installer-$version"
@@ -134,23 +149,17 @@ PY
 
 # The institution's PostgreSQL for an external scenario: the official image of the major, with
 # TLS from a CA of its own and the roles its DBA makes for Iki (docs/installer.md). QEMU's user
-# network forwards the guest's 10.0.2.2 to this host's loopback; a native run reaches this
-# host's own address.
+# network forwards the guest's 10.0.2.2 to this host's loopback.
 declare -A postgres_images=(
   [17]=docker.io/library/postgres:17.11-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
   [18]=docker.io/library/postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
 )
 start_database() {
   local major=$1 host bind db_port admin owner app check container server
-  if (( native )); then
-    host=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-    bind=$host
-  else
-    host=10.0.2.2
-    # QEMU's default guest address. The negative fixture runs inside the guest.
-    if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
-    bind=127.0.0.1
-  fi
+  host=10.0.2.2
+  # QEMU's default guest address. The negative fixture runs inside the guest.
+  if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
+  bind=127.0.0.1
   db_port=$(free_port)
   service_certificate "$work/db" "$work/db-ca.crt"
   admin=$(openssl rand -hex 16) owner=$(openssl rand -hex 16)
@@ -206,17 +215,17 @@ print(json.load(open(sys.argv[1]))["seaweedfs"]["image"])' "$root/deploy/install
   echo "The drill's second PostgreSQL, its S3 store and its mail servers answer"
 }
 
-# Stage the scenario's fixtures on the runner or encode them in the guest's cloud-init.
+# Encode the scenario's fixtures in the guest's cloud-init.
 user_data() {
-  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "$native" "${exchange_port:-0}" <<'PY'
+  python3 -IB - "$1" "$name" "$port" "$root" "$next_name" "${exchange_port:-0}" <<'PY'
 import base64
-import shutil
 import sys
 from pathlib import Path
 
-scenario, name, port, root, next_name, native, exchange = sys.argv[1:]
+scenario, name, port, root, next_name, exchange = sys.argv[1:]
 root_path = Path(root)
 files = {
+    "ports.sh": root_path / "scripts/ci/installer-vm-ports.sh",
     "installer.tar.gz": Path(f"{name}.tar.gz"),
     "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
     "mirror-ca.crt": Path("mirror-ca.crt"),
@@ -276,13 +285,8 @@ else:
         "browser-requirements.txt": Path("browser-requirements.txt"),
     }
     command = f"[bash, /var/tmp/iki-installer-drill/guest.sh, {name}, '{port}']"
-if native == "1":
-    for filename, source in files.items():
-        destination = Path(filename)
-        if source.resolve() != destination.resolve():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
-    sys.exit()
+if scenario in ("server", "personal"):
+    files["finish.sh"] = root_path / "scripts/ci/installer-vm-finish.sh"
 with Path("user-data").open("w") as config:
     config.write("#cloud-config\nusers: [default]\n")
     # The server scenario exercises coexistence with the image's real daily jobs.
@@ -305,24 +309,6 @@ Path("meta-data").write_text(
 PY
 }
 
-if (( native )); then
-  # On some disposable ARM runners a loopback listener already owns 443.
-  # Record the owner, and close only that socket. Preflight still checks
-  # every listener, including any that reappears or binds another address.
-  sudo ss -Hltpn 'sport = :443'
-  sudo ss -K -4tn state listening 'src 127.0.0.2 and sport = :443'
-  if [[ "$scenarios" == external-* ]]; then start_database "${scenarios#external-}"; fi
-  user_data "$scenarios"
-  # The runner account owns the fixtures; ubuntu runs the read-only preflight.
-  chmod 0711 "$work"
-  getent passwd ubuntu >/dev/null || sudo useradd --create-home ubuntu
-  echo "Installing on the fresh Ubuntu ARM64 runner for the $scenarios drill"
-  sudo env IKI_INSTALLER_DRILL_DIR="$work" IKI_INSTALLER_DRILL_MIRROR_HOST=127.0.0.1 \
-    bash "$work/guest.sh" "$name" "$port" "$next_name"
-  echo "IKI_INSTALLER_DRILL_SCENARIO $scenarios passed"
-  exit
-fi
-
 base=https://cloud-images.ubuntu.com/releases/noble/release-20261017
 image="ubuntu-24.04-server-cloudimg-$arch.img"
 for file in SHA256SUMS SHA256SUMS.gpg "$image"; do
@@ -334,13 +320,11 @@ awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS | sha256sum --
 if [[ "$arch" == amd64 ]]; then
   qemu=qemu-system-x86_64
   machine=(-machine q35)
-  cpu=max
   disks=(-drive file=guest.qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on)
   packages=(qemu-system-x86)
 else
   qemu=qemu-system-aarch64
   machine=(-machine virt,gic-version=3 -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
-  cpu=cortex-a72
   disks=(
     -drive if=none,file=guest.qcow2,id=os -device virtio-blk-pci,drive=os
     -drive if=none,file=seed.iso,format=raw,readonly=on,id=seed -device virtio-blk-pci,drive=seed
@@ -348,9 +332,9 @@ else
   packages=(qemu-system-arm qemu-efi-aarch64)
 fi
 # Hosted runners may expose KVM without granting access to it.
-accel=(-accel tcg,thread=multi -cpu "$cpu")
+accel=(-accel tcg,thread=multi -cpu max)
 devices=()
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+if [[ "$arch" == arm64 || ( -r /dev/kvm && -w /dev/kvm ) ]]; then
   accel=(-accel kvm -cpu host)
   devices=(--device /dev/kvm)
 fi
