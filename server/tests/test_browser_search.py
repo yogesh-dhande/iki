@@ -3,6 +3,7 @@
 and the server's own, finds what its person can read across their projects, is driven by
 keyboard as a combobox, passes axe in both themes, and fits a phone's width."""
 
+import json
 import re
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Page, Route, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -166,6 +168,58 @@ def test_a_search_that_ran_out_of_time_says_so_and_tries_again(open_as: Any, wor
     expect(results.first).to_contain_text(made["b"].hrid)
     expect(dialog.get_by_role("button", name="Try again")).to_have_count(0)
     expect(box).to_be_focused()
+
+
+def test_a_search_too_broad_across_projects_asks_for_a_project(open_as: Any, world: World) -> None:
+    """Refused as too broad (``search_too_broad``), the grid says to choose a project where
+    its rows were, keeps what was typed and focus in the box, and choosing one runs it. The
+    refusal is answered at the network layer, as the API answers it: a real one needs the
+    large fixture's millions of records."""
+    made = lysozymes(world)
+    page = open_as("admin", "/entities/")
+    refused: list[dict[str, Any]] = []
+
+    def answer(route: Route) -> None:
+        body = route.request.post_data_json or {}
+        if body.get("q") != "lysozyme" or "project" in body:
+            route.fallback()
+            return
+        refused.append(body)
+        route.fulfill(
+            status=422,
+            content_type="application/problem+json",
+            body=json.dumps(
+                {
+                    "type": "about:blank",
+                    "title": "Unprocessable Content",
+                    "status": 422,
+                    "code": "search_too_broad",
+                    "detail": "Unprocessable Content",
+                    "narrow_by": "project",
+                }
+            ),
+        )
+
+    page.route(re.compile(r"/api/v1/entities/search$"), answer)
+    # An earlier search's rows, which the refused one replaces.
+    expect(page.get_by_role("link", name=made["c"].hrid)).to_be_visible()
+    box = page.get_by_role("searchbox", name="Search")
+    box.fill("lysozyme")
+    expect(page.get_by_role("alert")).to_have_text(
+        "This search matches too much across projects. Choose a project to narrow it."
+    )
+    expect(page.get_by_role("link", name=made["c"].hrid)).to_have_count(0)
+    expect(box).to_have_value("lysozyme")
+    expect(box).to_be_focused()
+    assert len(refused) == 1
+    # Chromium and WebKit log the refusal they were answered with: it's the one expected.
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
+    assert_clean(page)
+    page.get_by_role("combobox", name="Project").select_option(label="Enzymes")
+    expect(page.get_by_role("link", name=made["b"].hrid)).to_be_visible()
+    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(box).to_have_value("lysozyme")
+    assert len(refused) == 1
 
 
 def test_a_saved_view_the_grid_cant_show_opens_on_its_own_page(open_as: Any, world: World) -> None:

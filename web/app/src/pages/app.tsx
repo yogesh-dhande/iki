@@ -6,7 +6,7 @@
  */
 
 import { HRID } from "@ikisci/component";
-import { unwrap, type Problem, type Schemas } from "@ikisci/sdk";
+import { isProblem, unwrap, type Problem, type Schemas } from "@ikisci/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +36,7 @@ import {
   type Entity,
   type EntityType,
 } from "../entities";
-import { Loading, ProblemAlert, RelativeTime } from "../ui";
+import { ErrorSummary, Loading, ProblemAlert, RelativeTime } from "../ui";
 import { PluginPlace } from "./plugin-place";
 
 // A viewer is most of what a panel weighs, and a dashboard may have none: it loads when drawn.
@@ -394,9 +394,20 @@ function EntitiesPanel({
   );
 }
 
+/** What a panel's search refused as too broad (`search_too_broad`) says: its search is the
+ * app's, so it's narrowed by editing the app, not by whoever is looking at it. */
+const PANEL_TOO_BROAD = {
+  term: "This panel’s search is too broad. Edit the app to give it a longer or more specific word.",
+  project:
+    "This panel’s search matches too much across projects. Edit the app to search only its project.",
+} as const;
+
 /** Why a grid's search was refused. A panel has no fields to highlight, so each error
  * says where in its props it is, as the server's checks do. */
 function SearchProblem({ problem }: { problem: Problem }) {
+  if (isProblem(problem, "search_too_broad")) {
+    return <ErrorSummary message={PANEL_TOO_BROAD[problem.narrow_by]} />;
+  }
   if (!problem.errors?.length) return <ProblemAlert problem={problem} />;
   return (
     <div className="alert alert-error" role="alert">
