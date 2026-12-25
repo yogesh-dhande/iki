@@ -364,7 +364,16 @@ container started with `--network host`.
 - Bundled storage through a versioned SeaweedFS S3 gateway on its own HTTPS
   hostname and a retained local volume. Its keys only reach Iki's bucket.
 - The production Iki chart with its network policies, TLS from your
-  certificate or Let's Encrypt, and the release's server image by digest.
+  certificate or Let's Encrypt, and the release's first-party server image
+  by digest: `iki-server-first-party`, which carries every Iki plugin in
+  `plugins/`, so plasmids, oligos, samples, assays and inventory are there
+  from the start. The install plan says how many plugins it carries.
+  [ADR 0400](adr/0400-a-one-machine-installation-runs-every-first-party-plugin.md)
+  explains the choice.
+- No backend workers. An action that runs on the backend tier waits, and
+  its run page says why: "No backend worker is registered with this
+  deployment, so nothing can run it yet." A Compute admin can register one
+  under Compute → Workers.
 
 Before reporting readiness, the installer checks Iki's readiness endpoint
 over HTTPS, verifying the certificate chain and hostname through the
@@ -1068,7 +1077,8 @@ while k3s restarts if the release upgrades it. Choose a quiet time.
 
 Before anything changes, the installer checks the package: its chart and
 release manifest match its release, the manifest lists Iki's LTS lines, the
-server image comes from the same publisher as the installed one, and the
+first-party server image and its plugin lock are the ones the signed manifest
+names, the image comes from the same publisher as the installed one, and the
 release is later than the installed one. Then each step says what it's
 doing, how long it usually takes, and how long it took:
 

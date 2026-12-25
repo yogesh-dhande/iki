@@ -1,6 +1,6 @@
 # 0357. Stock deployments record an explicit empty plugin lock
 
-- Status: Accepted
+- Status: Accepted (the one-machine installer runs the first-party server image, which carries its own lock, amended by [0400](0400-a-one-machine-installation-runs-every-first-party-plugin.md))
 - Date: 2026-12-03
 - Builds on [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md) and

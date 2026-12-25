@@ -1,8 +1,9 @@
 name: Publish images
 
-# Builds the server and worker images, and first-party plugins' images (ADR
-# 0065), for amd64 and arm64 on native runners, scans each platform image, then
-# publishes each as a multi-arch image that is:
+# Builds the server and worker images, first-party plugins' images (ADR 0065), and
+# the first-party server image, the server with every first-party plugin, that the
+# installer runs (ADR 0400), for amd64 and arm64 on native runners, scans each
+# platform image, then publishes each as a multi-arch image that is:
 #   - signed with cosign (keyless: the signature is bound to this workflow's
 #     GitHub OIDC identity, so there is no signing key to leak);
 #   - attested with SLSA build provenance and a CycloneDX SBOM per platform
@@ -198,7 +199,7 @@ jobs:
       # Matrix jobs can't each set an output, so the publish job reads these.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: built-${{ matrix.image }}-${{ matrix.arch }}
+          name: built-${{ matrix.arch }}-${{ matrix.image }}
           path: |
             sbom-${{ matrix.arch }}.cdx.json
             digest-${{ matrix.arch }}
@@ -206,14 +207,108 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  # The server image just built, with every plugin in plugins/ at this commit, as a lab's
+  # config repository adds its plugins (scripts/ci/first-party-image.sh).
+  build-first-party:
+    name: Build iki-server-first-party ${{ matrix.platform }}
+    needs: [server-wasm, build]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write # push the platform image by digest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the canonical server Wasm
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
+          path: ${{ runner.temp }}/server-wasm
+      - name: Download the server image's digest for this platform
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built-${{ matrix.arch }}-iki-server
+          path: ${{ runner.temp }}/server
+      - name: Image names
+        id: name
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "image=ghcr.io/${OWNER,,}/iki-server-first-party" >> "$GITHUB_OUTPUT"
+          echo "server=ghcr.io/${OWNER,,}/iki-server@$(cat "$RUNNER_TEMP/server/digest-$ARCH")" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+          version: "0.13.7"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest
+        id: build
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          SERVER: ${{ steps.name.outputs.server }}
+          PLATFORM: ${{ matrix.platform }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          # Untagged until the scan below passes and the publish job tags it.
+          IKI_SERVER_WASM="$RUNNER_TEMP/server-wasm" scripts/ci/first-party-image.sh "$SERVER" \
+            --platform "$PLATFORM" --metadata-file "$RUNNER_TEMP/image.json" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true"
+          echo "digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")" >> "$GITHUB_OUTPUT"
+      - name: Install Grype and Syft (pinned, checksum verified)
+        run: scripts/ci/install-tools.sh grype syft
+      - name: Vulnerability scan (fails on fixable high/critical)
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: grype "registry:$REF" --config .grype.yaml
+      - name: SBOM (CycloneDX)
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: syft "registry:$REF" -o "cyclonedx-json=sbom-$ARCH.cdx.json"
+      - name: Export digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: printf '%s' "$DIGEST" > "digest-$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.arch }}-iki-server-first-party
+          path: |
+            sbom-${{ matrix.arch }}.cdx.json
+            digest-${{ matrix.arch }}
+          overwrite: true
+          retention-days: 7
+
   publish:
     name: Tag, sign, attest and verify ${{ matrix.image }}
-    needs: build
+    needs: [build, build-first-party]
     strategy:
       fail-fast: false
       matrix:
         image:
           - iki-server
+          - iki-server-first-party
           - iki-worker
           - iki-protein-structure-tools
           - iki-protein-alignment-tools
@@ -240,7 +335,8 @@ jobs:
         run: echo "image=ghcr.io/${OWNER,,}/$IMAGE" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: built-${{ matrix.image }}-*
+          # Named arch first, so one image's pattern never matches another's name.
+          pattern: built-*-${{ matrix.image }}
           merge-multiple: true
       - name: Digests
         id: built
@@ -425,6 +521,30 @@ jobs:
         with:
           name: verified-server-index
           path: verified-server-index/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      # The release manifest names this index as the installer's image (ADR 0400).
+      - name: Match the signed first-party index to both verified platform builds
+        if: matrix.image == 'iki-server-first-party' && github.ref_type == 'tag'
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.index.outputs.digest }}
+          DIGEST: ${{ steps.index.outputs.digest }}
+          AMD64: ${{ steps.built.outputs.amd64 }}
+          ARM64: ${{ steps.built.outputs.arm64 }}
+        run: |
+          docker buildx imagetools inspect --raw "$REF" |
+            jq -e --arg amd64 "$AMD64" --arg arm64 "$ARM64" '
+              ([.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort)
+                == [["linux", "amd64", $amd64], ["linux", "arm64", $arm64]]
+            '
+          mkdir verified-first-party-index
+          printf '%s\n' "$DIGEST" > verified-first-party-index/digest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.image == 'iki-server-first-party' && github.ref_type == 'tag'
+        with:
+          name: verified-first-party-index
+          path: verified-first-party-index/
           if-no-files-found: error
           overwrite: true
           retention-days: 7

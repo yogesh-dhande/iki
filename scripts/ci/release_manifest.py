@@ -11,6 +11,7 @@ import subprocess
 import tomllib
 from pathlib import Path, PurePosixPath
 
+import first_party_lock
 from hcl2.api import loads
 from hcl2.utils import SerializationOptions
 from packaging.version import Version
@@ -194,6 +195,7 @@ def generate(
     tag: str | None,
     server_image_digest: str | None,
     *,
+    first_party_image_digest: str | None = None,
     dry_run: bool = False,
     candidate_version: str | None = None,
 ) -> bytes:
@@ -205,9 +207,15 @@ def generate(
     if match is None:
         raise ValueError(f"Invalid server release version: {version!r}")
     if dry_run:
-        if tag is not None or server_image_digest is not None or candidate_version is not None:
+        if (
+            tag is not None
+            or server_image_digest is not None
+            or first_party_image_digest is not None
+            or candidate_version is not None
+        ):
             raise ValueError("Dry runs use the checkout version and a placeholder digest.")
         tag, server_image_digest = f"v{version}", DRY_RUN_DIGEST
+        first_party_image_digest = DRY_RUN_DIGEST
     else:
         if candidate_version is not None:
             if tag is not None or not re.fullmatch(
@@ -229,6 +237,12 @@ def generate(
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", server_image_digest)
         ):
             raise ValueError("Expected the signed server OCI index's SHA-256 digest.")
+        if (
+            first_party_image_digest is None
+            or first_party_image_digest == DRY_RUN_DIGEST
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", first_party_image_digest)
+        ):
+            raise ValueError("Expected the signed first-party server OCI index's SHA-256 digest.")
 
     anchors = json.loads(checkout_file(root, ANCHOR_TABLE))["anchors"]
     if not anchors or anchors[-1]["release"] != match[1]:
@@ -258,6 +272,7 @@ def generate(
     if built_anchor != built:
         raise ValueError(f"Built server migration anchor does not match {path} and {ANCHOR_TABLE}.")
 
+    lock = first_party_lock.lock_text(root, commit)
     manifest = {
         "schema_version": 1,
         "version": candidate_version if candidate_version is not None else version,
@@ -265,6 +280,13 @@ def generate(
         "commit": commit,
         "modules": inventory(root),
         "migration_anchor": {**identity, "path": path, "server_image_digest": server_image_digest},
+        # The server image with every first-party plugin, pinned to this commit, which the
+        # installer runs (ADR 0400): its lockfile is the one first_party_lock.py writes.
+        "first_party": {
+            "server_image_digest": first_party_image_digest,
+            "plugin_lockfile_sha256": first_party_lock.sha256(lock),
+            "plugins": first_party_lock.plugins(root, commit),
+        },
         # The minor releases, up to this one, that start an LTS line: a release is LTS when its
         # minor release is listed (ADR 0394).
         "lts_lines": lts_lines,
@@ -282,6 +304,9 @@ def main() -> None:
     )
     parser.add_argument("--server-image-digest", help="verified server OCI index digest")
     parser.add_argument(
+        "--first-party-image-digest", help="verified first-party server OCI index digest"
+    )
+    parser.add_argument(
         "--built-anchor", type=Path, required=True, help="JSON from the server image"
     )
     parser.add_argument("--output", type=Path, default=Path("iki-release-manifest.json"))
@@ -292,6 +317,7 @@ def main() -> None:
             json.loads(args.built_anchor.read_bytes()),
             args.tag,
             args.server_image_digest,
+            first_party_image_digest=args.first_party_image_digest,
             dry_run=args.dry_run,
             candidate_version=args.candidate_version,
         )

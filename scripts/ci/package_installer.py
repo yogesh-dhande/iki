@@ -181,6 +181,28 @@ def package_installer(
     digest = release["migration_anchor"]["server_image_digest"]
     if not re.fullmatch(f"sha256:{SHA256}", digest) or digest == "sha256:" + "0" * 64:
         raise ValueError("The manifest must refer to a published server image by digest.")
+    # The image the installer runs: the server with every first-party plugin (ADR 0400).
+    first_party = release.get("first_party")
+    if not isinstance(first_party, dict):
+        raise ValueError("The release manifest must name the first-party server image.")
+    image_digest = first_party.get("server_image_digest")
+    if (
+        not isinstance(image_digest, str)
+        or not re.fullmatch(f"sha256:{SHA256}", image_digest)
+        or image_digest == "sha256:" + "0" * 64
+    ):
+        raise ValueError("The manifest must refer to a published first-party image by digest.")
+    lock_sha256 = first_party.get("plugin_lockfile_sha256")
+    if not isinstance(lock_sha256, str) or not re.fullmatch(SHA256, lock_sha256):
+        raise ValueError("The manifest must give the first-party image's plugin lock digest.")
+    plugins = first_party.get("plugins")
+    if (
+        not isinstance(plugins, list)
+        or not plugins
+        or not all(isinstance(p, str) and re.fullmatch(r"iki/[a-z][a-z0-9_]*", p) for p in plugins)
+        or plugins != sorted(set(plugins))
+    ):
+        raise ValueError("The manifest must list the first-party image's plugins.")
     # The installer's upgrade refuses a package whose manifest doesn't list them (ADR 0394).
     lines = release.get("lts_lines")
     if not isinstance(lines, list) or not all(
@@ -193,13 +215,15 @@ def package_installer(
     lock = (source / "dependencies.json").read_bytes()
     validate_lock(lock, now)
 
+    owner = repo.split("/")[0].lower()
     info = {
         "tag": tag,
         "chart": chart.name,
         "chart_sha256": sha256(chart_payload).hexdigest(),
-        "server_image": f"ghcr.io/{repo.split('/')[0].lower()}/iki-server@{digest}",
+        "server_image": f"ghcr.io/{owner}/iki-server-first-party@{image_digest}",
+        "plugin_lockfile_sha256": lock_sha256,
+        "plugins": plugins,
     }
-    stock = source.parent / "stock-plugins"
     # Named one by one: drill_faults.py, the installer drill's fault injection, never ships.
     files = {
         chart.name: chart_payload,
@@ -214,9 +238,6 @@ def package_installer(
         "upgrade.py": (source / "upgrade.py").read_bytes(),
         "change_settings.py": (source / "change_settings.py").read_bytes(),
         "release.json": (json.dumps(info, indent=2) + "\n").encode(),
-        # The stock image's plugin lock, which the install writes for upgrade preflight.
-        "stock-plugins/reconcile.py": (stock / "reconcile.py").read_bytes(),
-        "stock-plugins/stock_package.py": (stock / "stock_package.py").read_bytes(),
     }
     name = f"iki-installer-{version}"
     output.mkdir(parents=True, exist_ok=True)

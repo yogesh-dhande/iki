@@ -10734,7 +10734,7 @@ class RunOut(TypedDict):
     #: The project's trigger that launched it, if one did, and the change or schedule that fired it (ADR 0080).
     trigger: TriggerFiredOut | None
     via: str
-    #: Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), no backend or self-hosted worker that could take it is big enough ("No backend worker has 64 GiB of memory; the largest has 32 GiB."), a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).
+    #: Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), no backend or self-hosted worker that could take it is big enough ("No backend worker has 64 GiB of memory; the largest has 32 GiB."), the deployment has no backend worker at all, a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).
     waiting: str | None
     #: While files it reads are being scanned for malware (ADR 0234): no worker takes it until they're found usable, and it fails, saying why, if one is held. Its attempts' `scan_wait` say when it waited.
     waiting_for_scan: RunScanWaitOut | None

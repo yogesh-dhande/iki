@@ -511,7 +511,7 @@ timeout 3s k3s kubectl -n iki exec deploy/iki-tasks -c tasks -- \
             "/root/drill/mirror.crt",
             "/root/drill/mirror.key",
             str(MIRROR_PORT),
-            f"{self.info['owner']}/iki-server",
+            self.info["repository"],
         )
 
     def start_mirror_when_the_guest_is_up(self, stop: threading.Event, errors: list[str]) -> None:
