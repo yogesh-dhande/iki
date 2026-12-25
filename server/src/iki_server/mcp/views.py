@@ -2,9 +2,10 @@
 
 Django answers first: host checks, request logs, the audit channel (MCP). The view
 checks the bearer token as the API does and the Origin header (MCP's guard against
-DNS rebinding), then hands the request to the SDK. Without a valid token it answers
-401 with a challenge pointing at the protected resource metadata (RFC 9728), where
-MCP clients learn how to sign in.
+DNS rebinding), then hands the request to the SDK, with the tool areas its address
+lists (``?areas=``, ADR 0398). Without a valid token it answers 401 with a challenge
+pointing at the protected resource metadata (RFC 9728), where MCP clients learn how to
+sign in.
 """
 
 import json
@@ -19,7 +20,7 @@ from django.views.decorators.csrf import csrf_exempt
 from iki_server.api.problems import Problem, response
 from iki_server.api.security import MCP_AGENT_KEY, BearerAuth, bearer_challenge
 from iki_server.core.ids import uuid7
-from iki_server.mcp import bridge, runtime
+from iki_server.mcp import bridge, catalogue, runtime
 from iki_server.mcp.api import acting_for
 
 #: Headers of the SDK's answer that Django sets itself, or that mustn't pass on.
@@ -126,6 +127,10 @@ async def endpoint(request: HttpRequest) -> HttpResponseBase:
                 headers={"Retry-After": "5"},
             )
         )
+    try:
+        areas = catalogue.parse(request.GET.getlist("areas"))
+    except ValueError as unknown:
+        return response(Problem(400, str(unknown)))
     request.user_pk = user.pk  # type: ignore[attr-defined]
     message = _message(request.body)
     found = message.get("params")
@@ -146,6 +151,7 @@ async def endpoint(request: HttpRequest) -> HttpResponseBase:
         agent = {"software": _software(info)}
     scope: Any = request.scope  # type: ignore[attr-defined]  # an ASGI request's
     scope[MCP_AGENT_KEY] = agent
+    scope[catalogue.AREAS_KEY] = areas
     # The SDK serves each request on its own (stateless): Iki keeps the sessions.
     headers = [(k, v) for k, v in scope.get("headers", []) if k.lower() != b"mcp-session-id"]
     inner = {**scope, "headers": headers, "path": "/", "raw_path": b"/", "root_path": ""}

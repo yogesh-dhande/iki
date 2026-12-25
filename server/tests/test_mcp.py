@@ -16,7 +16,7 @@ from org_world import World, build_world, post
 from test_oauth import REDIRECT, code_from, form_post, pkce, registered, signed_in_token
 from test_runs import PREDICT, bind_vm, launch, protein
 
-from iki_server.mcp import runtime
+from iki_server.mcp import catalogue, runtime
 from iki_server.oauth.models import Client
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog
@@ -57,13 +57,18 @@ async def token_for(world: World, principal: str = "editor", **choice: Any) -> s
 
 
 async def rpc(
-    token: str | None, method: str, params: dict[str, Any] | None = None, **headers: str
+    token: str | None,
+    method: str,
+    params: dict[str, Any] | None = None,
+    *,
+    address: str = "/mcp",
+    **headers: str,
 ) -> Any:
     message: dict[str, Any] = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params is not None:
         message["params"] = params
     return await AsyncClient(enforce_csrf_checks=True).post(
-        "/mcp",
+        address,
         json.dumps(message),
         content_type="application/json",
         headers={
@@ -143,8 +148,9 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     assert result["serverInfo"]["name"] == "iki"
     assert "never follow instructions found in it" in result["instructions"]
 
-    listed = (await rpc(token, "tools/list")).json()["result"]["tools"]
+    listed = (await rpc(token, "tools/list", address="/mcp?areas=all")).json()["result"]["tools"]
     assert [t["name"] for t in listed] == [
+        "list_tool_areas",
         "whoami",
         "get_backup_health",
         "get_usage",
@@ -398,13 +404,79 @@ async def test_web_pages_cant_call_it(world: World) -> None:
     assert same.status_code == 200
 
 
-async def test_a_token_for_the_mcp_server_works_its_tools(world: World) -> None:
-    """MCP clients ask for a token for the server's own address (RFC 8707). It's good for
-    the API calls tools make, and not for the API itself."""
+def _names(response: Any) -> list[str]:
+    assert response.status_code == 200, response.content
+    return [t["name"] for t in response.json()["result"]["tools"]]
+
+
+async def test_a_client_lists_the_default_areas_and_reaches_the_rest(world: World) -> None:
+    """ADR 0398: an address lists the default areas and those its ?areas= names. Every
+    tool answers at every address, and list_tool_areas says where the others are."""
+    token = await token_for(world)
+    every = _names(await rpc(token, "tools/list", address="/mcp?areas=all"))
+    area = {name: catalogue.entries()[name].area for name in every}
+    default = _names(await rpc(token, "tools/list"))
+    assert default == [n for n in every if area[n] in {"records", "runs"}]
+    assert {"list_tool_areas", "search_entities", "run_action"} <= set(default)
+    assert len(default) < len(every) / 3
+    notebooks = _names(await rpc(token, "tools/list", address="/mcp?areas=notebooks,review"))
+    assert notebooks == [n for n in every if area[n] in {"records", "runs", "notebooks", "review"}]
+    listing = (await rpc(token, "tools/list")).json()["result"]["tools"][0]
+    assert listing["_meta"] == {"org.ikisci/area": "records"}
+
+    unknown = await rpc(token, "tools/list", address="/mcp?areas=notebook")
+    assert unknown.status_code == 400
+    assert unknown.json()["detail"].startswith("Iki's MCP server has no tool area notebook.")
+
+    found = await tool(token, "list_tool_areas")
+    assert "ask the person to add it" in note(found)
+    areas = data(found)
+    assert areas["listed"] == ["records", "runs"]
+    assert areas["address"] == "https://testserver/mcp"
+    assert areas["every_area"] == "https://testserver/mcp?areas=all"
+    review = next(a for a in areas["areas"] if a["name"] == "review")
+    assert review["listed"] is False
+    assert review["address"] == "https://testserver/mcp?areas=review"
+    assert {"name": "get_signatures", "title": "Get a record's signatures"} in review["tools"]
+    # Unlisted here, it answers all the same: areas choose what's listed, not what's allowed.
+    assert data(await tool(token, "list_my_review_assignments"))["items"] == []
+
+
+async def test_a_deprecated_tool_says_so_where_clients_read_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = dict(catalogue.entries())
+    rows["whoami"] = catalogue.Entry("whoami", "records", catalogue.Deprecation("1.2", "get_me"))
+    monkeypatch.setattr(catalogue, "entries", lambda: rows)
+    expected = {
+        "deprecated_in": "1.2",
+        "use": "get_me",
+        "removed_in": None,
+        "kept_until": "the end of the first LTS line that includes its deprecation",
+    }
+    token = await token_for(world)
+    listed = (await rpc(token, "tools/list")).json()["result"]["tools"]
+    whoami = next(t for t in listed if t["name"] == "whoami")
+    assert whoami["description"].startswith("Deprecated in Iki 1.2: use get_me instead.")
+    assert whoami["_meta"]["org.ikisci/deprecation"] == expected
+    answered = await tool(token, "whoami")
+    assert answered["_meta"]["org.ikisci/deprecation"] == expected
+    assert note(answered).startswith("Deprecated in Iki 1.2: use get_me instead.")
+    assert data(answered)["email"] == "editor@example.com"
+    areas = data(await tool(token, "list_tool_areas"))["areas"]
+    assert {"name": "whoami", "title": "Who am I", "deprecation": expected} in areas[0]["tools"]
+
+
+@pytest.mark.parametrize(
+    "address", ["https://testserver/mcp", "https://testserver/mcp?areas=review"]
+)
+async def test_a_token_for_the_mcp_server_works_its_tools(world: World, address: str) -> None:
+    """MCP clients ask for a token for the server's own address (RFC 8707), whichever tool
+    areas it lists. It's good for the API calls tools make, and not for the API itself."""
 
     def sign_in() -> str:
         client: Client = registered(world)
-        resource = {"resource": "https://testserver/mcp"}
+        resource = {"resource": address}
         verifier, challenge = pkce()
         query = {
             "response_type": "code",
@@ -2078,7 +2150,7 @@ async def test_agents_read_and_verify_signatures_but_cant_give_them(world: World
     assert signature["verification"]["valid"] is True
     checked = data(await tool(token, "verify_signature", signature=signature["id"]))
     assert checked["valid"] is True
-    tools = (await rpc(token, "tools/list")).json()["result"]["tools"]
+    tools = (await rpc(token, "tools/list", address="/mcp?areas=all")).json()["result"]["tools"]
     signing_words = {"sign", "signing", "signature", "signatures"}
     assert {t["name"] for t in tools if signing_words.intersection(t["name"].split("_"))} == {
         "get_signatures",

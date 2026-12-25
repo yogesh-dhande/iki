@@ -15,7 +15,7 @@ deployment feed. The API requires a bearer token.
 
 - REST uses `GET /api/v1/usage?cursor=…`.
 - Python uses `client.usage_page(cursor)`.
-- MCP uses `get_usage` with the same cursor.
+- MCP uses `get_usage` with the same cursor, in the `admin` tool area (`/mcp?areas=admin`).
 - A deployment operator can run `iki-server usage_export --cursor …` from the server shell.
 
 Leave the cursor empty to start. Process each page and save its `next_cursor`

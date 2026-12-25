@@ -67,7 +67,9 @@ Team roster and role changes appear in the audit log. Iki tells the affected
 person through the existing notifications, subject to their delivery settings.
 
 In the Python SDK, use `client.teams`, and pass the preview’s plan as `plan=`.
-In MCP, start with `list_teams` and `list_team_members`, then use
+In MCP, these tools are in the `admin` area, which a client lists when its
+address is `/mcp?areas=admin` ([tool areas](../../server/README.md#tool-areas)).
+Start with `list_teams` and `list_team_members`, then use
 `preview_team_roster_change` before adding or removing someone:
 `add_team_member` and `remove_team_member` require its `plan`. OAuth clients
 need `read` and `admin` and access to all projects for roster changes and
