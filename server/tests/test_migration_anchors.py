@@ -83,6 +83,7 @@ def test_release_anchor_is_read_from_the_graph() -> None:
     assert report["app_label"] == anchor.key[0]
     assert report["migration_name"] == anchor.migration
     assert report["after"] == anchor.after
+    assert report["lts_lines"] == [a.version for a in migration_api.anchors() if a.lts]
 
 
 def test_a_stale_anchor_blocks_a_minor_release_but_allows_a_patch(

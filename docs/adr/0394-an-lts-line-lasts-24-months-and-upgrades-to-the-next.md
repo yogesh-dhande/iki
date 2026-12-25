@@ -122,11 +122,14 @@ before the line ends.
   verification than a security fix alone.
 - Negative: every release between two lines is bound by the rules of the
   direct hop, and each new line's release gate includes the hop rehearsal.
-- This decision sets the policy. Recording which releases are LTS in the
-  signed release manifest, and admitting the LTS hop in the preflight's
-  version path, is a separate change. It lands before the second line's
-  first release, which is the first time an earlier line exists to upgrade
-  from.
+- Each release anchor in `migration_api.json` says whether its minor
+  release starts an LTS line, and never changes once released. The server
+  image carries the table, the signed release manifest lists the lines as
+  `lts_lines`, and release CI refuses a manifest whose image lists other
+  lines. The preflight's version path admits the LTS hop from that list
+  alone, and the installer refuses a package whose build and manifest
+  disagree ([Preflight an Iki upgrade](../upgrade-preflight.md)). The M1
+  release marks its own anchor as starting the first line.
 
 ## Alternatives considered
 

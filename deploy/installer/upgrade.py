@@ -8,7 +8,8 @@ for an install (docs/installer.md). It:
    same publisher as the installed release, and a later release;
 2. asks the candidate build whether the live database can move to it in one hop
    (``deployment_preflight``, ADR 0350), and refuses a longer jump with the release to
-   take first;
+   take first. A release of an LTS line moves to the next line's in one hop (ADR 0394),
+   by the LTS lines the candidate build lists, which must be its release manifest's;
 3. pauses changes in Iki (read-only mode), takes a recovery point and proves it restores
    with the restore test, whose signed evidence is the chart's upgrade gate (ADR 0344);
 4. upgrades k3s and the bundled components the release pins anew, if any;
@@ -606,6 +607,15 @@ class Upgrade(install.ClusterTools):
                 "This package's release manifest doesn't match its release. Download and "
                 "verify the installer archive again (docs/installer.md). Nothing was changed."
             )
+        lines = self.manifest.get("lts_lines")
+        if not isinstance(lines, list) or not all(
+            isinstance(line, str) and re.fullmatch(r"[0-9]+\.[0-9]+", line) for line in lines
+        ):
+            raise RefusedError(
+                "This package's release manifest doesn't list Iki's LTS lines, so the upgrade "
+                "can't check which releases it may skip. Download and verify the installer "
+                "archive again (docs/installer.md). Nothing was changed."
+            )
         chart = self.package / release["chart"]
         if not chart.is_file() or install.sha256_file(chart) != release["chart_sha256"]:
             raise RefusedError(
@@ -813,15 +823,28 @@ class Upgrade(install.ClusterTools):
 
     def judge(self, report: dict[str, Any]) -> None:
         verdict = report["verdict"]
+        source, tag = self.source["tag"], self.release["tag"]
+        # The path rests on the LTS lines the candidate build lists. They must be the ones
+        # its signed release manifest records, or the package isn't what was released.
+        if (
+            verdict in ("approved", "intermediates_required")
+            and report.get("version_path", {}).get("lts_lines") != self.manifest["lts_lines"]
+        ):
+            raise RefusedError(
+                f"The Iki {tag} build and its release manifest list different LTS lines. "
+                "Download and verify the installer archive again (docs/installer.md). "
+                "Nothing was changed."
+            )
         if verdict == "approved" and report.get("approval"):
             return
         reasons = " ".join(reason["message"] for reason in report.get("reasons", []))
-        source, tag = self.source["tag"], self.release["tag"]
         if verdict == "intermediates_required":
             first = report["version_path"]["intermediates"][0]
+            line = ".".join(first.split(".")[:2])
             raise RefusedError(
                 f"Iki {tag} can't be installed over {source} in one step. Upgrade to Iki {first} "
-                f"first, with that release's installer, then to {tag}. Nothing was changed."
+                f"or a later {line} release first, with that release's installer, then to "
+                f"{tag}. Nothing was changed."
             )
         if verdict == "refused":
             raise RefusedError(

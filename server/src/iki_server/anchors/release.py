@@ -53,6 +53,8 @@ def inspect_anchor() -> dict[str, object]:
         "migration_name": anchor.migration,
         "sha256": hashlib.sha256(Path(getfile(type(migration))).read_bytes()).hexdigest(),
         "after": dict(sorted(key for key in parents if key[0] != anchor.key[0])),
+        # The LTS lines this build's preflight decides upgrade paths with (ADR 0394).
+        "lts_lines": migration_api.lts_lines(migration_api.anchors()),
     }
 
 

@@ -19,6 +19,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 from org_world import build_world
 from psycopg.errors import QueryCanceled
+from pydantic import ValidationError
 from test_oauth import bearer, signed_in_token
 
 from iki_server import __version__
@@ -50,6 +51,14 @@ COMMAND = "iki_server.plugins.management.commands.migrate_deployment"
 
 @pytest.fixture
 def proposal(monkeypatch: pytest.MonkeyPatch, settings: Any) -> upgrade.DeploymentPreflightRequest:
+    return deployed(monkeypatch, settings, __version__)
+
+
+def deployed(
+    monkeypatch: pytest.MonkeyPatch, settings: Any, version: str
+) -> upgrade.DeploymentPreflightRequest:
+    """A source deployment of Iki ``version``, and the request to move it to this build."""
+    monkeypatch.setattr(recovery, "__version__", version)
     settings.IKI_DEPLOYMENT_IMAGE = TARGET
     settings.IKI_BUILD_REVISION = OLD_BUILD
     settings.IKI_ENVIRONMENT = "production"
@@ -68,7 +77,7 @@ def proposal(monkeypatch: pytest.MonkeyPatch, settings: Any) -> upgrade.Deployme
     return upgrade.DeploymentPreflightRequest(
         source=upgrade.UpgradeBuild(
             image_digest=SOURCE,
-            version=__version__,
+            version=version,
             build_revision=OLD_BUILD,
             plugin_lockfile_sha256=SOURCE_LOCK,
         ),
@@ -140,6 +149,122 @@ def test_version_path_requires_each_intermediate_release() -> None:
     assert upgrade.version_path("0.0.1", "0.4.0.dev1", anchors).status == "unsupported"
     assert upgrade.version_path(None, "0.4.0.dev1", anchors).status == "indeterminate"
     assert upgrade.version_path("0.4.0.dev1", "0.4.0.dev1", anchors).status == "direct"
+
+
+def lines(*releases: tuple[int, int], lts: set[tuple[int, int]]) -> tuple[Anchor, ...]:
+    """Anchors for ``releases``, those in ``lts`` starting an LTS line."""
+    return tuple(
+        Anchor(release, f"{number:04}_iki_{release[0]}_{release[1]}", {}, lts=release in lts)
+        for number, release in enumerate(releases, start=1)
+    )
+
+
+#: Three LTS lines a year apart, with the minor releases between them.
+LINES = lines((1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (3, 0), (3, 1), lts={(1, 0), (2, 0), (3, 0)})
+
+
+@pytest.mark.parametrize("source", ["1.0.0", "1.0.7"])
+@pytest.mark.parametrize("candidate", ["2.0.0", "2.0.3", "2.0.0rc1"])
+def test_a_release_of_an_lts_line_upgrades_directly_to_the_next_line(
+    source: str, candidate: str
+) -> None:
+    path = upgrade.version_path(source, candidate, LINES)
+    assert (path.status, path.intermediates) == ("direct", [])
+    assert path.lts_lines == ["1.0", "2.0", "3.0"]
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "intermediates"),
+    [
+        # Two lines later: through the line between, named for the preflight to report.
+        ("1.0.7", "3.0.0", ["2.0.0"]),
+        ("1.0.7", "3.1.0", ["2.0.0", "3.0.0"]),
+        ("1.0.7", "2.1.0", ["2.0.0"]),
+        # A release short of the next line is one anchor at a time.
+        ("1.0.7", "1.2.0", ["1.1.0"]),
+        # A development build reaches its own release first.
+        ("2.0.0.dev3", "3.0.0", ["2.0.0"]),
+        ("1.0.0.dev1", "2.0.0", ["1.0.0"]),
+    ],
+)
+def test_an_lts_line_goes_through_the_next_line_to_reach_a_later_one(
+    source: str, candidate: str, intermediates: list[str]
+) -> None:
+    path = upgrade.version_path(source, candidate, LINES)
+    assert (path.status, path.intermediates) == ("intermediates_required", intermediates)
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "status", "intermediates"),
+    [
+        ("1.1.0", "1.2.0", "direct", []),
+        ("1.2.4", "2.0.0", "direct", []),
+        ("1.1.0", "2.0.0", "intermediates_required", ["1.2.0"]),
+        ("2.1.0", "3.1.0", "intermediates_required", ["3.0.0"]),
+        # Once on a line's release, the rest of the way can take the LTS hop.
+        ("1.1.0", "3.0.0", "intermediates_required", ["1.2.0", "2.0.0"]),
+        ("2.1.0", "2.0.5", "unsupported", []),
+        ("0.9.0", "2.0.0", "unsupported", []),
+    ],
+)
+def test_a_release_outside_an_lts_line_takes_each_anchor_in_turn(
+    source: str, candidate: str, status: str, intermediates: list[str]
+) -> None:
+    path = upgrade.version_path(source, candidate, LINES)
+    assert (path.status, path.intermediates) == (status, intermediates)
+
+
+def test_without_lts_lines_every_jump_over_an_anchor_needs_its_release() -> None:
+    anchors = tuple(replace(anchor, lts=False) for anchor in LINES)
+    path = upgrade.version_path("1.0.7", "3.0.0", anchors)
+    assert path.intermediates == ["1.1.0", "1.2.0", "2.0.0", "2.1.0"]
+    assert path.lts_lines == []
+
+
+def test_a_request_can_not_say_which_releases_are_lts(
+    proposal: upgrade.DeploymentPreflightRequest,
+) -> None:
+    """Only the candidate's own anchors, which its signed manifest records, say so."""
+    request = proposal.model_dump(mode="json")
+    claims = [
+        {**request, "lts_lines": ["0.1"]},
+        {**request, "source": {**request["source"], "lts": True}},
+    ]
+    for claim in claims:
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            upgrade.DeploymentPreflightRequest.model_validate(claim)
+
+
+@pytest.mark.parametrize(
+    ("candidate", "verdict", "intermediates", "reasons"),
+    [
+        ("0.3.0", "approved", [], []),
+        ("0.5.0", "intermediates_required", ["0.3.0"], ["intermediate_release_required"]),
+    ],
+)
+def test_the_preflight_approves_the_hop_to_the_next_lts_line_and_names_the_one_between(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+    candidate: str,
+    verdict: str,
+    intermediates: list[str],
+    reasons: list[str],
+) -> None:
+    request = deployed(monkeypatch, settings, "0.1.4")
+    first = migration_api.anchors()[0]
+    later = lines((0, 1), (0, 2), (0, 3), (0, 4), (0, 5), lts={(0, 1), (0, 3), (0, 5)})[1:]
+    monkeypatch.setattr(migration_api, "anchors", lambda: (replace(first, lts=True), *later))
+    monkeypatch.setattr(upgrade, "__version__", candidate)
+    report = upgrade.assess(request, TARGET)
+    assert report.verdict == verdict, report
+    assert report.version_path.intermediates == intermediates
+    assert report.version_path.lts_lines == ["0.1", "0.3", "0.5"]
+    assert [reason.code for reason in report.reasons] == reasons
+    assert bool(report.approval) == (verdict == "approved")
+    if intermediates:
+        assert report.reasons[0].message == (
+            "Preflight and apply 0.3.0 or a later 0.3 release before checking later hops."
+        )
 
 
 def test_management_report_repeats_without_database_changes(

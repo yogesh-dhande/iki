@@ -38010,6 +38010,11 @@ export interface components {
             /** Intermediates */
             intermediates?: string[];
             /**
+             * Lts Lines
+             * @description The minor releases that start an LTS line, such as 1.0, as the candidate build lists them. Its signed release manifest lists the same ones.
+             */
+            lts_lines?: string[];
+            /**
              * Status
              * @default indeterminate
              * @enum {string}

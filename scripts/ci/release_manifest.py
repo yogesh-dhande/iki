@@ -233,6 +233,11 @@ def generate(
     anchors = json.loads(checkout_file(root, ANCHOR_TABLE))["anchors"]
     if not anchors or anchors[-1]["release"] != match[1]:
         raise ValueError(f"Release {version} needs its own latest anchor in {ANCHOR_TABLE}.")
+    if not all(isinstance(row.get("lts"), bool) for row in anchors):
+        raise ValueError(
+            f"Each anchor in {ANCHOR_TABLE} must say whether its release starts an LTS line."
+        )
+    lts_lines = [row["release"] for row in anchors if row["lts"]]
     anchor = anchors[-1]
     name = anchor["migration"]
     major, minor = match[1].split(".")
@@ -242,7 +247,15 @@ def generate(
     digest = hashlib.sha256(checkout_file(root, path)).hexdigest()
     identity = {"app_label": ANCHOR_APP, "migration_name": name, "sha256": digest}
     # The image installs Python wheel metadata, which normalizes prerelease spellings.
-    if built_anchor != {**identity, "version": str(Version(version)), "after": anchor["after"]}:
+    # The built server decides upgrade paths with the LTS lines its own table lists, so the
+    # manifest records them only when the image's agree (ADR 0394).
+    built = {
+        **identity,
+        "version": str(Version(version)),
+        "after": anchor["after"],
+        "lts_lines": lts_lines,
+    }
+    if built_anchor != built:
         raise ValueError(f"Built server migration anchor does not match {path} and {ANCHOR_TABLE}.")
 
     manifest = {
@@ -252,6 +265,9 @@ def generate(
         "commit": commit,
         "modules": inventory(root),
         "migration_anchor": {**identity, "path": path, "server_image_digest": server_image_digest},
+        # The minor releases, up to this one, that start an LTS line: a release is LTS when its
+        # minor release is listed (ADR 0394).
+        "lts_lines": lts_lines,
     }
     return (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 

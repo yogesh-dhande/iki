@@ -1048,17 +1048,20 @@ while k3s restarts if the release upgrades it. Choose a quiet time.
 ### What the upgrade does
 
 Before anything changes, the installer checks the package: its chart and
-release manifest match its release, the server image comes from the same
-publisher as the installed one, and the release is later than the installed
-one. Then each step says what it's doing, how long it usually takes, and how
-long it took:
+release manifest match its release, the manifest lists Iki's LTS lines, the
+server image comes from the same publisher as the installed one, and the
+release is later than the installed one. Then each step says what it's
+doing, how long it usually takes, and how long it took:
 
 1. **Check that Iki can move to the release in one step** (about 2 minutes).
    The new release's own build inspects the live database through a
-   read-only connection and plans the migration. It refuses a jump of more
-   than one supported step, naming the release to install first:
-   for example, "Upgrade to Iki 0.4.5 first, with that release's installer,
-   then to v0.5.0." Nothing has changed yet.
+   read-only connection and plans the migration. One step reaches the next
+   minor release. From a release of an LTS line, one step also reaches the
+   next LTS line. The upgrade refuses a longer jump, naming the release to
+   install first: for example, "Upgrade to Iki 0.4.0 or a later 0.4
+   release first, with that release's installer, then to v0.5.0." It also
+   refuses a package whose build lists different LTS lines from its release
+   manifest. Nothing has changed yet.
 2. **Pause changes** (under a minute). Iki enters
    [read-only mode](read-only-mode.md), with the upgrade as its reason, and
    its scheduled maintenance waits. Read-only mode you turned on before the

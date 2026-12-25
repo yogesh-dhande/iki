@@ -170,9 +170,38 @@ assessment, including a refusal. The CLI and management command use these exit c
 | Exit | Verdict                         | Operator action                                          |
 | ---- | ------------------------------- | -------------------------------------------------------- |
 | 0    | `approved`                      | Save the JSON and prepare the independent recovery point |
-| 1    | `intermediates_required`        | Select the first named release and preflight that hop    |
+| 1    | `intermediates_required`        | Install the first named release and preflight that hop   |
 | 1    | `refused`                       | Resolve the reported findings before scheduling the hop  |
 | 2    | `incomplete` or a command error | Supply the missing measurements or retry the check       |
+
+### Which releases one hop reaches
+
+A hop stays within a minor release or moves to the next one. A release of
+an LTS line also moves straight to a release of the next LTS line,
+skipping the minor releases between them
+([ADR 0394](adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
+A development build first reaches its own release. For a longer jump,
+`version_path.intermediates` lists the releases to install in turn, and
+the first one is the next hop. Each names the first release of a minor
+release, such as `2.0.0`. Install the newest point release of that minor
+release instead, so it has every fix your source release has. If the
+target lacks a migration the source has applied, the preflight refuses
+the hop.
+
+The request can't say which releases are LTS. The candidate build lists
+the minor releases that start an LTS line in `version_path.lts_lines` and
+decides the path from them. Its [signed release manifest](supply-chain.md)
+lists the same releases in `lts_lines`, and the release workflow checks
+that the server image agrees. To check a report against the manifest you
+verified:
+
+```console
+jq -e --slurpfile manifest iki-release-manifest.json \
+  '.version_path.lts_lines == $manifest[0].lts_lines' report.json
+```
+
+The installer's upgrade makes the same check and refuses a package whose
+build and manifest differ.
 
 Each plugin's report also lists, under `waiting`, the work asked for at a
 commit this hop changes. That covers workflow steps still to start or

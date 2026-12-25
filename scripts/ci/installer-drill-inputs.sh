@@ -66,12 +66,15 @@ import sys
 from pathlib import Path
 
 path, version, commit, digest = sys.argv[1:]
+# Both images come from this checkout, so they list its table's LTS lines, as a release does.
+anchors = json.loads(Path("spec/src/iki_spec/migration_api.json").read_text())["anchors"]
 Path(path).write_text(json.dumps({
     "schema_version": 1,
     "tag": f"v{version}",
     "version": version,
     "commit": commit,
     "migration_anchor": {"server_image_digest": digest},
+    "lts_lines": [row["release"] for row in anchors if row["lts"]],
 }))
 PY
   python3 -IB scripts/ci/package_installer.py --chart "$out/iki-$1.tgz" \

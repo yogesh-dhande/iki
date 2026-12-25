@@ -31,6 +31,7 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
                 "version": TAG[1:],
                 "commit": COMMIT,
                 "migration_anchor": {"server_image_digest": IMAGE_DIGEST},
+                "lts_lines": ["0.1"],
             }
         )
     )
@@ -125,6 +126,25 @@ def test_installer_modules_leave_package_metadata_to_the_import_system() -> None
             and isinstance(node.ctx, ast.Store)
         ]
         assert not assigned, f"{module} assigns __package__ on lines {assigned}"
+
+
+def test_package_refuses_a_manifest_without_the_lts_lines(tmp_path: Path) -> None:
+    chart, manifest = inputs(tmp_path)
+    data = json.loads(manifest.read_bytes())
+    del data["lts_lines"]
+    manifest.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="must list the LTS lines"):
+        package_installer(
+            INSTALLER,
+            chart,
+            manifest,
+            tmp_path,
+            tag=TAG,
+            commit=COMMIT,
+            repo="example/iki",
+            now=RELEASE_TIME,
+        )
+    assert not list(tmp_path.glob("*.tar.gz"))
 
 
 def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
