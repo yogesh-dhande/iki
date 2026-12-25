@@ -129,6 +129,8 @@ test -z "$(find . -name __pycache__ -print -quit)"
 echo "Installer preflight drill passed."
 
 step "Install Iki"
+# The footprint ADR 0360 records: the least memory available and each pod's peak.
+python3 -IB "$drill_dir"/installer_vm_memory.py sample "$drill_dir"/memory.json &
 # The names now resolve to this machine, and an institution's CA signs its certificate.
 address=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 sed -i '/ iki.example.org files.example.org$/d' /etc/hosts
@@ -272,6 +274,10 @@ nft list table inet iki_installer | grep -F 'tcp dport { 6443, 10250, 10256, 300
 test "$(stat -c '%a %U' /var/lib/iki-drill/iki)" = "700 root"
 kubectl -n iki get networkpolicy iki-default-deny iki-objects iki-db-clients >/dev/null
 
+python3 -IB "$drill_dir"/installer_vm_memory.py report "$drill_dir"/memory.json "after the install" --database-pods-not-oom-killed
+# The database is sized from this machine (ADR 0360), and runs with it.
+python3 -IB "$drill_dir"/installer_vm_memory.py database
+
 step "Sign in as the owner and write a record"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 # This guest alone installs test dependencies. Wait for both daily jobs and dpkg.
@@ -309,9 +315,9 @@ journalctl -u iki-backup.service --no-pager | tail -n 5
 python3 -IB install.py backup status
 
 step "A damaged backup fails the restore test, as an alert"
-# The largest pack holds the database dump: without it the point can't be restored.
-largest=$(find /srv/iki-backup/data -type f -printf '%s %p\n' | sort -n | tail -n 1 | cut -d' ' -f2-)
-rm -- "$largest"
+# Without its packs no point can be restored. The largest pack isn't always the latest
+# point's: a later dump can be in a smaller one, and that point then restores.
+find /srv/iki-backup/data -type f -delete
 status=0
 python3 -IB install.py restore-test > ../restore-damaged.log 2>&1 || status=$?
 cat ../restore-damaged.log
@@ -348,6 +354,8 @@ for kit in /root/drill/kits/disk.txt /root/drill/kits/replacement.txt; do
     exit 1
   fi
 done
+
+python3 -IB "$drill_dir"/installer_vm_memory.py report "$drill_dir"/memory.json "after the restore tests" --database-pods-not-oom-killed
 
 step "Restart k3s while a backup runs: it finishes first; read the record back"
 # Whether a process holds a lock, read from /proc/locks as the installer does: trying it
@@ -430,6 +438,10 @@ upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
   coalesce(data->>'database_restored', '-') || ' ' || jsonb_array_length(data->'attempt_events')
   FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
 
+step "Unsize PostgreSQL, as an installation from before sizing has it"
+python3 -IB "$drill_dir"/installer_vm_memory.py unsize
+python3 -IB "$drill_dir"/installer_vm_memory.py database unsized
+
 step "An upgrade that fails after its migration rolls back to its recovery point"
 cp "$drill_dir/drill_faults.py" "$next/"
 cd "$next"
@@ -442,6 +454,9 @@ test "$status" = 1
 grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log
 grep -F 'failed and was rolled back' ../upgrade-failed.log
 grep -F 'nothing was lost' ../upgrade-failed.log
+# The upgrade sized the database once Iki was paused; its rollback keeps the size.
+grep -F 'PostgreSQL memory 2.00 GiB, shared_buffers 128 MiB → ' ../upgrade-failed.log
+python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$previous_image"
 test -z "$(audit "SELECT datname FROM pg_database WHERE datname LIKE 'iki\_%'")"
 audit "$upgrades" | tee ../audit-1.txt
@@ -467,6 +482,9 @@ step "Upgrade to the next release"
 python3 -IB install.py upgrade 2>&1 | tee ../upgrade.log
 grep -E '^\[[0-9]+/[0-9]+\] .*: done in ' ../upgrade.log
 grep -F "is running at https://iki.example.org and open for changes" ../upgrade.log
+# The same machine: the same size, and no restart for it.
+if grep -F 'PostgreSQL memory' ../upgrade.log; then exit 1; fi
+python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$next_image"
 audit "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
@@ -533,4 +551,5 @@ grep -F 'Iki never moves back to an earlier release' ../upgrade-back.log
 test "$(web_image)" = "$next_image"
 python3 -IB install.py status
 timers_running
+python3 -IB "$drill_dir"/installer_vm_memory.py report "$drill_dir"/memory.json "after the upgrades" --database-pods-not-oom-killed
 step "Installer drill passed"

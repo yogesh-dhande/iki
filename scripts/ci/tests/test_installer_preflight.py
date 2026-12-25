@@ -68,6 +68,7 @@ def ubuntu(monkeypatch: pytest.MonkeyPatch) -> None:
         },
     )
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(4)), raising=False)
+    monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
     monkeypatch.setattr(preflight, "memory_available", lambda: 8 * preflight.GIB)
     monkeypatch.setattr(preflight, "disk_available", lambda _: 40 * preflight.GIB)
     monkeypatch.setattr(preflight, "conflicting_ports", lambda *_: [])
@@ -140,6 +141,94 @@ def test_reports_tight_resources_occupied_ports_dns_and_expired_minor(
         "dns",
     ]
     assert "TCP 443" in next(check.detail for check in checks if check.id == "ports")
+
+
+GIB, MIB = preflight.GIB, preflight.MIB
+
+
+# The database's share of each machine (ADR 0360): its pod's limit and request in MiB, then
+# shared_buffers, effective_cache_size, work_mem, maintenance_work_mem and max_wal_size.
+@pytest.mark.parametrize(
+    ("total", "limit", "kept", "settings"),
+    [
+        # The smallest machine: 6.5 GiB for everything else, and the floor.
+        (8.5 * GIB, 2048, 1024, ("512MB", "1536MB", "4MB", "128MB", "1024MB")),
+        # The drill's smallest guest, and the managed laptop guests' 10 GiB.
+        (9 * GIB, 2560, 1152, ("640MB", "1920MB", "4MB", "160MB", "1280MB")),
+        (10 * GIB, 3584, 1408, ("896MB", "2688MB", "6MB", "224MB", "1792MB")),
+        (16 * GIB, 9728, 2944, ("2432MB", "7296MB", "18MB", "608MB", "4096MB")),
+        (32 * GIB, 26112, 7040, ("6528MB", "19584MB", "48MB", "1024MB", "4096MB")),
+        # shared_buffers reaches its cap at a 32 GiB database.
+        (38.5 * GIB, 32768, 8704, ("8192MB", "24576MB", "61MB", "1024MB", "4096MB")),
+        (64 * GIB, 58880, 8704, ("8192MB", "44160MB", "64MB", "1024MB", "4096MB")),
+        (256 * GIB, 255488, 8704, ("8192MB", "191616MB", "64MB", "1024MB", "4096MB")),
+    ],
+)
+def test_the_database_is_sized_from_the_machine(
+    total: float, limit: int, kept: int, settings: tuple[str, ...]
+) -> None:
+    memory = preflight.database_memory(int(total))
+    assert memory.resources() == {
+        "requests": {"cpu": "250m", "memory": f"{kept}Mi"},
+        "limits": {"memory": f"{limit}Mi"},
+    }
+    names = ("shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem")
+    assert memory.parameters() == dict(zip((*names, "max_wal_size"), settings, strict=True))
+    # What PostgreSQL's guidance ties to the pod: a quarter for shared_buffers below the cap,
+    # and room beside it for every connection's sorts and hashes and for maintenance.
+    buffers = memory.shared_buffers
+    assert buffers == min(memory.limit // 4, preflight.SHARED_BUFFERS_CAP)
+    assert buffers < memory.effective_cache_size < memory.limit
+    assert buffers + 4 * preflight.MAX_CONNECTIONS * memory.work_mem <= memory.limit or (
+        memory.work_mem == preflight.WORK_MEM_FLOOR
+    )
+    assert buffers + 4 * memory.maintenance_work_mem <= memory.limit
+    # Whatever else runs keeps its headroom, even with the database at its limit.
+    assert memory.limit + preflight.HEADROOM <= total
+
+
+def test_machines_differing_by_a_kernels_few_mib_get_the_same_database() -> None:
+    sized = preflight.database_memory(16 * GIB)
+    assert preflight.database_memory(16 * GIB - 40 * MIB).limit == sized.limit - 256 * MIB
+    assert preflight.database_memory(16 * GIB + 40 * MIB) == sized
+    assert preflight.database_memory(16 * GIB + 255 * MIB) == sized
+
+
+def test_the_restore_tests_database_is_the_floor_on_every_machine() -> None:
+    smallest = preflight.database_memory(preflight.MIN_MEMORY_TOTAL)
+    assert smallest == preflight.RESTORE_DATABASE_MEMORY
+    assert preflight.RESTORE_DATABASE_MEMORY.limit == preflight.DATABASE_FLOOR == 2 * GIB
+
+
+@pytest.mark.parametrize(
+    ("total", "available", "passed", "detail"),
+    [
+        (8.5 * GIB, 8.1 * GIB, True, "8.5 GiB of RAM, 8.1 GiB available. PostgreSQL gets "
+         "2.00 GiB of memory, with shared_buffers 512 MiB."),
+        (64 * GIB, 62 * GIB, True, "PostgreSQL gets 57.50 GiB of memory, with shared_buffers "
+         "8192 MiB."),
+        # An 8 GiB machine: its kernel leaves less than Iki needs.
+        (7.7 * GIB, 7.4 * GIB, False, "This machine has 7.7 GiB of memory, and Iki needs 8.5 "
+         "GiB: 6.5 GiB for Ubuntu, k3s, Iki's own pods and its restore test, and 2 GiB for its "
+         "PostgreSQL. Add memory, or use a larger machine."),
+        # Enough memory, but something else uses it.
+        (16 * GIB, 6 * GIB, False, "16.0 GiB of RAM, 6.0 GiB available. Need 8 GiB "
+         "available: stop what else is running, or add memory."),
+    ],
+)  # fmt: skip
+def test_preflight_says_what_the_database_gets_or_why_the_machine_is_too_small(
+    total: float, available: float, passed: bool, detail: str
+) -> None:
+    check = preflight.memory_check(int(total), int(available))
+    assert check.id == "memory" and check.passed is passed
+    assert detail in check.detail
+
+
+def test_postgresql_sizes_read_back() -> None:
+    assert preflight.size_bytes("640MB") == 640 * MIB
+    assert preflight.size_bytes("1GB") == GIB and preflight.size_bytes("8kB") == 8192
+    with pytest.raises(ValueError, match="isn't a PostgreSQL size"):
+        preflight.size_bytes("2Gi")
 
 
 def test_invalid_cli_input_does_not_print_mistakenly_pasted_secret(

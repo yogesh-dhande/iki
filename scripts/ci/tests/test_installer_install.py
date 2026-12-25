@@ -12,6 +12,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import IO, Any
@@ -354,7 +355,10 @@ def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
     assert volume["spec"]["persistentVolumeReclaimPolicy"] == "Retain"
     assert volume["spec"]["local"] == {"path": "/var/lib/iki/objects"}
     assert volume["spec"]["claimRef"] == {"namespace": "iki", "name": "iki-objects"}
-    cluster = install.database_cluster("ghcr.io/cloudnative-pg/postgresql@" + DIGEST, "100Gi")
+    memory = install.database_memory_spec(preflight.database_memory(16 * preflight.GIB))
+    cluster = install.database_cluster(
+        "ghcr.io/cloudnative-pg/postgresql@" + DIGEST, "100Gi", memory
+    )
     assert cluster["spec"]["instances"] == 1
     assert cluster["spec"]["storage"]["storageClass"] == install.STORAGE_CLASS
     assert cluster["spec"]["bootstrap"]["initdb"]["dataChecksums"] is True
@@ -372,6 +376,132 @@ def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
     assert ingress["metadata"]["annotations"]["cert-manager.io/cluster-issuer"] == install.ISSUER
     rule = install.coredns_override(chosen)["data"]["iki-objects.override"]
     assert rule.startswith("rewrite name exact files.lab.example.org traefik.kube-system.svc")
+
+
+class Postgres:
+    """CloudNativePG and the PostgreSQL it runs, as the installer sees them: the Cluster it
+    applies, and a primary that restarts into the applied memory once asked."""
+
+    def __init__(self) -> None:
+        self.applied: list[dict[str, Any]] = []
+        self.restarts = 0
+
+    @property
+    def cluster(self) -> dict[str, Any] | None:
+        return self.applied[-1] if self.applied else None
+
+    def __call__(self, *command: str, stdin: bytes | None = None, **_: Any) -> Any:
+        stdout, code = b"", 0
+        if "apply" in command and stdin:
+            for item in json.loads(stdin).get("items", []):
+                if item["kind"] == "Cluster":
+                    self.applied.append(item)
+        elif "secret" in command and "get" in command:
+            stdout = json.dumps({"data": {}}).encode()
+        elif "cluster.postgresql.cnpg.io" in command:
+            status = {"phase": "Cluster in healthy state", "readyInstances": 1}
+            stdout = json.dumps({**(self.cluster or {}), "status": status}).encode()
+        elif "cnpg.io/instanceRole=primary" in " ".join(command) and "pods" in command:
+            if "jsonpath={.items[0].metadata.name}" in command:
+                stdout = b"iki-db-1"
+            else:
+                resources = self.cluster["spec"]["resources"]  # type: ignore[index]
+                # The API server writes a pod's quantities in canonical form: 2048Mi is 2Gi.
+                limit = install.quantity(resources["limits"]["memory"])
+                canonical = (
+                    f"{limit // preflight.GIB}Gi"
+                    if limit % preflight.GIB == 0
+                    else (f"{limit // preflight.MIB}Mi")
+                )
+                written = {**resources, "limits": {"memory": canonical}}
+                container = {"name": "postgres", "resources": written}
+                pod = {"metadata": {"name": "iki-db-1"}, "spec": {"containers": [container]}}
+                stdout = json.dumps({"items": [pod]}).encode()
+        elif "psql" in command:
+            sql = command[-1]
+            if "pg_settings" in sql:
+                # PostgreSQL reads its configuration once it restarts.
+                self.restarts += 1
+                parameters = self.cluster["spec"]["postgresql"]["parameters"]  # type: ignore[index]
+                stdout = "".join(
+                    f"{name} {preflight.size_bytes(value)}\n"
+                    for name, value in sorted(parameters.items())
+                ).encode()
+            elif "pg_roles" in sql:
+                stdout = b"1\n"
+        return subprocess.CompletedProcess(command, code, stdout, b"")
+
+
+def test_the_database_gets_this_machines_memory_and_runs_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
+    monkeypatch.setattr(preflight, "memory_total", lambda: 32 * preflight.GIB)
+    postgres = Postgres()
+    subject = installer(tmp_path, runner=postgres)
+    subject._state = install.State("i", "t", "f", {}, {})
+    result = subject.install_database()
+    spec = postgres.cluster["spec"]  # type: ignore[index]
+    sized = preflight.database_memory(32 * preflight.GIB)
+    assert spec["resources"] == sized.resources()
+    assert spec["resources"]["limits"]["memory"] == "26112Mi"
+    assert spec["postgresql"]["parameters"] == {
+        "shared_buffers": "6528MB", "effective_cache_size": "19584MB", "work_mem": "48MB",
+        "maintenance_work_mem": "1024MB", "max_wal_size": "4096MB",
+    }  # fmt: skip
+    # The settings are a quarter, then three quarters, of the pod's limit.
+    limit = int(spec["resources"]["limits"]["memory"].removesuffix("Mi")) * preflight.MIB
+    parameters = {k: preflight.size_bytes(v) for k, v in spec["postgresql"]["parameters"].items()}
+    assert parameters["shared_buffers"] == limit // 4
+    assert parameters["effective_cache_size"] == limit * 3 // 4
+    assert result["memory"] == install.database_memory_spec(sized)
+    assert install.cluster_memory(spec) == result["memory"]
+    assert postgres.restarts >= 1
+    said = subject.out.getvalue()  # type: ignore[attr-defined]
+    assert "PostgreSQL gets 25.50 GiB of memory, with shared_buffers 6528 MiB" in said
+
+
+def test_the_smallest_machines_database_is_read_back_in_the_api_servers_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
+    monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
+    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("waited for a database that runs"))
+    postgres = Postgres()
+    subject = installer(tmp_path, runner=postgres)
+    subject._state = install.State("i", "t", "f", {}, {})
+    subject.install_database()
+    assert postgres.cluster["spec"]["resources"]["limits"] == {"memory": "2048Mi"}  # type: ignore[index]
+    assert install.same_memory(
+        install.cluster_memory(postgres.cluster["spec"]),  # type: ignore[index]
+        {**install.database_memory_spec(preflight.RESTORE_DATABASE_MEMORY),
+         "resources": {"requests": {"cpu": "250m", "memory": "1Gi"}, "limits": {"memory": "2Gi"}}},
+    )  # fmt: skip
+
+
+def test_the_database_isnt_started_on_a_machine_too_small_for_iki(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
+    monkeypatch.setattr(preflight, "memory_total", lambda: int(7.7 * preflight.GIB))
+    postgres = Postgres()
+    subject = installer(tmp_path, runner=postgres)
+    subject._state = install.State("i", "t", "f", {}, {})
+    with pytest.raises(install.InstallError, match=r"7\.7 GiB of memory, and Iki needs 8\.5"):
+        subject.install_database()
+    assert postgres.cluster is None and not postgres.applied
+
+
+def test_an_installation_from_before_sizing_reads_back_as_postgresqls_defaults() -> None:
+    spec = {
+        "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
+        "postgresql": {"parameters": {"log_min_duration_statement": "500ms"}},
+    }
+    memory = install.cluster_memory(spec)
+    assert memory == {"resources": spec["resources"], "parameters": {}}
+    assert install.describe_memory(memory) == "2.00 GiB, shared_buffers 128 MiB"
+    sized = install.database_memory_spec(preflight.database_memory(10 * preflight.GIB))
+    assert install.describe_memory(sized) == "3.50 GiB, shared_buffers 896 MiB"
 
 
 def test_traefik_keeps_access_logs_off_and_waits_for_large_parts(tmp_path: Path) -> None:
@@ -659,8 +789,10 @@ def test_an_external_databases_point_restores_on_its_own_major() -> None:
     with pytest.raises(install.InstallError, match="supports PostgreSQL 17 and 18"):
         install.postgresql_image(pins, "16")
     cluster = install.database_cluster(
-        pins["postgresql_image"], "100Gi", owner="iki_owner", app_role="iki_runtime"
-    )
+        pins["postgresql_image"], "100Gi",
+        install.database_memory_spec(preflight.RESTORE_DATABASE_MEMORY),
+        owner="iki_owner", app_role="iki_runtime",
+    )  # fmt: skip
     assert cluster["spec"]["bootstrap"]["initdb"]["owner"] == "iki_owner"
     assert cluster["spec"]["managed"]["roles"][0]["name"] == "iki_runtime"
 

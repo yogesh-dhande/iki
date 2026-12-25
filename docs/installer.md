@@ -13,9 +13,18 @@ agent can do all of this for you:
 [Install Iki with a coding agent](guides/install-iki-with-a-coding-agent.md).
 
 Use a fresh Ubuntu Server 24.04 machine with systemd on amd64 or arm64. The
-installation needs four usable CPUs, eight GiB of available RAM and forty
-GiB of available data space. Allow additional RAM for Ubuntu itself. The
-installer refuses a machine that already runs k3s or another installation.
+installation needs four usable CPUs, 8.5 GiB of RAM with eight GiB of it
+available, and forty GiB of available data space. A machine sold as 8 GiB
+has less once its kernel starts, so use 10 GiB or more. The installer
+refuses a machine that already runs k3s or another installation.
+
+The bundled PostgreSQL gets the RAM that Ubuntu, k3s, Iki's own pods and the
+restore test leave: 6.5 GiB stays for them, and the database gets the rest,
+2 GiB at the least. Its settings follow from its share: shared_buffers is a
+quarter of it, up to 8 GiB. Preflight says what this machine's database
+gets, for example "PostgreSQL gets 9.50 GiB of memory, with shared_buffers
+2432 MiB" on a 16 GiB server. Each upgrade sizes it again, so a machine
+given more memory gives the database more at its next upgrade.
 
 [Deployment cost floors](deployment-costs.md) gives examples of monthly
 charges for a cloud VM and managed Kubernetes deployments.
@@ -1073,7 +1082,12 @@ long it took:
    the new release pins at a new version: k3s, Helm, cert-manager,
    CloudNativePG and PostgreSQL's minor version, SeaweedFS or restic. k3s
    moves at most one minor version per release. A PostgreSQL major version is
-   never upgraded this way.
+   never upgraded this way. If the machine's memory changed, or Iki was
+   installed by a release that didn't size the database, this step also gives
+   PostgreSQL its new share, as "PostgreSQL memory 2.00 GiB, shared_buffers
+   128 MiB → 9.50 GiB, shared_buffers 2432 MiB". The database restarts once,
+   while changes are paused. On a machine with less memory than Iki needs,
+   the upgrade is refused before anything changes.
 6. **Upgrade Iki** (5 to 20 minutes: the database migration, then Iki's
    restart). The migration checks the step-1 approval and the step-4
    evidence again before it changes anything.

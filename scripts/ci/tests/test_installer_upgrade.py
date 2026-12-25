@@ -275,6 +275,10 @@ class Machine:
         monkeypatch.setattr(upgrade.Upgrade, "installer", lambda subject, *_: self.installer())
         monkeypatch.setenv("SUDO_USER", OPERATOR)
         monkeypatch.delenv("IKI_INSTALLER_DRILL_FAULT", raising=False)
+        # A 16 GiB server, whose database the installer sized when it installed Iki.
+        monkeypatch.setattr(preflight, "memory_total", lambda: 16 * preflight.GIB)
+        self.memory = install.database_memory_spec(install.machine_database_memory())
+        self.sized: list[dict[str, Any]] = []
         self.answer()
 
     def installer(self) -> Any:
@@ -289,6 +293,10 @@ class Machine:
 
             def read_only_preflight_role(self) -> None:
                 pass
+
+            def size_database(self, memory: dict[str, Any]) -> None:
+                machine.sized.append(memory)
+                machine.memory = memory
 
         return Steps()
 
@@ -305,9 +313,11 @@ class Machine:
             lambda *_: json.dumps({"info": {"status": "deployed"}, "version": 3})
         )
         host.on("helm", "get", "values")(lambda *_: json.dumps(self.values))
-        host.on("get", "cluster.postgresql.cnpg.io")(json.dumps({"spec": {
+        host.on("get", "cluster.postgresql.cnpg.io")(lambda *_: json.dumps({"spec": {
             "imageName": "postgres", "storage": {"size": "100Gi"},
-            "managed": {"roles": [{"name": install.PREFLIGHT_ROLE}]}}}))  # fmt: skip
+            "managed": {"roles": [{"name": install.PREFLIGHT_ROLE}]},
+            "resources": self.memory["resources"],
+            "postgresql": {"parameters": self.memory["parameters"]}}}))  # fmt: skip
         host.on("get", "pods", "component=web")(lambda *_: json.dumps(self.web_pods))
         host.on("shell", "IKI_BUILD_REVISION")(json.dumps({
             "version": "0.4.2", "revision": "4" * 40, "lock": "2" * 64,
@@ -766,11 +776,13 @@ def test_the_preflight_runs_the_candidate_build_read_only_against_the_live_datab
 
 
 def test_the_preflight_role_reads_and_never_writes() -> None:
-    cluster = install.database_cluster("postgres", "100Gi", preflight_role=True)
+    memory = install.database_memory_spec(preflight.RESTORE_DATABASE_MEMORY)
+    cluster = install.database_cluster("postgres", "100Gi", memory, preflight_role=True)
     [_, role] = cluster["spec"]["managed"]["roles"]
     assert role["name"] == "iki_preflight" and role["inRoles"] == ["pg_read_all_data"]
     assert role["passwordSecret"] == {"name": "iki-db-preflight-role"}
-    assert len(install.database_cluster("postgres", "100Gi")["spec"]["managed"]["roles"]) == 1
+    roles = install.database_cluster("postgres", "100Gi", memory)["spec"]["managed"]["roles"]
+    assert len(roles) == 1
 
 
 # --- An upgrade --------------------------------------------------------------------------------
@@ -823,6 +835,94 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert "[7/7] Record the upgrade and reopen Iki for changes: done in" in said
     log = machine.paths.state_dir / "upgrades"
     assert said.splitlines()[1] in next(log.glob("*/upgrade.log")).read_text()
+
+
+#: A database as installers before sizing (ADR 0360) left it: PostgreSQL's defaults.
+UNSIZED = {
+    "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
+    "parameters": {},
+}
+
+
+def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
+    machine: Machine,
+) -> None:
+    sized = machine.memory
+    machine.memory = UNSIZED
+    out = io.StringIO()
+    assert machine.subject(out).run_command() == 0
+    assert machine.sized == [sized]
+    said = out.getvalue()
+    change = (
+        "PostgreSQL memory 2.00 GiB, shared_buffers 128 MiB → 9.50 GiB, shared_buffers 2432 MiB"
+    )
+    assert f"Upgrade {change} (about 5 minutes)" in said
+    # The restart comes after the restore test, while Iki accepts no changes.
+    assert said.index("Prove the recovery point restores: done") < said.index(f"  {change}")
+    assert said.index(f"  {change}") < said.index("Upgrade Iki to v0.5.0 (")
+    assert machine.host.index("read_only_mode", "enable") < machine.host.index("helm", "upgrade")
+    # Iki records the change in the installer's own words.
+    from iki_server.core.installer_upgrades import Change as Recorded
+
+    [told] = machine.told
+    assert [Recorded(**c).model_dump() for c in told["changes"]] == told["changes"]
+    assert told["changes"][0]["after"] == "9.50 GiB, shared_buffers 2432 MiB"
+    [run] = machine.state().upgrades
+    assert {"key": "database_memory", "component": "PostgreSQL memory"}.items() <= (
+        json.loads(Path(run["receipt"]["path"]).read_bytes())["upgrade"]["planned"][0].items()
+    )
+
+
+def test_the_same_machine_keeps_its_database_through_an_upgrade(machine: Machine) -> None:
+    out = io.StringIO()
+    assert machine.subject(out).run_command() == 0
+    assert machine.sized == [] and "PostgreSQL memory" not in out.getvalue()
+
+
+def test_the_api_servers_units_are_the_same_memory(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
+    sized = install.database_memory_spec(install.machine_database_memory())
+    assert sized["resources"]["limits"] == {"memory": "2048Mi"}
+    # The cluster as read back: 1024Mi and 2048Mi in canonical form.
+    machine.memory = {**sized, "resources": {"requests": {"cpu": "250m", "memory": "1Gi"},
+                                             "limits": {"memory": "2Gi"}}}  # fmt: skip
+    out = io.StringIO()
+    assert machine.subject(out).run_command() == 0
+    assert machine.sized == [] and "PostgreSQL memory" not in out.getvalue()
+
+
+def test_a_stopped_upgrade_puts_the_databases_memory_back(machine: Machine) -> None:
+    sized, machine.memory = machine.memory, UNSIZED
+    installer = machine.installer
+
+    def refused_after_the_restart() -> Any:
+        steps = installer()
+        resize = steps.size_database
+
+        def size_database(memory: dict[str, Any]) -> None:
+            resize(memory)
+            # The database restarted: the upgrade checks it again, and this time it refuses.
+            refusal = {"message": "Plasmid 41 fails its new check."}
+            machine.verdict = {"schema_version": 1, "verdict": "refused", "reasons": [refusal]}
+
+        steps.size_database = size_database
+        return steps
+
+    machine.installer = refused_after_the_restart  # type: ignore[method-assign]
+    with pytest.raises(upgrade.RefusedError, match="Plasmid 41 fails its new check"):
+        machine.subject().run_command()
+    assert machine.sized == [sized, UNSIZED] and not machine.host.ran("helm", "upgrade")
+
+
+def test_an_upgrade_refuses_a_machine_now_too_small_for_iki(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preflight, "memory_total", lambda: 6 * preflight.GIB)
+    with pytest.raises(upgrade.RefusedError, match=r"6\.0 GiB of memory, and Iki needs .* Nothing"):
+        machine.subject().run_command()
+    assert machine.sized == [] and not machine.host.ran("read_only_mode", "enable")
 
 
 def test_read_only_mode_turned_on_before_the_upgrade_stays_on(machine: Machine) -> None:

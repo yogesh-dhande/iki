@@ -230,6 +230,7 @@ files = {
     "installer.tar.gz.sha256": Path(f"{name}.tar.gz.sha256"),
     "mirror-ca.crt": Path("mirror-ca.crt"),
     "installer_vm_check.py": root_path / "scripts/ci/installer_vm_check.py",
+    "installer_vm_memory.py": root_path / "scripts/ci/installer_vm_memory.py",
     "deploy/dev/virtual_passkey.py": root_path / "deploy/dev/virtual_passkey.py",
 }
 if scenario.startswith("move-"):
