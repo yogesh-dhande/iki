@@ -10,6 +10,8 @@
 # artifact) for the builds to use instead of building it: the Wasm is built on amd64
 # alone, which an arm64 runner can't emulate.
 set -euo pipefail
+# A failed step inside build's command substitution stops the build there.
+shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
 out=$1
 arch=$2

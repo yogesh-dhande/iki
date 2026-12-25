@@ -1,6 +1,7 @@
 """The first-party server image's lock (ADR 0400): every plugin in Iki's repository, pinned
 to the release commit, as a lab's own lock would pin them."""
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -49,3 +50,18 @@ def test_the_command_writes_the_lock_and_prints_its_digest(tmp_path: Path) -> No
     ).stdout.strip()
     written = (tmp_path / "plugins.lock.yaml").read_text()
     assert shown == first_party_lock.sha256(written)
+
+
+def test_the_cache_holds_the_commit_where_iki_deploy_build_looks_for_it(tmp_path: Path) -> None:
+    commit = head()
+    # A cache home with nothing in it yet, as on a fresh runner.
+    cache = first_party_lock.seed_cache(ROOT, commit, tmp_path / "fresh" / "cache")
+    key = hashlib.sha256(naming.IKI_REPOSITORY.encode()).hexdigest()[:24]
+    assert cache == tmp_path / "fresh" / "cache" / "iki" / "git" / key
+    found = subprocess.run(  # noqa: S603 - fixed argv
+        ["git", f"--git-dir={cache}", "cat-file", "-t", commit],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert found == "commit"

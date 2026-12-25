@@ -90,6 +90,8 @@ def seed_cache(root: Path, commit: str, cache_home: Path) -> Path:
     key = hashlib.sha256(REPOSITORY.encode()).hexdigest()[:24]
     cache = cache_home / "iki" / "git" / key
     git = ["git", f"--git-dir={cache}"]
+    # Git makes no missing parents of --git-dir.
+    cache.mkdir(parents=True, exist_ok=True)
     subprocess.run([*git, "init", "--quiet", "--bare"], check=True)  # noqa: S603
     subprocess.run(  # noqa: S603 - Git against the checkout
         [*git, "fetch", "--quiet", "--no-tags", str(root), "HEAD"], check=True
