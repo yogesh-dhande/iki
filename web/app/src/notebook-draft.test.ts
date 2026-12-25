@@ -444,7 +444,7 @@ describe("record pins, which are Iki's", () => {
 });
 
 describe("checkpoints", () => {
-  it("saves what's typed, then makes it a revision, and tells the page", async () => {
+  it("saves what's typed, telling the page, then makes it a revision", async () => {
     answer(`GET ${DRAFT}`, draft());
     answer(`PUT ${DRAFT}`, saves());
     answer(`POST /api/v1/notebook-entries/${ID}/checkpoints`, draft({ revision: 4, edit: 2 }));
@@ -460,7 +460,9 @@ describe("checkpoints", () => {
       reason: "",
     });
     expect(controller.getSnapshot()).toMatchObject({ revision: 4, pending: false, dirty: false });
-    expect(changed).toHaveBeenCalled();
+    // The save told the page autosaves now wait for a revision. The checkpoint doesn't:
+    // its own refresh (refreshes.ts) reads the record and its signatures again.
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("makes a signing checkpoint with nothing pending when Iki says signing needs one", async () => {
@@ -481,7 +483,8 @@ describe("checkpoints", () => {
       reason: "",
     });
     expect(controller.getSnapshot()).toMatchObject({ revision: 4, signingCheckpoint: false });
-    expect(changed).toHaveBeenCalled();
+    // The checkpoint's own refresh reads what can be signed again, not the page.
+    expect(changed).not.toHaveBeenCalled();
     expect(calls("PUT", DRAFT)).toHaveLength(0);
   });
 

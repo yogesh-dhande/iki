@@ -6,9 +6,9 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReasonCause } from "./change-reasons";
 import {
@@ -569,6 +569,22 @@ describe("a notebook entry's page", () => {
     });
   });
 
+  it("measures nothing as the pointer crosses writing with no mention in it", async () => {
+    onEntry();
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const text = last(await within(doc).findAllByRole("textbox", { name: "Text" }));
+    // Where a block is would be read only to place a mention's card. Reading it lays out
+    // the whole entry first, so a long entry's every block would cost that to cross.
+    const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    try {
+      fireEvent.pointerOver(text);
+      expect(measure).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
   it("makes the saved writing a revision on Checkpoint now", async () => {
     onEntry();
     answer(`GET ${DRAFT}`, draft({ pending: true, edit: 5 }));
@@ -585,6 +601,28 @@ describe("a notebook entry's page", () => {
       reason: "",
     });
     expect(await screen.findByText("Saved revision 4.")).toBeInTheDocument();
+  });
+
+  it("reads its signatures again once after a checkpoint, not once per thing that changed", async () => {
+    const SIGNATURES = "/api/v1/entities/NBK-000001/signatures";
+    const PAGE = "/api/v1/entities/NBK-000001/page";
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ pending: true, edit: 5 }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 5 }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await waitFor(() => {
+      expect(calls("GET", SIGNATURES)).toHaveLength(1);
+    });
+    await user.click(within(doc).getByRole("button", { name: "Checkpoint now" }));
+    expect(await screen.findByText("Saved revision 4.")).toBeInTheDocument();
+    // The checkpoint's refresh reads the record's page and its signatures again. The new
+    // revision it answered with doesn't read them a second time, which would cancel the
+    // refresh's read if it were still going.
+    await waitFor(() => {
+      expect(calls("GET", PAGE)).toHaveLength(2);
+    });
+    expect(calls("GET", SIGNATURES)).toHaveLength(2);
   });
 
   it("merges in someone else's save to another block, and says who", async () => {
@@ -934,6 +972,73 @@ describe("a notebook entry's page", () => {
     expect(
       within(note).getByRole("button", { name: "Checkpoint now: nothing new to checkpoint" }),
     ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows an entry run from a protocol once its run is read, with the run's card", async () => {
+    const body: ServerBlock[] = [
+      { block_id: "e1", kind: "step", instruction: "Count with trypan blue", required: true },
+    ];
+    const version = { record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 };
+    onEntry({
+      values: { title: "HEK293 transfection, pIKI-12", body, protocol_version: [version] },
+    });
+    answer(`GET ${DRAFT}`, draft({ body }));
+    answer(`GET /api/v1/entities/${ENTRY_ID}/revisions`, page([]));
+    answer(`GET /api/v1/projects/${KINASE.id}/members`, page([]));
+    const run = {
+      id: ENTRY_ID,
+      revision: 3,
+      protocol: {
+        id: version.record_id,
+        hrid: "NBP-000001",
+        version: "2",
+        revision: 4,
+        effective_from: "2026-11-01",
+        newer_version_note: null,
+        body: [
+          { block_id: "p1", kind: "step", instruction: "Count with trypan blue", required: true },
+        ],
+      },
+      steps: [
+        {
+          block_id: "p1",
+          entry_block_id: "e1",
+          required: true,
+          status: "pending",
+          by: null,
+          at: null,
+          reason: null,
+        },
+      ],
+      differences: { deviations: [], skipped: [], additions: [] },
+    };
+    let read: () => void = () => undefined;
+    answer(
+      `GET /api/v1/notebook-entries/${ENTRY_ID}/protocol-run`,
+      () =>
+        new Promise((resolve) => {
+          read = () => {
+            resolve(run);
+          };
+        }),
+    );
+    await renderApp("/entities/NBK-000001/");
+    await waitFor(() => {
+      expect(calls("GET", DRAFT)).toHaveLength(1);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    // Its draft is in and its run isn't: drawn now, its steps would move down under the
+    // pointer once the run's card came, and a step's menu open then would jump away.
+    expect(screen.getByText("Loading the entry…")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "HEK293 transfection, pIKI-12: Entry" }),
+    ).not.toBeInTheDocument();
+    read();
+    const doc = await editor();
+    const card = screen.getByRole("heading", { name: "Protocol run" });
+    expect(card.compareDocumentPosition(doc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {

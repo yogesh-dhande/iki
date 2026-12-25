@@ -48,6 +48,7 @@ import {
   templateEditionQuery,
   type Block,
   type NotebookChild,
+  type ProtocolRun,
   type PickedEntry,
   type ServerBlock,
 } from "../notebook";
@@ -215,18 +216,31 @@ function EntryActions({
 /** The protocol run an entry pins, if it was started from one, with the names of those
  * who recorded its outcomes and the outcomes by the step's block ID in the entry. Who is
  * found among the project's members and those who made its recent revisions, as recording
- * an outcome makes one. */
-function useRun(entity: Entity, body: readonly (Block | ServerBlock)[]) {
-  const pinned = Array.isArray(entity.values["protocol_version"])
+ * an outcome makes one.
+ *
+ * `known` once Iki has said whether there's a run (or couldn't): the entry is shown from
+ * then on, so the run's card above its steps and the steps' outcomes come with them. Drawn
+ * after, they'd move the steps down under a pointer about to press one, and a step's menu
+ * open then would jump away from it. */
+function useRun(
+  entity: Entity,
+  body: readonly (Block | ServerBlock)[] | undefined,
+): { pinned: Pinned | undefined; known: boolean } {
+  const fromProtocol = Array.isArray(entity.values["protocol_version"])
     ? (entity.values["protocol_version"] as unknown[]).length > 0
     : false;
-  const steps = pinned || body.some((b) => b.kind === "step");
+  // The record's own steps start the read before the document being shown is in.
+  const record = entity.values["body"] as ServerBlock[] | undefined;
+  const steps = fromProtocol || [...(body ?? []), ...(record ?? [])].some((b) => b.kind === "step");
   const project = entity.owner_project?.id ?? "";
-  const run = useQuery({ ...protocolRunQuery(entity.id), enabled: steps }).data;
+  const read = useQuery({ ...protocolRunQuery(entity.id), enabled: steps });
+  const run = read.data;
   const revisions = useQuery({ ...recentRevisionsQuery(entity.id), enabled: steps }).data;
   const members = useQuery({ ...membersQuery(project), enabled: steps && Boolean(project) }).data;
   const me = useQuery(meQuery).data;
-  if (!steps || !run) return undefined;
+  // Drawn once known, it stays: a first step written later reads the run as it's shown.
+  const known = useOnce(body !== undefined && (!steps || !read.isPending));
+  if (!steps || !run || !body) return { pinned: undefined, known };
   const names = new Map<string, string>();
   for (const member of members ?? []) {
     if (member.user) names.set(member.user.id, personName(member.user));
@@ -236,7 +250,20 @@ function useRun(entity: Entity, body: readonly (Block | ServerBlock)[]) {
   // Paired by the step's block in the entry, as Iki links them.
   const paired = stepOutcomes(body, run.steps);
   const outcomes = outcomesOf({ ...run, steps: [...paired.values()] }, names);
-  return { run, names, outcomes };
+  return { pinned: { run, names, outcomes }, known };
+}
+
+interface Pinned {
+  run: ProtocolRun;
+  names: Map<string, string>;
+  outcomes: ReturnType<typeof outcomesOf>;
+}
+
+/** True from the first render `now` is, on. */
+function useOnce(now: boolean): boolean {
+  const [once, setOnce] = useState(now);
+  if (now && !once) setOnce(true);
+  return once || now;
 }
 
 /** Whether the entry says which method it followed: an experiment always does, and any
@@ -271,18 +298,18 @@ function WritableEntry({
       queryKey: signaturesQuery(apiRef(entity), false).queryKey.slice(0, -1),
     });
   });
-  const pinned = useRun(entity, draft.blocks);
+  const { pinned, known } = useRun(entity, draft.loaded ? draft.blocks : undefined);
   const fileContext = useMemo(
     () => ({ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }),
     [entity.id, entity.owner_project],
   );
   const pending = useMemo(() => pendingSignatures(entity), [entity]);
-  const shown = draft.loaded || Boolean(draft.loadProblem);
+  const shown = (draft.loaded && known) || Boolean(draft.loadProblem);
   useLayoutEffect(() => {
     if (shown) onShown();
   }, [shown, onShown]);
   if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
-  if (!draft.loaded) return <Loading label="Loading the entry…" />;
+  if (!shown) return <Loading label="Loading the entry…" />;
   const writing = { draft, controller };
   const instruction = new Map(
     draft.blocks.flatMap((b) =>
@@ -367,18 +394,17 @@ function ReadOnlyEntry({
   const readsDraft = entity.owner_project !== null;
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
-  const pinned = useRun(entity, body ?? []);
+  const { pinned, known } = useRun(entity, readsDraft && !draft.data ? undefined : (body ?? []));
   // One value while the page's reads refetch: what reads it draws again only when it changes.
   const context = useMemo(() => ({ entryId: entity.id, types }), [entity.id, types]);
   const shown =
-    amendable !== undefined && (!readsDraft || draft.data !== undefined || Boolean(draft.error));
+    amendable !== undefined &&
+    (Boolean(draft.error) || ((!readsDraft || draft.data !== undefined) && known));
   useLayoutEffect(() => {
     if (shown) onShown();
   }, [shown, onShown]);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
-  if ((readsDraft && !draft.data) || amendable === undefined) {
-    return <Loading label="Loading the entry…" />;
-  }
+  if (!shown) return <Loading label="Loading the entry…" />;
   const why = entity.archived
     ? "It’s archived, so it can’t change."
     : amend

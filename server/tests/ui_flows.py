@@ -93,7 +93,17 @@ def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
     w.open("Long notebook entry (200 blocks)", pages["notebook entry"], NOTEBOOK_READY)
     block = page.get_by_role("textbox", name="Text").nth(49)
     block.scroll_into_view_if_needed()
-    w.act("Clicking into a notebook block", block.click)
+    # Pressed where it's drawn, as a person does. A locator's click finds the block by its
+    # role and name first, inside the page, over all 200 blocks: that work is Playwright's,
+    # not the app's, but it runs on the page's slowed main thread, where it would be timed
+    # with the click as a task no script of the app's ran in.
+    box = block.bounding_box()
+    assert box is not None
+    w.act(
+        "Clicking into a notebook block",
+        lambda: page.mouse.click(box["x"] + 20, box["y"] + box["height"] / 2),
+    )
+    assert block.evaluate("(el) => el === document.activeElement")
     w.act("Pressing End in a notebook block", lambda: page.keyboard.press("End"))
     phrase = "Replicates agreed."
     before = block.text_content() or ""

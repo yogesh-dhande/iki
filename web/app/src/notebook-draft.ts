@@ -251,7 +251,8 @@ export class DraftController {
     readonly entityId: string,
     private readonly me: string,
     /** Told when the entry's revision changes, or whether autosaves wait for a
-     * checkpoint, so the page reads the record again: what can be signed changes. */
+     * checkpoint, so the page reads the record again: what can be signed changes. Not
+     * told of its own checkpoint, whose write refreshes those reads itself. */
     private readonly onChanged: () => void = () => undefined,
   ) {
     this.storageKey = backupKey(entityId, me);
@@ -351,9 +352,14 @@ export class DraftController {
     );
   }
 
-  private adopt(draft: Draft): void {
+  /** Takes Iki's copy of the draft's state. `refreshed` says the write that answered with
+   * it refreshes every record read itself (refreshes.ts), as a checkpoint does: the page
+   * isn't told, since reading the record again here too would cancel those reads and send
+   * each twice. */
+  private adopt(draft: Draft, { refreshed = false }: { refreshed?: boolean } = {}): void {
     const can = draft.can ?? {};
     const changed =
+      !refreshed &&
       this.state.loaded &&
       (draft.revision !== this.state.revision ||
         draft.pending !== this.state.pending ||
@@ -841,7 +847,7 @@ export class DraftController {
               body: { edit: this.state.edit, kind, reason: this.state.reason },
             }),
           );
-          this.adopt(saved);
+          this.adopt(saved, { refreshed: true });
           this.takeDerived(saved.body);
           // The reason went with this checkpoint: the next change that needs one asks afresh.
           this.set({
