@@ -58,6 +58,7 @@ from iki_server.entities.models import (
     RequestLine,
     Revision,
 )
+from iki_server.entities.page_order import RecordOrder
 from iki_server.entities.values import Invalid, row_tables, shape
 from iki_server.org import permissions
 from iki_server.org.models import Project
@@ -889,7 +890,7 @@ def delivery_refusal(request: Entity) -> str | None:
                 elif missing and material and not lined:
                     missing.difference_update(_covered_subjects(missing, material[0]))
     if missing:
-        records = list(Entity.objects.filter(pk__in=missing).order_by("hrid", "pk"))
+        records = list(Entity.objects.filter(pk__in=missing).order_by(*RecordOrder().columns()))
         values = services.current_values_of(records)
         labels = []
         for record in records:

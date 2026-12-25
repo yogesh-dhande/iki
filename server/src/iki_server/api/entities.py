@@ -3530,7 +3530,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
     # Each page is read in one snapshot (ADR 0207): a row's values are those of the revision
     # and time it ends with, whatever's committed while the page is read.
     with _searching(parameters=True, consistent=True):
-        found = search.queryset(me, wanted)
+        found = search.queryset(me, wanted, paging=True)
         try:
             table = search_exports.columns(
                 _type_out(of_type) if of_type is not None else None,
@@ -3565,7 +3565,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
             try:
                 with search.time_limit(consistent=True):
                     # A new snapshot must resolve the reader's projects again.
-                    fresh = search.queryset(me, wanted)
+                    fresh = search.queryset(me, wanted, paging=True)
                     more, cursor = search.page(fresh, wanted, cursor, EXPORT_PAGE)
                     got = _table_rows(me, more)
             except search.SearchError as error:
