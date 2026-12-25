@@ -1,6 +1,6 @@
 # 0258. Mass spectrometry results name their report format
 
-- Status: Accepted
+- Status: Accepted (each project's omics results review: [0266](0266-a-project-chooses-its-omics-results-review.md))
 - Date: 2026-11-26
 
 ## Context

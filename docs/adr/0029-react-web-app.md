@@ -1,6 +1,6 @@
 # 0029. The web app: React pages served by Iki, beside server-rendered ones
 
-- Status: Accepted
+- Status: Accepted (teams moved to the app by [0364](0364-teams-are-the-web-apps-pages.md))
 - Date: 2026-11-10
 - Refines: [0004](0004-backend-stack-django.md),
   [0027](0027-rest-api-conventions-and-service-accounts.md)

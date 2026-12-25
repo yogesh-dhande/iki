@@ -1,6 +1,6 @@
 # 0256. Each sequencing report format has its own import
 
-- Status: Accepted
+- Status: Accepted (each project's omics results review: [0266](0266-a-project-chooses-its-omics-results-review.md))
 - Date: 2026-11-26
 - Refines: [0197](0197-a-sequencing-result-keeps-the-report-and-the-selected-sample.md)
 

@@ -1,10 +1,7 @@
 # 0354. Database cutover compares logical state
 
-Date: 2026-12-03
-
-## Status
-
-Accepted
+- Status: Accepted
+- Date: 2026-12-03
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0227. Large files are previewed in ranges
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Refines: [0036](0036-files-content-addressed-uploads.md),
   [0226](0226-files-are-previewed-by-their-formats-viewers.md)

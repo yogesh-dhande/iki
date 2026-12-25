@@ -1,6 +1,6 @@
 # 0193. A stability pull keeps its protocol revision and ledger draw
 
-- Status: Accepted
+- Status: Accepted (sparse designs, units and replicates: [0243](0243-a-stability-protocol-plans-its-own-pulls.md))
 - Date: 2026-11-23
 - Builds on [0139](0139-a-records-amount-is-a-ledger-of-what-moved.md), [0179](0179-a-corrected-result-goes-back-for-review.md) and [0180](0180-where-material-is-and-how-its-received-moved-and-counted.md).
 
