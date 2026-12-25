@@ -121,6 +121,12 @@ or verify the app login before installing a drain.
 {{- end }}
 - name: IKI_ENVIRONMENT
   value: {{ $ctx.Values.environment | quote }}
+{{- if $ctx.Values.backendWorkers.activation.enabled }}
+{{- /* What one managed backend worker can give a job: demand counts with it, and a run
+none of that size fits says so, even while the pool has no pods. */}}
+- name: IKI_BACKEND_DEMAND_CAPACITY
+  value: {{ include "iki.backendWorkerDemandCapacity" $ctx | quote }}
+{{- end }}
 {{- if $ctx.Values.recoveryMode }}
 - name: IKI_RECOVERY_MODE_REASON
   value: {{ $ctx.Values.recoveryReason | quote }}

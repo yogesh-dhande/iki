@@ -636,6 +636,8 @@ def test_absent_and_zero_requirements_fit_without_a_gpu(
     jobs = Job.objects.filter(run_id=queued(world)["id"])
     jobs.update(resources=resources)
     assert queue.worker_candidates(registered).filter(pk__in=jobs).exists() is eligible
+    # Why a run waits weighs it the same way.
+    assert workers.fits(resources, registered.capacity) is eligible
 
 
 def test_workers_lease_only_what_fits_on_their_tier(world: World) -> None:
@@ -652,6 +654,58 @@ def test_workers_lease_only_what_fits_on_their_tier(world: World) -> None:
     assert tight.lease().status_code == 204
     assert vm.lease().status_code == 204
     assert worker(world, name="roomy").lease().status_code == 200
+
+
+def test_a_queued_run_no_worker_is_big_enough_for_says_why(world: World, settings: Any) -> None:
+    editor = api_as(world, "editor")
+    run = queued(world)
+    jobs = Job.objects.filter(run_id=run["id"])
+    jobs.update(resources={"cpu": 0.5, "memory": 64 * GI})
+    fix = "A Compute admin can give the backend workers more."
+
+    def why() -> Any:
+        return editor.get(f"/runs/{run['hrid']}").json()["waiting"]
+
+    assert why() is None  # no worker yet to weigh it against
+    small = worker(world, {"cpu": 4, "memory": 32 * GI}, name="small")
+    worker(world, {"cpu": 8, "memory": 16 * GI}, name="smaller")
+    assert why() == f"No backend worker has 64 GiB of memory; the largest has 32 GiB. {fix}"
+    assert small.lease().status_code == 204
+    # The managed pool's size counts, though it has no pods while nothing it fits waits.
+    settings.IKI_BACKEND_DEMAND_CAPACITY = {"cpu": 2, "memory": 64 * GI, "scratch_disk": GI}
+    assert why() is None
+    settings.IKI_BACKEND_DEMAND_CAPACITY = {}
+    # Each has enough of one, and none has both.
+    jobs.update(resources={"cpu": 8, "memory": 32 * GI})
+    assert why() == f"No backend worker has 8 CPUs and 32 GiB of memory at once. {fix}"
+    worker(world, {"cpu": 8, "memory": 64 * GI}, name="roomy")
+    assert why() is None
+    # A revoked worker takes nothing, so it doesn't count.
+    Worker.objects.filter(name="roomy").update(revoked_at=timezone.now())
+    assert why() == f"No backend worker has 8 CPUs and 32 GiB of memory at once. {fix}"
+    # A run that asks for nothing fits any.
+    jobs.update(resources={})
+    assert why() is None
+
+
+def test_what_no_worker_has_is_said_plainly() -> None:
+    who = "backend worker"
+    assert workers.shortfall({"cpu": 16}, [{"cpu": 8}, {"cpu": 2}], who) == (
+        "No backend worker has 16 CPUs; the largest has 8."
+    )
+    assert workers.shortfall({"gpu_count": 1}, [{"cpu": 8}], who) == "No backend worker has a GPU."
+    assert workers.shortfall({"gpu_count": 2}, [{"gpu_count": 1}], who) == (
+        "No backend worker has 2 GPUs; the largest has 1."
+    )
+    assert workers.shortfall({"gpu_memory": 80 * GI}, [{"gpu_memory": 40 * GI}], who) == (
+        "No backend worker has 80 GiB of memory per GPU; the largest has 40 GiB."
+    )
+    assert workers.shortfall({"scratch_disk": 100 * GI}, [{"cpu": 1}], who) == (
+        "No backend worker has 100 GiB of scratch disk; none says it has any."
+    )
+    assert workers.shortfall({"memory": 1536 * 1024**2}, [{"memory": 512 * 1024**2}], who) == (
+        "No backend worker has 1.5 GiB of memory; the largest has 512 MiB."
+    )
 
 
 BUILT = "sha256:" + "b" * 64

@@ -3168,6 +3168,11 @@ def test_backend_activation_serves_demand_from_the_tasks_pods() -> None:
         "memory": 2 * 1024**3,
         "scratch_disk": 20 * 1024**3,
     }
+    # The web pods weigh queued runs against the same size, to say when none fits.
+    web = named(docs, "Deployment", "iki-web")["spec"]["template"]["spec"]["containers"][0]
+    web_said = {e["name"]: e.get("value") for e in web["env"]}
+    assert web_said["IKI_BACKEND_DEMAND_CAPACITY"] == env["IKI_BACKEND_DEMAND_CAPACITY"]
+    assert "IKI_BACKEND_DEMAND_CAPACITY" not in web_env(WORKERS)
     service = named(docs, "Service", "iki-worker-demand")
     assert service["spec"]["selector"] == task["spec"]["selector"]["matchLabels"]
     assert service["spec"]["ports"] == [

@@ -338,6 +338,33 @@ def test_a_queued_run_says_why_no_worker_takes_it(world: World) -> None:
     assert editor.get(f"/runs/{queued(world)['hrid']}").json()["needs_worker"] is None
 
 
+def test_a_queued_run_no_machine_is_big_enough_for_says_why(world: World) -> None:
+    editor = api_as(world, "editor")
+    run = on_self_hosted(queued(world))
+    Job.objects.filter(run_id=run["id"]).update(resources={"memory": 64 * 1024**3})
+    # Another team's machine, however big, can't take it.
+    WorkerClient(token(world, teams=[world.other_team])["token"]).post(
+        "/register",
+        {
+            "name": "big",
+            "version": "0.1.0",
+            "capacity": {"cpu": 64, "memory": 1024**4},
+            "plugins": LOCAL,
+        },
+    )
+    machine(world)
+    # Offline, it may come back, and still be too small.
+    Worker.objects.filter(name="hplc-pc-1").update(
+        last_seen_at=timezone.now() - timedelta(minutes=5)
+    )
+    found = editor.get(f"/runs/{run['hrid']}").json()
+    assert found["waiting"] == (
+        "No self-hosted worker registered for this project has 64 GiB of memory; the largest "
+        "has 16 GiB. A Compute admin can register a larger one for its team."
+    )
+    assert found["needs_worker"] is None
+
+
 def test_admins_find_projects_of_the_teams_they_chose(world: World) -> None:
     second_project(world)
     Project.objects.create(team=world.other_team, name="Assays")

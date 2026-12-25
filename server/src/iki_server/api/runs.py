@@ -927,8 +927,10 @@ class RunOut(Schema):
     messages: list[MessageOut]
     waiting: str | None = Field(
         description="Why a queued run hasn't started: a file it reads is being scanned "
-        "(`waiting_for_scan`), a quota is holding it, or the machine being started for it "
-        "is waiting (for a node with a GPU, say)."
+        "(`waiting_for_scan`), no backend or self-hosted worker that could take it is big "
+        'enough ("No backend worker has 64 GiB of memory; the largest has 32 GiB."), a '
+        "quota is holding it, or the machine being started for it is waiting (for a node "
+        "with a GPU, say)."
     )
     waiting_for_scan: RunScanWaitOut | None = Field(
         description="While files it reads are being scanned for malware (ADR 0234): no "
@@ -1302,6 +1304,16 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             if r.status == RunStatus.QUEUED and r.tier == workers.SELF_HOSTED
         }
     )
+    sized = {
+        run_id: workers.asks(tier, project, team, labels, resources)
+        for run_id, tier, project, team, labels, resources in Job.objects.filter(
+            run__in=[
+                r for r in runs if r.status == RunStatus.QUEUED and r.tier in workers.SIZED_TIERS
+            ],
+            state=JobState.QUEUED,
+        ).values_list("run_id", "tier", "project_id", "project__team_id", "labels", "resources")
+    }
+    too_small = workers.too_small(set(sized.values()))
     machines = {
         _qualified_environment(r)
         for r in runs
@@ -1439,6 +1451,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             ],
             "waiting": (
                 (_scan_waiting(scanning[run.pk]) if run.pk in scanning else None)
+                or (too_small.get(sized[run.pk]) if run.pk in sized else None)
                 or holds[run.tier].why(run.project)
                 or (missing.get(_qualified_environment(run)) if run.volumes is None else None)
                 or starting.get(_qualified_environment(run))
@@ -1448,7 +1461,10 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "waiting_for_scan": scanning.get(run.pk) if run.status == RunStatus.QUEUED else None,
             "needs_worker": (
                 hosted.get(_self_hosted_need(run))
-                if run.status == RunStatus.QUEUED and run.tier == workers.SELF_HOSTED
+                if run.status == RunStatus.QUEUED
+                and run.tier == workers.SELF_HOSTED
+                # Machines that are all too small are why, whatever else they are.
+                and sized.get(run.pk) not in too_small
                 else None
             ),
             "seed": run.seed,
