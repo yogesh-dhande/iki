@@ -62546,6 +62546,14 @@
             "title": "Intermediates",
             "type": "array"
           },
+          "lts_lines": {
+            "description": "The minor releases that start an LTS line, such as 1.0, as the candidate build lists them. Its signed release manifest lists the same ones.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Lts Lines",
+            "type": "array"
+          },
           "status": {
             "default": "indeterminate",
             "enum": [

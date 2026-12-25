@@ -4,7 +4,9 @@ A plugin migration imports one module of Iki's, :data:`OPERATIONS`, whose names
 (:func:`names`) Iki keeps working across Django upgrades. It depends on Iki's own
 migrations only through the release anchors in :data:`ANCHORS_APP` (:func:`anchors`),
 which Iki never removes, renames or squashes. Both are listed, with the release each
-came in, in ``migration_api.json``, which the manifest spec prints.
+came in, in ``migration_api.json``, which the manifest spec prints. Each anchor also says
+whether its minor release starts an LTS line (ADR 0394), which the upgrade preflight reads
+and the signed release manifest records.
 
 :func:`check` reads a plugin's ``migrations/`` without Django or a database, so
 ``iki plugin validate``, ``build`` and ``iki deploy build`` refuse a migration that
@@ -46,6 +48,9 @@ class Anchor:
     migration: str
     #: Each of Iki's apps' last migration in the release, by app label.
     after: Mapping[str, str]
+    #: Whether this minor release starts an LTS line (ADR 0394). Its point releases are
+    #: the line's, and a release of the line upgrades directly to the next line's.
+    lts: bool = False
 
     @property
     def version(self) -> str:
@@ -72,8 +77,14 @@ def _release(text: str) -> Release:
 def _committed() -> tuple[Anchor, ...]:
     rows = _table()["anchors"]
     assert isinstance(rows, list)  # noqa: S101 - our own table
+    if not all(isinstance(row.get("lts"), bool) for row in rows):
+        raise ValueError(
+            "Each anchor in migration_api.json must say whether its release starts an LTS "
+            'line ("lts": true or false).'
+        )
     return tuple(
-        Anchor(_release(row["release"]), row["migration"], dict(row["after"])) for row in rows
+        Anchor(_release(row["release"]), row["migration"], dict(row["after"]), row["lts"])
+        for row in rows
     )
 
 
@@ -88,6 +99,11 @@ def names() -> dict[str, Release]:
     rows = _table()["names"]
     assert isinstance(rows, dict)  # noqa: S101 - our own table
     return {name: _release(since) for name, since in rows.items()}
+
+
+def lts_lines(among: Sequence[Anchor]) -> list[str]:
+    """The minor releases among ``among`` that start an LTS line, oldest first: ``["1.0"]``."""
+    return [anchor.version for anchor in among if anchor.lts]
 
 
 def anchor_named(migration: str) -> Anchor | None:

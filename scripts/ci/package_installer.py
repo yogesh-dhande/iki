@@ -181,6 +181,12 @@ def package_installer(
     digest = release["migration_anchor"]["server_image_digest"]
     if not re.fullmatch(f"sha256:{SHA256}", digest) or digest == "sha256:" + "0" * 64:
         raise ValueError("The manifest must refer to a published server image by digest.")
+    # The installer's upgrade refuses a package whose manifest doesn't list them (ADR 0394).
+    lines = release.get("lts_lines")
+    if not isinstance(lines, list) or not all(
+        isinstance(line, str) and re.fullmatch(r"[0-9]+\.[0-9]+", line) for line in lines
+    ):
+        raise ValueError("The release manifest must list the LTS lines.")
     if chart.name != f"iki-{version}.tgz":
         raise ValueError("The chart must match the selected Iki version.")
     chart_payload = chart.read_bytes()

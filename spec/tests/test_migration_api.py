@@ -296,16 +296,46 @@ def test_the_table_is_complete_and_never_loses_a_row() -> None:
     # The release in development, or the one released last, has the last anchor.
     assert anchors[-1].release == releases.release(releases.iki())[:2]
     assert set(data["names"]) == set(migration_api.names())
+    assert [row["lts"] for row in data["anchors"]] == [a.lts for a in anchors]
+
+
+def test_an_anchor_that_doesnt_say_whether_it_starts_an_lts_line_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = migration_api._table()
+    anchors = table["anchors"]
+    assert isinstance(anchors, list)
+    rows = [{k: v for k, v in row.items() if k != "lts"} for row in anchors]
+    monkeypatch.setattr(migration_api, "_table", lambda: {**table, "anchors": rows})
+    migration_api._committed.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="must say whether its release starts an LTS line"):
+            migration_api.anchors()
+    finally:
+        monkeypatch.undo()
+        migration_api._committed.cache_clear()
+
+
+def test_the_lts_lines_are_the_anchors_that_start_one() -> None:
+    anchors = (
+        Anchor((1, 0), "0001_iki_1_0", {}, lts=True),
+        Anchor((1, 1), "0002_iki_1_1", {}),
+        Anchor((2, 0), "0003_iki_2_0", {}, lts=True),
+    )
+    assert migration_api.lts_lines(anchors) == ["1.0", "2.0"]
 
 
 def test_the_spec_prints_the_table() -> None:
     text = README.read_text()
     for anchor in migration_api.anchors():
         row = re.search(
-            rf"^\| {re.escape(anchor.version)} +\| `{anchor.migration}` +\| (.+) \|$", text, re.M
+            rf"^\| {re.escape(anchor.version)} +\| (yes|no) +\| `{anchor.migration}` +\| (.+) \|$",
+            text,
+            re.M,
         )
         assert row is not None, anchor
-        printed = dict(re.findall(r"(\S+) `([^`]+)`", row.group(1)))
+        assert row.group(1) == ("yes" if anchor.lts else "no"), anchor
+        printed = dict(re.findall(r"(\S+) `([^`]+)`", row.group(2)))
         assert printed == anchor.after, "Copy the anchor's row from migration_api.json."
     listed = set(re.findall(r"`iki\.([A-Za-z_]+)`", text.split("## Migrations", 1)[1]))
     assert set(migration_api.names()) <= listed

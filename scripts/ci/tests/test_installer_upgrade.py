@@ -80,6 +80,7 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "version": tag[1:],
         "commit": "5" * 40,
         "migration_anchor": {"server_image_digest": image.rsplit("@", 1)[1]},
+        "lts_lines": ["0.4"],
     } | manifest
     (directory / "iki-release-manifest.json").write_text(json.dumps(found))
     return directory
@@ -263,6 +264,7 @@ class Machine:
             "schema_version": 1,
             "verdict": "approved",
             "approval": "f" * 64,
+            "version_path": {"status": "direct", "intermediates": [], "lts_lines": ["0.4"]},
             "migration_plan": [{"migration": "iki_core.0412_assay_plate_layout"}],
         }
         self.events: list[dict[str, Any]] = [
@@ -464,6 +466,42 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     manifest["migration_anchor"]["server_image_digest"] = "sha256:" + "d" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
+
+
+@pytest.mark.parametrize("lines", [None, "0.4", [4], ["v0.4"]])
+def test_a_manifest_that_doesnt_list_the_lts_lines_is_refused(
+    machine: Machine, lines: object
+) -> None:
+    manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
+    if lines is None:
+        del manifest["lts_lines"]
+    else:
+        manifest["lts_lines"] = lines
+    (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
+    refused(machine, "release manifest doesn't list Iki's LTS lines")
+
+
+@pytest.mark.parametrize("lines", [[], ["0.4", "0.5"], None])
+def test_a_build_whose_lts_lines_arent_its_manifests_is_refused(
+    machine: Machine, lines: list[str] | None
+) -> None:
+    """The hop rests on the build's LTS lines, so they must be the signed manifest's."""
+    machine.verdict["version_path"]["lts_lines"] = lines
+    with pytest.raises(upgrade.RefusedError, match="build and its release manifest list different"):
+        machine.subject().run_command()
+    assert not machine.host.ran("read_only_mode") and not machine.points.taken
+    assert machine.state().upgrade is None and machine.state().upgrades[-1]["result"] == "stopped"
+
+
+def test_a_release_of_an_lts_line_upgrades_to_the_next_line_in_one_step(
+    machine: Machine,
+) -> None:
+    """The installer follows the candidate build's path once its LTS lines are the
+    manifest's: here 0.4.2's line to the next, 0.5."""
+    machine.package = candidate_package(machine.package.parent, "v0.5.0", lts_lines=["0.4", "0.5"])
+    machine.verdict["version_path"]["lts_lines"] = ["0.4", "0.5"]
+    assert machine.subject().run_command() == 0
+    assert machine.host.ran("helm", "upgrade")
 
 
 def test_another_publishers_build_is_refused(machine: Machine) -> None:
@@ -721,14 +759,15 @@ def test_a_skip_of_more_than_one_hop_is_refused_naming_the_release_to_take_first
     machine.verdict = {
         "schema_version": 1,
         "verdict": "intermediates_required",
-        "version_path": {"intermediates": ["0.4.5", "0.4.9"]},
+        "version_path": {"intermediates": ["0.4.5", "0.4.9"], "lts_lines": ["0.4"]},
         "reasons": [{"code": "intermediates", "message": "Preflight and apply 0.4.5 first."}],
     }
     with pytest.raises(upgrade.RefusedError) as stopped:
         machine.subject().run_command()
     assert str(stopped.value) == (
-        "Iki v0.5.0 can't be installed over v0.4.2 in one step. Upgrade to Iki 0.4.5 first, "
-        "with that release's installer, then to v0.5.0. Nothing was changed."
+        "Iki v0.5.0 can't be installed over v0.4.2 in one step. Upgrade to Iki 0.4.5 or a "
+        "later 0.4 release first, with that release's installer, then to v0.5.0. "
+        "Nothing was changed."
     )
     assert not machine.host.ran("read_only_mode") and not machine.points.taken
     # The refusal is on Iki's audit log, and nothing waits to be finished.

@@ -31,7 +31,10 @@ to another anchor. A move to an earlier version or from an unknown anchor is uns
 For matching declared development versions the immutable image digest and
 source revision identify the builds. Their migration graphs determine whether
 the candidate can read and advance the applied schema. The signed release
-manifest identifies the released image and anchor for a named hop.
+manifest identifies the released image and anchor for a named hop. Which
+releases start an LTS line comes only from the candidate's own anchor table,
+which its signed release manifest lists as `lts_lines`; the report shows the
+list it used, and the request can't supply one.
 
 REST, CLI and the management command return the same report under
 `iki.deployment-preflight/v1`. The report carries the observed source,

@@ -72,6 +72,13 @@ class DeploymentPreflightRequest(Contract):
 class UpgradeVersionPath(Contract):
     status: PathStatus = "indeterminate"
     intermediates: list[str] = Field(default_factory=list)
+    lts_lines: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The minor releases that start an LTS line, such as 1.0, as the candidate build "
+            "lists them. Its signed release manifest lists the same ones."
+        ),
+    )
 
 
 class UpgradeReason(Contract):
@@ -144,31 +151,45 @@ class DeploymentPreflightReport(Contract):
 def version_path(
     source: str | None, candidate: str | None, anchors: tuple[migration_api.Anchor, ...]
 ) -> UpgradeVersionPath:
+    """The releases to install between ``source`` and ``candidate`` (ADRs 0350 and 0394).
+
+    A release hops to the next anchor's, and a release of an LTS line also to the next
+    line's. Whether a release starts a line comes only from ``anchors``: the candidate's
+    own table, which its signed release manifest records.
+    """
+    lines = migration_api.lts_lines(anchors)
     if source is None or candidate is None:
-        return UpgradeVersionPath()
+        return UpgradeVersionPath(lts_lines=lines)
     try:
         before, after = Version(source), Version(candidate)
     except InvalidVersion:
-        return UpgradeVersionPath()
+        return UpgradeVersionPath(lts_lines=lines)
     bands = [anchor.release for anchor in anchors]
     start, end = (before.major, before.minor), (after.major, after.minor)
     if before > after or start not in bands or end not in bands:
-        return UpgradeVersionPath(status="unsupported")
-    start_at = bands.index(start)
-    end_at = bands.index(end)
+        return UpgradeVersionPath(status="unsupported", lts_lines=lines)
     if start == end:
-        return UpgradeVersionPath(status="direct")
+        return UpgradeVersionPath(status="direct", lts_lines=lines)
+    at, target = bands.index(start), bands.index(end)
     # A development image can establish its own band, but cannot stand in
     # for a released checkpoint when advancing out of it.
-    if not before.is_prerelease:
-        start_at += 1
-    between = bands[start_at:end_at]
+    between = [at] if before.is_prerelease else []
+    while True:
+        reach = at + 1
+        if anchors[at].lts:
+            later = next((i for i in range(at + 1, target + 1) if anchors[i].lts), None)
+            reach = later if later is not None else reach
+        if reach >= target:
+            break
+        at = reach
+        between.append(at)
     if between:
         return UpgradeVersionPath(
             status="intermediates_required",
-            intermediates=[f"{major}.{minor}.0" for major, minor in between],
+            intermediates=[f"{anchors[i].version}.0" for i in between],
+            lts_lines=lines,
         )
-    return UpgradeVersionPath(status="direct")
+    return UpgradeVersionPath(status="direct", lts_lines=lines)
 
 
 def _candidate(report: DeploymentPreflightReport, image: str) -> bool:
@@ -318,10 +339,12 @@ def _path(report: DeploymentPreflightReport) -> bool:
         )
         return False
     if path.status == "intermediates_required":
+        first = Version(path.intermediates[0])
         report.stopped(
             "intermediates_required",
             "intermediate_release_required",
-            f"Preflight and apply {path.intermediates[0]} before checking later hops.",
+            f"Preflight and apply {first} or a later {first.major}.{first.minor} release "
+            "before checking later hops.",
         )
         return False
     return True

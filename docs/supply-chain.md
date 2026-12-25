@@ -165,6 +165,11 @@ Google Cloud modules, plus local module dependencies. The server's release
 anchor follows [ADR 0296](adr/0296-plugin-migrations-use-ikis-operations-and-depend-on-release-anchors.md).
 Each minor release has one anchor. A patch can add migrations after that anchor.
 Release CI checks the installed migration graph on both server architectures.
+The manifest's `lts_lines` lists the minor releases, up to this one, that start
+an LTS line ([ADR 0394](adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
+A release is LTS when its minor release is listed. The server image lists the
+same ones, and the upgrade preflight decides which releases one hop reaches
+from them. Release CI refuses to write a manifest when the two differ.
 
 Run these commands in Bash with Git, jq, cosign, an authenticated GitHub CLI,
 Docker with Buildx, and uv. Use a fresh checkout before running `tofu init`.
@@ -190,7 +195,7 @@ cd "$WORK/iki"
 COMMIT=$(git rev-parse "$REF^{commit}")
 test "$(git rev-parse HEAD)" = "$COMMIT"
 jq -e --arg tag "$TAG" --arg commit "$COMMIT" \
-  '.schema_version == 1 and .tag == $tag and .version == ($tag | ltrimstr("v")) and .commit == $commit' \
+  '.schema_version == 1 and .tag == $tag and .version == ($tag | ltrimstr("v")) and .commit == $commit and (.lts_lines | type) == "array"' \
   "$FILE"
 gh attestation verify "$FILE" --repo "$REPO" --cert-identity "$RELEASE_ID" \
   --source-ref "$REF" --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1

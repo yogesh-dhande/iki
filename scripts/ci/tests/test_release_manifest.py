@@ -23,6 +23,7 @@ REPORT = {
     "migration_name": "0002_iki_0_2",
     "sha256": hashlib.sha256(b"# anchor\n").hexdigest(),
     "after": {"iki_core": "0002_more"},
+    "lts_lines": ["0.1"],
 }
 
 
@@ -50,11 +51,12 @@ def repo(tmp_path: Path) -> Path:
         json.dumps(
             {
                 "anchors": [
-                    {"release": "0.1", "migration": "0001_iki_0_1", "after": {}},
+                    {"release": "0.1", "migration": "0001_iki_0_1", "after": {}, "lts": True},
                     {
                         "release": "0.2",
                         "migration": REPORT["migration_name"],
                         "after": REPORT["after"],
+                        "lts": False,
                     },
                 ]
             }
@@ -87,6 +89,7 @@ def test_exact_bytes_and_sorted_paths_are_deterministic(repo: Path) -> None:
             "sha256": REPORT["sha256"],
             "server_image_digest": DIGEST,
         },
+        "lts_lines": ["0.1"],
         "modules": [
             {
                 "path": f"{AWS}/network",
@@ -222,6 +225,8 @@ def test_tag_requires_a_real_digest(repo: Path, digest: str | None) -> None:
         {"sha256": "b" * 64},
         {"migration_name": "0001_iki_0_1"},
         {"version": "0.2.1"},
+        {"lts_lines": []},
+        {"lts_lines": ["0.1", "0.2"]},
     ],
 )
 def test_rejects_a_different_anchor_in_the_release_build(
@@ -229,6 +234,34 @@ def test_rejects_a_different_anchor_in_the_release_build(
 ) -> None:
     with pytest.raises(ValueError, match="Built server migration anchor does not match"):
         generate(repo, {**REPORT, **change}, TAG, DIGEST)
+
+
+def test_an_lts_release_lists_its_own_line_after_the_earlier_ones(repo: Path) -> None:
+    data = json.loads((repo / ANCHOR_TABLE).read_bytes())
+    data["anchors"][-1]["lts"] = True
+    write(repo, ANCHOR_TABLE, json.dumps(data))
+    commit(repo)
+    git(repo, "tag", "--force", "--annotate", TAG, "-m", TAG)
+    lines = ["0.1", "0.2"]
+    manifest = json.loads(generate(repo, {**REPORT, "lts_lines": lines}, TAG, DIGEST))
+    assert manifest["lts_lines"] == lines
+    with pytest.raises(ValueError, match="Built server migration anchor does not match"):
+        generate(repo, REPORT, TAG, DIGEST)
+
+
+@pytest.mark.parametrize("lts", [None, "yes"])
+def test_rejects_an_anchor_that_doesnt_say_whether_it_starts_an_lts_line(
+    repo: Path, lts: str | None
+) -> None:
+    data = json.loads((repo / ANCHOR_TABLE).read_bytes())
+    if lts is None:
+        del data["anchors"][0]["lts"]
+    else:
+        data["anchors"][0]["lts"] = lts
+    write(repo, ANCHOR_TABLE, json.dumps(data))
+    commit(repo)
+    with pytest.raises(ValueError, match="must say whether its release starts an LTS line"):
+        generate(repo, REPORT, None, None, dry_run=True)
 
 
 def test_rejects_an_anchor_table_from_a_previous_release(repo: Path) -> None:
