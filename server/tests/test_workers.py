@@ -29,9 +29,11 @@ from test_api_entities import api_as
 from test_runs import launch, protein
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.ids import uuid_array
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog, leases, queue, workers
+from iki_server.runs.lease_reads import JobRead, Key
 from iki_server.runs.models import ActionRun, Job, JobLog, JobState, Worker
 from iki_server.runs.wakeup import waker
 from iki_spec import schemas
@@ -571,6 +573,35 @@ def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
     with connection.cursor() as cursor:
         cursor.execute(shortlist.sql, shortlist.params)
         assert cursor.fetchall() == [(pk,) for pk in job_ids[:2]]
+
+
+def test_the_second_job_must_still_be_eligible_when_locked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered = Worker.objects.get(pk=worker(world).credential)
+    head, second = [Job.objects.get(run_id=queued(world)["id"]) for _ in range(2)]
+    Job.objects.filter(pk=head.pk).update(priority=10)
+    original = JobRead.first
+    shortlisted = []
+
+    def before_lock(read: JobRead, keys: dict[Key, Any]) -> Job | None:
+        shortlisted.append(keys[Key.IDS])
+        # Another worker postponed the head. The next job now has to wait for a file.
+        now = timezone.now()
+        Job.objects.filter(pk=head.pk).update(queued_at=now + timedelta(hours=1))
+        Job.objects.filter(pk=second.pk).update(scan_wait_started_at=now)
+        return original(read, keys)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(JobRead, "first", before_lock)
+        assert queue.lease(registered) is None
+    assert shortlisted == [uuid_array([head.pk, second.pk])]
+    second.refresh_from_db()
+    assert second.state == JobState.QUEUED and second.lease_token is None
+
+    Job.objects.filter(pk=second.pk).update(scan_wait_ended_at=timezone.now())
+    lease = queue.lease(registered)
+    assert lease is not None and lease[0].pk == second.pk
 
 
 def test_the_command_reads_the_revision_the_run_was_launched_on(world: World) -> None:

@@ -34,9 +34,13 @@ then ranks only those.**
   checkpoints, a client worker's owner and projects, quotas) before it
   limits. The query reads one eligible job per project and label group first,
   then expands only the groups that can still add a job to the best 64.
-  The 64th eligible head sets the cutoff. A covering index gives each
-  group's second queued job, which bounds how high any of that group's
-  remaining eligible jobs can rank.
+  The 64th eligible head sets the cutoff. Each seek in the covering index
+  takes two keys. The second key bounds the next eligible job's rank only
+  if it belongs to the same project and label set. The query still tests
+  eligibility before adding any job to the shortlist. In 19 paired plans
+  on the Scale queue this saved a separate seek for each of the 64 heads.
+  The median shortlist went from 1,491 to 1,266 shared blocks per claim
+  and from 4.11 to 3.48 ms, with the same IDs in the same order.
 - **Ranking them.** Running counts come from another new index,
   `iki_job_held`, over jobs that are leased or running. It holds about as
   many rows as there are workers, however long the history. The best 64

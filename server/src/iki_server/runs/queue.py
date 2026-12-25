@@ -281,25 +281,41 @@ def _shortlist(
     held = ", ".join(["%s"] * len(HELD))
     scoped = " AND queued.project_id = ANY(%s::uuid[])" if projects is not None else ""
     labelled = " AND queued.labels <@ %s::varchar[]" if labels is not None else ""
+
+    # Take two keys at the same index position. If the second belongs to another
+    # project or label set, LEAD sees the end of the partition and gives NULL.
+    def pair(*, following: bool) -> str:
+        after = (
+            " AND (j.project_id, j.labels) > (queued.project_id, queued.labels)"
+            if following
+            else ""
+        )
+        return (
+            "SELECT project_id, labels, lead(priority) OVER w, lead(queued_at) OVER w,"  # noqa: S608
+            " lead(id) OVER w FROM ("
+            " SELECT project_id, labels, priority, queued_at, id FROM iki_job j"
+            f" WHERE j.state = %s AND j.tier = %s{after}"
+            " ORDER BY project_id, labels, priority DESC, queued_at, id LIMIT 2"
+            ") AS two WINDOW w AS (PARTITION BY project_id, labels"
+            " ORDER BY priority DESC, queued_at, id)"
+            " ORDER BY project_id, labels, priority DESC, queued_at, id LIMIT 1"
+        )
+
     # Every value is a parameter; what's interpolated is Django's own compiled SQL, the
     # placeholders for HELD, and constants.
     return RawSQL(  # noqa: S611
         # The projects with a job queued on the tier, and the labels those jobs need: from
         # the lowest, each step the next one up, as a skip scan of iki_job_queued_by_labels.
-        "WITH RECURSIVE queued(project_id, labels) AS ("  # noqa: S608 - see above
-        " (SELECT project_id, labels FROM iki_job WHERE state = %s AND tier = %s"
-        "  ORDER BY project_id, labels LIMIT 1)"
-        " UNION ALL"
-        " SELECT next.project_id, next.labels FROM queued CROSS JOIN LATERAL ("
-        "  SELECT j.project_id, j.labels FROM iki_job j WHERE j.state = %s AND j.tier = %s"
-        "  AND (j.project_id, j.labels) > (queued.project_id, queued.labels)"
-        "  ORDER BY j.project_id, j.labels LIMIT 1) next"
+        "WITH RECURSIVE queued(project_id, labels, second_priority, second_at, second_id) AS ("  # noqa: S608
+        f" ({pair(following=False)}) UNION ALL"
+        f" SELECT next.* FROM queued CROSS JOIN LATERAL ({pair(following=True)}) next"
         "), running AS ("
         f" SELECT project_id, count(*) AS n FROM iki_job WHERE state IN ({held})"
         "  AND packed_into_id IS NULL GROUP BY project_id"
         "), firsts AS MATERIALIZED ("
         " SELECT queued.project_id, queued.labels, head.id, head.priority, head.queued_at,"
-        "  coalesce(running.n, 0) AS active"
+        " queued.second_priority, queued.second_at, queued.second_id,"
+        " coalesce(running.n, 0) AS active"
         f" FROM queued CROSS JOIN LATERAL ({sql} LIMIT 1) head(id, priority, queued_at)"
         " LEFT JOIN running ON running.project_id = queued.project_id"
         f" WHERE true{scoped}{labelled}"
@@ -308,17 +324,13 @@ def _shortlist(
         "), cutoff AS ("
         " SELECT active, priority, queued_at, id FROM firsts"
         f" ORDER BY active, priority DESC, queued_at, id OFFSET {tries - 1} LIMIT 1"
-        # The second queued job, even before testing if the worker can run it, ranks at
-        # least as high as the second eligible job. It costs one covering index probe.
+        # The second raw key only bounds the rank of the second eligible job.
+        # Both the tail below and the lock still apply every eligibility check.
         "), expand AS MATERIALIZED ("
         " SELECT f.project_id, f.labels, f.active FROM firsts f LEFT JOIN cutoff c ON true"
-        " CROSS JOIN LATERAL ("
-        "  SELECT priority, queued_at, id FROM iki_job"
-        "  WHERE state = %s AND tier = %s AND project_id = f.project_id AND labels = f.labels"
-        "  ORDER BY priority DESC, queued_at, id LIMIT 1 OFFSET 1"
-        " ) next"
-        " WHERE c.id IS NULL OR (f.active, -next.priority::bigint, next.queued_at, next.id)"
-        "  < (c.active, -c.priority::bigint, c.queued_at, c.id)"
+        " WHERE f.second_id IS NOT NULL AND (c.id IS NULL OR"
+        " (f.active, -f.second_priority::bigint, f.second_at, f.second_id)"
+        " < (c.active, -c.priority::bigint, c.queued_at, c.id))"
         ") SELECT id FROM ("
         " SELECT id, priority, queued_at, active FROM firsts"
         " UNION ALL"
@@ -337,8 +349,6 @@ def _shortlist(
             *params,
             *([list(projects)] if projects is not None else []),
             *([list(labels)] if labels is not None else []),
-            JobState.QUEUED,
-            tier,
             *params,
         ),
     )
