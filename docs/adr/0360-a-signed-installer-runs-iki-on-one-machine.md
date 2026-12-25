@@ -403,6 +403,21 @@ nothing for them. Installations from before sizing have PostgreSQL's
 defaults in a 2 GiB pod, and their next upgrade applies the settings. A
 smaller result never goes below the floor, and a machine below the minimum
 is refused before anything changes.
+The sizing was checked under load at the floor and at the cap: PostgreSQL
+18.6 in a container whose memory cgroup is the pod's limit, with the
+settings above, `fsync` on as in production, and Iki's 10M-record import
+running beside `make check-performance`'s budgets on a second database in
+the same server. At 2 GiB the budgets passed during the import, the
+cgroup's peak reached its limit with the kernel's cache, and nothing was
+killed for memory: shared_buffers and the backends held under 1 GiB of it.
+The import itself was bound by reading its tables back through a 2 GiB
+cache, writing 4,073 entities a second, and was stopped after two hours in
+its one transaction. At 32 GiB, shared_buffers 8 GiB, the import finished,
+writing 17,232 entities a second, and the budgets passed during it. On the
+installer drill's 8.7 GiB guest, sized at the floor, the machine kept at
+least 4.6 GiB available through the install, the restore tests and the
+upgrades, with no out-of-memory kill; ClamAV peaked at 1.8 GiB, web at
+550 MiB, tasks at 520 MiB and PostgreSQL at 290 MiB.
 
 ## Implementation of backups and the restore test
 
