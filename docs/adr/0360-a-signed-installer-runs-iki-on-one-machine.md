@@ -224,7 +224,11 @@ See [Bundles with history](0096-bundles-carry-entities-between-deployments-with-
    the machine, installing Iki and verifying the result.
 
 Each slice has an automated regression check. Nightly runs the archive on
-fresh Ubuntu 24.04 guests. For installer pull requests, run the same drill
+fresh amd64 Ubuntu 24.04 guests. Weekly on main and for verified release
+candidates the same QEMU driver runs four arm64 guests in parallel with
+`--parallel`. They share a build and require KVM because software emulation
+can exhaust the installer deadlines. The guests isolate port checks from
+listeners on the host. For installer pull requests, run the same drill
 with `scripts/ci/test-installer-vm.sh` on a test VM as part of the local gate.
 The server install slice extends that drill to install Iki and verify readiness.
 Obtain approval before using a live cloud VM. Exercise successful restore

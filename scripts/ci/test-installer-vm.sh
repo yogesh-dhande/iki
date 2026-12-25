@@ -36,8 +36,8 @@
 # The server images are built here from this commit: the installed release, under a
 # revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
-# other pinned input comes from its upstream. Uses KVM when this host grants it, and
-# QEMU's software virtualization otherwise. Without QEMU here, QEMU runs in a container.
+# other pinned input comes from its upstream. Arm requires KVM. On amd64, QEMU can
+# also run in software. Without QEMU here, QEMU runs in a container.
 #   IKI_INSTALLER_DRILL_MINUTES    each guest's time limit (default 240)
 #   IKI_INSTALLER_DRILL_SCENARIOS  which guests boot, of server, personal, external-17,
 #                                  external-18, external-published and move
@@ -47,8 +47,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 scenarios=${IKI_INSTALLER_DRILL_SCENARIOS:-server personal external-17 external-18 external-published move}
-if [[ $# != 0 ]]; then
-  echo "Usage: $0" >&2
+if [[ $# != 0 && ( $# != 1 || $1 != --parallel ) ]]; then
+  echo "Usage: $0 [--parallel]" >&2
   exit 2
 fi
 work=$(mktemp -d)
@@ -68,13 +68,43 @@ trap cleanup EXIT
 
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
-  aarch64) arch=arm64 ;;
+  aarch64)
+    arch=arm64
+    # Emulation cannot meet the installer deadlines. Check before building images.
+    if ! python3 -IB -c 'import fcntl, os, sys; sys.exit(fcntl.ioctl(os.open("/dev/kvm", os.O_RDWR), 0xae00) != 12)'; then
+      echo "The Arm installer drill needs working KVM." >&2
+      exit 2
+    fi
+    ;;
   *) echo "Use an amd64 or arm64 Linux host." >&2; exit 2 ;;
 esac
 # Ubuntu 24.04, published 2026-11-23, for running QEMU where the host has none.
 qemu_base=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 # The server images and the two installer archives, from this commit.
-bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+if [[ ${1:-} == --parallel ]]; then
+  # The four independent scenarios share only the read-only build. Wait for every
+  # guest even if one fails, and keep each guest's console together in the report.
+  bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+  declare -A guests=()
+  for scenario in server personal external-17 external-18; do
+    IKI_INSTALLER_DRILL_INPUTS=$work IKI_INSTALLER_DRILL_SCENARIOS=$scenario \
+      bash scripts/ci/test-installer-vm.sh > "$work/$scenario.log" 2>&1 &
+    guests[$scenario]=$!
+  done
+  status=0
+  for scenario in "${!guests[@]}"; do
+    rc=0
+    wait "${guests[$scenario]}" || rc=$?
+    cat "$work/$scenario.log"
+    echo "Installer guest $scenario RC=$rc"
+    if (( rc )); then status=1; fi
+  done
+  exit "$status"
+elif [[ -n "${IKI_INSTALLER_DRILL_INPUTS:-}" ]]; then
+  ln -s "$IKI_INSTALLER_DRILL_INPUTS"/{server,inputs.env,iki-installer-*.tar.gz,iki-installer-*.tar.gz.sha256} "$work/"
+else
+  bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+fi
 # shellcheck source=/dev/null
 . "$work/inputs.env"
 name="iki-installer-$version"
@@ -290,13 +320,11 @@ awk -v image="$image" '$2 == image || $2 == "*" image' SHA256SUMS | sha256sum --
 if [[ "$arch" == amd64 ]]; then
   qemu=qemu-system-x86_64
   machine=(-machine q35)
-  cpu=max
   disks=(-drive file=guest.qcow2,if=virtio -drive file=seed.iso,media=cdrom,readonly=on)
   packages=(qemu-system-x86)
 else
   qemu=qemu-system-aarch64
   machine=(-machine virt,gic-version=3 -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
-  cpu=cortex-a72
   disks=(
     -drive if=none,file=guest.qcow2,id=os -device virtio-blk-pci,drive=os
     -drive if=none,file=seed.iso,format=raw,readonly=on,id=seed -device virtio-blk-pci,drive=seed
@@ -304,9 +332,9 @@ else
   packages=(qemu-system-arm qemu-efi-aarch64)
 fi
 # Hosted runners may expose KVM without granting access to it.
-accel=(-accel tcg,thread=multi -cpu "$cpu")
+accel=(-accel tcg,thread=multi -cpu max)
 devices=()
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+if [[ "$arch" == arm64 || ( -r /dev/kvm && -w /dev/kvm ) ]]; then
   accel=(-accel kvm -cpu host)
   devices=(--device /dev/kvm)
 fi

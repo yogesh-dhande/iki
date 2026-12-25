@@ -55,14 +55,13 @@ def test_installer_drills_use_the_native_amd64_wasm_export() -> None:
     assert "if" not in drill
     assert steps.index(download) < steps.index(drill)
     assert drill["env"]["IKI_SERVER_WASM"] == download["with"]["path"]
-    machines = job["strategy"]["matrix"]["include"]
-    assert {row["arch"]: row["qemu"].split() for row in machines} == {
-        "amd64": ["qemu-system-x86"],
-        "arm64": ["qemu-system-arm", "qemu-efi-aarch64"],
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert job["strategy"]["matrix"] == {
+        "scenario": ["server", "personal", "external-17", "external-18", "move"]
     }
     tools = next(step for step in steps if "cloud-image-utils" in step.get("run", ""))
     assert "if" not in tools
-    assert tools["env"]["QEMU_PACKAGES"] == "${{ matrix.qemu }}"
+    assert "qemu-system-x86" in tools["run"]
     assert steps.index(tools) < steps.index(drill)
 
 
@@ -392,6 +391,10 @@ def test_guest_failure_diagnostics_are_bounded_and_preserve_status(status: int) 
 k3s() { return 1; }
 timeout() {
   [[ "$1 $2 $3 $4" == "-k 2s 15s k3s" ]] || return 125
+  case "$*" in
+    *" logs "*) echo "OperationalError: private data"; return 124 ;;
+    *" -n iki "*) echo "DeadlineExceeded"; return 124 ;;
+  esac
   for i in {1..100}; do echo "fixture $i"; done
   return 124
 }
@@ -413,5 +416,67 @@ exit "$2"
     if status:
         assert run.stdout.count("fixture ") == 90
         assert "fixture 100" in run.stdout
+        assert "DeadlineExceeded" in run.stdout
+        assert run.stdout.count("OperationalError") == 2
+        assert "private data" not in run.stdout + run.stderr
     else:
         assert "fixture" not in run.stdout
+
+
+@pytest.mark.parametrize(
+    ("kvm", "failure", "rc"), [(False, "", 2), (True, "", 0), (True, "personal", 1)]
+)
+def test_arm_guests_require_kvm_and_share_one_build(
+    tmp_path: Path, kvm: bool, failure: str, rc: int
+) -> None:
+    script = ROOT / "scripts/ci/test-installer-vm.sh"
+    run = subprocess.run(  # noqa: S603 - stand-ins for KVM, the build and guest launches
+        [  # noqa: S607
+            "bash",
+            "-c",
+            """
+uname() { echo aarch64; }
+python3() { [[ "$*" == *"/dev/kvm"* && "$kvm" == yes ]]; }
+bash() {
+  if [[ $1 == scripts/ci/installer-drill-inputs.sh ]]; then
+    [[ $3 == arm64 ]] || exit 9
+    echo "$2" >> "$fixture/builds"
+    return
+  fi
+  [[ $1 == scripts/ci/test-installer-vm.sh ]] || exit 10
+  [[ $IKI_INSTALLER_DRILL_INPUTS == "$(cat "$fixture/builds")" ]] || exit 11
+  # No guest can finish until all four have started.
+  touch "$fixture/$IKI_INSTALLER_DRILL_SCENARIOS"
+  for _ in {1..200}; do
+    if [[ -f $fixture/personal && -f $fixture/server &&
+          -f $fixture/external-17 && -f $fixture/external-18 ]]; then
+      [[ $IKI_INSTALLER_DRILL_SCENARIOS != "$failure" ]] || exit 7
+      return
+    fi
+    sleep 0.01
+  done
+  exit 12
+}
+source "$0" --parallel
+""",
+            script,
+        ],
+        env={
+            **os.environ,
+            "fixture": str(tmp_path),
+            "failure": failure,
+            "kvm": "yes" if kvm else "no",
+        },
+        text=True,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert run.returncode == rc, run.stdout + run.stderr
+    if not kvm:
+        assert "needs working KVM" in run.stderr
+        assert not (tmp_path / "builds").exists()
+        return
+    assert len((tmp_path / "builds").read_text().splitlines()) == 1
+    for guest in ("server", "personal", "external-17", "external-18"):
+        assert f"Installer guest {guest} RC={7 if failure == guest else 0}" in run.stdout

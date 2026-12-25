@@ -14,10 +14,10 @@ jobs:
       artifact-prefix: installer-server-wasm
 
   test:
-    name: Fresh Ubuntu 24.04 (${{ matrix.arch }}, ${{ matrix.scenario }})
+    name: Fresh Ubuntu 24.04 (amd64, ${{ matrix.scenario }})
     needs: server-wasm
-    runs-on: ${{ matrix.runner }}
-    # Keep the runner's own listeners outside the installation on both architectures.
+    runs-on: ubuntu-24.04
+    # Arm guests require native KVM and run weekly and for release candidates.
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -28,18 +28,6 @@ jobs:
         # major, its points, restore tests, and upgrades that pass and that roll back.
         # move: a personal Iki's work moved to a lab's (ADR 0380), on two guests.
         scenario: [server, personal, external-17, external-18, move]
-        arch: [amd64, arm64]
-        exclude:
-          # Exercise the two-machine move once, on amd64.
-          - scenario: move
-            arch: arm64
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-            qemu: qemu-system-x86
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            qemu: qemu-system-arm qemu-efi-aarch64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,18 +50,14 @@ jobs:
           fi
       - name: Install Ubuntu guest tools
         timeout-minutes: 8
-        env:
-          QEMU_PACKAGES: ${{ matrix.qemu }}
         run: |
-          read -ra qemu <<< "$QEMU_PACKAGES"
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            "${qemu[@]}" qemu-utils cloud-image-utils ubuntu-keyring
+            qemu-system-x86 qemu-utils cloud-image-utils ubuntu-keyring
       - name: Build the installer and install Iki on a fresh guest
         env:
           IKI_SERVER_WASM: ${{ runner.temp }}/server-wasm
           IKI_INSTALLER_DRILL_MINUTES: "300"
-          IKI_INSTALLER_DRILL_CPUS: ${{ matrix.arch == 'arm64' && '4' || '8' }}
           # Exercise the refusal and the normal installation with the same image build.
-          IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.arch == 'amd64' && matrix.scenario == 'external-18' && 'external-published external-18' || matrix.scenario }}
+          IKI_INSTALLER_DRILL_SCENARIOS: ${{ matrix.scenario == 'external-18' && 'external-published external-18' || matrix.scenario }}
         run: bash scripts/ci/test-installer-vm.sh
