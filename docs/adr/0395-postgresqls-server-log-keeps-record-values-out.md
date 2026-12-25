@@ -1,6 +1,6 @@
 # 0395. PostgreSQL's server log keeps record values out
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-25: query monitoring keeps no record values)
 - Date: 2026-12-24
 - Builds on [0025](0025-append-only-audit-log-and-database-roles.md),
   [0097](0097-reference-aws-infrastructure-in-opentofu.md) and
@@ -21,8 +21,8 @@ PostgreSQL can write submitted values into its log in several ways:
   violation, `Failing row contains (…)` for a check or not-null violation.
 - Its `CONTEXT` quotes a `COPY` line, the JSON it couldn't read, or a
   statement's bound parameters.
-- `log_min_error_statement` adds the failing statement. Django sends values
-  inlined in the statement text, so the statement holds them.
+- `log_min_error_statement` adds the failing statement, with any value
+  written into its text.
 - `log_min_duration_statement`, `auto_explain` and `log_statement = mod` or
   `all` log statements that ran, with their values.
 
@@ -126,3 +126,54 @@ configure a database it doesn't run.
 - Relying on log retention and access control alone: a value in a log that
   is kept a year under a retention lock can't be removed when a record is
   corrected or purged.
+
+## Amendment, 2026-12-25: query monitoring keeps no record values
+
+Each cloud also keeps query text outside the server log. Cloud SQL Query
+Insights and RDS Performance Insights (now the Standard mode of CloudWatch
+Database Insights) sample the text PostgreSQL holds for each running
+statement, the text `pg_stat_activity` shows. Iki keeps both on, for what
+they give operators: load by wait event, and the timings and plans of each
+query. Neither holds a record value, because no statement's text does:
+
+- Every value Iki's server sends goes as a bind parameter. Its Django
+  connection binds on the server (`server_side_binding`), as its own psycopg
+  connections do, so the text carries `$1`, `$2`. Django keeps psycopg's
+  prepared statements off, so each statement is still planned for its own
+  values.
+- A list for `__in` goes as one array parameter (`= ANY($1::uuid[])`), so a
+  statement takes a list of any length: PostgreSQL allows 65,535 parameters
+  in one. Iki already binds its own lists this way
+  ([ADR 0103](0103-the-grid-answers-a-page-in-the-same-time-at-any-size.md)).
+- `COPY` sends its rows as data, apart from its statement.
+- Statement text written with literals carries schema and identifiers, never
+  a field's value: triggers, constraints, functions and comments defined from
+  types; plugin migrations' constants, such as state names, units and
+  conversion factors; record and project IDs, and type names, in the graph
+  walk and bulk imports.
+
+|                | Cloud SQL Query Insights                                                          | RDS Performance Insights                                                                                               |
+| -------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Text it keeps  | Normalized: `$1`, `$2` replace constants; plans keep no constants                 | Each running statement's text, up to `track_activity_query_size` (4,096 bytes), and its digest, with `?` for constants |
+| Kept for       | 7 days (Enterprise edition), 30 (Enterprise Plus)                                 | 7 days                                                                                                                 |
+| Read by        | `roles/databaseinsights.viewer` with `roles/cloudsql.viewer`                      | Performance Insights' read actions, with `kms:Decrypt` on the database's key                                           |
+| Iki's settings | `query_string_length = 1024`, application tags (Iki sends none), client addresses | `performance_insights_retention_period = 7`, the database's own key                                                    |
+
+Sources: [Cloud SQL: use Query Insights](https://docs.cloud.google.com/sql/docs/postgres/using-query-insights),
+[Performance Insights dimensions](https://docs.aws.amazon.com/performance-insights/latest/APIReference/API_DimensionGroup.html),
+[SQL statistics](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/sql-statistics.html),
+[RDS for PostgreSQL SQL statistics](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.UsingDashboard.AnalyzeDBLoad.AdditionalMetrics.PostgreSQL.html),
+[retention](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.Overview.cost.html) and
+[access](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.access-control.html).
+
+One design on both clouds: the statement text carries no values, and each
+cloud's tool keeps what it samples from it. Neither tool's text needs its own
+setting, and normalization is not relied on: `pg_stat_statements`, for one,
+may keep a constant when it drops entries
+([PostgreSQL 18: pg_stat_statements](https://www.postgresql.org/docs/18/pgstatstatements.html)).
+A server test reads `current_query()` back, the same text, and finds the
+placeholder in place of a marker value, through the ORM, a cursor and a
+connection of Iki's own, and a list of 70,000 values in one parameter.
+OpenTofu tests pin each tool's settings on the database and the AWS
+recovery standby. Database Insights' Advanced mode, which needs 15 months'
+retention and lists slow statements from the server log, stays off.

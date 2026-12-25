@@ -494,6 +494,12 @@ DATABASES = {
             ),
             "connect_timeout": env.int("IKI_DB_CONNECT_TIMEOUT_SECONDS", default=5),
             "application_name": "iki-server",
+            # Every value travels as a bind parameter, apart from the statement's text:
+            # the text PostgreSQL holds while a statement runs, which Query Insights
+            # and Performance Insights sample, carries $1, $2 and never a record value
+            # (ADR 0395). Django leaves psycopg's prepared statements off, so each
+            # statement is still planned for its own values.
+            "server_side_binding": True,
             # No JIT compiling of plans. A permission filter's subqueries make Postgres
             # estimate a request's few-row query in the millions, past where it compiles
             # the plan, and compiling took seconds where running it takes milliseconds:
