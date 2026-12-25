@@ -33161,7 +33161,7 @@ export interface components {
             via: string;
             /**
              * Waiting
-             * @description Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).
+             * @description Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), no backend or self-hosted worker that could take it is big enough ("No backend worker has 64 GiB of memory; the largest has 32 GiB."), a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).
              */
             waiting: string | null;
             /** @description While files it reads are being scanned for malware (ADR 0234): no worker takes it until they're found usable, and it fails, saying why, if one is held. Its attempts' `scan_wait` say when it waited. */

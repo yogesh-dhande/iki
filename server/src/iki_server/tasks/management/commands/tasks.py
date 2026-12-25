@@ -58,9 +58,9 @@ class Command(ServiceCommand):
             service_version=settings.IKI_VERSION, environment=settings.IKI_ENVIRONMENT
         )
         queues = options["queues"] or sorted(settings.TASKS["default"]["QUEUES"])
-        capacity = env.str("IKI_BACKEND_DEMAND_CAPACITY", default="")
+        capacity = settings.IKI_BACKEND_DEMAND_CAPACITY
         plugins = env.str("IKI_BACKEND_DEMAND_PLUGINS", default="")
-        backend_pool = (json.loads(capacity), json.loads(plugins)) if capacity and plugins else None
+        backend_pool = (capacity, json.loads(plugins)) if capacity and plugins else None
         runner = Runner(
             queues=queues, concurrency=options["concurrency"], backend_pool=backend_pool
         )

@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -39,6 +40,7 @@ from packaging.version import InvalidVersion, Version
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.core.sizes import human_size
 from iki_server.org.models import Project, Team
 from iki_server.org.services import Refused
 from iki_server.runs import worker_auth
@@ -404,6 +406,118 @@ def _would_cover(worker: Worker, project: Any, team: Any) -> bool:  # noqa: ANN4
         return False
     listed = {p.pk for p in worker.projects.all() if p.team_id == team}
     return not listed or project in listed
+
+
+#: What a queued run asks of a worker, for :func:`too_small`: its tier, its project's ID,
+#: its team's, its labels, and its job's resources, as sorted pairs.
+Asks = tuple[str, Any, Any, tuple[str, ...], tuple[tuple[str, Any], ...]]
+#: The tiers whose workers register what they can give a job before any job is queued.
+SIZED_TIERS = ("backend", SELF_HOSTED)
+
+
+def asks(
+    tier: str,
+    project: Any,  # noqa: ANN401 - an ID
+    team: Any,  # noqa: ANN401 - an ID
+    labels: Iterable[str],
+    resources: dict[str, Any],
+) -> Asks:
+    """What a queued run on `tier` asks of a worker, for :func:`too_small`."""
+    return (tier, project, team, tuple(labels), tuple(sorted(resources.items())))
+
+
+def too_small(wanted: set[Asks]) -> dict[Asks, str]:
+    """For each queued backend or self-hosted run in `wanted`, why no worker that could
+    take it ever could, when every one is too small: the first resource none has enough
+    of, and the most any has. It weighs the same capacity a lease does, offline workers
+    too, since they may come back; and for backend runs, the managed pool's size, which
+    is there even while the pool has scaled to nothing. Runs with no such worker at all,
+    and runs one fits, are left out."""
+    wanted = {w for w in wanted if w[0] in SIZED_TIERS}
+    if not wanted:
+        return {}
+    usable = Worker.objects.filter(
+        admission=WorkerAdmission.APPROVED,
+        revoked_at__isnull=True,
+        collection_only=False,
+        launch__isnull=True,
+        slurm_cluster="",
+    )
+    backend: list[dict[str, Any]] = []
+    if any(w[0] == "backend" for w in wanted):
+        backend = list(usable.filter(tier="backend").values_list("capacity", flat=True))
+        if settings.IKI_BACKEND_DEMAND_CAPACITY:
+            backend.append(settings.IKI_BACKEND_DEMAND_CAPACITY)
+    hosted = (
+        list(usable.filter(tier=SELF_HOSTED).prefetch_related("teams", "projects"))
+        if any(w[0] == SELF_HOSTED for w in wanted)
+        else []
+    )
+    found: dict[Asks, str] = {}
+    for asked in wanted:
+        tier, project, team, labels, pairs = asked
+        resources = dict(pairs)
+        if tier == "backend":
+            capacities = backend
+            who, fix = "backend worker", "A Compute admin can give the backend workers more."
+        else:
+            capacities = [
+                w.capacity
+                for w in hosted
+                if _would_cover(w, project, team) and set(labels) <= set(w.labels)
+            ]
+            who = "self-hosted worker registered for this project"
+            fix = "A Compute admin can register a larger one for its team."
+        if capacities and not any(fits(resources, c) for c in capacities):
+            found[asked] = f"{shortfall(resources, capacities, who)} {fix}"
+    return found
+
+
+def fits(resources: dict[str, Any], capacity: dict[str, Any]) -> bool:
+    """Whether a job asking for `resources` fits a worker with `capacity`, as a lease
+    weighs it (:func:`queue._fits`): each it asks for, up to what the worker says it has."""
+    return all(
+        resources.get(key) is None or resources[key] <= (capacity.get(key) or 0)
+        for key in CAPACITY_KEYS
+    )
+
+
+def shortfall(resources: dict[str, Any], capacities: list[dict[str, Any]], who: str) -> str:
+    """What none of `capacities` has of `resources`, for people: "No backend worker has
+    64 GiB of memory; the largest has 32 GiB." If each has enough of something on its
+    own, it names what no one worker has at once."""
+    asked = [key for key in CAPACITY_KEYS if resources.get(key)]
+    for key in asked:
+        most = max(c.get(key) or 0 for c in capacities)
+        if resources[key] > most:
+            if not most:
+                rest = "." if key == "gpu_count" else "; none says it has any."
+            else:
+                rest = f"; the largest has {_amount(key, most, bare=True)}."
+            return f"No {who} has {_amount(key, resources[key])}{rest}"
+    together = [_amount(key, resources[key]) for key in asked]
+    joined = ", ".join(together[:-1]) + f" and {together[-1]}" if len(together) > 1 else together[0]
+    return f"No {who} has {joined} at once."
+
+
+def _amount(key: str, value: float, *, bare: bool = False) -> str:
+    """`value` of a capacity key, for people: "16 CPUs", "64 GiB of memory". `bare`
+    leaves out what it is, after the first mention: "8", "32 GiB"."""
+    count = str(int(value)) if float(value).is_integer() else str(value)
+    if key in ("cpu", "gpu_count"):
+        if bare:
+            return count
+        if key == "gpu_count":
+            return "a GPU" if value == 1 else f"{count} GPUs"
+        return "1 CPU" if value == 1 else f"{count} CPUs"
+    size = human_size(int(value))
+    if bare:
+        return size
+    if key == "memory":
+        return f"{size} of memory"
+    if key == "gpu_memory":
+        return f"{size} of memory per GPU"
+    return f"{size} of scratch disk"
 
 
 def _scope_of(worker: Worker) -> Scope:

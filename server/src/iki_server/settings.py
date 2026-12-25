@@ -186,6 +186,10 @@ IKI_WORKER_UPDATES: bool = env.bool("IKI_WORKER_UPDATES", default=True)
 IKI_WORKER_QUARANTINE_DAYS: int = env.int("IKI_WORKER_QUARANTINE_DAYS", default=30)
 if IKI_WORKER_QUARANTINE_DAYS < 0:
     raise environ.ImproperlyConfigured("IKI_WORKER_QUARANTINE_DAYS cannot be negative.")
+# What one managed backend worker can give a job (ADR 0352), when the pool scales with
+# demand: the chart sets it from the workers' limits, so a queued run that no worker of
+# that size fits says so, even while the pool has no pods.
+IKI_BACKEND_DEMAND_CAPACITY: dict[str, Any] = env.json("IKI_BACKEND_DEMAND_CAPACITY", default={})
 IKI_WORKER_REQUIRE_CLIENT_CERT: bool = env.bool("IKI_WORKER_REQUIRE_CLIENT_CERT", default=False)
 IKI_WORKER_CERT_PROXY_SECRET: str = env.str("IKI_WORKER_CERT_PROXY_SECRET", default="")
 
