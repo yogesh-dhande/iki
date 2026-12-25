@@ -12,7 +12,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import IO, Any
@@ -20,6 +19,7 @@ from typing import IO, Any
 import pytest
 import yaml
 from deploy.installer import install, preflight
+from this_thread import replace_sleep
 
 INSTALLER = Path(install.__file__).resolve().parent
 ROOT = INSTALLER.parents[1]
@@ -482,7 +482,7 @@ def test_the_smallest_machines_database_is_read_back_in_the_api_servers_units(
 ) -> None:
     monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
     monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
-    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("waited for a database that runs"))
+    replace_sleep(monkeypatch, lambda _: pytest.fail("waited for a database that runs"))
     postgres = Postgres()
     subject = installer(tmp_path, runner=postgres)
     subject._state = install.State("i", "t", "f", {}, {})
