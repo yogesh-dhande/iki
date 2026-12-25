@@ -1,4 +1,4 @@
-"""MCP tools by area, and their retirement (ADR 0396): every tool has an area, a client
+"""MCP tools by area, and their retirement (ADR 0398): every tool has an area, a client
 lists the default areas and those its address names, and a tool goes only after its
 deprecation has lasted through an LTS line."""
 
@@ -99,7 +99,7 @@ def test_a_deprecated_tool_goes_in_the_lts_line_after_the_one_that_ships_it() ->
 async def test_each_tool_goes_only_after_its_deprecation_lasted_an_lts_line() -> None:
     """A tool that's gone was deprecated, with its replacement, through an LTS line, and
     one still here hasn't reached its removal release. From the first LTS line on,
-    catalogue.json never loses a row (ADR 0396)."""
+    catalogue.json never loses a row (ADR 0398)."""
     lines = migration_api.lts_lines(migration_api.anchors())
     here = releases.release(releases.iki())[:2]
     have = {tool.name for tool in await tools.build().every_tool()}

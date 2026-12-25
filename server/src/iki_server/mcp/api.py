@@ -198,7 +198,7 @@ def resource_allowed(request_uri: str, audiences: list[str]) -> bool:
     parts = urlsplit(request_uri)
     if not parts.path.startswith("/api/"):
         return False
-    # Whichever tool areas its address lists (ADR 0396): the query isn't the resource's.
+    # Whichever tool areas its address lists (ADR 0398): the query isn't the resource's.
     server = (parts.scheme, parts.netloc, "/mcp")
     return any(
         (found.scheme, found.netloc, found.path.rstrip("/")) == server

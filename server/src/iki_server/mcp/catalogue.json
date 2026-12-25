@@ -1,5 +1,5 @@
 {
-  "$comment": "Iki's MCP tools by area, and each deprecated or removed tool's dates (ADR 0396). Every tool has a row in the area a client lists it in. A deprecated tool's row says the release that deprecated it and what to use instead, and a removed tool's row also says the release it went in. From the first LTS line on, a row is never removed.",
+  "$comment": "Iki's MCP tools by area, and each deprecated or removed tool's dates (ADR 0398). Every tool has a row in the area a client lists it in. A deprecated tool's row says the release that deprecated it and what to use instead, and a removed tool's row also says the release it went in. From the first LTS line on, a row is never removed.",
   "areas": [
     {
       "name": "records",

@@ -3,7 +3,7 @@
 Django answers first: host checks, request logs, the audit channel (MCP). The view
 checks the bearer token as the API does and the Origin header (MCP's guard against
 DNS rebinding), then hands the request to the SDK, with the tool areas its address
-lists (``?areas=``, ADR 0396). Without a valid token it answers 401 with a challenge
+lists (``?areas=``, ADR 0398). Without a valid token it answers 401 with a challenge
 pointing at the protected resource metadata (RFC 9728), where MCP clients learn how to
 sign in.
 """

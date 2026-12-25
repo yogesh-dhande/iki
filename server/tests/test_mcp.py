@@ -410,7 +410,7 @@ def _names(response: Any) -> list[str]:
 
 
 async def test_a_client_lists_the_default_areas_and_reaches_the_rest(world: World) -> None:
-    """ADR 0396: an address lists the default areas and those its ?areas= names. Every
+    """ADR 0398: an address lists the default areas and those its ?areas= names. Every
     tool answers at every address, and list_tool_areas says where the others are."""
     token = await token_for(world)
     every = _names(await rpc(token, "tools/list", address="/mcp?areas=all"))

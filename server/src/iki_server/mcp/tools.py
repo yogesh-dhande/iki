@@ -396,7 +396,7 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=READ, title="List tool areas")
     async def list_tool_areas() -> CallToolResult:
-        """The areas Iki's tools come in, such as notebooks, review or inventory (ADR 0396):
+        """The areas Iki's tools come in, such as notebooks, review or inventory (ADR 0398):
         what each is for, its tools, and whether this connection lists them. To use an area
         it doesn't list, ask the person to connect their client to the address given."""
         listed = server.listed()

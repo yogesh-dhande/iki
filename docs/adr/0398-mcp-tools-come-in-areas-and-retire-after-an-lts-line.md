@@ -1,4 +1,4 @@
-# 0396. MCP tools come in areas, and a deprecated tool stays through an LTS line
+# 0398. MCP tools come in areas, and a deprecated tool stays through an LTS line
 
 - Status: Accepted
 - Date: 2026-12-25

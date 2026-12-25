@@ -1,4 +1,4 @@
-"""Which tools a client lists, by area, and how a tool is retired (ADR 0396).
+"""Which tools a client lists, by area, and how a tool is retired (ADR 0398).
 
 ``catalogue.json`` gives each tool the area it's listed in. A client lists the default
 areas, and the others its address names: ``/mcp?areas=notebooks,review``, or

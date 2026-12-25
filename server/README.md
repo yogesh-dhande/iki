@@ -152,7 +152,7 @@ expire after 7 days, when `maintain` runs.
 
 #### Tool areas
 
-Iki's tools come in areas (ADR 0396). Every client lists the two default
+Iki's tools come in areas (ADR 0398). Every client lists the two default
 areas, about 50 tools:
 
 | Area      | What it's for                                                                                             |
