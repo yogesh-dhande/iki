@@ -46,7 +46,7 @@ resource "google_sql_database_instance" "this" {
   #checkov:skip=CKV_GCP_52:As above.
   #checkov:skip=CKV_GCP_53:As above.
   #checkov:skip=CKV_GCP_54:As above.
-  #checkov:skip=CKV_GCP_109:As above.
+  #checkov:skip=CKV_GCP_109:log_min_error_statement is panic so failing statements, which hold record values, stay out of the server log (ADR 0395); every error is still logged by its message.
   #checkov:skip=CKV_GCP_110:As above.
   #checkov:skip=CKV_GCP_111:As above.
   #checkov:skip=CKV2_GCP_13:log_duration logs every statement's duration, a line per query; pgaudit and log_statement = ddl log what changes, and Query Insights times queries.

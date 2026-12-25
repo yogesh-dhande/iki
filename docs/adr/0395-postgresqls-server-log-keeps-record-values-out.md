@@ -97,6 +97,10 @@ configure a database it doesn't run.
   sending it, so those errors are not part of its normal operation, and
   keeping them in the log keeps such defects visible.
 
+- Trade-off: benchmark checks that expect `log_min_error_statement` at
+  `error` or below, such as Checkov's `CKV_GCP_109`, are skipped on the
+  Cloud SQL instances with this ADR as the reason.
+
 ## Alternatives considered
 
 - Logging no errors (`log_min_messages = fatal`): removes the remaining

@@ -195,6 +195,7 @@ resource "google_sql_database_instance" "standby" {
   #checkov:skip=CKV_GCP_6:ENCRYPTED_ONLY requires TLS for the database. The subscriber verifies the publisher hostname.
   #checkov:skip=CKV_GCP_14:The recovery-owned enhanced backup plan below manages PITR and locked retention.
   #checkov:skip=CKV_GCP_108:Log connection addresses without reverse DNS lookups on the apply path.
+  #checkov:skip=CKV_GCP_109:log_min_error_statement is panic so failing statements, which hold record values, stay out of the server log (ADR 0395); every error is still logged by its message.
   project             = var.project_id
   name                = local.name
   region              = var.region
