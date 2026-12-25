@@ -11,6 +11,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Page, Route, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -211,6 +212,8 @@ def test_a_search_too_broad_across_projects_asks_for_a_project(open_as: Any, wor
     expect(box).to_have_value("lysozyme")
     expect(box).to_be_focused()
     assert len(refused) == 1
+    # Chromium and WebKit log the refusal they were answered with: it's the one expected.
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
     assert_clean(page)
     page.get_by_role("combobox", name="Project").select_option(label="Enzymes")
     expect(page.get_by_role("link", name=made["b"].hrid)).to_be_visible()
