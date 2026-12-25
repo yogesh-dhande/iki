@@ -667,8 +667,12 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     if rows in (10_000_000, 100_000_000):
         # P1 starts many of the earliest names but just one at this end.
         short = grid | {"q": "P1", "sort": {"field": "hrid"}}
-        took["short term, dense end"], page = _timed(client, short)
-        assert len(page["items"]) == LIMIT and page["next_cursor"]
+        name = "short term, dense end"
+        took[name], page = _timed(client, short)
+        expected_short = [str(entity_id(n)) for n in range(1, 190) if str(n).startswith("1")]
+        assert [item["id"] for item in page["items"]] == expected_short[:LIMIT]
+        assert page["next_cursor"]
+        print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
         _too_broad(client, short | {"sort": {"field": "hrid", "descending": True}}, "term")
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)

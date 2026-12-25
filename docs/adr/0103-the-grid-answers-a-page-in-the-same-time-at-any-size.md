@@ -385,13 +385,23 @@ order and types once the link probe has ruled out a small scope.
 PostgreSQL work memory stays at the deployment setting.
 
 **Bound the work beyond the window.** A two-character substring has
-no trigram for the index to seek. On ten million proteins, the first
-page of `P1` in record ID order took 83 ms going forward and reached
-the 15-second limit going backward. A length check would lose the fast
-page. For fewer than three characters and more than 500,000 readable
-project links, use the window alone. Probe for one link past the cap,
-including shares. A short window has reached the end. A full one must
-supply the page and its look-ahead to prove the answer.
+no trigram for the index to seek. For fewer than three characters and
+more than 500,000 readable project links, use the window alone. Probe
+for one link past the cap, including shares. A short window has reached
+the end. A full one must supply the page and its look-ahead to prove
+the answer. Otherwise ask for a narrower search.
+
+The same rule applies in either direction. What matters is where the
+matches sit relative to the cursor. On the ten million protein grid,
+record IDs have leading zeros and names run from `P1` to `P10000000`
+without padding. Searching for `P1` in ascending record ID order finds
+the 101st match at `P189`. Descending, the first name matches but the
+next is `P1999999`. Reaching the 101st at `P1999900` would visit
+8,000,101 proteins and their registry entries, about 16 million keys.
+Before the bound the first page took 82–83 ms ascending and reached
+the 15-second limit descending. The bounded read kept the ascending
+page and refused the descending one in 193 ms. Refusing both would
+discard an answer the window can prove.
 
 For a word across projects, the window can fall short when almost
 every hit is hidden. Only then read up to 250,001 name and ID hits.
