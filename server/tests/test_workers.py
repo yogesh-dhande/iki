@@ -527,6 +527,25 @@ def test_a_single_file_free_lease_skips_unused_database_work(world: World) -> No
     assert not any('UPDATE "iki_job" SET "input_files"' in sql for sql in statements)
 
 
+def test_reusing_lease_statements_binds_each_shortlist_and_token(world: World) -> None:
+    roomy = Worker.objects.get(pk=worker(world).credential)
+    small = Worker.objects.get(
+        pk=worker(world, {"cpu": 0.25, "memory": 16 * GI}, name="small").credential
+    )
+    first = queued(world)
+    one = queue.lease(roomy)
+    assert one is not None and str(one[0].run_id) == first["id"]
+
+    second = queued(world)
+    assert queue.lease(small) is None
+    hits = queue._claim_reads.cache_info().hits
+    two = queue.lease(roomy)
+    assert queue._claim_reads.cache_info().hits > hits
+    assert two is not None and str(two[0].run_id) == second["id"]
+    assert one[0].lease_token != two[0].lease_token
+    assert queue.lease(roomy) is None
+
+
 def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -545,7 +564,9 @@ def test_the_shortlist_expands_a_projects_head_when_its_next_job_also_ranks(
         Job.objects.filter(pk=job.pk).update(priority=priority)
         job_ids.append(job.pk)
 
-    shortlist = queue._shortlist(queue.worker_candidates(registered), registered.tier)
+    shortlist = queue._shortlist(
+        queue.worker_candidates(registered), registered.tier, tries=queue.TRIES
+    )
     assert shortlist is not None
     with connection.cursor() as cursor:
         cursor.execute(shortlist.sql, shortlist.params)
