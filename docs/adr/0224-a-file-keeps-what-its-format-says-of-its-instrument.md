@@ -1,6 +1,6 @@
 # 0224. A file keeps what its format says of its instrument
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Refines: [0177](0177-a-projects-files-are-found-by-name-and-say-what-uses-them.md), [0213](0213-plugins-declare-their-file-formats.md), [0214](0214-recognize-uploaded-formats-before-recording-them.md)
 

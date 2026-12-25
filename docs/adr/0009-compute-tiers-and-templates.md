@@ -1,6 +1,6 @@
 # 0009. Four compute tiers, one job per worker, sized compute templates
 
-- Status: Accepted
+- Status: Accepted (the client tier became the team-owned self-hosted tier, amended by [0112](0112-self-hosted-workers-belong-to-teams.md); a Slurm cluster's worker holds many jobs, amended by [0133](0133-a-slurm-cluster-runs-container-tier-jobs-its-templates-place.md))
 - Date: 2026-11-09
 
 ## Context

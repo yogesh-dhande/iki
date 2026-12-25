@@ -1,6 +1,7 @@
 # 0162. A lot is a project's record of an entry's material
 
 - Status: Accepted
+- Refined by [0242](0242-a-lot-is-made-available-without-qa-release-where-the-lab-has-none.md): research availability and retest, and lots that need QA's release
 - Amended by [0317](0317-each-kind-of-lot-is-its-materials-plugins.md): each kind of lot is its material plugin's, which depends on `iki/lots`
 - Amended 2026-11-27: a lot's supplier refers to the registry's suppliers ([0211](0211-lots-inventory-samples-and-requests.md#amendment-of-2026-11-27-one-vocabulary-for-the-same-thing))
 - Amended 2026-11-29: a lot is worked out again when its entry's facts change ([below](#amendment-of-2026-11-29-a-lot-follows-its-entry-as-it-changes))

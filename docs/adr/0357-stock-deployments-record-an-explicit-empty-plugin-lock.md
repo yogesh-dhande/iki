@@ -1,6 +1,6 @@
 # 0357. Stock deployments record an explicit empty plugin lock
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Builds on [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md) and

@@ -1,6 +1,6 @@
 # 0226. Files are previewed by their formats' viewers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Refines: [0036](0036-files-content-addressed-uploads.md),
   [0177](0177-a-projects-files-are-found-by-name-and-say-what-uses-them.md),

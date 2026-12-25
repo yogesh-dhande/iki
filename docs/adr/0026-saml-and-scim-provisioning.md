@@ -1,6 +1,6 @@
 # 0026. SAML sign-in, and SCIM provisioning that decides who has access
 
-- Status: Accepted
+- Status: Accepted (links by stable ID or verified email, amended by [0151](0151-a-first-sign-in-links-by-what-the-provider-vouches-for.md))
 - Date: 2026-11-09
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
   [0024](0024-project-access-and-org-admin-boundaries.md),

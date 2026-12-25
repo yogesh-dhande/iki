@@ -1,6 +1,8 @@
 # 0211. Lots, inventory, samples and requests have separate owners
 
 - Status: Accepted
+- Refined by [0260](0260-a-labs-storage-layout-and-containers-are-its-own.md): a lab's storage layouts and containers are its own
+- Sample procedures by [0236](0236-a-lab-chooses-each-samples-testing-procedure.md), since superseded by [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md)
 - Amended 2026-11-27: suppliers are an inventory registry type; a request and its work items share one priority scale; a work item's instrument is an equipment booking
 - Amended by [0318](0318-a-draw-target-covers-what-it-drew.md): coverage follows any draw target's draw, not only a sample's
 - Lab roles refined by [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md): a procedure's slots bind to the shared roles

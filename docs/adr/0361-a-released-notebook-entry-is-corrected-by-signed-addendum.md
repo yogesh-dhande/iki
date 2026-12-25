@@ -1,6 +1,6 @@
 # 0361. A released notebook entry is corrected by signed addendum
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Roadmap: 62x
 - Refines: [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),

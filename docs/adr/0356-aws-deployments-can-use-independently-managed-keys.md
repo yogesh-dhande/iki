@@ -1,6 +1,7 @@
 # 0356. AWS deployments can use independently managed keys
 
-Accepted, 2026-12-03.
+- Status: Accepted
+- Date: 2026-12-03
 
 ## Context
 

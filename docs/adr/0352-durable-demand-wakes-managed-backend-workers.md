@@ -1,6 +1,6 @@
 # 0352. Durable demand wakes managed backend workers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Refines: [0043](0043-workers-lease-jobs.md), [0081](0081-scheduled-triggers-run-as-a-service-account.md), [0347](0347-recovery-reconciles-outside-effects-before-dispatch.md)
 

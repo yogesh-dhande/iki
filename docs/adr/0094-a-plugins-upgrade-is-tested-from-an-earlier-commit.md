@@ -1,6 +1,6 @@
 # 0094. A plugin's upgrade is tested from an earlier commit
 
-- Status: Accepted
+- Status: Accepted (history refined by [0158](0158-an-upgrade-test-compares-each-revisions-values.md))
 - Date: 2026-11-15
 - Refines: [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0093](0093-plugin-action-tests-run-fixtures-through-the-worker.md)
