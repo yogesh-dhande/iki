@@ -35,7 +35,7 @@ from test_notebook_protocols import (
 from test_signatures import ready, second_factor_provider, signed
 from test_states import roles
 
-from iki_server.entities import access, notebook_search, protocols
+from iki_server.entities import access, notebook_search, protocols, search
 from iki_server.entities.models import NotebookSearchDocument, NotebookSearchNote
 from iki_server.org.models import ProjectMembership
 from iki_server.reviews import choices
@@ -271,6 +271,7 @@ def test_an_amendment_reason_shows_only_to_readers_of_the_entry_it_amends(
 
 def test_each_return_reason_is_found_at_the_revision_that_returned_it(
     entries_world: World,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = entries_world
     ready(world, second_factor_provider())
@@ -299,7 +300,7 @@ def test_each_return_reason_is_found_at_the_revision_that_returned_it(
     # made, and an edit's reason isn't a return's.
     draft = response(author.get(url + "/draft"))
     fix = "Pooled fractions 3 to 5 only"
-    again = response(save(author, url, draft, [prose("1.88")], reason=fix))
+    again = response(save(author, url, draft, [prose("1.88, wrong plate map")], reason=fix))
     author.post(
         url + "/checkpoints",
         {"edit": again["edit"], "kind": "submit", "reason": fix},
@@ -311,9 +312,17 @@ def test_each_return_reason_is_found_at_the_revision_that_returned_it(
     assert nowhere(reader, world, "fractions 3 to 5")
     [match] = matches(reader, world, "fraction 2 was included", entry)
     assert match["revision"] == returned_at
-    [match] = matches(reader, world, "wrong plate map", entry)
+    match = next(m for m in matches(reader, world, "wrong plate map", entry) if m["note"])
     assert (match["note"], match["revision"]) == ("return", second_at)
     assert notebook_search.verify(UUID(entry["id"]))
+
+    # Force the wide lookup. An older document must not suppress a readable
+    # return reason, even when both sources have the same matching text.
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    NotebookSearchDocument.objects.filter(entity_id=entry["id"]).update(sequence=0)
+    assert nowhere(reader, world, "1.88")
+    [match] = matches(reader, world, "wrong plate map", entry)
+    assert match["note"] == "return"
 
     ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
     assert hidden(reader, "wrong plate map")

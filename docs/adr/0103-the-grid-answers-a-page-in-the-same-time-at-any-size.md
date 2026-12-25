@@ -1,6 +1,6 @@
 # 0103. The grid answers a page in the same time at any size
 
-- Status: Accepted (amended 2026-12-22: HRIDs are in byte order, the C collation)
+- Status: Accepted (amended 2026-12-22 and 2026-12-24)
 - Date: 2026-11-16
 - Refines: [0005](0005-postgres-only-data-infrastructure.md)
 
@@ -78,7 +78,7 @@ A prepared `LIKE $1` could lose the range altogether.
 planner can still expect four records. Joining the type's tables and
 project links before checking even one exact ID timed out at 20,000
 proteins. Read exact keys first. For a prefix ordered by HRID, seek
-to the range and cursor in `(hrid, id)` order, using the same 32,768
+to the range and cursor in `(hrid, uuid_send(id))` order, using the same 32,768
 key window as the name search below. For a cursor inside the
 range, the strict comparison on the pair replaces the starting bound
 in either direction. Keep only the opposite end of the range. This
@@ -107,7 +107,7 @@ one hash of the window and only matching keys enter the permission set.
 With current estimates the database can probe the unique index directly.
 Check each branch before its limit and load only those authorized keys
 in the same statement. Sort the final HRID page by the non-null pair
-`ROW(hrid, id)`. With separate order columns, PostgreSQL walked 103
+`ROW(hrid, uuid_send(id))`. With separate order columns, PostgreSQL walked 103
 index buffers to fetch a single UUID in the tied-cursor test.
 
 For a small scope, start the window from the reader's links instead.
@@ -165,6 +165,14 @@ the cursor and number them in batches of 128. Check project links,
 including shares, to skip keys without a readable project. The usual
 access and filter query decides which records in each batch qualify.
 Keep their order across batches and within each batch.
+
+Check each batch's documents for a newer numbered edit before taking
+the page. Checking every matching passage first meant probing both the
+document and edit indexes 100,001 times for a common phrase, even if
+the first batch supplied the whole page. A matching note stands on its
+own when the document is out of date. Keep that fact when combining hits
+for the same entry, after checking access to the note's source. The
+checks on files and captured results still apply to their own hits.
 
 Each query takes a page and one extra row in the same order. Collect
 both sets of keys in one UUID array. Fetch records by primary key with
@@ -329,14 +337,33 @@ During a first large publication another connection can measure a large
 physical table with almost no committed rows. PostgreSQL can price every
 index at a page, even for an ID lookup on an index starting with HRID.
 A correlated lookup may then walk that index once per key. A bound
-array lets one pass answer the whole statement. The publication Scale
-test keeps the writer transaction open on PostgreSQL 17 and 18. For
-a tenfold load increase it allows 12.5 times the median shared blocks
+array lets one pass answer the whole statement.
+
+For a page of known IDs, `access.by_ids` takes the keys as rows and
+builds one UUID array for the primary key. The grid, its registry
+entries and both signature revision checks use this predicate. Read
+each registry reference only after finding the entry. With zero
+estimated rows on PostgreSQL 17, joining the registry first could
+walk the registry index even with an explicit order by ID. On 100,000
+records and their entries the join read 5,238 blocks for two IDs. The
+primary key needed four for the entries.
+
+For the grid’s correction rules, find signatures by active users on the
+page’s records, their entries and other holders of those entries.
+Exclude withdrawn signatures. Only then read the signed records
+and their entries by key to check both revisions. With no signatures,
+neither revision lookup runs. A join starting from records read 584,771
+shared blocks for this check alone during a first 10M publication.
+
+The publication Scale test keeps the writer transaction open on
+PostgreSQL 17 and 18. For a tenfold load increase it allows 12.5 times
+the median shared blocks
 (hits plus reads). Runner load affects elapsed time, so the median
 wall-time ratio has a looser limit of 15. Every 10M request must
 still take less than 15 seconds. The test also
 checks index work because a single search can still walk an index.
-Allow one linear pass when estimates are near zero. Multiple probes
+Allow one linear pass for the range at near-zero estimates. A lookup
+by an array of record IDs must use the primary key. Multiple probes
 must use a leading equality and stay within eight blocks per key.
 PostgreSQL 18 can count an index search for each element of an array.
 The same batch lookup checks all the hits and their permissions. On
@@ -409,7 +436,7 @@ collection still uses the saved search in its own order.
 
 **Sorting by an entity's own columns names the type** (and its subtypes),
 so the index on the type and the time serves it. When no type is
-specified, the index on (hrid, id) orders records from every type in
+specified, the index on `(hrid, uuid_send(id))` orders records from every type in
 either direction. It replaces the partial index on hrid for records
 linked to entries. It serves the same equality lookups and breaks ties
 between records of a shared entry. In byte order (see the amendment) the
@@ -573,3 +600,60 @@ answered prefix searches, beside the three ordered ones.
   too. Only byte order is fixed.
 - **Keep the pattern index.** Rejected: in byte order it duplicates the
   ordinary indexes.
+
+## Amendment of 2026-12-24 — Seek within ties and keep UUID lookups on the primary key
+
+A first import can put millions of rows into the indexes before another
+session can see even one of those rows. An ANALYZE from that session
+can report zero visible rows. PostgreSQL 17 and 18 then priced a UUID
+lookup on the last column of an ordered index like a primary key lookup.
+Looking for two IDs, one missing, read 18,076 shared blocks during a
+publication of a million proteins and their registry entries. Looking
+up each ID separately doubled the work. A statistics refresh after commit
+cannot help a reader during the import.
+
+**Keep the public order and express the last key as UUID bytes.** The four
+B-trees order by HRID or modification time, each with and without a leading
+type. Each ends in `uuid_send(id)`. PostgreSQL compares UUIDs in that same
+16-byte order. The HRID indexes also include the raw ID as payload so a
+32,768-key window can read IDs from the index. Without the payload that
+window touched 32,968 blocks instead of 273 on 100,000 proteins. Neither
+the expression nor the payload gives a plain `id = ANY(...)` lookup a
+search key. The two-ID lookup used the primary key and read seven blocks
+on both versions.
+
+`RecordOrder` supplies the order and the strict pair comparison to the
+grid, its HRID window, storage and plugin preflight. The signed cursor
+still carries the value and UUID. A page of 50 in the middle of 100,000
+records modified at once used to visit 50,051 rows including look-ahead.
+Seeking on the pair visited 51 and read six blocks in place of 1,918.
+Dropping the last key would make a page sort the whole tie.
+
+**Keep the type first for one type.** With an equality on type, PostgreSQL
+can drop it from the requested order. At a zero estimate both versions
+then read 50,000 rows of the type and sorted them to supply 51. A closed
+range with the same type at both ends keeps the type in the order.
+The strict cursor compares the whole triple, including the type supplied
+by the search. Keep just the opposite type bound beside that comparison.
+A second start at the type boundary took 527 blocks to read 51 rows
+backwards. With one start it took seven. Across types the cursor
+compares only the value and UUID bytes.
+
+**What the plan tests cover.** The reader runs on a separate connection
+during publication. At a zero estimate it may read the range once,
+including via a bitmap. It must preserve the ordering and cursor and
+cannot see the new rows. After commit and ANALYZE the tests require a
+direct ordered seek with bounded visits and blocks. No import pages
+these lists inside its own transaction. A diagnostic there can see all
+100,000 rows with zero estimated and can sort a bitmap of the range.
+
+**Cost.** At 10 million proteins plus their 10 million registry entries
+on PostgreSQL 18 the four indexes grew from 4.38 to 5.39 GiB, an extra
+1.01 GiB (23%). Rebuilding them took 55 seconds. The schema migration
+needs room for both sets and holds a table lock until commit.
+
+Inserting a record and its entry went from 68.4 to 69.4 microseconds per
+pair, about 1.5% more. These are medians of ten 10,000-pair batches per
+layout on the same database, excluding commit and foreign key checks.
+The ascending 32,768-key HRID window went from 3.7 to 4.4 ms and
+retained its index-only scan.

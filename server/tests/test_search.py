@@ -901,7 +901,13 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
             probe_sql = "LIMIT 1 OFFSET 3" if kind is None else "HAVING count(*) <= 3"
             assert sum(probe_sql in query for query in sql) == 1
             assert not any("first_keys" in query for query in sql)
-            assert any("ANY(ARRAY(" in query for query in sql) is (kind is None)
+            # Both paths use ANY. Across types the array comes from links.
+            # For one type it comes from UUIDs already bound by the probe.
+            linked = r'ANY\(ARRAY\(SELECT [^ ]+\."entity_id"'
+            assert any(re.search(linked, query) for query in sql) is (kind is None)
+            assert any("SELECT unnest(" in q and "WITH authorized" in q for q in sql) is (
+                kind is not None
+            )
         monkeypatch.setattr(search, "_LINK_LIMIT", 4)
         assert search.queryset(user, wanted).count() == 1
         duplicate.delete()
@@ -1157,7 +1163,7 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                     # Counting the same boundary twice can make the planner sort
                     # half a million keys to supply the first window.
                     condition = scan["Index Cond"]
-                    assert str(middle) in condition
+                    assert "uuid_send(id)" in condition and middle.hex in condition, condition
                     assert condition.count(boundary) == 1, condition
 
 

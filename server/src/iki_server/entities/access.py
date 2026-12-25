@@ -219,7 +219,21 @@ def held_entries(project: Project) -> QuerySet[Entity]:
     )
 
 
-def by_keys(keys: ArraySubquery | RawSQL) -> Q:
+def _id_rows(ids: Iterable[UUID]) -> RawSQL:
+    return RawSQL("SELECT unnest(%s::uuid[])", [uuid_array(ids)])
+
+
+def by_ids(keys: Iterable[UUID] | RawSQL) -> Q:
+    """Look up Entity rows by a single column of UUIDs (ADR 0103).
+
+    Build the array once. A join can read the publication for each requested
+    ID. The page indexes leave this predicate to the primary key.
+    """
+    rows = keys if isinstance(keys, RawSQL) else _id_rows(keys)
+    return by_keys(Func(rows, function="ARRAY"))
+
+
+def by_keys(keys: ArraySubquery | Func | RawSQL) -> Q:
     """Drive the lookup from a UUID array evaluated once per statement (ADR 0103)."""
     return Q(
         Func(
@@ -278,10 +292,8 @@ def visible_of[E: Entity](
         assert ids is not None  # noqa: S101 - projects_read_now wraps the search
         if not by_key:
             return rows.none()
-        bound = uuid_array(by_key)
-        keys = RawSQL("SELECT unnest(%s::uuid[])", [bound])
-        array = RawSQL("ARRAY(SELECT unnest(%s::uuid[]))", [bound])
-        return rows.filter(by_keys(array), PageLinks(ids, project).check(keys))
+        keys = _id_rows(by_key)
+        return rows.filter(by_ids(keys), PageLinks(ids, project).check(keys))
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     rows = rows.filter(Exists(links))

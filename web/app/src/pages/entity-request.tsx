@@ -6,9 +6,9 @@
  */
 
 import { unwrap, isStale } from "@ikisci/sdk";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useDeferredValue, useId, useState } from "react";
 
 import { iki, problemOf, projectQuery, seesProjectQuery, useApiMutation } from "../api";
 import {
@@ -33,6 +33,7 @@ import {
   type TwoSides,
 } from "../requests";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
+import { hasLines, requestLinesQuery } from "./request-lines";
 import {
   Button,
   buttonClass,
@@ -73,8 +74,16 @@ interface Shown {
 
 /** A record, linked: its title and HRID. A registry entry's record opens in `project`, the
  * project whose record it is (ADR 0115). */
-function RecordLink({ record, project }: { record: Shown; project: string | undefined }) {
-  const types = useQuery(typesQuery).data;
+function RecordLink({
+  record,
+  project,
+  types,
+}: {
+  record: Shown;
+  project: string | undefined;
+  /** Read once by a list of them, not by each: a request can send a thousand. */
+  types: EntityType[] | undefined;
+}) {
   const search = project && hasIdentity(types, record.type) ? { project } : {};
   return (
     <>
@@ -100,6 +109,23 @@ export function namedRecords(entity: Entity, sends: readonly string[]): Ref[] {
   });
 }
 
+/** From how many records a list of them scrolls in a box of its own, 16rem high: what a
+ * request sent can be a thousand samples, which would put its samples' table, below, out
+ * of reach. Nine such records are taller than the box, so a list of nine or more fills it. */
+const LONG = 9;
+
+/** The space a list of records will take, kept while it's read: the box a long one scrolls
+ * in, so nothing below moves as it comes, or the line that says it's being read. */
+function Reading({ label, expected }: { label: string; expected: number }) {
+  return expected >= LONG ? (
+    <div className="record-scroll">
+      <Loading label={label} />
+    </div>
+  ) : (
+    <Loading label={label} />
+  );
+}
+
 /** Records, each linked, in the project whose record each is. */
 function RecordList({
   records,
@@ -113,9 +139,13 @@ function RecordList({
   project?: string | undefined;
   releases?: TwoSides["result_releases"] | undefined;
 }) {
+  const types = useQuery(typesQuery).data;
   const receipts = new Map(releases?.map((r) => [r.entity, r]));
   return (
-    <ul className="value-list" aria-label={label}>
+    <ul
+      className={records.length >= LONG ? "value-list record-scroll" : "value-list"}
+      aria-label={label}
+    >
       {records.map((r) => {
         const receipt = "id" in r ? receipts.get(r.id) : undefined;
         return (
@@ -123,6 +153,7 @@ function RecordList({
             <RecordLink
               record={r}
               project={"owner_project" in r ? r.owner_project?.slug : project}
+              types={types}
             />
             {receipt ? (
               <Link className="row-meta" to="/entities/$ref/audit/" params={{ ref: r.hrid }}>
@@ -160,7 +191,22 @@ export function EntityRequest({ entity, type }: { entity: Entity; type: EntityTy
   const id = useId();
   const sides = entity.request;
   const sent = sides?.submitted ?? false;
-  const both = useQuery({ ...twoSidesQuery(entity.id), enabled: sent });
+  // A request that sent material has its samples' lines below (request-lines.tsx), which the
+  // person works through. What it sent can be a thousand records, read whole: it's read once
+  // the first lines have come (or couldn't), so the two don't share the wire, in the space the
+  // lines say it takes, so the table doesn't move as it comes.
+  const lined = hasLines(type, entity);
+  const lines = useInfiniteQuery({
+    ...requestLinesQuery(entity.id),
+    enabled: lined,
+    select: (data) => Object.values(data.pages[0]?.counts ?? {}).reduce((a, b) => a + b, 0),
+  });
+  const both = useQuery({
+    ...twoSidesQuery(entity.id),
+    enabled: sent && (!lined || !lines.isPending),
+  });
+  // Drawn when there's time: a thousand links aren't to hold up a box checked as they come.
+  const shown = useDeferredValue(both.data);
   if (!sides) return null;
   const sending = !sent && sides.yours.includes("asker") && !entity.archived;
   const named = namedRecords(entity, sides.sends);
@@ -199,21 +245,21 @@ export function EntityRequest({ entity, type }: { entity: Entity; type: EntityTy
             <dd>
               {both.error ? (
                 <ProblemAlert problem={problemOf(both.error)} />
-              ) : !both.data ? (
-                <Loading label="Finding what it sent…" />
-              ) : both.data.sent.length ? (
-                <RecordList records={both.data.sent} label="What it sent" />
+              ) : !shown ? (
+                <Reading label="Finding what it sent…" expected={lines.data ?? 0} />
+              ) : shown.sent.length ? (
+                <RecordList records={shown.sent} label="What it sent" />
               ) : (
                 <span className="muted">No records</span>
               )}
             </dd>
             <dt>Results</dt>
             <dd>
-              {!both.data ? null : both.data.results.length ? (
+              {!shown ? null : shown.results.length ? (
                 <RecordList
-                  records={both.data.results}
+                  records={shown.results}
                   label="Results"
-                  releases={both.data.result_releases}
+                  releases={shown.result_releases}
                 />
               ) : (
                 <span className="muted">
@@ -443,6 +489,7 @@ function SendDialog({
 /** A request's result (ADR 0132): the service's until it releases it to the project that
  * asked, where it then stays. */
 export function ResultNote({ entity, type }: { entity: Entity; type: EntityType }) {
+  const types = useQuery(typesQuery).data;
   const spec = type.result;
   if (!spec) return null;
   const of = entity.values[spec.of];
@@ -456,7 +503,11 @@ export function ResultNote({ entity, type }: { entity: Entity; type: EntityType 
     <div className="alert alert-info" role="note">
       <p>
         A result of{" "}
-        {request ? <RecordLink record={request} project={undefined} /> : "a request you can’t read"}
+        {request ? (
+          <RecordLink record={request} project={undefined} types={types} />
+        ) : (
+          "a request you can’t read"
+        )}
         .{" "}
         {released
           ? "It’s released to the project that asked for it, where it stays."

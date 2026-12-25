@@ -29,8 +29,9 @@ from uuid import UUID
 
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Max, Q
+from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
 from iki_server.accounts import passkeys
@@ -39,9 +40,9 @@ from iki_server.accounts.models import IdentityProvider, SigningAssurance, User
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
-from iki_server.core.ids import uuid7
+from iki_server.core.ids import uuid7, uuid_array
 from iki_server.core.postgresql import clock
-from iki_server.entities import registry, requests, states
+from iki_server.entities import access, registry, requests, states
 from iki_server.entities.consistency import type_not_installed
 from iki_server.entities.history import history_changes as history_changes
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
@@ -243,16 +244,51 @@ def pending_targets(records: Sequence[Entity]) -> set[UUID]:
     A signature carried by a transition is already on an earlier revision. A holder's
     signature covers its entry too, even when another project fills that entry.
     """
-    ids = {e.pk for e in records} | {e.entry_id for e in records if e.entry_id is not None}
-    pending = Signature.objects.filter(
-        Q(entity_id__in=ids) | Q(entity__entry_id__in=ids),
-        Q(entry_revision=F("entity__entry__revision"))
-        | Q(entry_revision__isnull=True, entity__entry_id__isnull=True),
-        revision=F("entity__revision"),
-        withdrawal__isnull=True,
-        signer__is_active=True,
-    ).values_list("entity_id", "entity__entry_id")
-    return ids.intersection(key for pair in pending for key in pair)
+    if not records:
+        return set()
+    entries = {e.entry_id for e in records if e.entry_id is not None}
+    entries.update(e.pk for e in records if e.registry_id is not None)
+    ids = {e.pk for e in records} | entries
+    # Compile both key lookups into this statement. Each reads only the
+    # revisions required by the preceding set, in the same snapshot.
+    records_by_id = (
+        Entity.objects.filter(access.by_ids(RawSQL("SELECT entity_id FROM candidates", ())))
+        .order_by()
+        .values("id", "entry_id", "revision")
+    )
+    entries_by_id = (
+        Entity.objects.filter(
+            access.by_ids(RawSQL("SELECT entry_id FROM records WHERE entry_id IS NOT NULL", ()))
+        )
+        .order_by()
+        .values("id", "revision")
+    )
+    record_sql, record_params = records_by_id.query.sql_with_params()
+    entry_sql, entry_params = entries_by_id.query.sql_with_params()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"""
+            WITH candidates AS MATERIALIZED (
+                SELECT s.entity_id, s.revision, s.entry_revision
+                FROM iki_signature s JOIN iki_user u ON u.id = s.signer_id
+                WHERE u.is_active AND s.entity_id = ANY(ARRAY(
+                    SELECT unnest(%s::uuid[])
+                    UNION ALL SELECT id FROM iki_entity WHERE entry_id = ANY(%s::uuid[])
+                ))
+                AND NOT EXISTS (SELECT FROM iki_signature_withdrawal w WHERE w.signature_id = s.id)
+            ), records AS MATERIALIZED (
+                {record_sql} AND EXISTS (SELECT FROM candidates)
+            ), entries AS MATERIALIZED (
+                {entry_sql} AND EXISTS (SELECT FROM records WHERE entry_id IS NOT NULL)
+            )
+            SELECT s.entity_id, r.entry_id FROM candidates s
+            JOIN records r ON r.id = s.entity_id AND r.revision = s.revision
+            LEFT JOIN entries e ON e.id = r.entry_id
+            WHERE s.entry_revision = e.revision OR (s.entry_revision IS NULL AND r.entry_id IS NULL)
+            """,  # noqa: S608 - compiled queries and bound values
+            [uuid_array(ids), uuid_array(entries), *record_params, *entry_params],
+        )
+        return ids.intersection(key for pair in cursor.fetchall() for key in pair)
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:

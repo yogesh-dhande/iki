@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from django.db import connection
 from psycopg import sql
 
+from iki_server.entities.page_order import RecordOrder
 from iki_server.entities.values import FOREIGN_KEYS
 from iki_server.plugins.preflight_records import Table
 from iki_spec.model import stored_in_list_table
@@ -59,7 +60,11 @@ class Scope:
         return sql.Identifier(table.table, column)
 
     def select(
-        self, columns: sql.Composable, *, where: sql.Composable | None = None
+        self,
+        columns: sql.Composable,
+        *,
+        where: sql.Composable | None = None,
+        order: RecordOrder | None = None,
     ) -> sql.Composed:
         joins = [
             sql.SQL(" LEFT JOIN {} ON {} = {}").format(
@@ -72,13 +77,13 @@ class Scope:
         return sql.SQL(
             "SELECT {columns} FROM iki_entity e"
             " LEFT JOIN iki_project p ON p.id = e.owner_project_id"
-            "{joins} WHERE e.type = ANY({types}::varchar[]) AND e.registry_id {registry} "
+            "{joins} WHERE {types} AND e.registry_id {registry} "
             "AND e.purged_at IS NULL{predicate}"
         ).format(
             columns=columns,
             joins=sql.Composed(joins),
             registry=sql.SQL("IS NOT NULL" if self.entries else "IS NULL"),
-            types=sql.Literal(self.types),
+            types=(order or RecordOrder()).types_sql(self.types),
             predicate=sql.SQL(" AND ({})").format(where) if where is not None else sql.SQL(""),
         )
 
@@ -99,9 +104,12 @@ class Scope:
         return self.counts([sql.SQL("TRUE")])[0]
 
     def examples(self, where: sql.Composable | None = None) -> list[str]:
-        query = self.select(_example("e"), where=where)
+        order = RecordOrder(one_type=self.types[0] if len(self.types) == 1 else None)
+        query = self.select(_example("e"), where=where, order=order)
         with connection.cursor() as cursor:
-            cursor.execute(query + sql.SQL(" ORDER BY e.hrid, e.id LIMIT {}").format(EXAMPLES))
+            cursor.execute(
+                query + sql.SQL(" ORDER BY {} LIMIT {}").format(sql.SQL(order.sql("e.")), EXAMPLES)
+            )
             return [example for (example,) in cursor.fetchall()]
 
     def count_examples(self, where: sql.Composable | None = None) -> tuple[int, list[str]]:
@@ -118,9 +126,15 @@ def summary(rows: sql.Composable, *, group: str = "type") -> dict[str, tuple[int
     """
     query = sql.SQL(
         "SELECT r.{group}, count(*), array_agg({example} ORDER BY r.n) FILTER (WHERE r.n <= {cap})"
-        " FROM (SELECT m.*, row_number() OVER (PARTITION BY m.{group} ORDER BY m.hrid, m.id) AS n"
+        " FROM (SELECT m.*, row_number() OVER (PARTITION BY m.{group} ORDER BY {order}) AS n"
         " FROM ({rows}) m) r GROUP BY r.{group} ORDER BY r.{group}"
-    ).format(group=sql.Identifier(group), example=_example("r"), cap=EXAMPLES, rows=rows)
+    ).format(
+        order=sql.SQL(RecordOrder().sql("m.")),
+        group=sql.Identifier(group),
+        example=_example("r"),
+        cap=EXAMPLES,
+        rows=rows,
+    )
     with connection.cursor() as cursor:
         cursor.execute(query)
         return {key: (n, examples) for key, n, examples in cursor.fetchall()}
