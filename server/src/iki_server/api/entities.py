@@ -44,7 +44,8 @@ from iki_server.api.pagination import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
     PageParams,
-    named_first,
+    cursor_after,
+    cursor_key,
     page,
     page_by,
     page_sorted,
@@ -3358,10 +3359,23 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         run=filters.run,
     )
     with (
-        _searching(wanted, parameters=True, indexed_joins=filters.project is not None),
+        _searching(
+            wanted,
+            parameters=True,
+            consistent=bool(filters.q),
+            indexed_joins=search.indexed_page_joins(wanted.project, wanted.q),
+        ),
         access.projects_read_now(me),
     ):
-        result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
+        if filters.q:
+            # The list uses the same text page but keeps its ordinary ID cursor.
+            key = cursor_key(filters.cursor) if filters.cursor else None
+            rows, more = search.result_page(me, wanted, search.id_cursor(key), filters.limit)
+            return {
+                "items": _search_out(me, rows, wanted),
+                "next_cursor": cursor_after(rows[-1].pk) if more else None,
+            }
+        result = page(search.queryset(me, wanted), filters)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
 
