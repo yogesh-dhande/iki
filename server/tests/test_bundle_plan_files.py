@@ -193,7 +193,7 @@ def test_a_file_whose_blob_arrived_since_preview_needs_a_new_confirmation(
     )
     archive = reading.read(path, TRUSTED, limit=LIMIT)
     (source,) = archive.lines("files.ndjson")
-    (record,) = archive.lines("entities.ndjson")
+    (record,) = archive.records("entities.ndjson")
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
     # The file itself still has to be created, but its storage target has changed.
@@ -262,7 +262,7 @@ def test_applying_rechecks_the_archive_hash_even_when_its_signed_contents_match(
     storage.upload_file(other_path, storage.imported_key(made["upload"]), "application/gzip")
     done = applied(api, made)
     assert done["state"] == "failed" and "SHA-256" in done["error"], done
-    (source,) = original.lines("entities.ndjson")
+    (source,) = original.records("entities.ndjson")
     assert not Entity.objects.filter(pk=source["id"]).exists()
     assert not AuditEvent.objects.filter(action="bundle.imported", data__import=done["id"]).exists()
     failed = AuditEvent.objects.get(action="bundle.import_failed", data__import=done["id"])

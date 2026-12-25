@@ -1,6 +1,6 @@
 # 0096. Bundles carry entities between deployments, with their history
 
-- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md))
+- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md); the archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md))
 - Date: 2026-11-15
 - Refines: [0015](0015-gitops-config-and-export-import-bundles.md)
 
@@ -61,7 +61,12 @@ plugins and schema versions of its types, and the SHA-256 of every other
 member. `bundle.json.sig` is an Ed25519 signature of `bundle.json` by the
 source deployment's bundle key, so one signature covers every byte. Each
 NDJSON member's lines have a schema too (`bundle/v1`'s `$defs`): people,
-agents, files, entities and what's outside.
+agents, files, entities and what's outside. _Amended by
+[ADR 0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md): the format is `bundle/v2`, and no
+part of it grows with the project. `bundle.json` comes first, then its
+signature, and lists the NDJSON members; `contents.ndjson`, listed last,
+lists each file's bytes. Each revision of a record is a line of
+`entity-history.ndjson` or `entry-history.ndjson`._
 
 **A deployment imports only bundles from deployments it trusts.** Each
 deployment has a bundle signing key (`IKI_BUNDLE_SIGNING_KEY`, a secret
@@ -81,6 +86,8 @@ counting the UTF-8 bytes through the final newline. The uncompressed
 total includes the manifest and its signature. These checks also apply
 to project moves and signed inspection packs. An oversized line names
 its member, line number and record so the exporter can locate it.
+_Amended by [ADR 0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md): a line holds one
+revision, so these limits don't bound how large a project's bundle may be._
 
 A registered file (ADR 0036) goes as its address, object version and
 SHA-256, not its bytes: it stays where it was registered, and the importing

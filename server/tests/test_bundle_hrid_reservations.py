@@ -55,7 +55,7 @@ def test_the_next_entity_number_belongs_to_the_record_keeping_it(
     api = Api(world.browser("admin"))
     # Take the first source HRID without drawing another number before the apply.
     source = reading.read(path, {}, limit=1024**3)
-    first, later = source.lines("entities.ndjson")
+    first, later = source.records("entities.ndjson")
     give(taken, first["hrid"])
     made = upload(api, world.project, path)
     rows = {r["id"]: r for r in entities_of(api, made)}

@@ -2,7 +2,7 @@
 their comments or the project's folders, in a module of its own here.
 
 A member is one NDJSON file, ``<name>.ndjson``, whose lines have a ``$def`` in
-``bundle/v1``. Each member has four sides, and the rest of the bundle code calls them
+``bundle/v2``. Each member has four sides, and the rest of the bundle code calls them
 for every registered member, in the order they're listed in :data:`MODULES`:
 
 - export (:mod:`..export`): its lines, written inside the export's snapshot. The
@@ -37,7 +37,7 @@ can't be written while the other end isn't here. It doesn't stop the import: it 
 A member is optional: a bundle without it has nothing of that kind, so a bundle made
 before the member existed still reads, plans and applies. Adding one is a module here that
 calls :func:`register`, a line in :data:`MODULES`, a ``$def`` and a ``counts`` key in
-``bundle/v1``, and its line in spec/README.md's archive layout.
+``bundle/v2``, and its line in spec/README.md's archive layout.
 """
 
 from __future__ import annotations
@@ -97,11 +97,14 @@ _RESERVED = frozenset(
         "agents",
         "files",
         "entries",
+        "entry-history",
         "entities",
+        "entity-history",
         "outside",
         "runs",
         "signatures",
         "inspection",
+        "contents",
     )
 )
 
@@ -349,7 +352,7 @@ type Outcome = tuple[str, str]
 @dataclass(frozen=True)
 class Member:
     """An optional member: its name (its file is ``<name>.ndjson``, its count and plan section
-    are named so), its lines' ``$def`` in ``bundle/v1``, and its sides."""
+    are named so), its lines' ``$def`` in ``bundle/v2``, and its sides."""
 
     name: str
     line: str

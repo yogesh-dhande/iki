@@ -2502,7 +2502,7 @@ def test_exporting_a_collection_and_downloading_its_bundle(
     source = checked.manifest["source"]["deployment"]
     bundle = reading.read(saved, {source: (public,)}, limit=1024**3)
     assert bundle.trusted_as == source
-    assert {e["hrid"] for e in bundle.lines("entities.ndjson")} == {kinases.hrid, protein.hrid}
+    assert {e["hrid"] for e in bundle.records("entities.ndjson")} == {kinases.hrid, protein.hrid}
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])

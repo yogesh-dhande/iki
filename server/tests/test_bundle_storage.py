@@ -108,7 +108,7 @@ def test_a_record_arrives_where_it_was_with_whoever_has_it(world: World, tmp_pat
 
     path = bundle_of(world, tmp_path, at_the_bench)
     bundle = reading.read(path, {}, limit=1024**3)
-    assert {e["id"] for e in bundle.lines("entities.ndjson")} == {str(i) for i in source["ids"]}
+    assert {e["id"] for e in bundle.records("entities.ndjson")} == {str(i) for i in source["ids"]}
     assert bundle.manifest["counts"]["storage"] == 4
     api = Api(world.browser("admin"))
     made_import = upload(api, world.project, path)

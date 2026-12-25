@@ -200,7 +200,7 @@ def test_a_taken_hrid_is_renumbered_and_shared_values_are_conflicts(
 def registry_lines(path: Path) -> list[dict[str, Any]]:
     from iki_server.bundles import reading
 
-    return list(reading.read(path, {}, limit=1024**3).lines("entities.ndjson"))
+    return list(reading.read(path, {}, limit=1024**3).records("entities.ndjson"))
 
 
 def test_a_taken_hrid_alone_is_renumbered(world: World, tmp_path: Path) -> None:
@@ -713,9 +713,10 @@ def test_importing_reads_its_archive_in_proportion_to_its_size(
     small = imported_reading(world, tmp_path, monkeypatch, 8)
     large = imported_reading(world, tmp_path, monkeypatch, 32)
     assert large[0] > 3 * small[0]
-    # Two dozen passes, each through the archive at most once, however many files it holds.
+    # A few dozen passes, each through the archive at most once, however many files it
+    # holds: a record's history is read beside its record (ADR 0397).
     for size, read in (small, large):
-        assert read <= 40 * size, (small, large)
+        assert read <= 64 * size, (small, large)
     assert large[1] <= 4 * small[1], (small, large)
 
 
@@ -1552,7 +1553,7 @@ def test_a_run_that_parked_brings_each_attempts_output(world: World, tmp_path: P
         return [made]
 
     path = bundle_of(world, tmp_path, elsewhere)
-    (line,) = reading_runs(path)  # checked against bundle/v1 as it's read
+    (line,) = reading_runs(path)  # checked against bundle/v2 as it's read
     assert [(a["attempt"], a["state"], a["output"]["document"]) for a in line["attempts"]] == [
         (1, "parked", parking),
         (2, "succeeded", {"creates": []}),

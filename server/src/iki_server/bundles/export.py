@@ -1,12 +1,16 @@
 """Writes a bundle: entities from one project, with their history, files and authors (ADR 0096).
 
-The archive is ``.tar.gz``. Its NDJSON members and blobs come first, then ``bundle.json``,
-which lists every other member's SHA-256, and ``bundle.json.sig``, this deployment's
-Ed25519 signature of ``bundle.json``'s bytes.
+The archive is ``.tar.gz``, in the order its reader checks it (ADR 0397): ``bundle.json``,
+then ``bundle.json.sig``, this deployment's Ed25519 signature of ``bundle.json``'s bytes;
+then the NDJSON members ``bundle.json`` lists with their SHA-256s, ``contents.ndjson`` last;
+then the members ``contents.ndjson`` lists with theirs, each file's bytes once. Every part is
+bounded however large the project: a record's revisions are lines of their own, and the
+files' bytes are listed in ``contents.ndjson``, not ``bundle.json``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import io
@@ -184,7 +188,7 @@ def write(
                 work,
                 here,
             )
-        _archive(out, paths, blobs, manifest, signing)
+        _archive(out, work, paths, manifest, signing, blobs=blobs)
     sha, size = _digest(out)
     exported = Exported(bundle_id, sha, size, manifest["counts"], references, scanned_blobs)
     if record_audit:
@@ -229,12 +233,30 @@ def audit_written(
 
 def _archive(
     out: Path,
+    work: Path,
     paths: dict[str, Path],
-    blobs: Iterable[Blob],
     manifest: dict[str, Any],
     signing: Ed25519PrivateKey,
+    *,
+    blobs: Iterable[Blob] = (),
+    copies: dict[str, Path] | None = None,
 ) -> None:
-    document = json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n"
+    """Writes the archive to ``out``: ``manifest`` with ``contents.ndjson`` listed last,
+    which lists ``blobs`` and ``copies``, signed, and then each member in the order the
+    reader checks them. It's refused, and nothing is left at ``out``, if the reader
+    wouldn't take it: ``bundle.json`` over its limit, or the whole over the deployment's."""
+    blobs = list(blobs)
+    copies = copies or {}
+    listed = sorted(
+        [
+            *({"path": _blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs),
+            *({"path": name, **_member_digest(path)} for name, path in copies.items()),
+        ],
+        key=lambda m: m["path"],
+    )
+    contents = _write_lines(work / reading.CONTENTS, reading.CONTENTS, listed)
+    signed = {**manifest, "members": [*manifest["members"], contents]}
+    document = json.dumps(signed, indent=2, ensure_ascii=False).encode() + b"\n"
     if len(document) > reading.MANIFEST_LIMIT:
         raise ExportError(
             f"bundle.json for {manifest['project']['name']} (bundle {manifest['id']}) "
@@ -242,22 +264,32 @@ def _archive(
         )
     signature = keys.sign(signing, document)
     # The reader counts every uncompressed member, including both control files.
-    size = sum(m["size"] for m in manifest["members"]) + len(document) + len(signature)
+    size = (
+        sum(m["size"] for m in signed["members"])
+        + sum(m["size"] for m in listed)
+        + len(document)
+        + len(signature)
+    )
     if size > settings.IKI_BUNDLE_MAX_BYTES:
         raise ExportError(
             f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
             "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). "
             "Ask your administrator to raise the limit."
         )
+    files = {**paths, reading.CONTENTS: work / reading.CONTENTS}
+    by_sha = {_blob_path(b.sha256): b for b in blobs}
     try:
         with tarfile.open(out, "w:gz") as tar:
-            for name, path in paths.items():
-                with path.open("rb") as stream:
-                    tar.addfile(_info(name, path.stat().st_size), stream)
-            for blob in blobs:
-                _add_blob(tar, blob)
             tar.addfile(_info("bundle.json", len(document)), io.BytesIO(document))
             tar.addfile(_info("bundle.json.sig", len(signature)), io.BytesIO(signature))
+            for member in [*signed["members"], *listed]:
+                name = member["path"]
+                if name in by_sha:
+                    _add_blob(tar, by_sha[name])
+                    continue
+                path = files[name] if name in files else copies[name]
+                with path.open("rb") as stream:
+                    tar.addfile(_info(name, path.stat().st_size), stream)
     except BaseException:
         out.unlink(missing_ok=True)
         raise
@@ -396,6 +428,7 @@ def _collect(
     for r in revisions:
         by_entity.setdefault(r.entity_id, []).append(r)
     signature_lines = [_signature(s) for s in signed]
+    # A record's line, and each of its revisions a line of its member's history (ADR 0397).
     lines = {
         "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
@@ -421,8 +454,13 @@ def _collect(
     }
     paths = {}
     for name, rows in lines.items():
-        paths[name] = work / name
-        listed.append(_write_lines(paths[name], name, rows))
+        for m in (
+            _write_records(work, name, rows)
+            if name in reading.HISTORY
+            else [_write_lines(work / name, name, rows)]
+        ):
+            paths[m["path"]] = work / m["path"]
+            listed.append(m)
     for member, written, _ in optional:
         paths[member.path] = work / member.path
         listed.append(written)
@@ -432,6 +470,7 @@ def _collect(
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Bundle",
+        "format": reading.FORMAT,
         "id": str(bundle_id),
         "created_at": dt.datetime.now(dt.UTC).isoformat(),
         "source": {
@@ -465,10 +504,9 @@ def _collect(
             "signatures": len(signed),
             **{m.name: count for m, _, count in optional},
         },
-        "members": [
-            *listed,
-            *({"path": _blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs),
-        ],
+        # The NDJSON members: contents.ndjson, listing the files' bytes, joins them as the
+        # archive is written (:func:`_archive`).
+        "members": listed,
     }
     return paths, blobs, manifest, references, scanned_blobs
 
@@ -1516,25 +1554,97 @@ def _line_record(row: dict[str, Any]) -> str:
     return ""
 
 
+class _Lines:
+    """An NDJSON member as it's written: each line within the reader's limit, hashed as
+    it goes."""
+
+    def __init__(self, path: Path, name: str) -> None:
+        self.name = name
+        self.stream = path.open("wb")
+        self.sha = hashlib.sha256()
+        self.size = self.count = 0
+
+    def add(self, row: dict[str, Any], about: str | None = None) -> None:
+        """Writes ``row``; ``about`` names what it's of in a refusal, if not the row."""
+        line = _line(row)
+        if len(line) > reading.LINE_LIMIT:
+            raise ExportError(
+                f"Line {self.count + 1:,} of {self.name}"
+                f"{_line_record(row) if about is None else about} would be "
+                f"{len(line):,} bytes. The limit is {reading.LINE_LIMIT:,} bytes."
+            )
+        self.sha.update(line)
+        self.size += len(line)
+        self.count += 1
+        self.stream.write(line)
+
+    @property
+    def listed(self) -> dict[str, Any]:
+        """Its entry in ``bundle.json``'s members."""
+        return {"path": self.name, "sha256": self.sha.hexdigest(), "size": self.size}
+
+    def close(self) -> None:
+        self.stream.close()
+
+
 def _write_counted(
     path: Path, name: str, rows: Iterable[dict[str, Any]]
 ) -> tuple[dict[str, Any], int]:
     """:func:`_write_lines`, and how many lines it wrote."""
-    sha = hashlib.sha256()
-    size = count = 0
-    with cursors.consuming(rows) as source, path.open("wb") as stream:
+    with cursors.consuming(rows) as source, contextlib.closing(_Lines(path, name)) as lines:
         for row in source:
-            line = _line(row)
-            if len(line) > reading.LINE_LIMIT:
-                raise ExportError(
-                    f"Line {count + 1:,} of {name}{_line_record(row)} would be "
-                    f"{len(line):,} bytes. The limit is {reading.LINE_LIMIT:,} bytes."
+            lines.add(row)
+    return lines.listed, lines.count
+
+
+def _write_records(work: Path, name: str, rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Writes records, each with its ``revisions`` and ``history`` as :func:`_entity` or
+    :func:`_entry` gives them, to ``name`` and the member of their history (ADR 0397): the
+    record's line without them, then a line for each revision, with the values of the
+    tables it changed. Gives both members' entries in ``bundle.json``'s members."""
+    history = reading.HISTORY[name]
+    with (
+        cursors.consuming(rows) as source,
+        contextlib.closing(_Lines(work / name, name)) as records,
+        contextlib.closing(_Lines(work / history, history)) as revisions,
+    ):
+        for row in source:
+            line, lines = _history_lines_of(row, required=name == "entities.ndjson")
+            records.add(line)
+            for revision in lines:
+                revisions.add(
+                    revision, f" for {row['hrid']}, revision {revision['revision']['number']}"
                 )
-            sha.update(line)
-            size += len(line)
-            count += 1
-            stream.write(line)
-    return {"path": name, "sha256": sha.hexdigest(), "size": size}, count
+    return [records.listed, revisions.listed]
+
+
+def _history_lines_of(
+    record: dict[str, Any], *, required: bool
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A record's line without its history, and a line for each of its revisions, 1 first:
+    the reader's, which is refused unless they're numbered from 1 without a gap and every
+    table's values are of one of them. An entry whose history doesn't go has none."""
+    line = {k: v for k, v in record.items() if k not in ("revisions", "history")}
+    if "revisions" not in record and not required:
+        return line, []
+    tables: dict[int, list[dict[str, Any]]] = {}
+    for h in record["history"]:
+        tables.setdefault(int(h["revision"]), []).append(
+            {"table": h["table"], "values": h["values"]}
+        )
+    revisions = sorted(record["revisions"], key=lambda r: int(r["number"]))
+    if not revisions or [int(r["number"]) for r in revisions] != list(range(1, len(revisions) + 1)):
+        raise ExportError(f"{record['hrid']}'s revisions aren't numbered from 1 without a gap.")
+    lines = [
+        {"record": record["id"], "revision": r, "tables": tables.pop(int(r["number"]), [])}
+        for r in revisions
+    ]
+    if tables:
+        raise ExportError(
+            f"{record['hrid']}'s history has values for revision {min(tables)}, which it "
+            "hasn't got."
+        )
+    return line, lines
 
 
 def _blob_path(sha256: str) -> str:
@@ -1574,6 +1684,11 @@ def _add_blob(tar: tarfile.TarFile, blob: Blob) -> None:
             f"The bytes stored for {blob.sha256[:12]} don't match its SHA-256, so it can't go: "
             "tell your administrator."
         )
+
+
+def _member_digest(path: Path) -> dict[str, Any]:
+    sha256, size = _digest(path)
+    return {"sha256": sha256, "size": size}
 
 
 def _digest(path: Path) -> tuple[str, int]:
