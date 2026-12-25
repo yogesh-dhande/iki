@@ -57,6 +57,12 @@ def acting_for(scope: Mapping[str, Any]) -> Iterator[None]:
         _agent.reset(token)
 
 
+def outer_scope() -> Mapping[str, Any] | None:
+    """The ASGI scope of the MCP request being answered, if one is."""
+    agent = _agent.get(None)
+    return None if agent is None else agent.scope
+
+
 @cache
 def _django() -> ASGIHandler:
     return ASGIHandler()
@@ -192,5 +198,9 @@ def resource_allowed(request_uri: str, audiences: list[str]) -> bool:
     parts = urlsplit(request_uri)
     if not parts.path.startswith("/api/"):
         return False
-    server = f"{parts.scheme}://{parts.netloc}/mcp"
-    return any(a.rstrip("/") == server for a in audiences)
+    # Whichever tool areas its address lists (ADR 0398): the query isn't the resource's.
+    server = (parts.scheme, parts.netloc, "/mcp")
+    return any(
+        (found.scheme, found.netloc, found.path.rstrip("/")) == server
+        for found in map(urlsplit, audiences)
+    )

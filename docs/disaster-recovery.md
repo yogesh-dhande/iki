@@ -490,7 +490,7 @@ The standby also reports the verified cutoff during a fence, locked history,
 source slot retention, authentication and the authority's reachability. Locked
 file retention and replication are checked separately. Access the same report
 through `GET /api/v1/backup-health`, Python `client.backup_health()` or the
-`get_backup_health` MCP tool.
+`get_backup_health` MCP tool, in the `admin` tool area (`/mcp?areas=admin`).
 
 Set targets with `backupHealth.targets` using `databaseMinutes`,
 `standbyMinutes`, `fileReplicationMinutes` and `restoreDrillDays`. The source

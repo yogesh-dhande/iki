@@ -21,6 +21,7 @@ def app() -> bridge.App | None:
 async def running() -> AsyncIterator[None]:
     global _app
     server = tools.build()
+    await server.check()
     asgi = server.streamable_http_app(
         streamable_http_path="/",
         # Each request stands alone, and answers with plain JSON: any pod can take any
