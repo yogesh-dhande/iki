@@ -250,9 +250,18 @@ resource "google_sql_database_instance" "standby" {
       name  = "log_lock_waits"
       value = "on"
     }
+    # Record values stay out of the server log, as on the database it copies (ADR 0395).
+    database_flags {
+      name  = "log_error_verbosity"
+      value = "terse"
+    }
     database_flags {
       name  = "log_min_error_statement"
-      value = "error"
+      value = "panic"
+    }
+    database_flags {
+      name  = "log_min_duration_statement"
+      value = "-1"
     }
     database_flags {
       name  = "log_parameter_max_length"

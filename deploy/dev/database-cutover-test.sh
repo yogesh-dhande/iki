@@ -91,7 +91,10 @@ jq -n --arg name "$pg" --arg image "$pg_image" '{
                       seccompProfile: {type: "RuntimeDefault"}},
     containers: [{
       name: "postgres", image: $image, ports: [{containerPort: 5432}],
-      args: ["postgres", "-c", "autovacuum_naptime=1s"],
+      # Record values stay out of the server log, as in every database Iki sets up (ADR 0395).
+      args: ["postgres", "-c", "autovacuum_naptime=1s", "-c", "log_error_verbosity=terse",
+             "-c", "log_min_error_statement=panic", "-c", "log_min_duration_statement=-1",
+             "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0"],
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}},
       env: [{name: "POSTGRES_PASSWORD", value: "fixture-cutover"},
             {name: "POSTGRES_INITDB_ARGS", value: "--locale=C --encoding=UTF8"},

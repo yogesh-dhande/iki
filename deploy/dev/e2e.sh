@@ -153,6 +153,85 @@ for statement in (
 [ "$(grep -c '^denied$' <<<"$denied")" = 4 ] || fail "app role has too much power: $denied"
 pass "the app's database role can't change the schema, migration history or audit log"
 
+# PostgreSQL's server log keeps record values out (ADR 0395). Iki's own connection, as the
+# app's role, makes the errors whose DETAIL, CONTEXT, statement or parameters would quote
+# a submitted value: unique and check violations with Django's inlined values and with
+# bound parameters, a COPY row repeating a key and a COPY row of broken JSON. A statement
+# also runs longer than a slow-statement log would allow. The log must show each error,
+# by its code and message, and hold the value nowhere.
+server_log_check=$(kc exec -i "pod/$ops" -c web -- iki-server shell 2>&1 <<'PYTHON'
+import secrets
+
+import psycopg
+from django.db import connection
+
+marker = "e2e-record-value-" + secrets.token_hex(8)
+print("marker", marker)
+codes = []
+
+def attempt(run):
+    try:
+        run()
+    except Exception as error:
+        cause = error if isinstance(error, psycopg.Error) else error.__cause__
+        codes.append(getattr(cause, "sqlstate", None) or type(error).__name__)
+    else:
+        codes.append("ok")
+
+def copy(*rows):
+    with connection.cursor() as cursor, cursor.copy("COPY e2e_server_log FROM STDIN") as out:
+        for row in rows:
+            out.write_row(row)
+
+with connection.cursor() as cursor:
+    cursor.execute("SELECT pg_backend_pid()")
+    print("session", *cursor.fetchone())
+    cursor.execute("""SELECT current_setting('server_version_num')::int / 10000,
+        current_setting('log_error_verbosity'), current_setting('log_min_error_statement'),
+        current_setting('log_min_duration_statement'), current_setting('log_parameter_max_length'),
+        current_setting('log_parameter_max_length_on_error')""")
+    print("settings", *cursor.fetchone())
+    cursor.execute("CREATE TEMP TABLE e2e_server_log (id text PRIMARY KEY CHECK (length(id) < 40), doc jsonb)")
+    cursor.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker, "{}"])
+    attempt(lambda: cursor.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker, "{}"]))
+    attempt(lambda: cursor.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker + "-" * 40, "{}"]))
+    attempt(lambda: cursor.execute("SELECT pg_sleep(0.6), %s", [marker]))
+bound = psycopg.Cursor(connection.connection)
+attempt(lambda: bound.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker, "{}"]))
+attempt(lambda: copy((marker + "-copy", "{}"), (marker + "-copy", "{}")))
+attempt(lambda: copy((marker + "-json", "{\"note\": \"" + marker)))
+print("codes", *codes)
+PYTHON
+) || fail "the server log check couldn't run: $server_log_check"
+marker=$(sed -n 's/^marker //p' <<<"$server_log_check")
+session=$(sed -n 's/^session //p' <<<"$server_log_check")
+read -r _ major server_log_settings <<<"$(grep '^settings ' <<<"$server_log_check")"
+[[ "$server_log_settings" == "terse panic -1 0 0" ]] \
+  || fail "PostgreSQL $major's log settings are not the ones that keep record values out: $server_log_check"
+[[ "$(sed -n 's/^codes //p' <<<"$server_log_check")" == "23505 23514 ok 23505 23505 22P02" ]] \
+  || fail "the server log check didn't make the errors it meant to: $server_log_check"
+db_pod=$(kc get pods -l cnpg.io/cluster=iki-db,cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+for _ in $(seq 1 30); do
+  db_log=$(kc logs "pod/$db_pod" -c postgres) || fail "couldn't read PostgreSQL's log"
+  # The errors of the check's session, as PostgreSQL logged them.
+  logged=$(jq -Rr --arg session "$session" 'fromjson? | .record? // empty
+    | select(.error_severity == "ERROR" and .user_name == "iki_app" and .process_id == $session)
+    | [.sql_state_code, ([.detail, .context, .query, .internal_query] | map(. // "") | add | length)]
+    | @tsv' <<<"$db_log" | sort | tr '\n\t' ' :')
+  [[ "$logged" == "22P02:0 23505:0 23505:0 23505:0 23514:0 " ]] && break
+  sleep 1
+done
+[[ "$logged" == "22P02:0 23505:0 23505:0 23505:0 23514:0 " ]] \
+  || fail "PostgreSQL $major didn't log the check's errors by code and message alone: $logged"
+found=0
+grep -q -F -- "$marker" <<<"$db_log" || found=$?
+case $found in
+  0) fail "PostgreSQL $major's server log holds a submitted record value: $(grep -F -- "$marker" <<<"$db_log" | head -3)" ;;
+  1) ;;
+  *) fail "couldn't search PostgreSQL's log" ;;
+esac
+pass "PostgreSQL $major logs unique, check, COPY and JSON errors by code and message, with no record value"
+
 status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000/e2e-probe?token=e2e-secret")
 [ "$status" = 404 ] || fail "unknown path returned $status"
 sleep 1

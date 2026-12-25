@@ -374,6 +374,29 @@ def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
     assert rule.startswith("rewrite name exact files.lab.example.org traefik.kube-system.svc")
 
 
+def test_the_bundled_database_keeps_record_values_out_of_its_server_log() -> None:
+    # ADR 0395: an error is logged by its message alone, with no DETAIL, CONTEXT, statement
+    # or parameters, and no statement is logged for its duration. The restore test's copy
+    # is made by the same function, and so has the same settings.
+    expected = {
+        "log_error_verbosity": "terse",
+        "log_min_error_statement": "panic",
+        "log_min_duration_statement": "-1",
+        "log_parameter_max_length": "0",
+        "log_parameter_max_length_on_error": "0",
+    }
+    cluster = install.database_cluster("ghcr.io/cloudnative-pg/postgresql@" + DIGEST, "100Gi")
+    assert cluster["spec"]["postgresql"]["parameters"] == expected
+    restore = install.database_cluster(
+        "postgresql@" + DIGEST, "100Gi", name="iki-restore-db", namespace="iki-restore-test"
+    )
+    assert restore["spec"]["postgresql"]["parameters"] == expected
+    # The dev cluster's PostgreSQL, which `make dev-ci` checks the log of, has the same.
+    dev = yaml.safe_load((ROOT / "deploy" / "dev" / "manifests" / "postgres.yaml").read_text())
+    assert dev["spec"]["postgresql"]["parameters"] == expected
+    assert not any(name.startswith("auto_explain") for name in expected)
+
+
 def test_traefik_keeps_access_logs_off_and_waits_for_large_parts(tmp_path: Path) -> None:
     values = json.loads(install.traefik_config(settings(tmp_path))["spec"]["valuesContent"])
     assert values["logs"]["access"]["enabled"] is False
