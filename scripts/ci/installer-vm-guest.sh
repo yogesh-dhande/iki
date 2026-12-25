@@ -438,7 +438,7 @@ upgrades="SELECT action || ' ' || coalesce(data->>'result', '') || ' ' ||
   coalesce(data->>'database_restored', '-') || ' ' || jsonb_array_length(data->'attempt_events')
   FROM iki_audit_event WHERE action LIKE 'deployment.upgrade%' ORDER BY occurred_at"
 
-step "Unsize PostgreSQL, as an installation from before sizing has it"
+step "Take PostgreSQL back to its defaults, as an installation from before sizing has it"
 python3 -IB "$drill_dir"/installer_vm_memory.py unsize
 python3 -IB "$drill_dir"/installer_vm_memory.py database unsized
 
@@ -454,8 +454,8 @@ test "$status" = 1
 grep -F 'The installer drill failed this upgrade' ../upgrade-failed.log
 grep -F 'failed and was rolled back' ../upgrade-failed.log
 grep -F 'nothing was lost' ../upgrade-failed.log
-# The upgrade sized the database once Iki was paused; its rollback keeps the size.
-grep -F 'PostgreSQL memory 2.00 GiB, shared_buffers 128 MiB → ' ../upgrade-failed.log
+# The upgrade applied the database's settings once Iki was paused; its rollback keeps them.
+grep -F 'PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings → ' ../upgrade-failed.log
 python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$previous_image"
 test -z "$(audit "SELECT datname FROM pg_database WHERE datname LIKE 'iki\_%'")"
@@ -482,8 +482,8 @@ step "Upgrade to the next release"
 python3 -IB install.py upgrade 2>&1 | tee ../upgrade.log
 grep -E '^\[[0-9]+/[0-9]+\] .*: done in ' ../upgrade.log
 grep -F "is running at https://iki.example.org and open for changes" ../upgrade.log
-# The same machine: the same size, and no restart for it.
-if grep -F 'PostgreSQL memory' ../upgrade.log; then exit 1; fi
+# The same machine and settings: nothing to apply, and no restart for it.
+if grep -F 'PostgreSQL settings' ../upgrade.log; then exit 1; fi
 python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$next_image"
 audit "$upgrades" | tee ../audit-2.txt

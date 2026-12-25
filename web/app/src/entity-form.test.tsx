@@ -531,6 +531,83 @@ describe("choosing a reference as it's typed", () => {
     ]);
   });
 
+  /** The API's refusal of a text search too broad to run: how to narrow it, and no more. */
+  const tooBroad = (narrow_by: "project" | "term") =>
+    problem(422, "search_too_broad", "Unprocessable Content", undefined, { narrow_by });
+
+  it("lists the project's records when a search is too broad across projects", async () => {
+    onLab();
+    // Every project's is refused; the project's own runs.
+    answer("GET /api/v1/entities", (call: Sent) => {
+      const q = (call.query.get("q") ?? "").toLowerCase();
+      if (q && !call.query.get("project")) return tooBroad("project");
+      return page(ALL.filter((e) => e.title.toLowerCase().includes(q)));
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
+    const source = screen.getByRole("combobox", { name: /^Source/ });
+    await user.click(source);
+    await user.type(source, "kinase");
+    const only =
+      "Only this project’s records are listed. This search matches too much across projects.";
+    expect(await screen.findByText(only)).toHaveAttribute("role", "status");
+    expect(shownText()).toEqual([
+      "ABL1 kinase PRT-000001",
+      "ABL2 kinase PRT-000002",
+      "EGFR kinase PRT-000003",
+    ]);
+    expect(source).toHaveValue("kinase");
+    expect(source).toHaveFocus();
+    await user.type(source, " zz");
+    expect(
+      await screen.findByText(
+        "Nothing in this project matches. This search matches too much across projects.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
+  it("asks for a longer word when a search is too broad, keeping what was typed", async () => {
+    onLab();
+    answer("GET /api/v1/entities", (call: Sent) => {
+      const q = (call.query.get("q") ?? "").toLowerCase();
+      if (q && q.length < 3) return tooBroad("term");
+      return page(ALL.filter((e) => e.title.toLowerCase().includes(q)));
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
+    const source = screen.getByRole("combobox", { name: /^Source/ });
+    await user.click(source);
+    await screen.findByRole("option", { name: /EGFR kinase/ });
+    await user.type(source, "ab");
+    const refused = await screen.findByText(
+      "This search is too broad. Enter a longer or more specific word.",
+    );
+    expect(refused).toHaveAttribute("role", "status");
+    // None of the empty box's records stay listed, as if this search had found them.
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(source).toHaveValue("ab");
+    expect(source).toHaveFocus();
+    await user.type(source, "l");
+    await waitFor(() => {
+      expect(shownText()).toEqual(["ABL1 kinase PRT-000001", "ABL2 kinase PRT-000002"]);
+    });
+    expect(screen.queryByText(/too broad/)).not.toBeInTheDocument();
+  });
+
+  it("says it couldn't search when a search fails otherwise", async () => {
+    onLab();
+    answer("GET /api/v1/entities", (call: Sent) =>
+      call.query.get("q")
+        ? problem(422, "search_too_slow", "This search took too long. Narrow it.")
+        : page(ALL),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
+    const source = screen.getByRole("combobox", { name: /^Source/ });
+    await user.click(source);
+    await user.type(source, "abl");
+    expect(await screen.findByText("Couldn’t search. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText(/too broad|too much/)).not.toBeInTheDocument();
+  });
+
   it("says it's searching until what's typed is answered, never listing another search's", async () => {
     const { user, source, release } = await openSource();
     await user.type(source, "abl");

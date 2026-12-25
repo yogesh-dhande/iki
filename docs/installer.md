@@ -286,6 +286,16 @@ Iki's migrations give the app role what it needs. The installer creates no
 roles or databases on your server. Role and database names use lowercase
 letters, digits and underscores.
 
+To keep record values out of your server's log, as Iki's own databases do
+([ADR 0395](adr/0395-postgresqls-server-log-keeps-record-values-out.md)), set
+`log_error_verbosity = terse`, `log_min_error_statement = panic`,
+`log_min_duration_statement = -1`, `log_parameter_max_length = 0` and
+`log_parameter_max_length_on_error = 0`. Keep `log_statement` at `none` or
+`ddl`, and leave `auto_explain` unloaded. If `log_destination` includes
+`csvlog` or `jsonlog`, which keep an error's `DETAIL` and `CONTEXT` whatever
+the verbosity, also set `log_min_messages = log`. Iki doesn't read the server
+log, so it needs nothing these settings leave out.
+
 Before it changes the database, the installer connects to it as the app role
 from inside the cluster, with the network rules and certificate checks Iki
 itself will use. If that fails, the install stops and says what to fix.
@@ -1057,17 +1067,20 @@ while k3s restarts if the release upgrades it. Choose a quiet time.
 ### What the upgrade does
 
 Before anything changes, the installer checks the package: its chart and
-release manifest match its release, the server image comes from the same
-publisher as the installed one, and the release is later than the installed
-one. Then each step says what it's doing, how long it usually takes, and how
-long it took:
+release manifest match its release, the manifest lists Iki's LTS lines, the
+server image comes from the same publisher as the installed one, and the
+release is later than the installed one. Then each step says what it's
+doing, how long it usually takes, and how long it took:
 
 1. **Check that Iki can move to the release in one step** (about 2 minutes).
    The new release's own build inspects the live database through a
-   read-only connection and plans the migration. It refuses a jump of more
-   than one supported step, naming the release to install first:
-   for example, "Upgrade to Iki 0.4.5 first, with that release's installer,
-   then to v0.5.0." Nothing has changed yet.
+   read-only connection and plans the migration. One step reaches the next
+   minor release. From a release of an LTS line, one step also reaches the
+   next LTS line. The upgrade refuses a longer jump, naming the release to
+   install first: for example, "Upgrade to Iki 0.4.0 or a later 0.4
+   release first, with that release's installer, then to v0.5.0." It also
+   refuses a package whose build lists different LTS lines from its release
+   manifest. Nothing has changed yet.
 2. **Pause changes** (under a minute). Iki enters
    [read-only mode](read-only-mode.md), with the upgrade as its reason, and
    its scheduled maintenance waits. Read-only mode you turned on before the
@@ -1082,12 +1095,13 @@ long it took:
    the new release pins at a new version: k3s, Helm, cert-manager,
    CloudNativePG and PostgreSQL's minor version, SeaweedFS or restic. k3s
    moves at most one minor version per release. A PostgreSQL major version is
-   never upgraded this way. If the machine's memory changed, or Iki was
-   installed by a release that didn't size the database, this step also gives
-   PostgreSQL its new share, as "PostgreSQL memory 2.00 GiB, shared_buffers
-   128 MiB → 9.50 GiB, shared_buffers 2432 MiB". The database restarts once,
-   while changes are paused. On a machine with less memory than Iki needs,
-   the upgrade is refused before anything changes.
+   never upgraded this way. If the machine's memory changed, or the new
+   release sets PostgreSQL's parameters differently, this step also applies
+   the database's new settings, as "PostgreSQL settings 9.50 GiB,
+   shared_buffers 2432 MiB, 10 of 11 settings → 9.50 GiB, shared_buffers
+   2432 MiB, all 11 settings". The database restarts once if a setting needs
+   it, while changes are paused. On a machine with less memory than Iki
+   needs, the upgrade is refused before anything changes.
 6. **Upgrade Iki** (5 to 20 minutes: the database migration, then Iki's
    restart). The migration checks the step-1 approval and the step-4
    evidence again before it changes anything.

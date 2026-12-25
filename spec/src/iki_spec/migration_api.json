@@ -1,9 +1,10 @@
 {
-  "$comment": "What a plugin migration may use of Iki (ADR 0296): the anchors it depends on, and the names of iki_server.plugins.operations it uses, each with the release it came in. Iki never removes an anchor or a name.",
+  "$comment": "What a plugin migration may use of Iki (ADR 0296): the anchors it depends on, and the names of iki_server.plugins.operations it uses, each with the release it came in. Each anchor says whether its release starts an LTS line (ADR 0394). Iki never removes an anchor or a name, and never changes whether a released anchor starts an LTS line.",
   "anchors": [
     {
       "release": "0.1",
       "migration": "0001_iki_0_1",
+      "lts": false,
       "after": {
         "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
         "iki_accounts": "0012_whole_deployment_labels",

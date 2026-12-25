@@ -1560,10 +1560,27 @@ def postgresql_image(pins: dict[str, Any], major: str) -> str:
     return str(images[major])
 
 
+#: PostgreSQL's server log keeps record values out (ADR 0395): no failing statement or its
+#: parameters, and no statement logged for its duration. CloudNativePG writes PostgreSQL's
+#: CSV log, which keeps an error's DETAIL and CONTEXT (quoting keys, rows and COPY lines)
+#: whatever log_error_verbosity says, so this PostgreSQL logs no ERROR or WARNING: from
+#: LOG up, which keeps connections, checkpoints, lock waits, FATAL and PANIC. Iki's own log
+#: keeps each database error's SQLSTATE. The dev cluster's PostgreSQL has the same
+#: settings (deploy/dev/manifests/postgres.yaml).
+DATABASE_PARAMETERS = {
+    "log_error_verbosity": "terse",
+    "log_min_error_statement": "panic",
+    "log_min_duration_statement": "-1",
+    "log_parameter_max_length": "0",
+    "log_parameter_max_length_on_error": "0",
+    "log_min_messages": "log",
+}
+
+
 def database_cluster(
     image: str,
     capacity: str,
-    memory: dict[str, Any],
+    settings: dict[str, Any],
     *,
     name: str = DATABASE_CLUSTER,
     namespace: str = NAMESPACE,
@@ -1571,9 +1588,9 @@ def database_cluster(
     owner: str = "iki",
     app_role: str = "iki_app",
 ) -> dict[str, Any]:
-    """``memory`` is the pod's resources and PostgreSQL's memory settings, as
-    ``database_memory_spec`` makes them, or as a running cluster has them
-    (``cluster_memory``). ``owner`` and ``app_role`` name the roles: a restore test of an
+    """``settings`` is the pod's resources and PostgreSQL's parameters, as
+    ``database_settings`` makes them, or as a running cluster has them
+    (``cluster_settings``). ``owner`` and ``app_role`` name the roles: a restore test of an
     external database's point recreates its roles, so the dump's ownership and grants
     restore as they were."""
     roles: list[dict[str, Any]] = [
@@ -1607,17 +1624,22 @@ def database_cluster(
             "bootstrap": {"initdb": {"database": "iki", "owner": owner, "dataChecksums": True}},
             "managed": {"roles": roles},
             "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
-            "postgresql": {"parameters": dict(memory["parameters"])},
-            "resources": memory["resources"],
+            "postgresql": {"parameters": dict(settings["parameters"])},
+            "resources": settings["resources"],
         },
     }
 
 
-def database_memory_spec(memory: preflight.DatabaseMemory) -> dict[str, Any]:
-    return {"resources": memory.resources(), "parameters": memory.parameters()}
+def database_settings(memory: preflight.DatabaseMemory) -> dict[str, Any]:
+    """The database's resources and every parameter Iki sets: its log settings and its
+    memory's. Each install and upgrade applies these whole (ADR 0360)."""
+    return {
+        "resources": memory.resources(),
+        "parameters": {**DATABASE_PARAMETERS, **memory.parameters()},
+    }
 
 
-#: The settings ``database_memory_spec`` gives, which a cluster's spec is read back for.
+#: The parameters sized from the machine's memory: sizes, compared in bytes.
 MEMORY_PARAMETERS = tuple(preflight.DatabaseMemory(preflight.DATABASE_FLOOR).parameters())
 
 
@@ -1645,35 +1667,58 @@ def quantity(value: str) -> int:
     return int(match.group(1)) * QUANTITY_SUFFIXES[match.group(2) or ""]
 
 
-def same_memory(one: dict[str, Any], other: dict[str, Any]) -> bool:
-    """Whether two clusters' memory is the same, whichever way their quantities are written."""
+def same_parameter(name: str, one: str, other: str) -> bool:
+    """Whether two values of a parameter are the same: a size in any of its units."""
+    if name in MEMORY_PARAMETERS:
+        return preflight.size_bytes(one) == preflight.size_bytes(other)
+    return str(one) == str(other)
 
-    def key(memory: dict[str, Any]) -> tuple[Any, ...]:
-        resources = memory["resources"]
+
+def same_settings(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether two clusters' settings are the same, whichever way their quantities and
+    sizes are written."""
+
+    def memory(resources: dict[str, Any]) -> tuple[Any, ...]:
         return (
             resources.get("requests", {}).get("cpu"),
             quantity(resources["requests"]["memory"]),
             quantity(resources["limits"]["memory"]),
-            sorted((k, preflight.size_bytes(v)) for k, v in memory["parameters"].items()),
         )
 
-    return key(one) == key(other)
+    ones, others = one["parameters"], other["parameters"]
+    return (
+        memory(one["resources"]) == memory(other["resources"])
+        and ones.keys() == others.keys()
+        and all(same_parameter(k, ones[k], others[k]) for k in ones)
+    )
 
 
-def describe_memory(memory: dict[str, Any]) -> str:
-    """A cluster's memory as the upgrade's plan shows it: 2 GiB, shared_buffers 128 MiB."""
-    size = quantity(memory["resources"]["limits"]["memory"])
-    buffers = preflight.size_bytes(memory["parameters"].get("shared_buffers", "128MB"))
-    return f"{size / preflight.GIB:.2f} GiB, shared_buffers {buffers // preflight.MIB} MiB"
+def describe_settings(settings: dict[str, Any], target: dict[str, Any]) -> str:
+    """A cluster's settings as the upgrade's plan shows them beside ``target``'s: "2.00
+    GiB, shared_buffers 128 MiB, 6 of 11 settings", or "..., all 11 settings"."""
+    size = quantity(settings["resources"]["limits"]["memory"])
+    buffers = preflight.size_bytes(settings["parameters"].get("shared_buffers", "128MB"))
+    wanted = target["parameters"]
+    held = sum(
+        1
+        for k, v in wanted.items()
+        if k in settings["parameters"] and same_parameter(k, settings["parameters"][k], v)
+    )
+    extra = len(settings["parameters"].keys() - wanted.keys())
+    count = (
+        f"all {len(wanted)} settings"
+        if held == len(wanted) and not extra
+        else f"{held} of {len(wanted)} settings"
+    )
+    return f"{size / preflight.GIB:.2f} GiB, shared_buffers {buffers // preflight.MIB} MiB, {count}"
 
 
-def cluster_memory(spec: dict[str, Any]) -> dict[str, Any]:
-    """A running cluster's memory, as ``database_cluster`` takes it: an installation from
-    before sizing (ADR 0360) has PostgreSQL's defaults, and none of these parameters."""
-    parameters = spec.get("postgresql", {}).get("parameters", {})
+def cluster_settings(spec: dict[str, Any]) -> dict[str, Any]:
+    """A running cluster's settings, as ``database_cluster`` takes them: an installation
+    from before sizing (ADR 0360) has PostgreSQL's memory defaults."""
     return {
         "resources": spec["resources"],
-        "parameters": {k: v for k, v in parameters.items() if k in MEMORY_PARAMETERS},
+        "parameters": dict(spec.get("postgresql", {}).get("parameters", {})),
     }
 
 
@@ -3280,7 +3325,7 @@ class Installer(ClusterTools):
             ),
             database_policy(),
         )
-        spec = database_memory_spec(memory)
+        spec = database_settings(memory)
         self.apply(database_cluster(pins["postgresql_image"], capacity, spec, preflight_role=True))
         self.wait_for_database(spec)
         for name in ("iki-db-app", "iki-db-ca"):
@@ -3292,13 +3337,14 @@ class Installer(ClusterTools):
             "postgresql": pins["postgresql_version"],
             "image": pins["postgresql_image"],
             "volume": str(self.data / "postgresql"),
-            "memory": spec,
+            "settings": spec,
         }
 
-    def size_database(self, memory: dict[str, Any]) -> None:
-        """Give the running database this memory. CloudNativePG restarts it once, with the
-        pod's new limit and the settings that go with it together, so PostgreSQL never runs
-        with buffers sized for a larger pod."""
+    def configure_database(self, settings: dict[str, Any]) -> None:
+        """Give the running database these resources and parameters. CloudNativePG reloads
+        PostgreSQL for a parameter that needs no restart, and restarts it once for a new
+        limit or a parameter that does, with both together, so PostgreSQL never runs with
+        buffers sized for a larger pod."""
         cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, DATABASE_CLUSTER)
         if cluster is None:
             raise InstallError("Iki's PostgreSQL cluster is missing. Investigate.")
@@ -3306,26 +3352,25 @@ class Installer(ClusterTools):
         roles = spec.get("managed", {}).get("roles", [])
         self.apply(
             database_cluster(
-                spec["imageName"], spec["storage"]["size"], memory,
+                spec["imageName"], spec["storage"]["size"], settings,
                 preflight_role=any(role["name"] == PREFLIGHT_ROLE for role in roles),
             )
         )  # fmt: skip
-        self.wait_for_database(memory)
+        self.wait_for_database(settings)
 
-    def wait_for_database(self, memory: dict[str, Any]) -> None:
-        """Until the primary runs with this memory: its pod's limit, and each setting in
-        effect, with none waiting for a restart."""
-        limit = memory["resources"]["limits"]["memory"]
-        names = ", ".join(f"'{name}'" for name in MEMORY_PARAMETERS)
-        # Fixed names and the installer's own sizes, not input.
+    def wait_for_database(self, settings: dict[str, Any]) -> None:
+        """Until the primary runs with these settings: its pod's limit, and each parameter
+        in effect, with none waiting for a restart."""
+        limit = settings["resources"]["limits"]["memory"]
+        wanted = settings["parameters"]
+        if not all(re.fullmatch(r"[a-z_]+", name) for name in wanted):
+            raise InstallError("A PostgreSQL parameter's name isn't one the installer sets.")
+        names = ", ".join(f"'{name}'" for name in wanted)
+        # The installer's own parameter names, checked above, not input.
         query = (
-            "SELECT name || ' ' || CASE WHEN pending_restart THEN 'pending' ELSE "  # noqa: S608
-            "pg_size_bytes(current_setting(name))::text END FROM pg_settings "
-            f"WHERE name IN ({names}) ORDER BY name"
+            "SELECT name || ' ' || pending_restart::text || ' ' || current_setting(name) "  # noqa: S608
+            f"FROM pg_settings WHERE name IN ({names}) ORDER BY name"
         )
-        expected = {
-            name: str(preflight.size_bytes(value)) for name, value in memory["parameters"].items()
-        }
 
         def running() -> bool:
             cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, DATABASE_CLUSTER)
@@ -3348,16 +3393,17 @@ class Installer(ClusterTools):
             ]
             if len(limits) != 1 or not limits[0] or quantity(limits[0]) != quantity(limit):
                 return False
-            found = dict(
-                line.split(" ", 1)
-                for line in self.database_sql(query).decode().splitlines()
-                if line.strip()
+            found: dict[str, tuple[str, str]] = {}
+            for line in self.database_sql(query).decode().splitlines():
+                if line.strip():
+                    name, pending, value = line.split(" ", 2)
+                    found[name] = (pending, value)
+            return found.keys() == wanted.keys() and all(
+                pending == "false" and same_parameter(name, value, wanted[name])
+                for name, (pending, value) in found.items()
             )
-            if "pending" in found.values():
-                return False
-            return all(found.get(name) == value for name, value in expected.items())
 
-        self.wait_until("PostgreSQL with its memory", running, timeout=1800)
+        self.wait_until("PostgreSQL with its settings", running, timeout=1800)
 
     def database_sql(self, sql: str) -> bytes:
         pod = self.kubectl(

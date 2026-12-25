@@ -377,23 +377,30 @@ each:
 The restore test's database is the floor's, 2 GiB, on every machine: it
 restores one copy and checks it, beside the running database.
 
-The install applies the Cluster with its resources and parameters and
-waits until the primary runs in a pod with that limit, with each setting in
-effect and none pending a restart. The install's record and receipt keep
-what it applied. Every upgrade sizes the database again. When the result
-differs from the running Cluster, the upgrade plans it as a component
-change, "PostgreSQL memory 2.00 GiB, shared_buffers 128 MiB → 9.50 GiB,
-shared_buffers 2432 MiB", applied after the restore test while Iki is
-paused, before CloudNativePG's own change. CloudNativePG restarts the
-primary once, into a pod with the new limit and the settings sized for it
+The install applies the Cluster with its resources and every parameter Iki
+sets, these and the log settings of
+[ADR 0395](0395-postgresqls-server-log-keeps-record-values-out.md), and
+waits until the primary runs in a pod with that limit, with each parameter
+in effect and none pending a restart. The install's record and receipt keep
+what it applied. Every upgrade computes the settings again: the resources
+from the machine and the parameters from the new release. When they differ
+from the running Cluster's, the upgrade plans them as a component change,
+"PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings →
+9.50 GiB, shared_buffers 2432 MiB, all 11 settings", applied after the
+restore test while Iki is paused, before CloudNativePG's own change. So a
+release that changes a parameter reaches a machine whose memory didn't
+change. CloudNativePG reloads PostgreSQL for a parameter that needs no
+restart, and restarts the primary once for a new limit or a parameter that
+does, into a pod with the new limit and the settings sized for it
 together, so PostgreSQL never runs with buffers for a larger pod than its
-own. An upgrade that stops before Iki changes puts the previous memory
+own. An upgrade that stops before Iki changes puts the previous settings
 back, as it puts back every component. One that rolls back after the
-migration keeps the new size, as it keeps the other components. The same
-machine sizes to the same result, and its upgrades restart nothing for it.
-Installations from before sizing have PostgreSQL's defaults in a 2 GiB pod,
-and their next upgrade sizes them. A smaller result never goes below the
-floor, and a machine below the minimum is refused before anything changes.
+migration keeps the new ones, as it keeps the other components. The same
+machine and release compute the same settings, and their upgrades restart
+nothing for them. Installations from before sizing have PostgreSQL's
+defaults in a 2 GiB pod, and their next upgrade applies the settings. A
+smaller result never goes below the floor, and a machine below the minimum
+is refused before anything changes.
 
 ## Implementation of backups and the restore test
 

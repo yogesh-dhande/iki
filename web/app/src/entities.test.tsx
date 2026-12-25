@@ -22,7 +22,7 @@ import {
   revision,
   withTypes,
 } from "./entity-fixtures";
-import { formatDateTime, formatNumber, quantity } from "./entities";
+import { formatDateTime, formatNumber, quantity, tooBroadText } from "./entities";
 import { MAX_FILTERS } from "./filters";
 import { MAX_BATCH } from "./runs";
 import { run } from "./run-fixtures";
@@ -866,6 +866,58 @@ describe("a project's entities", () => {
     expect(await screen.findByText("This search took too long. Narrow it.")).toBeInTheDocument();
   });
 
+  /** The API's refusal of a text search too broad to run: how to narrow it, and no more. */
+  const tooBroad = (narrow_by: "project" | "term") =>
+    problem(422, "search_too_broad", "Unprocessable Content", undefined, { narrow_by });
+
+  it("asks for a longer word when a search is too broad, keeping what was typed", async () => {
+    onProject();
+    answer("POST /api/v1/entities/search", ({ body }: { body: { q?: string } }) =>
+      body.q === "ab" ? tooBroad("term") : page([entity()]),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
+    await screen.findByRole("table", { name: "1 protein" });
+    const box = screen.getByRole("searchbox", { name: "Search" });
+    await user.type(box, "ab");
+    const refused = await screen.findByRole("alert");
+    expect(refused).toHaveTextContent(
+      "This search is too broad. Enter a longer or more specific word.",
+    );
+    // The earlier search's rows go: this one didn't run. What was typed stays, and so does
+    // focus, in the box.
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No proteins/)).not.toBeInTheDocument();
+    expect(box).toHaveValue("ab");
+    expect(box).toHaveFocus();
+
+    // A longer word that runs puts the rows back, and the message goes.
+    await user.type(box, "l");
+    await screen.findByRole("table", { name: "1 protein match" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(box).toHaveValue("abl");
+  });
+
+  it("asks for a project when a search is too broad across projects", async () => {
+    onProject();
+    answer("POST /api/v1/entities/search", ({ body }: { body: { project?: string } }) =>
+      body.project ? page([entity()]) : tooBroad("project"),
+    );
+    const { user } = await renderApp("/entities/?type=iki/protein.Protein&q=kinase");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This search matches too much across projects. Choose a project to narrow it.",
+    );
+    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("kinase");
+    // The chooser it names is beside the box.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "Kinase Atlas");
+    await screen.findByRole("table", { name: "1 protein match" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("kinase");
+    expect(calls("POST", "/api/v1/entities/search").at(-1)?.body).toMatchObject({
+      q: "kinase",
+      project: KINASE.id,
+    });
+  });
+
   it("says when there's nothing to show", async () => {
     onProject();
     answer("POST /api/v1/entities/search", page([]));
@@ -1687,6 +1739,21 @@ function localTime(value: string, seconds = false): string {
   const day = `${String(at.getDate())} ${MONTHS[at.getMonth()] ?? ""} ${String(at.getFullYear())}`;
   return `${day}, ${clock}${seconds ? `:${two(at.getSeconds())}` : ""} ${zone ?? ""}`;
 }
+
+describe("a search too broad to run", () => {
+  it("names a project to choose only where there's one to choose", () => {
+    expect(tooBroadText("project", true)).toBe(
+      "This search matches too much across projects. Choose a project to narrow it.",
+    );
+    // A picker has no project to choose: a longer word is what can be done there.
+    expect(tooBroadText("project", false)).toBe(
+      "This search matches too much across projects. Enter a longer or more specific word.",
+    );
+    expect(tooBroadText("term", true)).toBe(
+      "This search is too broad. Enter a longer or more specific word.",
+    );
+  });
+});
 
 describe("times", () => {
   it("reads a datetime in the reader's time zone, and says which", () => {

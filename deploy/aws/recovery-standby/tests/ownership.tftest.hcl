@@ -55,6 +55,16 @@ run "private_recovery_owned_copy" {
     error_message = "The recovery-owned subscriber parameter group must suppress bind parameter values in normal and error logs."
   }
   assert {
+    condition = alltrue([
+      for name, value in {
+        log_error_verbosity        = "terse"
+        log_min_error_statement    = "panic"
+        log_min_duration_statement = "-1"
+      } : one([for p in aws_db_parameter_group.standby.parameter : p.value if p.name == name]) == value
+    ])
+    error_message = "The standby's server log must keep record values out, as its publisher's does (ADR 0395)."
+  }
+  assert {
     condition     = aws_backup_vault_lock_configuration.standby.changeable_for_days == 3 && aws_backup_vault_lock_configuration.standby.min_retention_days == var.window_days
     error_message = "The recovery vault must enforce compliance retention."
   }

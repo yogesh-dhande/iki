@@ -4,7 +4,7 @@
  * HRID, files by name).
  */
 
-import { ApiError, unwrap, type Schemas } from "@ikisci/sdk";
+import { ApiError, isApiError, unwrap, type ProblemOf, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki, projectQuery, queryClient } from "./api";
@@ -153,6 +153,30 @@ export function searchCsvUrl(filter: EntityFilter, columns: readonly string[] = 
   return `/api/v1/entities/search.csv?${query.toString()}`;
 }
 
+/** How a text search the server refused as too broad (`search_too_broad`) can be narrowed:
+ * by a project, or by a longer or more specific word. It says no more than that: nothing of
+ * what matched, or where. */
+export type NarrowBy = ProblemOf<"search_too_broad">["narrow_by"];
+
+/** How to narrow a search that `error` refused as too broad; undefined for other errors. */
+export function narrowBy(error: unknown): NarrowBy | undefined {
+  return isApiError(error, "search_too_broad") ? error.problem.narrow_by : undefined;
+}
+
+/** What a search refused as too broad says where results would be: the next step the page
+ * offers. "project" names one only where the page has a project to choose (`choosable`);
+ * elsewhere a longer word is what the person can do. */
+export function tooBroadText(by: NarrowBy, choosable: boolean): string {
+  if (by === "term") return TOO_BROAD;
+  return choosable ? TOO_BROAD_ACROSS : TOO_BROAD_ACROSS_TERM;
+}
+
+export const TOO_BROAD = "This search is too broad. Enter a longer or more specific word.";
+export const TOO_BROAD_ACROSS =
+  "This search matches too much across projects. Choose a project to narrow it.";
+export const TOO_BROAD_ACROSS_TERM =
+  "This search matches too much across projects. Enter a longer or more specific word.";
+
 /** A search sends its filters as JSON, but has the same lifetime as the other reads on a page. */
 export function searchEntities(body: Schemas["SearchIn"], signal: AbortSignal) {
   return iki.POST("/api/v1/entities/search", { body, fetch: fetchPageRead, signal });
@@ -213,6 +237,9 @@ export interface PickerFound {
   elsewhere: ReadonlySet<string>;
   /** More match than it found: the picker says to type more to narrow them. */
   more: boolean;
+  /** Other projects' records weren't searched: across them, the search was too broad
+   * (`search_too_broad`). Only the form's project's are listed. */
+  onlyHere?: boolean;
 }
 
 /** How many records a picker lists from each place it finds them: the best matches. */
@@ -260,13 +287,21 @@ export function pickerQuery(types: readonly string[], q: string, project = "") {
           more: Boolean(found.next_cursor),
         };
       }
-      const [here, everywhere] = await Promise.all([find(project), find("")]);
+      // Too broad across projects, the project's own are still worth listing.
+      const [here, everywhere] = await Promise.all([
+        find(project),
+        find("").catch((error: unknown) => {
+          if (narrowBy(error)) return null;
+          throw error;
+        }),
+      ]);
       const mine = new Set(here.items.map((e) => e.id));
-      const others = everywhere.items.filter((e) => !mine.has(e.id));
+      const others = (everywhere?.items ?? []).filter((e) => !mine.has(e.id));
       return {
         entities: first([...here.items, ...others]),
         elsewhere: new Set(others.map((e) => e.id)),
-        more: Boolean(here.next_cursor ?? everywhere.next_cursor),
+        more: Boolean(here.next_cursor ?? everywhere?.next_cursor),
+        ...(everywhere ? {} : { onlyHere: true }),
       };
     },
     staleTime: 30_000,

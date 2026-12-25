@@ -80,6 +80,7 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "version": tag[1:],
         "commit": "5" * 40,
         "migration_anchor": {"server_image_digest": image.rsplit("@", 1)[1]},
+        "lts_lines": ["0.4"],
     } | manifest
     (directory / "iki-release-manifest.json").write_text(json.dumps(found))
     return directory
@@ -263,6 +264,7 @@ class Machine:
             "schema_version": 1,
             "verdict": "approved",
             "approval": "f" * 64,
+            "version_path": {"status": "direct", "intermediates": [], "lts_lines": ["0.4"]},
             "migration_plan": [{"migration": "iki_core.0412_assay_plate_layout"}],
         }
         self.events: list[dict[str, Any]] = [
@@ -277,7 +279,7 @@ class Machine:
         monkeypatch.delenv("IKI_INSTALLER_DRILL_FAULT", raising=False)
         # A 16 GiB server, whose database the installer sized when it installed Iki.
         monkeypatch.setattr(preflight, "memory_total", lambda: 16 * preflight.GIB)
-        self.memory = install.database_memory_spec(install.machine_database_memory())
+        self.memory = install.database_settings(install.machine_database_memory())
         self.sized: list[dict[str, Any]] = []
         self.answer()
 
@@ -294,7 +296,7 @@ class Machine:
             def read_only_preflight_role(self) -> None:
                 pass
 
-            def size_database(self, memory: dict[str, Any]) -> None:
+            def configure_database(self, memory: dict[str, Any]) -> None:
                 machine.sized.append(memory)
                 machine.memory = memory
 
@@ -474,6 +476,42 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     manifest["migration_anchor"]["server_image_digest"] = "sha256:" + "d" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
+
+
+@pytest.mark.parametrize("lines", [None, "0.4", [4], ["v0.4"]])
+def test_a_manifest_that_doesnt_list_the_lts_lines_is_refused(
+    machine: Machine, lines: object
+) -> None:
+    manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
+    if lines is None:
+        del manifest["lts_lines"]
+    else:
+        manifest["lts_lines"] = lines
+    (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
+    refused(machine, "release manifest doesn't list Iki's LTS lines")
+
+
+@pytest.mark.parametrize("lines", [[], ["0.4", "0.5"], None])
+def test_a_build_whose_lts_lines_arent_its_manifests_is_refused(
+    machine: Machine, lines: list[str] | None
+) -> None:
+    """The hop rests on the build's LTS lines, so they must be the signed manifest's."""
+    machine.verdict["version_path"]["lts_lines"] = lines
+    with pytest.raises(upgrade.RefusedError, match="build and its release manifest list different"):
+        machine.subject().run_command()
+    assert not machine.host.ran("read_only_mode") and not machine.points.taken
+    assert machine.state().upgrade is None and machine.state().upgrades[-1]["result"] == "stopped"
+
+
+def test_a_release_of_an_lts_line_upgrades_to_the_next_line_in_one_step(
+    machine: Machine,
+) -> None:
+    """The installer follows the candidate build's path once its LTS lines are the
+    manifest's: here 0.4.2's line to the next, 0.5."""
+    machine.package = candidate_package(machine.package.parent, "v0.5.0", lts_lines=["0.4", "0.5"])
+    machine.verdict["version_path"]["lts_lines"] = ["0.4", "0.5"]
+    assert machine.subject().run_command() == 0
+    assert machine.host.ran("helm", "upgrade")
 
 
 def test_another_publishers_build_is_refused(machine: Machine) -> None:
@@ -731,14 +769,15 @@ def test_a_skip_of_more_than_one_hop_is_refused_naming_the_release_to_take_first
     machine.verdict = {
         "schema_version": 1,
         "verdict": "intermediates_required",
-        "version_path": {"intermediates": ["0.4.5", "0.4.9"]},
+        "version_path": {"intermediates": ["0.4.5", "0.4.9"], "lts_lines": ["0.4"]},
         "reasons": [{"code": "intermediates", "message": "Preflight and apply 0.4.5 first."}],
     }
     with pytest.raises(upgrade.RefusedError) as stopped:
         machine.subject().run_command()
     assert str(stopped.value) == (
-        "Iki v0.5.0 can't be installed over v0.4.2 in one step. Upgrade to Iki 0.4.5 first, "
-        "with that release's installer, then to v0.5.0. Nothing was changed."
+        "Iki v0.5.0 can't be installed over v0.4.2 in one step. Upgrade to Iki 0.4.5 or a "
+        "later 0.4 release first, with that release's installer, then to v0.5.0. "
+        "Nothing was changed."
     )
     assert not machine.host.ran("read_only_mode") and not machine.points.taken
     # The refusal is on Iki's audit log, and nothing waits to be finished.
@@ -776,7 +815,7 @@ def test_the_preflight_runs_the_candidate_build_read_only_against_the_live_datab
 
 
 def test_the_preflight_role_reads_and_never_writes() -> None:
-    memory = install.database_memory_spec(preflight.RESTORE_DATABASE_MEMORY)
+    memory = install.database_settings(preflight.RESTORE_DATABASE_MEMORY)
     cluster = install.database_cluster("postgres", "100Gi", memory, preflight_role=True)
     [_, role] = cluster["spec"]["managed"]["roles"]
     assert role["name"] == "iki_preflight" and role["inRoles"] == ["pg_read_all_data"]
@@ -837,7 +876,8 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert said.splitlines()[1] in next(log.glob("*/upgrade.log")).read_text()
 
 
-#: A database as installers before sizing (ADR 0360) left it: PostgreSQL's defaults.
+#: A database as installers before sizing (ADR 0360) and its log settings (ADR 0395) left
+#: it: PostgreSQL's defaults.
 UNSIZED = {
     "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
     "parameters": {},
@@ -854,7 +894,8 @@ def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
     assert machine.sized == [sized]
     said = out.getvalue()
     change = (
-        "PostgreSQL memory 2.00 GiB, shared_buffers 128 MiB → 9.50 GiB, shared_buffers 2432 MiB"
+        "PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings"
+        " → 9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
     )
     assert f"Upgrade {change} (about 5 minutes)" in said
     # The restart comes after the restore test, while Iki accepts no changes.
@@ -866,9 +907,9 @@ def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
 
     [told] = machine.told
     assert [Recorded(**c).model_dump() for c in told["changes"]] == told["changes"]
-    assert told["changes"][0]["after"] == "9.50 GiB, shared_buffers 2432 MiB"
+    assert told["changes"][0]["after"] == "9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
     [run] = machine.state().upgrades
-    assert {"key": "database_memory", "component": "PostgreSQL memory"}.items() <= (
+    assert {"key": "database_settings", "component": "PostgreSQL settings"}.items() <= (
         json.loads(Path(run["receipt"]["path"]).read_bytes())["upgrade"]["planned"][0].items()
     )
 
@@ -876,38 +917,57 @@ def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
 def test_the_same_machine_keeps_its_database_through_an_upgrade(machine: Machine) -> None:
     out = io.StringIO()
     assert machine.subject(out).run_command() == 0
-    assert machine.sized == [] and "PostgreSQL memory" not in out.getvalue()
+    assert machine.sized == [] and "PostgreSQL settings" not in out.getvalue()
 
 
-def test_the_api_servers_units_are_the_same_memory(
+def test_an_upgrade_on_the_same_machine_applies_a_parameter_this_release_changed(
+    machine: Machine,
+) -> None:
+    # Installed by a release whose log settings differed: one parameter had another value,
+    # and one wasn't set. The machine's memory is the same.
+    sized = machine.memory
+    earlier = {**sized["parameters"], "log_min_messages": "warning"}
+    del earlier["log_parameter_max_length_on_error"]
+    machine.memory = {**sized, "parameters": earlier}
+    out = io.StringIO()
+    assert machine.subject(out).run_command() == 0
+    assert machine.sized == [sized]
+    assert (
+        "PostgreSQL settings 9.50 GiB, shared_buffers 2432 MiB, 9 of 11 settings"
+        " → 9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
+    ) in out.getvalue()
+    assert machine.state().steps["database"]["settings"] == sized
+
+
+def test_the_api_servers_units_are_the_same_settings(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
-    sized = install.database_memory_spec(install.machine_database_memory())
+    sized = install.database_settings(install.machine_database_memory())
     assert sized["resources"]["limits"] == {"memory": "2048Mi"}
     # The cluster as read back: 1024Mi and 2048Mi in canonical form.
     machine.memory = {**sized, "resources": {"requests": {"cpu": "250m", "memory": "1Gi"},
                                              "limits": {"memory": "2Gi"}}}  # fmt: skip
     out = io.StringIO()
     assert machine.subject(out).run_command() == 0
-    assert machine.sized == [] and "PostgreSQL memory" not in out.getvalue()
+    assert machine.sized == [] and "PostgreSQL settings" not in out.getvalue()
 
 
-def test_a_stopped_upgrade_puts_the_databases_memory_back(machine: Machine) -> None:
+def test_a_stopped_upgrade_puts_the_databases_settings_back(machine: Machine) -> None:
     sized, machine.memory = machine.memory, UNSIZED
     installer = machine.installer
 
     def refused_after_the_restart() -> Any:
         steps = installer()
-        resize = steps.size_database
+        resize = steps.configure_database
 
-        def size_database(memory: dict[str, Any]) -> None:
+        def configure_database(memory: dict[str, Any]) -> None:
             resize(memory)
             # The database restarted: the upgrade checks it again, and this time it refuses.
             refusal = {"message": "Plasmid 41 fails its new check."}
             machine.verdict = {"schema_version": 1, "verdict": "refused", "reasons": [refusal]}
 
-        steps.size_database = size_database
+        steps.configure_database = configure_database
         return steps
 
     machine.installer = refused_after_the_restart  # type: ignore[method-assign]

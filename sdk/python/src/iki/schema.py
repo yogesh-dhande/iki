@@ -13077,6 +13077,8 @@ class UpgradeStep(TypedDict):
 
 class UpgradeVersionPath(TypedDict):
     intermediates: NotRequired[list[str]]
+    #: The minor releases that start an LTS line, such as 1.0, as the candidate build lists them. Its signed release manifest lists the same ones.
+    lts_lines: NotRequired[list[str]]
     status: NotRequired[Literal['direct', 'intermediates_required', 'unsupported', 'indeterminate']]
 
 

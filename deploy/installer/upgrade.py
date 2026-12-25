@@ -8,7 +8,8 @@ for an install (docs/installer.md). It:
    same publisher as the installed release, and a later release;
 2. asks the candidate build whether the live database can move to it in one hop
    (``deployment_preflight``, ADR 0350), and refuses a longer jump with the release to
-   take first;
+   take first. A release of an LTS line moves to the next line's in one hop (ADR 0394),
+   by the LTS lines the candidate build lists, which must be its release manifest's;
 3. pauses changes in Iki (read-only mode), takes a recovery point and proves it restores
    with the restore test, whose signed evidence is the chart's upgrade gate (ADR 0344);
 4. upgrades k3s and the bundled components the release pins anew, if any;
@@ -606,6 +607,15 @@ class Upgrade(install.ClusterTools):
                 "This package's release manifest doesn't match its release. Download and "
                 "verify the installer archive again (docs/installer.md). Nothing was changed."
             )
+        lines = self.manifest.get("lts_lines")
+        if not isinstance(lines, list) or not all(
+            isinstance(line, str) and re.fullmatch(r"[0-9]+\.[0-9]+", line) for line in lines
+        ):
+            raise RefusedError(
+                "This package's release manifest doesn't list Iki's LTS lines, so the upgrade "
+                "can't check which releases it may skip. Download and verify the installer "
+                "archive again (docs/installer.md). Nothing was changed."
+            )
         chart = self.package / release["chart"]
         if not chart.is_file() or install.sha256_file(chart) != release["chart_sha256"]:
             raise RefusedError(
@@ -643,18 +653,20 @@ class Upgrade(install.ClusterTools):
             self.installed, self.dependencies, self.settings, backups=bool(self.state.backup)
         )
         if self.settings.database == "bundled":
-            self.plan_database_memory()
+            self.plan_database_settings()
         self.check_release()
         self.check_external_database()
         return False
 
-    def plan_database_memory(self) -> None:
-        """Every upgrade sizes the database from the machine again (ADR 0360). A new size is
-        a component change: applied once Iki is paused and its recovery point proven, and
-        put back if the upgrade rolls back. It comes before CloudNativePG's, whose step
-        applies the new size too, so that a rollback ends with the previous one."""
+    def plan_database_settings(self) -> None:
+        """Every upgrade computes the database's settings again (ADR 0360): its resources,
+        sized from the machine, and every parameter this release sets. Settings that differ
+        from the running cluster's are a component change, applied once Iki is paused and
+        its recovery point proven, and put back if the upgrade stops before Iki changes.
+        It comes before CloudNativePG's, whose step applies the same settings, so that
+        putting the components back ends with the previous ones."""
         try:
-            target = install.database_memory_spec(install.machine_database_memory())
+            target = install.database_settings(install.machine_database_memory())
         except InstallError as error:
             raise RefusedError(f"{error} Nothing was changed.") from None
         cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, install.DATABASE_CLUSTER)
@@ -662,12 +674,12 @@ class Upgrade(install.ClusterTools):
             raise RefusedError(
                 "Iki's PostgreSQL cluster is missing. Investigate. Nothing was changed."
             )
-        current = install.cluster_memory(cluster["spec"])
-        if install.same_memory(current, target):
+        current = install.cluster_settings(cluster["spec"])
+        if install.same_settings(current, target):
             return
         change = Change(
-            "database_memory", "PostgreSQL memory",
-            install.describe_memory(current), install.describe_memory(target),
+            "database_settings", "PostgreSQL settings",
+            install.describe_settings(current, target), install.describe_settings(target, target),
         )  # fmt: skip
         at = next(
             (i for i, c in enumerate(self.planned) if c.key == "cloudnative_pg"), len(self.planned)
@@ -841,15 +853,28 @@ class Upgrade(install.ClusterTools):
 
     def judge(self, report: dict[str, Any]) -> None:
         verdict = report["verdict"]
+        source, tag = self.source["tag"], self.release["tag"]
+        # The path rests on the LTS lines the candidate build lists. They must be the ones
+        # its signed release manifest records, or the package isn't what was released.
+        if (
+            verdict in ("approved", "intermediates_required")
+            and report.get("version_path", {}).get("lts_lines") != self.manifest["lts_lines"]
+        ):
+            raise RefusedError(
+                f"The Iki {tag} build and its release manifest list different LTS lines. "
+                "Download and verify the installer archive again (docs/installer.md). "
+                "Nothing was changed."
+            )
         if verdict == "approved" and report.get("approval"):
             return
         reasons = " ".join(reason["message"] for reason in report.get("reasons", []))
-        source, tag = self.source["tag"], self.release["tag"]
         if verdict == "intermediates_required":
             first = report["version_path"]["intermediates"][0]
+            line = ".".join(first.split(".")[:2])
             raise RefusedError(
                 f"Iki {tag} can't be installed over {source} in one step. Upgrade to Iki {first} "
-                f"first, with that release's installer, then to {tag}. Nothing was changed."
+                f"or a later {line} release first, with that release's installer, then to "
+                f"{tag}. Nothing was changed."
             )
         if verdict == "refused":
             raise RefusedError(
@@ -884,7 +909,7 @@ class Upgrade(install.ClusterTools):
                 install.database_cluster(
                     spec["imageName"],
                     spec["storage"]["size"],
-                    install.cluster_memory(spec),
+                    install.cluster_settings(spec),
                     preflight_role=True,
                 )
             )
@@ -1052,13 +1077,13 @@ class Upgrade(install.ClusterTools):
         self.record["previous_pins"] = self.installed
         self.record["phase"] = "components"
         self.save()
-        if any(c.key == "database_memory" for c in self.planned):
+        if any(c.key == "database_settings" for c in self.planned):
             cluster = self.get(
                 "cluster.postgresql.cnpg.io", "-n", NAMESPACE, install.DATABASE_CLUSTER
             )
             if cluster is None:
                 raise InstallError("Iki's PostgreSQL cluster is missing. Investigate.")
-            self.record.setdefault("database_memory", install.cluster_memory(cluster["spec"]))
+            self.record.setdefault("database_settings", install.cluster_settings(cluster["spec"]))
             self.save()
         for change in self.planned:
             self.say(f"  {change.component} {change.before} → {change.after} ...")
@@ -1072,7 +1097,7 @@ class Upgrade(install.ClusterTools):
 
     def pinned(self, key: str, pins: dict[str, Any]) -> None:
         if key not in pins:
-            return  # The database's memory: the machine's, not a pin.
+            return  # The database's settings: the machine's and the release's, not a pin.
         current = dict(self.state.dependencies or self.installed)
         current[key] = pins[key]
         self.state.dependencies = current
@@ -1106,14 +1131,14 @@ class Upgrade(install.ClusterTools):
                 self.put_k3s(installer, pins["k3s"])
         elif change.key == "cert_manager":
             installer.install_cert_manager()
-        elif change.key == "database_memory":
-            memory = (
-                self.record["database_memory"]
+        elif change.key == "database_settings":
+            settings = (
+                self.record["database_settings"]
                 if back
-                else install.database_memory_spec(install.machine_database_memory())
+                else install.database_settings(install.machine_database_memory())
             )
-            installer.size_database(memory)
-            self.state.steps.setdefault("database", {})["memory"] = memory
+            installer.configure_database(settings)
+            self.state.steps.setdefault("database", {})["settings"] = settings
             self.save()
         elif change.key == "cloudnative_pg" and self.settings.database != "bundled":
             installer.install_database_operator()

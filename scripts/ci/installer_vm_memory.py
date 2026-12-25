@@ -6,10 +6,10 @@
     python3 -IB installer_vm_memory.py database [unsized]
     python3 -IB installer_vm_memory.py unsize
 
-`database` checks that Iki's PostgreSQL runs with the memory the installer recorded for
-it: its pod's limit and request, and each setting in effect (``unsized``: PostgreSQL's
-defaults in a 2 GiB pod, as installers before sizing left it). `unsize` makes it so, as a
-machine installed before sizing has it, for an upgrade to size.
+`database` checks that Iki's PostgreSQL runs with the settings the installer recorded for
+it: its pod's limit and request, and each parameter in effect (``unsized``: PostgreSQL's
+defaults in a 2 GiB pod, as installers before sizing left it). `unsize` makes it so,
+removing every parameter the installer sets, for an upgrade to apply them again.
 
 `sample` keeps, in OUT, the least memory available, each pod's peak (its cgroup's
 memory.peak, which the kernel keeps between samples) and out-of-memory kills, by pod and
@@ -153,12 +153,13 @@ def report(out: Path, title: str, *, database: bool) -> None:
 
 
 #: The settings the installer sizes, and their values in an installation from before.
+#: The parameters the installer sizes, and PostgreSQL's defaults for them.
 UNSIZED = {
-    "shared_buffers": 128 * MIB,
-    "effective_cache_size": 4096 * MIB,
-    "work_mem": 4 * MIB,
-    "maintenance_work_mem": 64 * MIB,
-    "max_wal_size": 1024 * MIB,
+    "shared_buffers": "128MB",
+    "effective_cache_size": "4GB",
+    "work_mem": "4MB",
+    "maintenance_work_mem": "64MB",
+    "max_wal_size": "1GB",
 }
 UNSIZED_RESOURCES = {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}
 UNITS = {"kB": 1024, "MB": MIB, "GB": 1024 * MIB, "TB": 1024 * 1024 * MIB}
@@ -192,49 +193,59 @@ def size(value: str) -> int:
     return int(match.group(1)) * UNITS[match.group(2)]
 
 
-def running_database() -> tuple[dict[str, Any], dict[str, tuple[int, bool]]]:
-    """The primary's resources, and each sized setting in bytes with whether it waits for a
-    restart."""
+def running_database(names: list[str]) -> tuple[dict[str, Any], dict[str, tuple[str, bool]]]:
+    """The primary's resources, and each of these parameters as it runs, with whether it
+    waits for a restart."""
+    if not all(re.fullmatch(r"[a-z_]+", name) for name in names):
+        raise SystemExit(f"{names} aren't parameter names")
     pods = json.loads(
         kubectl("-n", "iki", "get", "pods", "-o", "json",
                 "-l", "cnpg.io/cluster=iki-db,cnpg.io/instanceRole=primary")
     )["items"]  # fmt: skip
     [pod] = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
     [container] = [c for c in pod["spec"]["containers"] if c["name"] == "postgres"]
-    names = ", ".join(f"'{name}'" for name in UNSIZED)
+    listed = ", ".join(f"'{name}'" for name in names)
     rows = kubectl(
         "-n", "iki", "exec", pod["metadata"]["name"], "-c", "postgres", "--",
         "psql", "-qtAX", "-F", " ", "-d", "postgres", "-c",
-        "SELECT name, pg_size_bytes(current_setting(name)), pending_restart "  # noqa: S608
-        f"FROM pg_settings WHERE name IN ({names})",
+        "SELECT name, pending_restart, current_setting(name) "  # noqa: S608 - checked names
+        f"FROM pg_settings WHERE name IN ({listed})",
     ).decode()  # fmt: skip
     settings = {}
     for row in rows.splitlines():
-        name, value, pending = row.split()
-        settings[name] = (int(value), pending == "t")
+        if row.strip():
+            name, pending, value = row.split(" ", 2)
+            settings[name] = (value, pending == "t")
     return container["resources"], settings
+
+
+def same(name: str, running: str, wanted: str) -> bool:
+    return size(running) == size(wanted) if name in UNSIZED else running == wanted
 
 
 def database(*, unsized: bool) -> None:
     if unsized:
         # PostgreSQL's own default buffers; the other settings' defaults may be the
         # operator's.
-        resources, expected = UNSIZED_RESOURCES, {"shared_buffers": UNSIZED["shared_buffers"]}
+        resources, expected = UNSIZED_RESOURCES, {"shared_buffers": "128MB"}
     else:
         state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
-        memory = state["steps"]["database"]["memory"]
-        resources = memory["resources"]
-        expected = {name: size(value) for name, value in memory["parameters"].items()}
-    found, settings = running_database()
-    shown = ", ".join(f"{name} {value // MIB} MiB" for name, (value, _) in sorted(settings.items()))
+        recorded = state["steps"]["database"]["settings"]
+        resources, expected = recorded["resources"], recorded["parameters"]
+    found, settings = running_database(sorted({*expected, *UNSIZED}))
+    shown = ", ".join(f"{name} {size(settings[name][0]) // MIB} MiB" for name in sorted(UNSIZED))
+    others = len(expected.keys() - UNSIZED.keys())
     print(
         f"PostgreSQL runs in a pod limited to {found['limits']['memory']} (request "
-        f"{found['requests']['memory']}), on {meminfo()['MemTotal'] / MIB:,.0f} MiB: {shown}."
+        f"{found['requests']['memory']}), on {meminfo()['MemTotal'] / MIB:,.0f} MiB: {shown}"
+        + (f", and {others} other parameters as recorded." if others else ".")
     )
     if memory_of(found) != memory_of(resources):
         raise SystemExit(f"PostgreSQL's pod has {found}, not {resources}.")
     wrong = {
-        name: settings[name] for name, value in expected.items() if settings[name] != (value, False)
+        name: settings.get(name)
+        for name, value in expected.items()
+        if name not in settings or settings[name][1] or not same(name, settings[name][0], value)
     }
     if wrong:
         raise SystemExit(f"PostgreSQL runs with {wrong}, not {expected}.")
@@ -244,9 +255,7 @@ def unsize() -> None:
     cluster = json.loads(
         kubectl("-n", "iki", "get", "cluster.postgresql.cnpg.io", "iki-db", "-o", "json")
     )
-    parameters = dict.fromkeys(
-        cluster["spec"].get("postgresql", {}).get("parameters", {}).keys() & UNSIZED
-    )
+    parameters = dict.fromkeys(cluster["spec"].get("postgresql", {}).get("parameters", {}))
     patch = {"spec": {"resources": UNSIZED_RESOURCES, "postgresql": {"parameters": parameters}}}
     kubectl("-n", "iki", "patch", "cluster.postgresql.cnpg.io", "iki-db", "--type=merge",
             "-p", json.dumps(patch))  # fmt: skip

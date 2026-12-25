@@ -38,7 +38,7 @@ ATTEMPT_EVENTS = 100
 Tag = Annotated[str, StringConstraints(pattern=r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")]
 Image = Annotated[str, StringConstraints(max_length=300, pattern=r"^[^\s@]+@sha256:[a-f0-9]{64}$")]
 #: A component's version as the installer shows it, on one line: "v1.36.7+k3s1" or, for
-#: the database's memory, "9.50 GiB, shared_buffers 2432 MiB".
+#: the database's settings, "9.50 GiB, shared_buffers 2432 MiB, all 11 settings".
 Version = Annotated[str, StringConstraints(min_length=1, max_length=80, pattern=r"^\S+(?: \S+)*$")]
 Stage = Literal[
     "check", "preflight", "pause", "point", "restore_test", "components", "iki", "health"
@@ -67,7 +67,7 @@ class Point(_Strict):
 
 class Change(_Strict):
     #: k3s, Helm, cert-manager, CloudNativePG, PostgreSQL, SeaweedFS or restic, or the
-    #: database's memory, "PostgreSQL memory" (ADR 0360).
+    #: database's resources and parameters, "PostgreSQL settings" (ADR 0360).
     component: Annotated[str, StringConstraints(min_length=1, max_length=40)]
     before: Version
     after: Version

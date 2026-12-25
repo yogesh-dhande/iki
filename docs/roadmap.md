@@ -228,6 +228,10 @@ release ([ADR 0394](adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-nex
 It doesn't wait for Django 6.2 LTS: a point release on the line moves to it.
 Tagging it needs:
 
+- its release anchor marked as starting the line (`"lts": true` in
+  [`migration_api.json`](../spec/src/iki_spec/migration_api.json)), so its
+  signed release manifest lists the line and later lines' preflights admit the
+  direct hop from it;
 - a passing [Nightly](../.github/workflows/nightly.yml), with its PostgreSQL 17 and 18 shards passing at the exact commit (`7eaae357c` added testing on both majors);
 - a passing real-cloud run on Google Cloud and AWS, including the recovery
   exercise (62ah), with no relevant change since (48d). Those runs happen only

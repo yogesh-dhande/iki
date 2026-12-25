@@ -128,15 +128,16 @@ def test_the_installers_own_descriptions_of_a_change_are_recorded(
     marker, evidence = point(monkeypatch, tmp_path)
     migrate(CANDIDATE, evidence)
     changes = [
-        {"component": "PostgreSQL memory", "before": "2.00 GiB, shared_buffers 128 MiB",
-         "after": "9.50 GiB, shared_buffers 2432 MiB"},
+        {"component": "PostgreSQL settings",
+         "before": "2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings",
+         "after": "249.50 GiB, shared_buffers 8192 MiB, all 11 settings"},
         {"component": "CloudNativePG", "before": "1.30.1", "after": "1.30.2"},
     ]  # fmt: skip
     record(tmp_path, report(marker, changes=changes))
     (event,) = AuditEvent.objects.filter(action=installer_upgrades.UPGRADED)
     assert event.data["changes"] == changes
     with pytest.raises(CommandError, match=r"changes\.0\.after"):
-        multiline = [{**changes[0], "after": "9.50 GiB,\nshared_buffers 2432 MiB"}]
+        multiline = [{**changes[0], "after": "9.50 GiB,\nshared_buffers 2432 MiB, all 11 settings"}]
         record(tmp_path, report(marker, changes=multiline))
 
 

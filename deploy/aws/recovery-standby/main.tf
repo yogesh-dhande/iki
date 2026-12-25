@@ -195,6 +195,22 @@ resource "aws_db_parameter_group" "standby" {
     name  = "password_encryption"
     value = "scram-sha-256"
   }
+  # Record values stay out of the server log, as on the database it copies (ADR 0395).
+  parameter {
+    name         = "log_error_verbosity"
+    value        = "terse"
+    apply_method = "immediate"
+  }
+  parameter {
+    name         = "log_min_error_statement"
+    value        = "panic"
+    apply_method = "immediate"
+  }
+  parameter {
+    name         = "log_min_duration_statement"
+    value        = "-1"
+    apply_method = "immediate"
+  }
   parameter {
     name         = "log_parameter_max_length"
     value        = "0"
