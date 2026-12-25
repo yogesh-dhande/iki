@@ -14,12 +14,14 @@ signed, so they are opaque and can't be forged to skip filters.
 
 from collections.abc import Callable, Iterable
 from typing import Any
+from uuid import UUID
 
 from django.core import signing
 from django.db.models import Model, Q, QuerySet
 from ninja import Field, Schema
 
 from iki_server.api.problems import Problem
+from iki_server.entities.page_order import RecordOrder
 
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
@@ -38,7 +40,7 @@ def _encode(pk: Any) -> str:  # noqa: ANN401 - a primary key
     return signing.Signer(salt=_SALT).sign_object(str(pk), compress=False)
 
 
-def _decode(cursor: str) -> str:
+def cursor_key(cursor: str) -> str:
     try:
         value = signing.Signer(salt=_SALT).unsign_object(cursor)
     except (signing.BadSignature, ValueError) as error:
@@ -64,7 +66,7 @@ def page[M: Model](
     queryset = queryset.order_by(f"-{key}" if newest_first else key)
     if params.cursor:
         after = "lt" if newest_first else "gt"
-        queryset = queryset.filter(**{f"{key}__{after}": _decode(params.cursor)})
+        queryset = queryset.filter(**{f"{key}__{after}": cursor_key(params.cursor)})
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]
@@ -80,9 +82,16 @@ def page_by[M: Model](
     descending when it starts with ``-``, the last unique and none null: a list sorted by
     name, say. Its cursor holds the last item's values, so a page starts where the one before
     ended, however many items there are."""
-    queryset = queryset.order_by(*by)
-    if params.cursor:
-        queryset = queryset.filter(_after(params.cursor, by))
+    if by == ("hrid", "pk"):
+        order = RecordOrder()
+        queryset = queryset.order_by(*order.columns())
+        if params.cursor:
+            hrid, pk = _values_of(params.cursor, by)
+            queryset = queryset.filter(order.past(hrid, UUID(pk)))
+    else:
+        queryset = queryset.order_by(*by)
+        if params.cursor:
+            queryset = queryset.filter(_after(params.cursor, by))
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]

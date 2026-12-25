@@ -14,6 +14,7 @@ from django.db.models import Q
 from iki_server.accounts.models import User
 from iki_server.entities import access, registry
 from iki_server.entities.models import HRID_PATTERN, Entity
+from iki_server.entities.page_order import RecordOrder
 from iki_server.storage import services
 from iki_server.storage.codes import PREFIX, has_iki_prefix
 from iki_server.storage.models import Place
@@ -158,7 +159,9 @@ class ScanIndex:
                     vendors[value].add(pk)
                     wanted.add(pk)
 
-        records = visible.filter(Q(pk__in=wanted) | Q(hrid__in=hrids)).order_by("hrid", "pk")
+        records = visible.filter(Q(pk__in=wanted) | Q(hrid__in=hrids)).order_by(
+            *RecordOrder().columns()
+        )
         self._records = {e.pk: e for e in records}
         self.readable_ids = self._records.keys()
         self._hrids: dict[str, set[UUID]] = defaultdict(set)

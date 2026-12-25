@@ -30,7 +30,17 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
+from django.db.models import (
+    Case,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+    prefetch_related_objects,
+)
+from django.db.models.functions import JSONObject
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
 from pydantic import BaseModel, ValidationError, field_serializer
@@ -44,7 +54,8 @@ from iki_server.api.pagination import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
     PageParams,
-    named_first,
+    cursor_after,
+    cursor_key,
     page,
     page_by,
     page_sorted,
@@ -127,7 +138,7 @@ from iki_server.entities.values import (
 from iki_server.notifications import declared
 from iki_server.org import lab_roles, permissions
 from iki_server.org.calendar import Evaluation
-from iki_server.org.models import Project
+from iki_server.org.models import Project, Registry
 from iki_server.org.permissions import Action
 from iki_server.runs.models import (
     EntityMaking,
@@ -3126,12 +3137,21 @@ def _entry_of(
     }
 
 
+def _registry_ref() -> Subquery:
+    # A registry join can walk the registry_id index for two entry IDs
+    # during publication. Read the registry only for entries found by key.
+    registry = Registry.objects.filter(pk=OuterRef("registry_id")).values(
+        ref=JSONObject(id="id", name="name", slug="slug")
+    )
+    return Subquery(registry.order_by())
+
+
 def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]:
     """The registry entries these records are of (ADR 0115), as ``EntryRefOut``."""
     ids = {e.entry_id for e in entities if e.entry_id is not None}
     if not ids:
         return {}
-    rows = list(Entity.objects.filter(pk__in=ids).select_related("registry"))
+    rows = list(Entity.objects.filter(access.by_ids(ids)).annotate(registry_ref=_registry_ref()))
     replacements = {r.superseded_by_id for r in rows if r.superseded_by_id is not None}
     refs, _ = (
         resolve.lookup(user, {"ref": replacements, "file": set()}) if replacements else ({}, {})
@@ -3164,7 +3184,7 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
         out[row.pk] = {
             "id": row.pk,
             "hrid": row.hrid,
-            "registry": row.registry,
+            "registry": row.registry_ref,
             "revision": row.revision,
             "superseded": superseded,
         }
@@ -3358,10 +3378,23 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
         run=filters.run,
     )
     with (
-        _searching(wanted, parameters=True, indexed_joins=filters.project is not None),
+        _searching(
+            wanted,
+            parameters=True,
+            consistent=bool(filters.q),
+            indexed_joins=search.indexed_page_joins(wanted.project, wanted.q),
+        ),
         access.projects_read_now(me),
     ):
-        result = named_first(search.queryset(me, wanted), filters, search.named_by(filters.q), page)
+        if filters.q:
+            # The list uses the same text page but keeps its ordinary ID cursor.
+            key = cursor_key(filters.cursor) if filters.cursor else None
+            rows, more = search.result_page(me, wanted, search.id_cursor(key), filters.limit)
+            return {
+                "items": _search_out(me, rows, wanted),
+                "next_cursor": cursor_after(rows[-1].pk) if more else None,
+            }
+        result = page(search.queryset(me, wanted), filters)
         result["items"] = _search_out(me, result["items"], wanted)
     return result
 
@@ -3530,7 +3563,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
     # Each page is read in one snapshot (ADR 0207): a row's values are those of the revision
     # and time it ends with, whatever's committed while the page is read.
     with _searching(parameters=True, consistent=True):
-        found = search.queryset(me, wanted)
+        found = search.queryset(me, wanted, paging=True)
         try:
             table = search_exports.columns(
                 _type_out(of_type) if of_type is not None else None,
@@ -3565,7 +3598,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
             try:
                 with search.time_limit(consistent=True):
                     # A new snapshot must resolve the reader's projects again.
-                    fresh = search.queryset(me, wanted)
+                    fresh = search.queryset(me, wanted, paging=True)
                     more, cursor = search.page(fresh, wanted, cursor, EXPORT_PAGE)
                     got = _table_rows(me, more)
             except search.SearchError as error:

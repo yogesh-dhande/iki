@@ -14,6 +14,7 @@ from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as, create
 
+from iki_server.api.pagination import cursor_after
 from iki_server.core.ids import uuid_array
 from iki_server.entities import access, search
 from iki_server.entities.models import Entity, ProjectLink
@@ -657,6 +658,63 @@ def test_a_text_timeout_only_discloses_how_to_narrow_it(
             }
 
 
+def test_hidden_hits_exhaust_the_candidate_budget_without_disclosing_counts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor, reader = api_as(world), api_as(world, "viewer")
+    other = Project.objects.create(team=world.team, name="Hidden work")
+    ProjectMembership.objects.create(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 1)
+    monkeypatch.setattr(search, "_CONTINUATION_HITS", 2)
+    query = {"q": "protein", "type": PROTEIN}
+    made(editor, world.project, {"name": "protein one", "sequence": "MKVL"}, PROTEIN)
+    made(editor, other, {"name": "protein two", "sequence": "MKVA"}, PROTEIN)
+    # An exact fit still answers, even when the last candidate is hidden.
+    assert find(world, query) == ["protein one"]
+    refusals = []
+    for residue in "CDE":
+        made(editor, other, {"name": f"protein {residue}", "sequence": f"MKV{residue}"}, PROTEIN)
+        for response in (reader.get("/entities", **query), reader.post("/entities/search", query)):
+            refused = problem(response, 422, "search_too_broad")
+            assert refused["narrow_by"] == "project"
+            refusals.append({k: v for k, v in refused.items() if k != "request_id"})
+    assert all(item == refusals[0] for item in refusals)
+    assert find(world, query | {"project": str(world.project.pk)}) == ["protein one"]
+    assert find(world, query | {"q": "protein one"}) == ["protein one"]
+
+
+def test_short_terms_can_fill_the_ordered_window_and_continue(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor, reader = api_as(world), api_as(world, "viewer")
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_SHORT_LINKS", 3)
+    # Each new protein also creates its registry entry in the ordered key space.
+    monkeypatch.setattr(search, "_NAME_WINDOW", 4)
+    params = {"type": PROTEIN, "project": str(world.project.pk), "q": "P1", "limit": 1}
+    ids = []
+    for i, residue in enumerate("ACDEFG"):
+        record = made(
+            editor,
+            world.project,
+            {"name": f"P1 {i}" if i < 3 else f"Other {i}", "sequence": f"MKV{residue}"},
+            PROTEIN,
+        )
+        ids.append(record["id"])
+    # Start just before the matching records, irrespective of the world's seed rows.
+    page = reader.get("/entities", **params, cursor=cursor_after(ids[0])).json()
+    assert [row["id"] for row in page["items"]] == ids[1:2], page
+    assert page["next_cursor"] == cursor_after(ids[1])
+    for response in (
+        reader.get("/entities", **params, cursor=page["next_cursor"]),
+        reader.post("/entities/search", params | {"sort": {"field": "hrid", "descending": True}}),
+    ):
+        assert problem(response, 422, "search_too_broad")["narrow_by"] == "term"
+
+
 # --- Sorting and pages --------------------------------------------------------------------------
 
 
@@ -927,7 +985,13 @@ def test_plain_text_starts_from_the_requested_links_and_rereads_them(
             probe_sql = "LIMIT 1 OFFSET 3" if kind is None else "HAVING count(*) <= 3"
             assert sum(probe_sql in query for query in sql) == 1
             assert not any("first_keys" in query for query in sql)
-            assert any("ANY(ARRAY(" in query for query in sql) is (kind is None)
+            # Both paths use ANY. Across types the array comes from links.
+            # For one type it comes from UUIDs already bound by the probe.
+            linked = r'ANY\(ARRAY\(SELECT [^ ]+\."entity_id"'
+            assert any(re.search(linked, query) for query in sql) is (kind is None)
+            assert any("SELECT unnest(" in q and "WITH authorized" in q for q in sql) is (
+                kind is not None
+            )
         monkeypatch.setattr(search, "_LINK_LIMIT", 4)
         assert search.queryset(user, wanted).count() == 1
         duplicate.delete()
@@ -1183,7 +1247,7 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                     # Counting the same boundary twice can make the planner sort
                     # half a million keys to supply the first window.
                     condition = scan["Index Cond"]
-                    assert str(middle) in condition
+                    assert "uuid_send(id)" in condition and middle.hex in condition, condition
                     assert condition.count(boundary) == 1, condition
 
 

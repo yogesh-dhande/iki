@@ -4,6 +4,9 @@
 # Iki on an institution's PostgreSQL (db.env: its address, major and the DBA's role
 # passwords; db-ca.crt: its CA), from NAME's installer, then upgraded to NEXT_NAME.
 set -euo pipefail
+drill_dir=/var/tmp/iki-installer-drill
+cd "$drill_dir"
+mirror_host=10.0.2.2
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 
@@ -14,20 +17,13 @@ finish() {
     journalctl --boot --no-pager --output=short-iso-precise \
       --unit=iki-backup.service --unit=iki-restore-test.service || true
   fi
-  if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-    printf 'IKI_INSTALLER_DRILL_RC=%s\n' "$rc"
-    sync
-    systemctl poweroff --force --force
-  fi
+  printf 'IKI_INSTALLER_DRILL_RC=%s\n' "$rc"
+  sync
+  systemctl poweroff --force --force
   return "$rc"
 }
 trap finish EXIT
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  exec > /dev/console 2>&1
-fi
-drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
-mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
-cd "$drill_dir"
+exec > /dev/console 2>&1
 name=$1
 mirror_port=$2
 next_name=$3
@@ -82,8 +78,7 @@ if [[ -n ${published_image:-} ]]; then
 else
   # Catch an endpoint translated to another port or address before installing
   # k3s. Only QEMU translates the guest's 10.0.2.2 to the host loopback.
-  expected_host=$db_host
-  if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then expected_host=127.0.0.1; fi
+  expected_host=127.0.0.1
   test "$(dba iki_lab 'SELECT host(inet_server_addr()), inet_server_port()')" = "$expected_host|$db_port"
 fi
 
@@ -132,6 +127,7 @@ if [[ -n ${mail_tls_port:-} ]]; then
     --email-test-to owner@example.org --email-ca-file "$drill_dir/mail-ca.crt"
     --email-network "$db_host/32")
 fi
+bash ../ports.sh
 install_iki() {
   timeout "${install_timeout:-0}" python3 -IB install.py install --hostname iki.example.org --address "$address" \
   --data-dir /var/lib/iki-drill/iki --access personal --database external \

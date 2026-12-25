@@ -296,7 +296,7 @@ def _searched(by: User, wanted: search.Search) -> list[Pinned]:
     found: list[Pinned] = []
     with snapshot():
         with search.time_limit():
-            records = search.queryset(by, wanted)
+            records = search.queryset(by, wanted, paging=True)
         cursor: str | None = None
         while True:
             with search.time_limit():

@@ -3,16 +3,15 @@
 # alone, with the sample data. All names and people are fixtures.
 #   installer-vm-personal.sh NAME MIRROR_PORT
 set -euo pipefail
+drill_dir=/var/tmp/iki-installer-drill
+cd "$drill_dir"
+mirror_host=10.0.2.2
 started=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" "$((SECONDS - started))"; }
 
-if [[ -z ${IKI_INSTALLER_DRILL_DIR:-} ]]; then
-  exec > /dev/console 2>&1
-  trap 'rc=$?; printf "IKI_INSTALLER_DRILL_RC=%s\n" "$rc"; sync; systemctl poweroff --force --force' EXIT
-fi
-drill_dir=${IKI_INSTALLER_DRILL_DIR:-/var/tmp/iki-installer-drill}
-mirror_host=${IKI_INSTALLER_DRILL_MIRROR_HOST:-10.0.2.2}
-cd "$drill_dir"
+exec > /dev/console 2>&1
+# shellcheck source=scripts/ci/installer-vm-finish.sh
+. ./finish.sh
 name=$1
 mirror_port=$2
 mv installer.tar.gz "$name.tar.gz"
@@ -30,6 +29,7 @@ audit() {
   kubectl -n iki exec "$pod" -c postgres -- psql -qtAX -d iki -c "$1"
 }
 
+bash ../ports.sh
 step "Preflight: Iki on this machine only"
 plan=(--loopback --data-dir /var/lib/iki-drill/iki --access personal --database bundled
   --object-store bundled)
