@@ -1,6 +1,6 @@
 # 0359. Support two PostgreSQL majors
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Builds on [0005](0005-postgres-only-data-infrastructure.md),
   [0350](0350-deployment-preflight-checks-one-upgrade-hop.md) and

@@ -1,6 +1,6 @@
 # 0213. Plugins declare their file formats
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Refines: [0032](0032-plugin-manifest-spec-v1.md), [0052](0052-imports-file-params-and-origins.md), [0085](0085-types-configure-ikis-own-viewers.md), [0177](0177-a-projects-files-are-found-by-name-and-say-what-uses-them.md)
 

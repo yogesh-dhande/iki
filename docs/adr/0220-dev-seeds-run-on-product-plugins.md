@@ -1,6 +1,6 @@
 # 0220. Dev seeds run on product plugins
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 
 ## Context

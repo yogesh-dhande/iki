@@ -1,6 +1,6 @@
 # 0320. A lot is released on its final certificate, and never with an open investigation
 
-- Status: Accepted
+- Status: Accepted (refined by [0333](0333-a-signed-state-names-the-records-it-is-set-on.md): `iki/lots` reads the certificates issued for a lot)
 - Date: 2026-11-28
 - Refines: [0128](0128-guards-say-when-a-state-may-be-set.md) (a guard can read the
   records referring to its record, an extension can add guards, and a guard can stand),

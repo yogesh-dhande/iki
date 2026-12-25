@@ -1,10 +1,7 @@
 # 0355. Database cutover previews the verified endpoint
 
-Date: 2026-12-03
-
-## Status
-
-Accepted
+- Status: Accepted
+- Date: 2026-12-03
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0186. Cell banks and the checks that applied to a culture
 
-- Status: Accepted
+- Status: Accepted (check procedures: [0261](0261-a-bank-check-follows-the-procedure-its-project-grants.md))
 - Date: 2026-11-22
 - Builds on: [0115](0115-registries-keep-identities-projects-keep-records.md), [0123](0123-queries-walk-the-graph-of-what-depends-on-what.md), [0179](0179-a-corrected-result-goes-back-for-review.md), [0180](0180-where-material-is-and-how-its-received-moved-and-counted.md)
 

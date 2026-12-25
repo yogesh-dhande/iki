@@ -1,6 +1,6 @@
 # 0114. Iki's own plugins can come from a mirror, which can't serve commits of its own
 
-- Status: Accepted
+- Status: Accepted (pre-M1 retirement clarified by [0211](0211-lots-inventory-samples-and-requests.md))
 - Date: 2026-11-17
 - Refines: [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0113](0113-plugins-are-named-in-a-namespace.md)

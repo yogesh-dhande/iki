@@ -1,6 +1,6 @@
 # 0310. A calculation is declared on the action that keeps it
 
-- Status: Accepted
+- Status: Accepted (results lock what the run read in the order of [0334](0334-a-change-locks-entities-for-no-key-update-records-before-entries.md))
 - Date: 2026-11-28
 - Supersedes in part: [0080](0080-triggers-run-actions-when-entities-change.md)
   (its 2026-11-24 amendment and the notes of 2026-11-27: rechecks,

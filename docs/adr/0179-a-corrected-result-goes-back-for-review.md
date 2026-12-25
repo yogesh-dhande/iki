@@ -1,6 +1,6 @@
 # 0179. A corrected result goes back for review
 
-- Status: Accepted
+- Status: Accepted (sample procedures by [0236](0236-a-lab-chooses-each-samples-testing-procedure.md), since superseded by [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md))
 - Date: 2026-11-22
 - Refines [0120](0120-a-state-can-lock-a-record-and-the-database-holds-the-lock.md),
   [0125](0125-a-state-is-a-field-each-state-says-who-sets-it.md),

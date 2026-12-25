@@ -1,6 +1,6 @@
 # 0202. Virtual gels draw recorded fragments
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-22
 - Extends [0191](0191-web-components-are-published-by-entry-point.md).
 
