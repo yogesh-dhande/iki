@@ -150,6 +150,68 @@ them on the run's page, where a notification takes them (ADR 0050). No token
 can approve them, so no agent can approve its own. Requests nobody decides
 expire after 7 days, when `maintain` runs.
 
+#### Tool areas
+
+Iki's tools come in areas (ADR 0396). Every client lists the two default
+areas, about 50 tools:
+
+| Area      | What it's for                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `records` | Find, read, make and change records, with their history, lineage and impact, and files and record exports |
+| `runs`    | Actions and workflows: start them, follow and cancel their runs, read their logs and reproduce them       |
+
+To list more, add `areas` to the server's address, with the area names
+separated by commas, or `all` for every tool:
+
+```sh
+claude mcp add --transport http iki "https://iki.example.com/mcp?areas=notebooks,review"
+```
+
+| Area          | What it's for                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `notebooks`   | Notebook entries: drafts, references, attached files, result tables, checkpoints and copies |
+| `protocols`   | Protocols and notebook templates, entries started from them, and a protocol run's steps     |
+| `review`      | Review assignments, electronic signatures and their checks, holds, and inspection exports   |
+| `comments`    | Comment threads on records                                                                  |
+| `folders`     | A project's folders and what's placed in them                                               |
+| `inventory`   | Amounts of lots and samples: draws, transfers, adjustments and aliquots                     |
+| `requests`    | Requests to core facilities and other projects' services                                    |
+| `instruments` | The rules that collect instrument files, and what they collected                            |
+| `apps`        | Apps, views and project dashboards                                                          |
+| `admin`       | Teams and their rosters, lab roles, the worker fleet, backup health and usage               |
+
+Areas choose only what a client lists: every tool answers at every address,
+and the person's roles and the scopes they granted decide what an agent can
+do. Each tool's listing names its area in `_meta["org.ikisci/area"]`. The
+`list_tool_areas` tool, in the default areas, gives each area's tools and
+the address that adds it, so an agent can tell the person which to add. An
+unknown area name is refused with a 400 that lists the areas.
+
+The MCP specification (revision 2026-07-28) keeps a server's tool list the
+same for every request with the same authorization, so the address, which
+the person configures, is what chooses the areas.
+
+#### Deprecated tools
+
+A tool keeps its name and its area, and its arguments keep their meaning. A
+tool that's replaced is deprecated first. It stays listed, its description
+starts with the notice, and its listing and every answer carry it in
+`_meta["org.ikisci/deprecation"]`:
+
+```json
+{
+  "deprecated_in": "1.2",
+  "use": "search_entities",
+  "removed_in": null,
+  "kept_until": "the end of the first LTS line that includes its deprecation"
+}
+```
+
+A deprecated tool stays through the end of the first LTS line that includes
+its deprecation, at least 24 months, and goes in the next LTS line at the
+earliest. `removed_in` gives the release it goes in once that's decided.
+`list_tool_areas` gives each deprecated tool's notice too.
+
 #### File tools
 
 All three tools use the `read` scope. An unreadable file ID and an unknown

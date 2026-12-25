@@ -1851,7 +1851,7 @@ holds:
   it's held, who held it, as which role and when, and which roles lift it; `can.hold`
   says whether the reader may hold it, as which roles, or lift it. The audit log and the
   webhook events `entity.put_on_hold` and `entity.hold_lifted` say so. MCP has
-  `hold_entity` and `lift_entity_hold`; the Python SDK `entities.hold` and
+  `hold_entity` and `lift_entity_hold`, in its `review` tool area; the Python SDK `entities.hold` and
   `entities.lift_hold`.
 - A rule's `review_required` ([Rules](#rules)) creates a pending review, recorded in
   `holds` and the `entity.held` webhook. A state with `blocks_amount: true` prevents

@@ -41,7 +41,9 @@ prefill the author’s next submission with the kept assignments and due dates.
 Python clients use `client.review_assignments.get()`, `.eligible()`,
 `.assign()`, `.inbox()` and `.managed()`. The MCP equivalents are
 `get_review_assignments`, `list_eligible_reviewers`, `assign_reviewer`,
-`list_my_review_assignments` and `list_managed_review_assignments`.
+`list_my_review_assignments` and `list_managed_review_assignments`, in the
+`review` area: connect the client to `/mcp?areas=review`
+([tool areas](../../server/README.md#tool-areas)).
 
 In the app, a reviewed record's page has a Reviewers card, signing its
 submission names each stage's reviewer first, and My work has Reviews and, for

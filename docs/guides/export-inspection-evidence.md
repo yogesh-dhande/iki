@@ -95,7 +95,9 @@ In Python, use `client.inspections.start(project_id, "pack", records, reason=...
 `client.inspections.get(export_id)`, and `client.inspections.download_link(export_id)`.
 Use `client.inspections.list(project_id)` to find earlier requests.
 The matching MCP tools are `export_inspection`, `get_inspection_export`, and
-`get_inspection_export_download_link`, and `list_inspection_exports`. A copy needs the token's read scope.
+`get_inspection_export_download_link`, and `list_inspection_exports`, in the
+`review` area: connect the client to `/mcp?areas=review`
+([tool areas](../../server/README.md#tool-areas)). A copy needs the token's read scope.
 A pack also requires its admin scope. A ready download stays available for
 seven days unless held under the project's retention policy.
 
