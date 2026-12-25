@@ -1,6 +1,6 @@
 # 0363. Notebook search opens the section at its revision
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 - Amended: 2026-12-06 — deviations, amendment reasons and return reasons are searchable,
   and so are a working table's text cells (see the Amendments)

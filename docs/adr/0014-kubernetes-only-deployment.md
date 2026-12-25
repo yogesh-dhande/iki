@@ -1,6 +1,6 @@
 # 0014. Kubernetes-only deployment with Helm and reference OpenTofu modules
 
-- Status: Accepted (development object store amended by [0022](0022-seaweedfs-for-development-object-storage.md); the RPO after losing an AWS region amended by [0097](0097-reference-aws-infrastructure-in-opentofu.md): 30 minutes)
+- Status: Accepted (development object store amended by [0022](0022-seaweedfs-for-development-object-storage.md); the RPO after losing an AWS region amended by [0097](0097-reference-aws-infrastructure-in-opentofu.md): 30 minutes; one machine runs Iki on single-node Kubernetes (k3s), amended by [0360](0360-a-signed-installer-runs-iki-on-one-machine.md); Google Cloud modules added by [0107](0107-reference-gcp-infrastructure-in-opentofu.md))
 - Date: 2026-11-09
 
 ## Context

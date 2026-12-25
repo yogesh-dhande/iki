@@ -1,6 +1,6 @@
 # 0113. Plugins are named in a namespace, and `iki` is Iki's own
 
-- Status: Accepted
+- Status: Accepted (mirror endpoints specified in [0114](0114-ikis-own-plugins-can-come-from-a-mirror.md))
 - Date: 2026-11-17
 - Refines: [0033](0033-plugin-codegen-and-migrations.md),
   [0034](0034-deployment-lockfile-and-plugin-builds.md),

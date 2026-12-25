@@ -1,6 +1,6 @@
 # 0060. Workers on people's computers update themselves to signed releases
 
-- Status: Accepted
+- Status: Accepted (these are the team-owned self-hosted workers of [0112](0112-self-hosted-workers-belong-to-teams.md))
 - Date: 2026-11-12
 - Refines: [0058](0058-workers-on-peoples-computers-sign-in-as-them.md),
   [0017](0017-supply-chain-security.md)
@@ -20,7 +20,7 @@ process, and many sites can't reach GitHub at all.
 
 **The server says which release to run.** `IKI_WORKER_VERSION` defaults to
 the server's own version. A deployment can pin another, or turn updates off
-with `IKI_WORKER_UPDATES`. A client-tier worker that runs anything else is
+with `IKI_WORKER_UPDATES`. A self-hosted worker that runs anything else is
 told the release, and where to download it, in `GET` and `PUT
 /worker/v1/me`. Workers in images never are, since they come with their
 deployment. Development versions are never offered.

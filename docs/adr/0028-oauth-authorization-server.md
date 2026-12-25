@@ -1,6 +1,6 @@
 # 0028. The OAuth 2.1 authorization server
 
-- Status: Accepted
+- Status: Accepted (project choice extended to the organization by [0152](0152-a-token-given-some-projects-acts-only-in-them.md))
 - Date: 2026-11-10
 - Refines: [0013](0013-agents-via-mcp-oauth-approvals.md),
   [0027](0027-rest-api-conventions-and-service-accounts.md)

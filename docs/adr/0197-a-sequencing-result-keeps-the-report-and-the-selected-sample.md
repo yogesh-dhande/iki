@@ -1,6 +1,6 @@
 # 0197. A sequencing result keeps the report and the selected sample
 
-- Status: Accepted
+- Status: Accepted (refined by [0256](0256-each-sequencing-report-format-has-its-own-import.md))
 - Date: 2026-11-23
 - Refines: [0196](0196-a-sequencing-read-set-keeps-the-files-and-sample-it-came-from.md)
 

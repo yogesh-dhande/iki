@@ -1,6 +1,6 @@
 # 0351. Wake web through a readiness-gated route
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Refines: [0014](0014-kubernetes-only-deployment.md), [0098](0098-metrics-dashboards-and-alerts.md), [0347](0347-recovery-reconciles-outside-effects-before-dispatch.md)
 

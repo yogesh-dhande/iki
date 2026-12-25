@@ -1,6 +1,6 @@
 # 0255. A quality summary can be recorded without sign-off
 
-- Status: Accepted
+- Status: Accepted (each project's omics results review: [0266](0266-a-project-chooses-its-omics-results-review.md))
 - Date: 2026-11-26
 - Refines: [0196](0196-a-sequencing-read-set-keeps-the-files-and-sample-it-came-from.md)
 

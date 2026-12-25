@@ -1,6 +1,6 @@
 # 0281. An entry's change reaches the records holding it through the pipeline
 
-- Status: Accepted
+- Status: Accepted (lock order and mode refined by [0334](0334-a-change-locks-entities-for-no-key-update-records-before-entries.md))
 - Date: 2026-11-28
 - Refines: [0280](0280-every-change-is-checked-and-written-by-one-pipeline.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md),

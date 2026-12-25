@@ -1,6 +1,6 @@
 # 0387. Projects enable notifications from type extensions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Amends: [0129](0129-types-declare-their-notifications.md)
 - Follows: [0312](0312-triggers-and-notifications-select-events-the-same-way.md) and

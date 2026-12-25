@@ -1,6 +1,7 @@
 # 0129. Types declare their notifications
 
 - Status: Accepted
+- Refined by [0159](0159-a-notification-names-the-record-whose-change-it-tells-of.md): folding
 - Amended by [0312](0312-triggers-and-notifications-select-events-the-same-way.md): a notification's `when:` object goes; `on`, `field`, `to`, `from` and `where` sit at its top, as a trigger's do
 - Date: 2026-11-18
 - Refines: [0030](0030-tasks-live-updates-and-notifications.md),
