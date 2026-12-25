@@ -80,7 +80,7 @@ def imatinib(world: World) -> Entity:
 
 
 def entry_line(path: Path) -> dict[str, Any]:
-    (line,) = reading.read(path, {}, limit=1024**3).lines("entries.ndjson")
+    (line,) = reading.read(path, {}, limit=1024**3).records("entries.ndjson")
     return line
 
 

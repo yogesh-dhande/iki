@@ -2668,7 +2668,7 @@ class ExportIn(TypedDict):
     entities: NotRequired[list[str]]
     #: Why: the bundle, the export and the audit log keep it.
     reason: str
-    #: Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies. The bundle must fit the uncompressed size limit (IKI_BUNDLE_MAX_BYTES), with up to 16 MiB for bundle.json and 64 MiB per NDJSON line. A sample project can't be exported whole.
+    #: Or the whole project (ADR 0378): every record it owns that isn't purged, as it is when the bundle is written, with what they refer to. No pick limit applies. The bundle must fit the uncompressed size limit (IKI_BUNDLE_MAX_BYTES). Each revision of a record is an NDJSON line of its own, of up to 64 MiB (ADR 0397). A sample project can't be exported whole.
     whole_project: NotRequired[bool]
 
 

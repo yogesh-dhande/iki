@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ikisci.org/schemas/bundle/v1",
-  "title": "Iki bundle (iki/v1)",
-  "description": "A bundle's `bundle.json`: entities from one project of one deployment, or the whole project, with their history, for another deployment to import (ADR 0096, ADR 0378). It lists the SHA-256 of every other member of the archive, and `bundle.json.sig` is the source deployment's Ed25519 signature of its bytes. The `$defs` are the lines of its NDJSON members, those every bundle has and the optional ones a bundle may have.",
+  "$id": "https://ikisci.org/schemas/bundle/v2",
+  "title": "Iki bundle (bundle/v2)",
+  "description": "A bundle's `bundle.json`: entities from one project of one deployment, or the whole project, with their history, for another deployment to import (ADR 0096, ADR 0378, ADR 0397). It is the archive's first member, and `bundle.json.sig`, the source deployment's Ed25519 signature of its bytes, is the second. It lists each NDJSON member with its SHA-256 and size, `contents.ndjson` last, and `contents.ndjson` lists every member after it, with its SHA-256 and size, in the order the archive holds them: so the signature covers every byte. No part grows with the project: `bundle.json` lists a fixed set of members, and each NDJSON line is one record, one revision or one file. The `$defs` are the lines of its NDJSON members, those every bundle has and the optional ones a bundle may have.",
   "type": "object",
   "required": [
     "apiVersion",
     "kind",
+    "format",
     "id",
     "created_at",
     "source",
@@ -24,6 +25,10 @@
     },
     "kind": {
       "const": "Bundle"
+    },
+    "format": {
+      "description": "The bundle format this schema describes. A reader refuses a bundle without it, or of another.",
+      "const": "bundle/v2"
     },
     "id": {
       "description": "The bundle's own ID.",
@@ -235,7 +240,7 @@
       "additionalProperties": false
     },
     "members": {
-      "description": "Every other member of the archive, each once. A reader refuses an archive with a member that isn't here, or whose bytes don't match.",
+      "description": "Its NDJSON members, each once, in the order the archive holds them after `bundle.json` and `bundle.json.sig`: those every bundle has, the optional ones it carries, then `contents.ndjson`. A reader refuses an archive whose members aren't these, in this order, followed by those `contents.ndjson` lists, in its order, or whose bytes don't match.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/member"
@@ -350,13 +355,32 @@
       "additionalProperties": false
     },
     "member": {
+      "description": "An NDJSON member, as `bundle.json` lists it.",
       "type": "object",
       "required": ["path", "sha256", "size"],
       "properties": {
         "path": {
-          "description": "`people.ndjson`, `agents.ndjson`, `files.ndjson`, `entries.ndjson`, `entities.ndjson`, `outside.ndjson`, `runs.ndjson`, `inspection.ndjson`, a PDF under `copies/`, or `blobs/sha256/` and a file's SHA-256.",
+          "description": "`people.ndjson`, `agents.ndjson`, `files.ndjson`, `entries.ndjson`, `entry-history.ndjson`, `entities.ndjson`, `entity-history.ndjson`, `outside.ndjson`, `runs.ndjson`, `signatures.ndjson`, `inspection.ndjson`, an optional member, or `contents.ndjson`.",
           "type": "string",
-          "pattern": "^([a-z]+\\.ndjson|blobs/sha256/[0-9a-f]{64}|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\\.pdf)$"
+          "pattern": "^[a-z]+(-[a-z]+)*\\.ndjson$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "size": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "additionalProperties": false
+    },
+    "content": {
+      "description": "A line of `contents.ndjson`: a member after it, in the order the archive holds them. A file's bytes are at `blobs/sha256/` and their SHA-256, once each; an inspection pack's PDF copies are under `copies/`.",
+      "type": "object",
+      "required": ["path", "sha256", "size"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(blobs/sha256/[0-9a-f]{64}|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\\.pdf)$"
         },
         "sha256": {
           "$ref": "#/$defs/sha256"
@@ -887,18 +911,9 @@
       "additionalProperties": false
     },
     "entity": {
-      "description": "A line of `entities.ndjson`: an entity, with every revision and the values each table of it held at each.",
+      "description": "A line of `entities.ndjson`: an entity. Its revisions are lines of `entity-history.ndjson`.",
       "type": "object",
-      "required": [
-        "id",
-        "type",
-        "hrid",
-        "created_at",
-        "created_by",
-        "archived_at",
-        "revisions",
-        "history"
-      ],
+      "required": ["id", "type", "hrid", "created_at", "created_by", "archived_at"],
       "properties": {
         "id": {
           "$ref": "#/$defs/uuid"
@@ -941,21 +956,6 @@
         "entry": {
           "description": "For a record of a registry entry (ADR 0115), the entry's ID: a line of `entries.ndjson`. Its HRID is the entry's.",
           "$ref": "#/$defs/uuid"
-        },
-        "revisions": {
-          "description": "Every revision, 1 first.",
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/revision"
-          }
-        },
-        "history": {
-          "description": "Each table's values at each revision that changed it, as the source's history keeps them.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/history"
-          }
         }
       },
       "additionalProperties": false
@@ -1138,18 +1138,37 @@
       },
       "additionalProperties": false
     },
-    "history": {
+    "revisionLine": {
+      "description": "A line of `entity-history.ndjson` or `entry-history.ndjson`: one revision of an entity or a registry entry, with the values of each table it changed, as the source's history keeps them. A record's revisions are consecutive lines, numbered from 1 without a gap, and the records come in the order `entities.ndjson` or `entries.ndjson` lists them. Every entity has at least one; an entry whose history doesn't go has none.",
       "type": "object",
-      "required": ["table", "revision", "values"],
+      "required": ["record", "revision", "tables"],
+      "properties": {
+        "record": {
+          "description": "The entity or entry it is a revision of.",
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "tables": {
+          "description": "Each table the revision changed, with every field the table has had.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tableValues"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "tableValues": {
+      "description": "One table's values, as a revision left them.",
+      "type": "object",
+      "required": ["table", "values"],
       "properties": {
         "table": {
           "description": "The type in the entity's chain whose table it is, such as `iki/dna.Sequence`, or for an extension, its plugin and the type it extends, such as `acme/lims:iki/dna.DNASequence`. A registry entry's tables add `#entry`, such as `iki/small_molecule.Compound#entry`.",
           "type": "string",
           "pattern": "^([a-z][a-z0-9_]*/[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*/[a-z][a-z0-9_]*\\.[A-Z][A-Za-z0-9]*(#entry)?$"
-        },
-        "revision": {
-          "type": "integer",
-          "minimum": 1
         },
         "values": {
           "description": "Every field the table has had, by name: refs and files by UUID, dates and times in ISO 8601, quantities in their field's unit, removed fields as null.",
@@ -1159,14 +1178,12 @@
       "additionalProperties": false
     },
     "entry": {
-      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now, and its history as an entity's goes (ADR 0378): an import registers the identity in its project's registry with that history, or finds it registered there, keeping the history it has. An entry goes without its history when it's a lab list's option (ADR 0270), superseded, or has a revision made through a project other than the bundle's, which only that project is told of; a bundle made before ADR 0378 has none either.",
+      "description": "A line of `entries.ndjson`: a registry entry the bundle's records are of (ADR 0115), with its identity, derived values and facts as they are now. Its history goes as an entity's does (ADR 0378), as lines of `entry-history.ndjson`: an import registers the identity in its project's registry with that history, or finds it registered there, keeping the history it has. An entry whose history goes says when it was registered and by whom. One goes without its history when it's a lab list's option (ADR 0270), superseded, or has a revision made through a project other than the bundle's, which only that project is told of.",
       "type": "object",
       "required": ["id", "type", "hrid", "values"],
       "dependentRequired": {
-        "revisions": ["created_at", "created_by", "history"],
-        "history": ["revisions"],
-        "created_at": ["revisions"],
-        "created_by": ["revisions"]
+        "created_at": ["created_by"],
+        "created_by": ["created_at"]
       },
       "properties": {
         "id": {
@@ -1183,7 +1200,7 @@
           "maxLength": 32
         },
         "values": {
-          "description": "Its fields, by name, as `history` gives them.",
+          "description": "Its fields, by name, as its latest revision has them.",
           "type": "object"
         },
         "created_at": {
@@ -1199,21 +1216,6 @@
               "type": "null"
             }
           ]
-        },
-        "revisions": {
-          "description": "Every revision, 1 first: a registrar's is `curated`; the others were made through the bundle's project.",
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/revision"
-          }
-        },
-        "history": {
-          "description": "Each of its tables' values at each revision that changed it, as the source's history keeps them.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/history"
-          }
         }
       },
       "additionalProperties": false

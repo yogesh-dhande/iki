@@ -86,7 +86,7 @@ def test_an_admin_exports_a_collection_and_downloads_it(world: World, tmp_path: 
     archive.write_bytes(requests.get(download["Location"], timeout=30).content)
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
     assert bundle.sha256 == ready["sha256"]
-    assert {e["hrid"] for e in bundle.lines("entities.ndjson")} == {
+    assert {e["hrid"] for e in bundle.records("entities.ndjson")} == {
         kinases.hrid,
         first.hrid,
         second.hrid,
@@ -204,7 +204,7 @@ def test_a_whole_project_goes_with_every_record_it_has_now(
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
     assert bundle.manifest["selection"] == exports.WHOLE_PROJECT
     assert bundle.manifest["not_carried"] == {"iki_searches.SavedSearch": 1}
-    hrids = {e["hrid"] for e in bundle.lines("entities.ndjson")}
+    hrids = {e["hrid"] for e in bundle.records("entities.ndjson")}
     assert hrids == {abl1.hrid, src.hrid, kinases.hrid, lot.hrid, later.hrid}
     assert purged.hrid not in hrids and elsewhere.hrid not in hrids
     assert ready["counts"]["entities"] == 5

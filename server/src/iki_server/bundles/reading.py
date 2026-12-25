@@ -1,20 +1,24 @@
 """Reads a bundle, trusting nothing in it until its bytes and signature check out (ADR 0096).
 
-An archive could come from anywhere, so nothing is extracted to disk. Every member must
-be a regular file with a name a bundle has, listed in ``bundle.json`` with its SHA-256
-and size; a blob's name must be its own SHA-256. ``bundle.json.sig`` must be a valid
-signature of ``bundle.json`` by the key it names, and that key one this deployment trusts
-for the deployment it names.
+An archive could come from anywhere, so nothing is extracted to disk, and it's read
+forward, holding a fixed amount however large it is (ADR 0397). ``bundle.json`` must be
+its first member, and ``bundle.json.sig``, a valid signature of ``bundle.json`` by the key
+it names, its second; that key must be one this deployment trusts for the deployment it
+names. Then come the NDJSON members ``bundle.json`` lists, in its order, each with its
+SHA-256 and size, ``contents.ndjson`` last; then the members ``contents.ndjson`` lists, in
+its order, each with its SHA-256 and size: each file's bytes, whose name is its own
+SHA-256, and an inspection pack's copies. Nothing else may be in the archive.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
 import tarfile
 import zlib
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Generator, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -22,25 +26,33 @@ from typing import IO, Any
 from iki_server.bundles import keys, members
 from iki_spec import schemas
 
+#: The bundle format this reader reads, and its writer writes (ADR 0397).
+FORMAT = "bundle/v2"
 #: The most ``bundle.json`` may be.
 MANIFEST_LIMIT = 16 * 1024 * 1024
 #: The most one NDJSON line may be.
 LINE_LIMIT = 64 * 1024 * 1024
 CHUNK = 1024 * 1024
-_MEMBER = re.compile(
-    r"bundle\.json|bundle\.json\.sig|[a-z]+\.ndjson|blobs/sha256/[0-9a-f]{64}"
-    r"|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\.pdf"
-)
+#: The member that lists every member after it, in order: ``bundle.json`` lists it last.
+CONTENTS = "contents.ndjson"
+#: The members of records whose revisions are lines of another (ADR 0397), and that one.
+HISTORY = {"entities.ndjson": "entity-history.ndjson", "entries.ndjson": "entry-history.ndjson"}
+_CONTROL = ("bundle.json", "bundle.json.sig")
+_NDJSON = re.compile(r"[a-z]+(?:-[a-z]+)*\.ndjson")
+_LISTED = re.compile(r"blobs/sha256/[0-9a-f]{64}|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\.pdf")
 _LINES = {
     "people.ndjson": "person",
     "agents.ndjson": "agent",
     "files.ndjson": "file",
     "entries.ndjson": "entry",
+    "entry-history.ndjson": "revisionLine",
     "entities.ndjson": "entity",
+    "entity-history.ndjson": "revisionLine",
     "outside.ndjson": "outside",
     "runs.ndjson": "run",
     "signatures.ndjson": "signature",
     "inspection.ndjson": "inspectionCopy",
+    CONTENTS: "content",
 }
 
 
@@ -84,7 +96,7 @@ class Bundle:
         """The source deployment as people know it: its label, or its name."""
         return str(self.manifest["source"].get("label") or self.source)
 
-    def lines(self, member: str) -> Iterator[dict[str, Any]]:
+    def lines(self, member: str) -> Generator[dict[str, Any]]:
         """Each line of an NDJSON member, checked against its schema: one of the members every
         bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
         for _, row in self.texts(member):
@@ -112,6 +124,52 @@ class Bundle:
                     raise BundleError(f"Line {number} of {member}: {issues[0].message}")
                 yield line, row
 
+    def records(self, member: str) -> Iterator[dict[str, Any]]:
+        """Each line of ``entities.ndjson`` or ``entries.ndjson`` with its history: its
+        ``revisions``, 1 first, and ``history``, each table's values at each revision that
+        changed it, from the lines of the member :data:`HISTORY` names, read beside it.
+
+        One record's history is held at a time. An entity has at least one revision; an
+        entry has its history if, and only if, its line says when it was registered."""
+        history = HISTORY[member]
+        later = self.lines(history)
+        with contextlib.closing(later):
+            pending = next(later, None)
+            for line in self.lines(member):
+                revisions: list[dict[str, Any]] = []
+                tables: list[dict[str, Any]] = []
+                while pending is not None and pending["record"] == line["id"]:
+                    revision = pending["revision"]
+                    if revision["number"] != len(revisions) + 1:
+                        raise BundleError(
+                            f"{line['hrid']}'s revisions in {history} aren't numbered from 1 "
+                            f"without a gap: {revision['number']} follows {len(revisions)}."
+                        )
+                    revisions.append(revision)
+                    tables.extend(
+                        {"table": t["table"], "revision": revision["number"], "values": t["values"]}
+                        for t in pending["tables"]
+                    )
+                    pending = next(later, None)
+                has_history = member == "entities.ndjson" or "created_at" in line
+                if has_history and not revisions:
+                    raise BundleError(f"{line['hrid']} has no revisions in {history}.")
+                if revisions and not has_history:
+                    raise BundleError(
+                        f"{line['hrid']} has revisions in {history}, but its line in {member} "
+                        "says its history doesn't go."
+                    )
+                yield {**line, "revisions": revisions, "history": tables} if revisions else line
+            if pending is not None:
+                raise BundleError(
+                    f"{history} has a revision of {pending['record']} where {member} has no "
+                    "record of it."
+                )
+
+    def contents(self) -> Iterator[dict[str, Any]]:
+        """Each member after ``contents.ndjson``, as it lists them: path, SHA-256 and size."""
+        return self.lines(CONTENTS)
+
     def blobs(self, wanted: Collection[str]) -> Iterator[tuple[str, Iterator[bytes]]]:
         """The bytes of the files with the SHA-256s ``wanted``, each in chunks, in one pass
         over the archive, in the order it holds them.
@@ -120,7 +178,6 @@ class Bundle:
         they don't match, its last chunk is followed by a ``BundleError`` rather than the
         end, so what reads them stores nothing. Read each file's chunks before the next.
         """
-        listed = {m["path"]: int(m["size"]) for m in self.manifest["members"]}
         left = {f"blobs/sha256/{sha256}" for sha256 in wanted}
         if not left:
             return
@@ -134,7 +191,7 @@ class Bundle:
                     if stream is None:
                         raise BundleError(f"{info.name} can't be read.")
                     sha256 = info.name.rsplit("/", 1)[1]
-                    yield sha256, _checked(stream, info.name, sha256, listed.get(info.name))
+                    yield sha256, _checked(stream, info.name, sha256, info.size)
                     if not left:
                         break
         except (tarfile.TarError, EOFError, OSError, zlib.error) as error:
@@ -146,76 +203,46 @@ class Bundle:
 def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> Bundle:
     """The bundle at ``path``, once its members, their hashes and its signature check out.
 
-    ``limit`` is the most its members may come to, uncompressed.
+    ``limit`` is the most its members may come to, uncompressed. The archive is read
+    forward once, and ``contents.ndjson`` beside it, so what this holds doesn't grow with
+    the bundle: ``bundle.json``, and one member's or line's worth at a time.
     """
-    found: dict[str, tuple[str, int]] = {}
-    manifest_bytes = signature = b""
-    total = 0
     try:
-        with tarfile.open(path, "r:gz") as tar:
-            for info in tar:
-                name = info.name
-                if not info.isreg() or not _MEMBER.fullmatch(name):
-                    raise BundleError(f"{name!r} isn't something a bundle holds.")
-                if name in found:
-                    raise BundleError(f"{name} is in the archive twice.")
-                total += info.size
-                if total > limit:
+        with contextlib.ExitStack() as stack:
+            tar = stack.enter_context(tarfile.open(path, "r|gz"))
+            admitted = _Admitted(limit)
+            found = (admitted.check(info) for info in tar)
+            manifest_bytes = _control(tar, next(found, None), "bundle.json", MANIFEST_LIMIT)
+            signature = _control(tar, next(found, None), "bundle.json.sig", 65)
+            manifest = _manifest(manifest_bytes, signature)
+            fixed = _fixed(manifest)
+            for name, (sha256, size) in fixed.items():
+                info = next(found, None)
+                if info is None:
+                    raise BundleError(f"It's missing {name}, which its bundle.json lists.")
+                if info.name != name:
                     raise BundleError(
-                        f"It comes to more than {limit:,} bytes uncompressed, more than this "
-                        "deployment takes (IKI_BUNDLE_MAX_BYTES)."
+                        f"It holds {info.name} where its bundle.json lists {name}: its members "
+                        "aren't the ones bundle.json lists, in its order."
                     )
-                stream = tar.extractfile(info)
-                if stream is None:
-                    raise BundleError(f"{name} can't be read.")
-                if name == "bundle.json":
-                    if info.size > MANIFEST_LIMIT:
-                        raise BundleError("Its bundle.json is too large.")
-                    manifest_bytes = stream.read()
-                    found[name] = (hashlib.sha256(manifest_bytes).hexdigest(), info.size)
-                elif name == "bundle.json.sig":
-                    signature = stream.read(65)
-                    found[name] = ("", info.size)
-                else:
-                    found[name] = _hash(stream)
+                if _hash(_extract(tar, info)) != (sha256, size):
+                    raise BundleError(f"{name} isn't what its bundle.json says: it was changed.")
+            listed = stack.enter_context(contextlib.closing(_listed(path, manifest)))
+            for info in found:
+                entry = next(listed, None)
+                if entry is None:
+                    raise BundleError(f"It holds {info.name}, which its {CONTENTS} doesn't list.")
+                if info.name != entry["path"]:
+                    raise BundleError(
+                        f"It holds {info.name} where its {CONTENTS} lists {entry['path']}: its "
+                        f"members aren't the ones {CONTENTS} lists, in its order."
+                    )
+                if _hash(_extract(tar, info)) != (entry["sha256"], entry["size"]):
+                    raise BundleError(f"{info.name} isn't what {CONTENTS} says: it was changed.")
+            if (entry := next(listed, None)) is not None:
+                raise BundleError(f"It's missing {entry['path']}, which its {CONTENTS} lists.")
     except (tarfile.TarError, EOFError, OSError, zlib.error) as error:
         raise BundleError(f"It isn't a bundle Iki can read: {error}.") from None
-    if not manifest_bytes:
-        raise BundleError("It has no bundle.json, so it isn't a bundle.")
-    try:
-        manifest = json.loads(manifest_bytes)
-    except ValueError:
-        raise BundleError("Its bundle.json isn't JSON.") from None
-    if not isinstance(manifest, dict) or manifest.get("apiVersion") != "iki/v1":
-        raise BundleError(
-            "Its bundle.json isn't a bundle of a format this Iki reads (iki/v1). A newer Iki "
-            "may have made it."
-        )
-    issues = schemas.check("bundle", manifest)
-    if issues:
-        raise BundleError(f"Its bundle.json isn't valid: {issues[0].message}")
-    if "inspection" not in manifest and (
-        "inspection.ndjson" in found or any(name.startswith("copies/") for name in found)
-    ):
-        raise BundleError("The bundle contains inspection members without inspection metadata.")
-    if not signature:
-        raise BundleError("It isn't signed (it has no bundle.json.sig).")
-    key = manifest["source"]["key"]
-    if not keys.verify(key, signature, manifest_bytes):
-        raise BundleError(
-            "Its signature doesn't match its bundle.json: it was changed after it was signed."
-        )
-    listed = {m["path"]: (m["sha256"], m["size"]) for m in manifest["members"]}
-    present = {k: v for k, v in found.items() if k not in ("bundle.json", "bundle.json.sig")}
-    if extra := sorted(present.keys() - listed.keys()):
-        raise BundleError(f"It holds {extra[0]}, which its bundle.json doesn't list.")
-    if missing := sorted(listed.keys() - present.keys()):
-        raise BundleError(f"It's missing {missing[0]}, which its bundle.json lists.")
-    for name, expected in listed.items():
-        if present[name] != expected:
-            raise BundleError(f"{name} isn't what its bundle.json says: it was changed.")
-        if name.startswith("blobs/sha256/") and name.rsplit("/", 1)[1] != expected[0]:
-            raise BundleError(f"{name} holds bytes of another SHA-256.")
     sha, size = _file_hash(path)
     return Bundle(
         path=path,
@@ -239,6 +266,110 @@ def trusted_as(source: Mapping[str, Any], trusted: Mapping[str, tuple[str, ...]]
     return None
 
 
+class _Admitted:
+    """Each member as it comes: a regular file with a name a bundle has, and the members so
+    far within ``limit`` bytes, uncompressed."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.total = 0
+
+    def check(self, info: tarfile.TarInfo) -> tarfile.TarInfo:
+        name = info.name
+        if not info.isreg() or not (
+            name in _CONTROL or _NDJSON.fullmatch(name) or _LISTED.fullmatch(name)
+        ):
+            raise BundleError(f"{name!r} isn't something a bundle holds.")
+        self.total += info.size
+        if self.total > self.limit:
+            raise BundleError(
+                f"It comes to more than {self.limit:,} bytes uncompressed, more than this "
+                "deployment takes (IKI_BUNDLE_MAX_BYTES)."
+            )
+        return info
+
+
+def _control(tar: tarfile.TarFile, info: tarfile.TarInfo | None, name: str, most: int) -> bytes:
+    """``bundle.json`` or its signature, which must come first, in that order."""
+    if info is None or info.name != name:
+        if name == "bundle.json":
+            raise BundleError("Its first member isn't bundle.json, so it isn't a bundle.")
+        raise BundleError("It isn't signed (bundle.json.sig doesn't follow its bundle.json).")
+    if info.size > most:
+        raise BundleError(f"Its {name} is too large.")
+    return _extract(tar, info).read()
+
+
+def _manifest(manifest_bytes: bytes, signature: bytes) -> dict[str, Any]:
+    """``bundle.json``, once it's of the format this reads and its signature checks out."""
+    try:
+        manifest = json.loads(manifest_bytes)
+    except ValueError:
+        raise BundleError("Its bundle.json isn't JSON.") from None
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        raise BundleError(
+            f"Its bundle.json isn't of the bundle format this Iki reads ({FORMAT}): "
+            "another Iki release made it. Export it again from an Iki that writes this one."
+        )
+    issues = schemas.check("bundle", manifest)
+    if issues:
+        raise BundleError(f"Its bundle.json isn't valid: {issues[0].message}")
+    if not keys.verify(manifest["source"]["key"], signature, manifest_bytes):
+        raise BundleError(
+            "Its signature doesn't match its bundle.json: it was changed after it was signed."
+        )
+    return manifest
+
+
+def _fixed(manifest: Mapping[str, Any]) -> dict[str, tuple[str, int]]:
+    """The NDJSON members ``bundle.json`` lists, in its order: each one's SHA-256 and size."""
+    fixed: dict[str, tuple[str, int]] = {}
+    for m in manifest["members"]:
+        if m["path"] in fixed:
+            raise BundleError(f"Its bundle.json lists {m['path']} twice.")
+        fixed[m["path"]] = (m["sha256"], int(m["size"]))
+    if not fixed or list(fixed)[-1] != CONTENTS:
+        raise BundleError(f"Its bundle.json doesn't list {CONTENTS} last.")
+    if "inspection" not in manifest and "inspection.ndjson" in fixed:
+        raise BundleError("The bundle contains inspection members without inspection metadata.")
+    return fixed
+
+
+def _listed(path: Path, manifest: Mapping[str, Any]) -> Generator[dict[str, Any]]:
+    """The lines of ``contents.ndjson``, read from a second pass over the archive as the
+    first reaches the members they list, once the first has checked its bytes: each later
+    than the one before, so none is listed twice."""
+    inspection = "inspection" in manifest
+    before = ""
+    with tarfile.open(path, "r|gz") as tar:
+        stream = _open(tar, CONTENTS)
+        for number, line in enumerate(_split(stream, CONTENTS), start=1):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                raise BundleError(f"Line {number} of {CONTENTS} isn't JSON.") from None
+            if issues := schemas.check("bundle", row, part="content"):
+                raise BundleError(f"Line {number} of {CONTENTS}: {issues[0].message}")
+            name = row["path"]
+            if name <= before:
+                raise BundleError(f"{CONTENTS} lists {name} out of order, after {before}.")
+            if name.startswith("blobs/") and name.rsplit("/", 1)[1] != row["sha256"]:
+                raise BundleError(f"{name} holds bytes of another SHA-256.")
+            if name.startswith("copies/") and not inspection:
+                raise BundleError(
+                    "The bundle contains inspection members without inspection metadata."
+                )
+            before = name
+            yield row
+
+
+def _extract(tar: tarfile.TarFile, info: tarfile.TarInfo) -> IO[bytes]:
+    stream = tar.extractfile(info)
+    if stream is None:
+        raise BundleError(f"{info.name} can't be read.")
+    return stream
+
+
 def _hash(stream: IO[bytes]) -> tuple[str, int]:
     sha = hashlib.sha256()
     size = 0
@@ -248,7 +379,7 @@ def _hash(stream: IO[bytes]) -> tuple[str, int]:
     return sha.hexdigest(), size
 
 
-def _checked(stream: IO[bytes], name: str, sha256: str, size: int | None) -> Iterator[bytes]:
+def _checked(stream: IO[bytes], name: str, sha256: str, size: int) -> Iterator[bytes]:
     sha = hashlib.sha256()
     read = 0
     try:
@@ -272,10 +403,7 @@ def _open(tar: tarfile.TarFile, name: str) -> IO[bytes]:
     as a lookup by name would read it to its end, then again from its start."""
     for info in tar:
         if info.name == name:
-            stream = tar.extractfile(info)
-            if stream is None:
-                raise BundleError(f"{name} can't be read.")
-            return stream
+            return _extract(tar, info)
     raise BundleError(f"It has no {name}.")
 
 

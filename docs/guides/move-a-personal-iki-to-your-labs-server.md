@@ -31,9 +31,10 @@ is `https://iki.institute.example.org`.
 - **Check the server's limits.** Each project bundle must fit the server's
   bundle limit both as uploaded and when expanded. Iki checks the expanded
   total including the manifest and signature as it writes the bundle.
-  The manifest can take up to 16 MiB. Each data line, including a record
-  with its history, can take up to 64 MiB. If a line exceeds this limit,
-  the move reports the project, file, line and record. The scan limit applies
+  Nothing else in the bundle grows with your project: each file is listed on
+  a line of its own, and each record's history goes a revision per line. One
+  revision can take up to 64 MiB. If one is larger, the move reports the
+  project, file, line, record and revision. The scan limit applies
   to each file in the bundle. Ask the administrator whether the server can
   scan your largest files before starting the move.
 - **The command line.** You need the `iki` command line (`iki-cli`) and its

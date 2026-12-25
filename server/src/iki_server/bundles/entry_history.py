@@ -2,10 +2,11 @@
 amends it).
 
 An entry that goes with its history carries every revision, 1 first, and each of its
-tables' values at each revision that changed it, in the shape an entity's history has; its
-``values`` are those of its latest revision. An import registers it with that history, and
-a signature pinning one of its revisions is checked against that revision's values: so the
-history must be whole and agree with itself. Both an import's plan and ``iki bundle
+tables' values at each revision that changed it, in the shape an entity's history has
+(:meth:`..reading.Bundle.records`, which refuses revisions not numbered from 1 without a
+gap); its ``values`` are those of its latest revision. An import registers it with that
+history, and a signature pinning one of its revisions is checked against that revision's
+values: so the history must agree with itself. Both an import's plan and ``iki bundle
 verify`` check it, alike, and refuse a bundle whose history doesn't hold together, saying
 which entry and what's wrong.
 """
@@ -42,23 +43,13 @@ def validate(lines: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]
         if not line.get("revisions"):
             continue
         name = f"Registry entry {line['hrid']}"
-        numbers = [int(r["number"]) for r in line["revisions"]]
-        if numbers != list(range(1, len(numbers) + 1)):
-            raise BundleError(
-                f"{name}'s history isn't whole: its revisions are numbered "
-                f"{', '.join(map(str, numbers))}, not 1 to {len(numbers)}, in order."
-            )
         ids = [str(r["id"]) for r in line["revisions"]]
         if len(set(ids)) != len(ids):
             raise BundleError(f"{name}'s history has a revision twice.")
-        latest = len(numbers)
+        latest = len(line["revisions"])
         tables: set[tuple[str, int]] = set()
         for h in line.get("history") or ():
             number = int(h["revision"])
-            if not 1 <= number <= latest:
-                raise BundleError(
-                    f"{name}'s history has values for revision {number}, which it hasn't got."
-                )
             if (h["table"], number) in tables:
                 raise BundleError(f"{name}'s history has two sets of values for revision {number}.")
             tables.add((h["table"], number))

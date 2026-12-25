@@ -1,7 +1,8 @@
 # 0378. A whole project moves in its bundle, with its history
 
 - Status: Accepted (people matched across identity providers by
-  [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md))
+  [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md); the
+  archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md))
 - Date: 2026-12-11
 - Refines: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md)
@@ -54,7 +55,10 @@ and the uncompressed total (`IKI_BUNDLE_MAX_BYTES`) apply (ADR 0096).
 A project with no records yet goes too: its setup, saved searches and
 collection rules are its lab's work. Picked records still need at least one.
 A sample project (ADR 0360) can't be exported whole: samples stay behind
-when the work moves.
+when the work moves. _Amended by
+[ADR 0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md): no part of the bundle grows
+with the project, so only `IKI_BUNDLE_MAX_BYTES` bounds a whole project's
+bundle; the optional members below are members of `bundle/v2`._
 
 **`bundle/v1` gains optional members.** Each is NDJSON, has a line schema in
 `$defs`, and is listed in the signed manifest with its SHA-256 and size. A

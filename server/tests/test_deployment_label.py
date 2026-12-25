@@ -70,7 +70,7 @@ def test_the_longest_name_and_host_fit_whole(settings: Any) -> None:
 
 
 def test_bundles_and_moves_have_one_limit() -> None:
-    shared = "https://ikisci.org/schemas/bundle/v1#/$defs/deploymentLabel"
+    shared = "https://ikisci.org/schemas/bundle/v2#/$defs/deploymentLabel"
     move = schemas.load("move")["properties"]["source"]["properties"]["label"]
     bundle = schemas.load("bundle")
     assert move["$ref"] == shared

@@ -137,7 +137,7 @@ def test_an_entry_brings_the_records_its_document_names(world: World, tmp_path: 
 
     path = bundle_of(world, tmp_path, made_there, source=SOURCE)
     bundle = reading.read(path, {}, limit=1024**3)
-    going = {line["hrid"]: line["type"] for line in bundle.lines("entities.ndjson")}
+    going = {line["hrid"]: line["type"] for line in bundle.records("entities.ndjson")}
     assert sorted(going.values()) == ["acme/dna.Plasmid", "acme/protein.Batch", notebooks.ENTRY]
     outside = {line["id"]: line["why"] for line in bundle.lines("outside.ndjson")}
     assert outside[str(reagent.pk)] == "another-project"
@@ -185,7 +185,7 @@ def test_a_registry_entry_a_document_names_is_named_as_it_is_here(
     here = Entity.objects.get(type="acme/dna.Plasmid", registry__isnull=False)
     (there,) = (
         line["id"]
-        for line in reading.read(path, {}, limit=1024**3).lines("entries.ndjson")
+        for line in reading.read(path, {}, limit=1024**3).records("entries.ndjson")
         if line["type"] == "acme/dna.Plasmid"
     )
     assert there != str(here.pk)

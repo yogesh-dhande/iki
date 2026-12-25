@@ -4912,25 +4912,37 @@ did
 ([ADR 0096](../docs/adr/0096-bundles-carry-entities-between-deployments-with-their-history.md)).
 Its selection may be the whole project
 ([ADR 0378](../docs/adr/0378-a-whole-project-moves-in-its-bundle-with-its-history.md)).
-It's a `.tar.gz`:
+It's a `.tar.gz` of `bundle/v2`
+([ADR 0397](../docs/adr/0397-a-bundles-parts-stay-bounded-however-large-its-project.md)),
+its members in this order, and no part of it grows with the project:
 
 ```text
+bundle.json        # the format (bundle/v2), who, when, why, the plugins and schema versions, each NDJSON member's SHA-256
+bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
 people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0382)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
-entries.ndjson     # the registry entries its records are of, with their values and history (ADR 0115, ADR 0378)
-entities.ndjson    # each entity: its revisions, and each table's values at each
+entries.ndjson     # the registry entries its records are of, with their values (ADR 0115)
+entry-history.ndjson  # a line per revision of each entry whose history goes, with the tables it changed (ADR 0378)
+entities.ndjson    # each entity
+entity-history.ndjson # a line per revision of each entity, 1 first, with each table it changed and its values
 outside.ndjson     # the records, files and runs it refers to that aren't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
+contents.ndjson    # each member after it, in order, with its SHA-256 and size
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
-bundle.json        # who, when, why, the plugins and schema versions, every member's SHA-256
-bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
 ```
 
-Optional members may follow the signatures (ADR 0378): each is one more
-`<name>.ndjson` of a kind of history, listed in `bundle.json` with its SHA-256
-and size and counted under its name. A bundle without one has nothing of that
+`bundle.json` lists each NDJSON member in the order the archive holds them,
+`contents.ndjson` last, and `contents.ndjson` lists every member after it, in
+ascending order of path: so the one signature covers every byte. A record's
+revisions are consecutive lines of its history member, numbered from 1, in the
+order its records are listed. A reader refuses a bundle whose members aren't in
+this order, or of another format.
+
+Optional members may follow the signatures (ADR 0378), before
+`contents.ndjson`: each is one more `<name>.ndjson` of a kind of history,
+listed in `bundle.json` with its SHA-256 and size and counted under its name. A bundle without one has nothing of that
 kind. A bundle that carries notebook content carries its numbered edits.
 One without them can be read and checked, but not imported.
 
@@ -4958,7 +4970,7 @@ spreadsheets.ndjson # a whole project's committed spreadsheet imports, each nami
 collections.ndjson # a whole project's instrument collection rules: each with its editions, then what it collected, watched and flagged
 ```
 
-[`bundle/v1`](src/iki_spec/schemas/bundle/v1.json) is `bundle.json`'s
+[`bundle/v2`](src/iki_spec/schemas/bundle/v2.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
 
 A revision's `user` and an audit event's `actor` point to a person by ID.
