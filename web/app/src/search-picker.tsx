@@ -42,6 +42,7 @@ import {
   type Node,
 } from "react-stately";
 
+import { narrowBy, tooBroadText } from "./entities";
 import { narrowText, SHOWN_MATCHES } from "./lab-lists";
 import { TOOK_TOO_LONG, TOOK_TOO_LONG_PARTLY } from "./search";
 import { SearchAgain } from "./search-slow";
@@ -58,6 +59,8 @@ export interface Matches<T> {
   /** The search ran out of time (ADR 0176): these may not be all, and none isn't "none
    * match". The list says so, and can search again. */
   ranOut?: boolean;
+  /** Only part of where it finds was searched: what the list says about the rest. */
+  partly?: string | undefined;
 }
 
 /** A server search: its answer for what's typed, every match or the first of them. */
@@ -199,21 +202,27 @@ function Searched<T extends Pickable, Q, K extends QueryKey>(
   // Of this text's answer, not the last text's kept on show meanwhile.
   const ranOut =
     data !== undefined && !Array.isArray(data) && data.ranOut === true && !answer.isPlaceholderData;
+  const partly =
+    data !== undefined && !Array.isArray(data) && !answer.isPlaceholderData
+      ? data.partly
+      : undefined;
   const items = useMemo(() => withChosen(matched ?? [], value), [matched, value]);
+  // Refused as too broad (`search_too_broad`): a picker has no project to choose, so it's
+  // narrowed by what's typed.
+  const refused = narrowBy(answer.error);
   const message =
     data === undefined
       ? answer.isError
-        ? "Couldn’t search. Try again in a moment."
+        ? refused
+          ? tooBroadText(refused, false)
+          : "Couldn’t search. Try again in a moment."
         : "Searching…"
       : ranOut
         ? (matched?.length ?? 0) > 0
           ? TOOK_TOO_LONG_PARTLY
           : TOOK_TOO_LONG
-        : more
-          ? narrowText(matched?.length ?? 0)
-          : items.length === 0
-            ? emptyText(typed)
-            : "";
+        : (partly ??
+          (more ? narrowText(matched?.length ?? 0) : items.length === 0 ? emptyText(typed) : ""));
   const { refetch } = answer;
   const retry = useMemo(
     () =>

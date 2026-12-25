@@ -33,11 +33,13 @@ import {
   gridSearch,
   inSentence,
   MAX_THEN,
+  narrowBy,
   recordSearch,
   searchCsvUrl,
   sortKeysOf,
   sortKeyText,
   stateFields,
+  tooBroadText,
   typeDisplayName,
   typeDisplayText,
   typeLabel,
@@ -72,7 +74,7 @@ import {
 import { MAX_FILED } from "../folders";
 import { MAX_BATCH } from "../runs";
 import { TypeDot, TypeWithDot } from "../type-color";
-import { buttonClass, Loading, ProblemAlert, RelativeTime, TypeName } from "../ui";
+import { buttonClass, ErrorSummary, Loading, ProblemAlert, RelativeTime, TypeName } from "../ui";
 import { CollectionBanner, SaveAsCollection } from "./collections";
 import {
   FilterBar,
@@ -712,6 +714,7 @@ export function EntityGrid({
     });
   };
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const refused = narrowBy(list.error);
 
   // Picking entities to run an action on. A different list starts a new selection.
   const listKey = JSON.stringify([
@@ -1141,7 +1144,16 @@ export function EntityGrid({
           </button>
         </p>
       ) : null}
-      {!shownAs && list.isError ? <ProblemAlert problem={problemOf(list.error)} /> : null}
+      {/* Refused as too broad, it says how to narrow it where the rows would be: the
+          Project chooser beside the box, across projects, or a longer word in it. What was
+          typed stays in the box, and an earlier search's rows go, as it didn't run. */}
+      {!shownAs && list.isError ? (
+        refused ? (
+          <ErrorSummary message={tooBroadText(refused, across)} />
+        ) : (
+          <ProblemAlert problem={problemOf(list.error)} />
+        )
+      ) : null}
       {!shownAs && (list.isPending || (unknownProject && !projectsLoaded)) ? (
         <Loading label="Loading entities…" />
       ) : null}

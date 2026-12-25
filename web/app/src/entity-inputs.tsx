@@ -608,7 +608,7 @@ function refOption(item: Picked) {
 /** A picker's answer as its options, and whether more match: each record that shares its
  * ID with another (one registry entry's records in several projects), or that's outside the
  * form's project, says whose it is. */
-function pickable({ entities, elsewhere, more }: PickerFound): Matches<Picked> {
+function pickable({ entities, elsewhere, more, onlyHere }: PickerFound): Matches<Picked> {
   const shared = new Map<string, number>();
   for (const e of entities) shared.set(e.hrid, (shared.get(e.hrid) ?? 0) + 1);
   const items = entities.map((e) => {
@@ -623,7 +623,14 @@ function pickable({ entities, elsewhere, more }: PickerFound): Matches<Picked> {
       ...(outside ? { elsewhere: true } : {}),
     };
   });
-  return { items, more };
+  return { items, more, partly: onlyHere ? onlyHereText(items.length > 0) : undefined };
+}
+
+/** What a project's picker says when other projects weren't searched, as too broad. */
+function onlyHereText(listed: boolean): string {
+  return listed
+    ? "Only this project’s records are listed. This search matches too much across projects."
+    : "Nothing in this project matches. This search matches too much across projects.";
 }
 
 /** A reference: to a lab list's option, a dropdown of the list (ADR 0270); to a record, a

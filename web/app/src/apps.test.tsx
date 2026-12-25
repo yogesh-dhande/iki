@@ -348,6 +348,36 @@ describe("an app's grid, when it can't search", () => {
       "Some fields are invalid.where.all.0.value: must be some text.",
     );
   });
+
+  it.each([
+    [
+      "term",
+      { q: "pu" },
+      "This panel’s search is too broad. Edit the app to give it a longer or more specific word.",
+    ],
+    [
+      "project",
+      { q: "plasmid", scope: "all" },
+      "This panel’s search matches too much across projects. Edit the app to search only its project.",
+    ],
+  ] as const)(
+    "says how to narrow a search too broad to run (%s)",
+    async (narrow_by, props, said) => {
+      onTypes();
+      answer(
+        "GET /api/v1/entities/APP-000001",
+        app([{ ...GRID, props: { ...GRID.props, ...props } }]),
+      );
+      answer(
+        "POST /api/v1/entities/search",
+        problem(422, "search_too_broad", "Unprocessable Content", undefined, { narrow_by }),
+      );
+      await renderApp("/entities/APP-000001/");
+      const grid = await screen.findByRole("region", { name: "Plasmids" });
+      expect(await within(grid).findByRole("alert")).toHaveTextContent(said);
+      expect(within(grid).queryByText("Unprocessable Content")).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe("a plugin's component in an app", () => {

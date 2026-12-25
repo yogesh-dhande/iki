@@ -1160,6 +1160,38 @@ describe("settings", () => {
     });
   });
 
+  it("asks for a longer word when the collection search is too broad", async () => {
+    signedIn();
+    onProjectPage();
+    const collection = entity({
+      id: "00000000-0000-7000-8000-0000000000c1",
+      hrid: "COL-000001",
+      type: "iki/core.Collection",
+      title: "Validated kinases",
+    });
+    answer("POST /api/v1/entities/search", ({ body }: Sent) =>
+      (body as { q?: string }).q === "ki"
+        ? problem(422, "search_too_broad", "Unprocessable Content", undefined, {
+            narrow_by: "term",
+          })
+        : page([collection]),
+    );
+    answer(`GET /api/v1/projects/${PROJECT.id}/bundles`, page([]));
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const picker = await within(card("Export")).findByRole("combobox", { name: "Collection" });
+    await user.click(picker);
+    await screen.findByRole("option", { name: /Validated kinases/ });
+    await user.type(picker, "ki");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This search is too broad. Enter a longer or more specific word.",
+    );
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(picker).toHaveValue("ki");
+    await user.type(picker, "n");
+    expect(await screen.findByRole("option", { name: /Validated kinases/ })).toBeVisible();
+    expect(screen.queryByText(/too broad/)).not.toBeInTheDocument();
+  });
+
   it("says why an export failed", async () => {
     signedIn();
     onProjectPage();
