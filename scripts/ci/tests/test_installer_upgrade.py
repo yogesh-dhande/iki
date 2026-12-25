@@ -319,7 +319,8 @@ class Machine:
             "imageName": "postgres", "storage": {"size": "100Gi"},
             "managed": {"roles": [{"name": install.PREFLIGHT_ROLE}]},
             "resources": self.memory["resources"],
-            "postgresql": {"parameters": self.memory["parameters"]}}}))  # fmt: skip
+            "postgresql": {
+                "parameters": {**CNPG_DEFAULTS, **self.memory["parameters"]}}}}))  # fmt: skip
         host.on("get", "pods", "component=web")(lambda *_: json.dumps(self.web_pods))
         host.on("shell", "IKI_BUILD_REVISION")(json.dumps({
             "version": "0.4.2", "revision": "4" * 40, "lock": "2" * 64,
@@ -874,6 +875,15 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     assert "[7/7] Record the upgrade and reopen Iki for changes: done in" in said
     log = machine.paths.state_dir / "upgrades"
     assert said.splitlines()[1] in next(log.glob("*/upgrade.log")).read_text()
+
+
+#: Parameters CloudNativePG's defaulting webhook writes into every Cluster's spec beside
+#: those the installer applies: a drill's second upgrade planned a change for them.
+CNPG_DEFAULTS = {
+    "archive_mode": "on", "archive_timeout": "5min", "dynamic_shared_memory_type": "posix",
+    "full_page_writes": "on", "logging_collector": "on", "max_replication_slots": "32",
+    "shared_memory_type": "mmap", "wal_keep_size": "512MB", "wal_level": "logical",
+}  # fmt: skip
 
 
 #: A database as installers before sizing (ADR 0360) and its log settings (ADR 0395) left

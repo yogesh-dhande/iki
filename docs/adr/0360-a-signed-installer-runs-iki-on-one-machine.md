@@ -389,7 +389,9 @@ from the running Cluster's, the upgrade plans them as a component change,
 9.50 GiB, shared_buffers 2432 MiB, all 11 settings", applied after the
 restore test while Iki is paused, before CloudNativePG's own change. So a
 release that changes a parameter reaches a machine whose memory didn't
-change. CloudNativePG reloads PostgreSQL for a parameter that needs no
+change. The comparison covers the parameters Iki sets: CloudNativePG's webhook
+writes its own defaults, such as `archive_mode` and `wal_level`, into the
+spec beside them, and those stay the operator's. CloudNativePG reloads PostgreSQL for a parameter that needs no
 restart, and restarts the primary once for a new limit or a parameter that
 does, into a pod with the new limit and the settings sized for it
 together, so PostgreSQL never runs with buffers for a larger pod than its

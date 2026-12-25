@@ -511,12 +511,15 @@ def test_the_database_isnt_started_on_a_machine_too_small_for_iki(
 def test_an_installation_from_before_sizing_reads_back_with_its_own_parameters() -> None:
     spec = {
         "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
-        "postgresql": {"parameters": {"log_min_duration_statement": "500ms"}},
+        # One of Iki's parameters, with another value, and one CloudNativePG's webhook wrote.
+        "postgresql": {
+            "parameters": {"log_min_duration_statement": "500ms", "wal_level": "logical"}
+        },
     }
     memory = install.cluster_settings(spec)
     assert memory == {
         "resources": spec["resources"],
-        "parameters": spec["postgresql"]["parameters"],
+        "parameters": {"log_min_duration_statement": "500ms"},
     }
     sized = install.database_settings(preflight.database_memory(10 * preflight.GIB))
     # Its one parameter isn't one this release sets as it was.

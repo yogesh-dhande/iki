@@ -1641,6 +1641,11 @@ def database_settings(memory: preflight.DatabaseMemory) -> dict[str, Any]:
 
 #: The parameters sized from the machine's memory: sizes, compared in bytes.
 MEMORY_PARAMETERS = tuple(preflight.DatabaseMemory(preflight.DATABASE_FLOOR).parameters())
+#: Every parameter the installer sets. A running Cluster's spec holds more: CloudNativePG's
+#: defaulting webhook writes its own (archive_mode, wal_level and others) beside them, and
+#: they are the operator's to keep. A release that stops setting a parameter keeps its name
+#: here, with the value PostgreSQL defaults to, so upgrades still compare it.
+INSTALLER_PARAMETERS = frozenset({*DATABASE_PARAMETERS, *MEMORY_PARAMETERS})
 
 
 def machine_database_memory() -> preflight.DatabaseMemory:
@@ -1714,11 +1719,13 @@ def describe_settings(settings: dict[str, Any], target: dict[str, Any]) -> str:
 
 
 def cluster_settings(spec: dict[str, Any]) -> dict[str, Any]:
-    """A running cluster's settings, as ``database_cluster`` takes them: an installation
-    from before sizing (ADR 0360) has PostgreSQL's memory defaults."""
+    """A running cluster's settings, as ``database_cluster`` takes them: its resources and
+    the parameters the installer sets, without the operator's. An installation from before
+    sizing (ADR 0360) has PostgreSQL's memory defaults, and none of these."""
+    parameters = spec.get("postgresql", {}).get("parameters", {})
     return {
         "resources": spec["resources"],
-        "parameters": dict(spec.get("postgresql", {}).get("parameters", {})),
+        "parameters": {k: v for k, v in parameters.items() if k in INSTALLER_PARAMETERS},
     }
 
 

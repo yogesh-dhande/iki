@@ -9,7 +9,7 @@
 `database` checks that Iki's PostgreSQL runs with the settings the installer recorded for
 it: its pod's limit and request, and each parameter in effect (``unsized``: PostgreSQL's
 defaults in a 2 GiB pod, as installers before sizing left it). `unsize` makes it so,
-removing every parameter the installer sets, for an upgrade to apply them again.
+removing every parameter the installer set, for an upgrade to apply them again.
 
 `sample` keeps, in OUT, the least memory available, each pod's peak (its cgroup's
 memory.peak, which the kernel keeps between samples) and out-of-memory kills, by pod and
@@ -255,7 +255,13 @@ def unsize() -> None:
     cluster = json.loads(
         kubectl("-n", "iki", "get", "cluster.postgresql.cnpg.io", "iki-db", "-o", "json")
     )
-    parameters = dict.fromkeys(cluster["spec"].get("postgresql", {}).get("parameters", {}))
+    # The installer's parameters, as it recorded them; CloudNativePG's webhook writes its own
+    # beside them, which stay.
+    state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+    ours = {*state["steps"]["database"]["settings"]["parameters"], *UNSIZED}
+    parameters = dict.fromkeys(
+        cluster["spec"].get("postgresql", {}).get("parameters", {}).keys() & ours
+    )
     patch = {"spec": {"resources": UNSIZED_RESOURCES, "postgresql": {"parameters": parameters}}}
     kubectl("-n", "iki", "patch", "cluster.postgresql.cnpg.io", "iki-db", "--type=merge",
             "-p", json.dumps(patch))  # fmt: skip
