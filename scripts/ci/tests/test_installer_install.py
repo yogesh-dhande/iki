@@ -375,15 +375,17 @@ def test_bundled_data_lives_on_retained_local_volumes(tmp_path: Path) -> None:
 
 
 def test_the_bundled_database_keeps_record_values_out_of_its_server_log() -> None:
-    # ADR 0395: an error is logged by its message alone, with no DETAIL, CONTEXT, statement
-    # or parameters, and no statement is logged for its duration. The restore test's copy
-    # is made by the same function, and so has the same settings.
+    # ADR 0395: no failing statement or its parameters, and no statement logged for its
+    # duration. CloudNativePG's CSV log keeps an error's DETAIL and CONTEXT whatever the
+    # verbosity, so it logs from LOG up, with no ERROR. The restore test's copy is made by
+    # the same function, and so has the same settings.
     expected = {
         "log_error_verbosity": "terse",
         "log_min_error_statement": "panic",
         "log_min_duration_statement": "-1",
         "log_parameter_max_length": "0",
         "log_parameter_max_length_on_error": "0",
+        "log_min_messages": "log",
     }
     cluster = install.database_cluster("ghcr.io/cloudnative-pg/postgresql@" + DIGEST, "100Gi")
     assert cluster["spec"]["postgresql"]["parameters"] == expected

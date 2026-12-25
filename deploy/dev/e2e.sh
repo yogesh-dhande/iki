@@ -15,6 +15,7 @@ PIDS=()
 # Management commands run here, not beside the web server (deploy/dev/ops-pod.sh).
 ops="iki-e2e-ops-$(openssl rand -hex 4)"
 loader=""
+stderr_pg=""
 cleanup() {
   if (( ${#PIDS[@]} )); then
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
@@ -22,6 +23,9 @@ cleanup() {
   kc delete pod "$ops" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   if [[ -n "$loader" ]]; then
     kc delete pod "$loader" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$stderr_pg" ]]; then
+    kc delete pod "$stderr_pg" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -157,8 +161,10 @@ pass "the app's database role can't change the schema, migration history or audi
 # app's role, makes the errors whose DETAIL, CONTEXT, statement or parameters would quote
 # a submitted value: unique and check violations with Django's inlined values and with
 # bound parameters, a COPY row repeating a key and a COPY row of broken JSON. A statement
-# also runs longer than a slow-statement log would allow. The log must show each error,
-# by its code and message, and hold the value nowhere.
+# also runs longer than a slow-statement log would allow. CloudNativePG writes PostgreSQL's
+# CSV log, which keeps an error's DETAIL and CONTEXT whatever log_error_verbosity says, so
+# its PostgreSQL logs no errors: the log must hold the session's closing line, no error of
+# it, and the value nowhere.
 server_log_check=$(kc exec -i "pod/$ops" -c web -- iki-server shell 2>&1 <<'PYTHON'
 import secrets
 
@@ -189,7 +195,7 @@ with connection.cursor() as cursor:
     cursor.execute("""SELECT current_setting('server_version_num')::int / 10000,
         current_setting('log_error_verbosity'), current_setting('log_min_error_statement'),
         current_setting('log_min_duration_statement'), current_setting('log_parameter_max_length'),
-        current_setting('log_parameter_max_length_on_error')""")
+        current_setting('log_parameter_max_length_on_error'), current_setting('log_min_messages')""")
     print("settings", *cursor.fetchone())
     cursor.execute("CREATE TEMP TABLE e2e_server_log (id text PRIMARY KEY CHECK (length(id) < 40), doc jsonb)")
     cursor.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker, "{}"])
@@ -200,37 +206,111 @@ bound = psycopg.Cursor(connection.connection)
 attempt(lambda: bound.execute("INSERT INTO e2e_server_log VALUES (%s, %s)", [marker, "{}"]))
 attempt(lambda: copy((marker + "-copy", "{}"), (marker + "-copy", "{}")))
 attempt(lambda: copy((marker + "-json", "{\"note\": \"" + marker)))
+with connection.cursor() as cursor:
+    cursor.execute("DO $$ BEGIN RAISE LOG 'e2e server log check done'; END $$")
 print("codes", *codes)
 PYTHON
 ) || fail "the server log check couldn't run: $server_log_check"
 marker=$(sed -n 's/^marker //p' <<<"$server_log_check")
 session=$(sed -n 's/^session //p' <<<"$server_log_check")
 read -r _ major server_log_settings <<<"$(grep '^settings ' <<<"$server_log_check")"
-[[ "$server_log_settings" == "terse panic -1 0 0" ]] \
+[[ "$server_log_settings" == "terse panic -1 0 0 log" ]] \
   || fail "PostgreSQL $major's log settings are not the ones that keep record values out: $server_log_check"
 [[ "$(sed -n 's/^codes //p' <<<"$server_log_check")" == "23505 23514 ok 23505 23505 22P02" ]] \
   || fail "the server log check didn't make the errors it meant to: $server_log_check"
+# Holds the whole log before it's searched, so a search can't stop short of the value; a log
+# it can't read, or a search that can't run, fails rather than passing as a clean log.
+log_holds_no_marker() { # log_holds_no_marker WHAT LOG
+  local found=0
+  grep -q -F -- "$marker" <<<"$2" || found=$?
+  case $found in
+    0) fail "$1's server log holds a submitted record value: $(grep -F -- "$marker" <<<"$2" | head -3)" ;;
+    1) ;;
+    *) fail "couldn't search $1's server log" ;;
+  esac
+}
 db_pod=$(kc get pods -l cnpg.io/cluster=iki-db,cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}')
+# The session's records, as PostgreSQL logged them: severity and message.
+session_records() {
+  jq -Rr --arg session "$session" 'fromjson? | .record? // empty
+    | select(.process_id == $session) | "\(.error_severity) \(.message)"' <<<"$db_log"
+}
 for _ in $(seq 1 30); do
   db_log=$(kc logs "pod/$db_pod" -c postgres) || fail "couldn't read PostgreSQL's log"
-  # The errors of the check's session, as PostgreSQL logged them.
-  logged=$(jq -Rr --arg session "$session" 'fromjson? | .record? // empty
-    | select(.error_severity == "ERROR" and .user_name == "iki_app" and .process_id == $session)
-    | [.sql_state_code, ([.detail, .context, .query, .internal_query] | map(. // "") | add | length)]
-    | @tsv' <<<"$db_log" | sort | tr '\n\t' ' :')
-  [[ "$logged" == "22P02:0 23505:0 23505:0 23505:0 23514:0 " ]] && break
+  grep -qx "LOG e2e server log check done" <<<"$(session_records)" && break
   sleep 1
 done
-[[ "$logged" == "22P02:0 23505:0 23505:0 23505:0 23514:0 " ]] \
-  || fail "PostgreSQL $major didn't log the check's errors by code and message alone: $logged"
-found=0
-grep -q -F -- "$marker" <<<"$db_log" || found=$?
-case $found in
-  0) fail "PostgreSQL $major's server log holds a submitted record value: $(grep -F -- "$marker" <<<"$db_log" | head -3)" ;;
-  1) ;;
-  *) fail "couldn't search PostgreSQL's log" ;;
-esac
-pass "PostgreSQL $major logs unique, check, COPY and JSON errors by code and message, with no record value"
+grep -qx "LOG e2e server log check done" <<<"$(session_records)" \
+  || fail "PostgreSQL $major's log never showed the check's session"
+if grep -q '^\(ERROR\|WARNING\) ' <<<"$(session_records)"; then
+  fail "PostgreSQL $major logged the check's errors: $(grep '^\(ERROR\|WARNING\) ' <<<"$(session_records)" | head -5)"
+fi
+log_holds_no_marker "PostgreSQL $major (CloudNativePG)" "$db_log"
+pass "PostgreSQL $major under CloudNativePG logs no unique, check, COPY or JSON error, and no record value"
+
+# The cloud databases write PostgreSQL's own stderr log, with Cloud SQL's flags and RDS's
+# parameters: there each error is logged by its message alone, with no DETAIL, CONTEXT,
+# statement or parameters. The same errors, against this major's own image, with them.
+stderr_pg="iki-e2e-pg-$(openssl rand -hex 4)"
+stderr_image=$(jq -er --arg major "$major" '.[$major].standalone' "$here/postgres-images.json") \
+  || fail "no standalone PostgreSQL $major image in postgres-images.json"
+jq -n --arg name "$stderr_pg" --arg image "$stderr_image" '{
+  apiVersion: "v1", kind: "Pod", metadata: {name: $name, labels: {fixture: $name}},
+  spec: {
+    restartPolicy: "Never",
+    securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999,
+                      seccompProfile: {type: "RuntimeDefault"}},
+    containers: [{
+      name: "postgres", image: $image,
+      args: ["postgres", "-c", "log_statement=ddl", "-c", "log_error_verbosity=terse",
+             "-c", "log_min_error_statement=panic", "-c", "log_min_duration_statement=-1",
+             "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0"],
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}},
+      env: [{name: "POSTGRES_PASSWORD", value: "e2e-server-log"}, {name: "PGDATA", value: "/data/db"}],
+      volumeMounts: [{name: "data", mountPath: "/data"}]
+    }],
+    volumes: [{name: "data", emptyDir: {}}]
+  }
+}' | kc create -f - >/dev/null
+kc wait --for=condition=Ready "pod/$stderr_pg" --timeout=180s >/dev/null \
+  || fail "the stderr-logging PostgreSQL $major didn't start"
+for _ in $(seq 1 30); do
+  if kc exec "$stderr_pg" -- pg_isready -q -h 127.0.0.1; then break; fi
+  sleep 1
+done
+# psql inlines values in the statement, as Django does, and \bind sends them as parameters.
+psql_out=$(kc exec -i "$stderr_pg" -- psql -X -q -U postgres 2>&1 <<SQL
+
+CREATE TABLE e2e_server_log (id text PRIMARY KEY CHECK (length(id) < 40), doc jsonb);
+INSERT INTO e2e_server_log VALUES ('$marker', '{}');
+INSERT INTO e2e_server_log VALUES ('$marker', '{}');
+INSERT INTO e2e_server_log VALUES ('$marker----------------------------------------', '{}');
+INSERT INTO e2e_server_log VALUES (\$1, '{}') \bind '$marker' \g
+COPY e2e_server_log FROM STDIN;
+$marker-copy	{}
+$marker-copy	{}
+\.
+COPY e2e_server_log FROM STDIN;
+$marker-json	{"note": "$marker
+\.
+SELECT pg_sleep(0.6), '$marker';
+DO \$\$ BEGIN RAISE LOG 'e2e server log check done'; END \$\$;
+SQL
+) || true
+for _ in $(seq 1 30); do
+  stderr_log=$(kc logs "pod/$stderr_pg") || fail "couldn't read the stderr-logging PostgreSQL's log"
+  grep -q "e2e server log check done" <<<"$stderr_log" && break
+  sleep 1
+done
+# Each error's message, and any line that would carry a value: DETAIL, CONTEXT, the
+# statement, a hint, the query, or a slow statement.
+logged=$(grep -oE 'ERROR: +(duplicate key|new row|invalid input)|(DETAIL|CONTEXT|STATEMENT|HINT|QUERY):|LOG: +duration' <<<"$stderr_log" \
+  | sed -E 's/: +/:/; s/ .*//' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')
+[[ "$logged" == "ERROR:duplicate=3 ERROR:invalid=1 ERROR:new=1 " ]] \
+  || fail "the stderr-logging PostgreSQL $major didn't log the errors by message alone: $logged; psql: $psql_out"
+log_holds_no_marker "PostgreSQL $major (stderr)" "$stderr_log"
+kc delete pod "$stderr_pg" --wait=false >/dev/null
+pass "PostgreSQL $major logging to stderr, as on Cloud SQL and RDS, logs each error by message alone, with no record value"
 
 status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000/e2e-probe?token=e2e-secret")
 [ "$status" = 404 ] || fail "unknown path returned $status"

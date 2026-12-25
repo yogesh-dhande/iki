@@ -34,6 +34,8 @@ spec:
       log_min_duration_statement: "-1"
       log_parameter_max_length: "0"
       log_parameter_max_length_on_error: "0"
+      # CloudNativePG's CSV log keeps an error's DETAIL and CONTEXT: no ERROR or WARNING.
+      log_min_messages: log
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     # The restore drill keeps a copy of the seeded database during the guarded migration.

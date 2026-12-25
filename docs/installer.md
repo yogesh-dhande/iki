@@ -282,8 +282,10 @@ To keep record values out of your server's log, as Iki's own databases do
 `log_error_verbosity = terse`, `log_min_error_statement = panic`,
 `log_min_duration_statement = -1`, `log_parameter_max_length = 0` and
 `log_parameter_max_length_on_error = 0`. Keep `log_statement` at `none` or
-`ddl`, and leave `auto_explain` unloaded.
-Iki doesn't read the server log, so it needs nothing these settings leave out.
+`ddl`, and leave `auto_explain` unloaded. If `log_destination` includes
+`csvlog` or `jsonlog`, which keep an error's `DETAIL` and `CONTEXT` whatever
+the verbosity, also set `log_min_messages = log`. Iki doesn't read the server
+log, so it needs nothing these settings leave out.
 
 Before it changes the database, the installer connects to it as the app role
 from inside the cluster, with the network rules and certificate checks Iki
