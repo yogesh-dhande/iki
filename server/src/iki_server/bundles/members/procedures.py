@@ -291,7 +291,7 @@ def _pinned_here(context: members.Planning) -> dict[str, list[str]]:
     each with those records' HRIDs."""
     names = _ledgers.Names(context)
     pinned: dict[str, list[str]] = {}
-    for line in context.bundle.lines("entities.ndjson"):
+    for line in context.bundle.records("entities.ndjson"):
         if context.fate(line["id"]) not in (EntityPlan.NEW, EntityPlan.UPDATE):
             continue
         for row in line["history"]:

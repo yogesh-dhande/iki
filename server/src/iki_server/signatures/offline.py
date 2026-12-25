@@ -65,14 +65,14 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> lis
     if bundle.trusted_as is not None:
         for item in bundle.manifest.get("signing_keys", []):
             trusted.setdefault(item["key"], item["deployment"])
-    records = {line["id"]: line for line in bundle.lines("entities.ndjson")}
+    records = {line["id"]: line for line in bundle.records("entities.ndjson")}
     inspection = "inspection" in bundle.manifest
     amendments.validate(
         records.values(),
         partial=inspection,
         copies=bundle.lines("inspection.ndjson") if inspection else (),
     )
-    entries = entry_history.validate(bundle.lines("entries.ndjson"))
+    entries = entry_history.validate(bundle.records("entries.ndjson"))
     files = {line["id"]: line["sha256"] for line in bundle.lines("files.ndjson")}
     lines: dict[str, dict[str, Any]] = {}
     for line in bundle.lines("signatures.ndjson"):

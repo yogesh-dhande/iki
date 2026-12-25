@@ -116,7 +116,7 @@ def test_a_box_arrives_with_its_count_and_who_did_what(world: World, tmp_path: P
     assert bundle.manifest["counts"]["reconciliations"] == 1
     [line] = bundle.lines("reconciliations.ndjson")
     assert line["status"] == "completed" and line["note"] == NOTE
-    assert {e["id"] for e in bundle.lines("entities.ndjson")} >= {
+    assert {e["id"] for e in bundle.records("entities.ndjson")} >= {
         str(i) for i in source["stocks"].values()
     }
     observed = len(source["stored"]["observations"])

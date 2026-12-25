@@ -17,7 +17,7 @@ from django.db.models import Prefetch
 from iki_server.accounts.models import User
 from iki_server.audit import records as record_audit
 from iki_server.audit.models import Agent, AuditEvent
-from iki_server.bundles import export, inspection_batches, inspection_reasons, keys
+from iki_server.bundles import export, inspection_batches, inspection_reasons, keys, reading
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport, ImportedEvent
 from iki_server.entities import access, comments, notebook_references
@@ -109,6 +109,7 @@ class Evidence:
             "key": keys.public_text(signing),
         }
         paths: dict[str, Path] = {}
+        pdfs: dict[str, Path] = {}
         members: list[dict[str, Any]] = []
         copies = []
         for record in self.records:
@@ -117,9 +118,7 @@ class Evidence:
                 name = f"copies/{record.history['id']}-{suffix}.pdf"
                 path = work / Path(name).name
                 inspection_pdf.write(self, record, copy, images, path)
-                sha256, size = export._digest(path)
-                paths[name] = path
-                members.append({"path": name, "sha256": sha256, "size": size})
+                pdfs[name] = path
                 copies.append({**copy, "path": name})
         signature_lines = [s for record in self.records for s in record.signatures]
         for name, rows in {
@@ -130,17 +129,26 @@ class Evidence:
             "files.ndjson": (export._file(f) for f in self.files.values()),
             "inspection.ndjson": iter(copies),
         }.items():
-            paths[name] = work / name
-            members.append(export._write_lines(paths[name], name, rows))
+            written = (
+                export._write_records(work, name, rows)
+                if name in reading.HISTORY
+                else [export._write_lines(work / name, name, rows)]
+            )
+            for m in written:
+                paths[m["path"]] = work / m["path"]
+                members.append(m)
         blobs = self.blobs()
-        members.extend(
-            {"path": export._blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs
-        )
-        self._check_size(copies, members)
+        sizes = {
+            **{m["path"]: m["size"] for m in members},
+            **{name: path.stat().st_size for name, path in pdfs.items()},
+            **{export._blob_path(b.sha256): b.size for b in blobs},
+        }
+        self._check_size(copies, sizes)
         project = made.project
         manifest = {
             "apiVersion": "iki/v1",
             "kind": "Bundle",
+            "format": reading.FORMAT,
             "id": str(made.pk),
             "created_at": self.at.isoformat(),
             "source": {
@@ -174,29 +182,26 @@ class Evidence:
             "inspection": self.summary(),
             "members": members,
         }
-        export._archive(out, paths, blobs, manifest, signing)
+        export._archive(out, work, paths, manifest, signing, blobs=blobs, copies=pdfs)
 
-    def _check_size(self, copies: list[dict[str, Any]], members: list[dict[str, Any]]) -> None:
-        size = sum(m["size"] for m in members)
+    def _check_size(self, copies: list[dict[str, Any]], sizes: dict[str, int]) -> None:
+        size = sum(sizes.values())
         limit = min(MAX_EVIDENCE_BYTES, settings.IKI_BUNDLE_MAX_BYTES)
         if size > limit:
             detail = ""
             if len(self.records) == 1:
                 detail = f" for {self.records[0].entity.hrid}"
             elif self.records:
-                largest = self._largest_record(copies, members)
+                largest = self._largest_record(copies, sizes)
                 detail = f" including {largest.entity.hrid} (the largest record with its evidence)"
             raise export.ExportError(
                 f"The inspection pack{detail} would be {size:,} bytes of evidence. "
                 f"The limit is {limit:,} bytes."
             )
 
-    def _largest_record(
-        self, copies: list[dict[str, Any]], members: list[dict[str, Any]]
-    ) -> Record:
+    def _largest_record(self, copies: list[dict[str, Any]], sizes: dict[str, int]) -> Record:
         """Only on refusal, attribute the copies, histories, proofs and files to their
         records. Each record needs its shared files too, once per distinct blob."""
-        sizes = {m["path"]: m["size"] for m in members}
         totals = {r.entity.pk: 0 for r in self.records}
         for copy in copies:
             totals[UUID(copy["record"])] += sizes[copy["path"]] + len(export._line(copy))

@@ -1,8 +1,9 @@
 """The iki/v1 JSON Schemas, and checking documents against them with readable messages.
 
-Each schema lives at `<name>/v1.json` here and is published at
-`https://ikisci.org/schemas/<name>/v1`. They reference each other by those
-URLs; the registry below resolves them locally, so nothing is fetched.
+Each schema lives at `<name>/<version>.json` here and is published at
+`https://ikisci.org/schemas/<name>/<version>`: `v1`, or the version `VERSIONS` gives a
+stored format that has had another (`bundle/v2`, ADR 0397). They reference each other by
+those URLs; the registry below resolves them locally, so nothing is fetched.
 """
 
 from __future__ import annotations
@@ -22,7 +23,19 @@ from referencing.jsonschema import DRAFT202012
 
 from iki_spec.problems import Path, describe_path
 
-__all__ = ["MARKS", "NAMES", "Mark", "SchemaIssue", "check", "load", "marks", "registry", "url"]
+__all__ = [
+    "MARKS",
+    "NAMES",
+    "VERSIONS",
+    "Mark",
+    "SchemaIssue",
+    "check",
+    "load",
+    "marks",
+    "registry",
+    "url",
+    "version_of",
+]
 
 #: Every published schema, by name.
 NAMES = (
@@ -58,16 +71,29 @@ NAMES = (
     "move",
 )
 
+#: The schemas whose current version isn't `v1`: a stored format whose layout changed.
+VERSIONS = {"bundle": "v2"}
+
 BASE_URL = "https://ikisci.org/schemas"
 
 
-def url(name: str, version: str = "v1") -> str:
-    return f"{BASE_URL}/{name}/{version}"
+def version_of(name: str) -> str:
+    """A schema's current version, such as `v1`."""
+    return VERSIONS.get(name, "v1")
+
+
+def url(name: str, version: str | None = None) -> str:
+    return f"{BASE_URL}/{name}/{version or version_of(name)}"
+
+
+def load(name: str, version: str | None = None) -> dict[str, Any]:
+    """A schema as published, by name (for example `entity-type`): its current version,
+    or ``version``."""
+    return _load(name, version or version_of(name))
 
 
 @cache
-def load(name: str, version: str = "v1") -> dict[str, Any]:
-    """A schema as published, by name (for example `entity-type`)."""
+def _load(name: str, version: str) -> dict[str, Any]:
     text = files("iki_spec.schemas").joinpath(name, f"{version}.json").read_text("utf-8")
     schema: dict[str, Any] = json.loads(text)
     return schema

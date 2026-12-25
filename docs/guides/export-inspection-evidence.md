@@ -116,7 +116,9 @@ entries at a time.
 Run `iki bundle verify FILE --trust DEPLOYMENT=KEY` using the deployment's
 published bundle verification key. Each PDF in `copies/` is indexed by
 record and revision in `inspection.ndjson`. The signed `bundle.json` names
-the SHA-256 of each PDF and evidence member. Its `inspection` section
+the SHA-256 of each evidence member, and its `contents.ndjson` the SHA-256
+of each PDF and file. Each revision of a record is a line of
+`entity-history.ndjson`. The `inspection` section of `bundle.json`
 records withheld and omitted evidence without identifying unreadable records.
 The original signature proofs are in `signatures.ndjson`. Inspection packs
 are for review and cannot be imported.

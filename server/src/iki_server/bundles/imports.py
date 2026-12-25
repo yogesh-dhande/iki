@@ -432,14 +432,14 @@ class _Planner:
     kept_people: dict[uuid.UUID, int] = field(default_factory=dict)
 
     def plan(self) -> dict[str, Any]:
-        amendments.validate(self.bundle.lines("entities.ndjson"))
-        entry_history.validate(self.bundle.lines("entries.ndjson"))
+        amendments.validate(self.bundle.records("entities.ndjson"))
+        entry_history.validate(self.bundle.records("entries.ndjson"))
         self._replace_rows()
         types = self._types()
         people = self._people()
         stored = self._files()
         self._entries()
-        for batch in _batched(self.bundle.lines("entities.ndjson"), BATCH):
+        for batch in _batched(self.bundle.records("entities.ndjson"), BATCH):
             self.ids |= {uuid.UUID(e["id"]) for e in batch}
             self._entities(batch)
         outside = self._outside()
@@ -653,7 +653,7 @@ class _Planner:
         lines = list(self.bundle.lines("files.ndjson"))
         carried = {
             m["path"].rsplit("/", 1)[1]: m["size"]
-            for m in self.bundle.manifest["members"]
+            for m in self.bundle.contents()
             if m["path"].startswith("blobs/")
         }
         shas = {f["sha256"] for f in lines}
@@ -777,7 +777,7 @@ class _Planner:
     def _entries(self) -> None:
         """Finds each entry's identity in the project's registry, as registering it would."""
         registry_id = registry_of(self.made.project)
-        lines = list(self.bundle.lines("entries.ndjson"))
+        lines = list(self.bundle.records("entries.ndjson"))
         self.entries = {e["id"]: e for e in lines}
         digests: dict[str, str] = {}
         for line in lines:

@@ -302,11 +302,11 @@ def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
 
 def test_inspection_counts_the_last_byte_of_evidence() -> None:
     evidence = inspection_evidence.Evidence(timezone.now(), withheld=0)
-    members = [{"size": 512 * 1024**2 - 1}, {"size": 1}]
-    evidence._check_size([], members)
-    members[1]["size"] += 1
+    sizes = {"entities.ndjson": 512 * 1024**2 - 1, "files.ndjson": 1}
+    evidence._check_size([], sizes)
+    sizes["files.ndjson"] += 1
     with pytest.raises(export.ExportError, match="536,870,913"):
-        evidence._check_size([], members)
+        evidence._check_size([], sizes)
 
 
 @pytest.mark.parametrize("group", [False, True])
@@ -695,7 +695,7 @@ def test_inspection_resolves_only_the_agents_in_its_evidence(world: World, tmp_p
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
     (agent,) = bundle.lines("agents.ndjson")
     assert agent["client_id"] == client.client_id and agent["client_name"] == client.display_name()
-    (history,) = bundle.lines("entities.ndjson")
+    (history,) = bundle.records("entities.ndjson")
     (change,) = history["revisions"]
     assert change["agent"] == agent["id"] and change["via"] == "api"
     assert change["user_name"] == world.users["editor"].name
@@ -1144,7 +1144,7 @@ def test_inspection_pairs_each_reason_with_the_edits_that_gave_it(
     archive = tmp_path / "reasons.tar.gz"
     archive.write_bytes(data)
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
-    (history,) = bundle.lines("entities.ndjson")
+    (history,) = bundle.records("entities.ndjson")
     (copy,) = bundle.lines("inspection.ndjson")
     first, step = history["revisions"]
     assert "edit_reasons" not in first
@@ -1208,7 +1208,7 @@ def test_edit_reason_limits_count_exact_bytes_and_fail_instead_of_truncating(
     archive = tmp_path / "size.tar.gz"
     archive.write_bytes(data)
     sizes = {}
-    for history in reading.read(archive, TRUSTED, limit=1024**3).lines("entities.ndjson"):
+    for history in reading.read(archive, TRUSTED, limit=1024**3).records("entities.ndjson"):
         size = len(export._line(history))
         del history["revisions"][-1]["edit_reasons"]
         sizes[history["hrid"]] = size - len(export._line(history))
@@ -1298,7 +1298,7 @@ def test_signed_notebook_edit_detail_requires_access_to_the_owner_project(
         bundle = reading.read(archive, TRUSTED, limit=1024**3)
         verified = offline.verify(bundle)
         assert verified and all(check.valid for check in verified)
-        (history,) = bundle.lines("entities.ndjson")
+        (history,) = bundle.records("entities.ndjson")
         (copy,) = bundle.lines("inspection.ndjson")
         with tarfile.open(archive) as tar:
             stream = tar.extractfile(copy["path"])

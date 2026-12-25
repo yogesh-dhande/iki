@@ -114,7 +114,7 @@ def test_an_amount_arrives_with_its_ledger_as_it_was(world: World, tmp_path: Pat
     path = bundle_of(world, tmp_path, at_the_bench)
     bundle = reading.read(path, {}, limit=1024**3)
     assert bundle.manifest["counts"]["amounts"] == 1
-    assert {e["id"] for e in bundle.lines("entities.ndjson")} == {
+    assert {e["id"] for e in bundle.records("entities.ndjson")} == {
         str(source["antibody"]),
         str(source["blot"]),
     }

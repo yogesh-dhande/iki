@@ -290,7 +290,7 @@ def test_an_elisa_entry_arrives_with_its_plate_capture_and_step_work(
     bundle = reading.read(path, {}, limit=1024**3)
     assert bundle.manifest["counts"]["captures"] == 1
     assert bundle.manifest["counts"]["steps"] == 2
-    going = {line["id"] for line in bundle.lines("entities.ndjson")}
+    going = {line["id"] for line in bundle.records("entities.ndjson")}
     results = {str(row["record_id"]) for row in there["captures"][0]["rows"]}
     assert len(results) == 96
     assert results | {str(there["entry"]), str(there["antibody"])} <= going

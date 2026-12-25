@@ -2,7 +2,7 @@
 that registers, while a bundle without one still imports.
 
 The member here is the tests' own, bench notes on records, so the mechanism is proved
-without a member Iki doesn't have. Its line schema is added to ``bundle/v1`` for the test.
+without a member Iki doesn't have. Its line schema is added to ``bundle/v2`` for the test.
 """
 
 import contextlib
@@ -31,7 +31,7 @@ from iki_spec import schemas
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
 
-#: The note's line, as a member's ``$def`` in ``bundle/v1``.
+#: The note's line, as a member's ``$def`` in ``bundle/v2``.
 NOTE = {
     "type": "object",
     "required": ["entity", "author", "agent", "text"],
@@ -97,7 +97,7 @@ class BenchNotes:
 
     @contextlib.contextmanager
     def registered(self) -> Iterator[members.Member]:
-        """The member registered, and its line schema in ``bundle/v1``, until the block ends."""
+        """The member registered, and its line schema in ``bundle/v2``, until the block ends."""
         extended = copy.deepcopy(schemas.load("bundle"))
         extended["$defs"]["benchNote"] = NOTE
         extended["properties"]["counts"]["properties"]["notes"] = {"$ref": "#/$defs/count"}
@@ -106,7 +106,7 @@ class BenchNotes:
             name="notes", line="benchNote", export=self.export, plan=self.plan, apply=self.apply
         )
         before = members.registered()
-        schemas.load = lambda name, version="v1": extended if name == "bundle" else load(name)  # type: ignore[assignment]
+        schemas.load = lambda name, version=None: extended if name == "bundle" else load(name)
         _forget_schemas()
         members.register(member)
         try:

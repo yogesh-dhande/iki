@@ -2,12 +2,15 @@
 
 import hashlib
 import io
+import json
+import re
 import tarfile
 import threading
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import bundle_archives
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -125,28 +128,132 @@ def test_manifest_and_total_limits_include_the_last_byte(
         identity.current(),
     )
     out = tmp_path / "measured.tar.gz"
-    export._archive(out, paths, blobs, manifest, signing)
+    export._archive(out, tmp_path, paths, manifest, signing, blobs=blobs)
     with tarfile.open(out) as archive:
         total = sum(member.size for member in archive)
         manifest_size = archive.getmember("bundle.json").size
     monkeypatch.setattr(reading, "MANIFEST_LIMIT", manifest_size)
     settings.IKI_BUNDLE_MAX_BYTES = total
     exact = tmp_path / "exact.tar.gz"
-    export._archive(exact, paths, blobs, manifest, signing)
+    export._archive(exact, tmp_path, paths, manifest, signing, blobs=blobs)
     assert reading.read(exact, TRUSTED, limit=total).trusted_as == "test"
 
     over = tmp_path / "over.tar.gz"
     settings.IKI_BUNDLE_MAX_BYTES = total - 1
     with pytest.raises(export.ExportError, match="IKI_BUNDLE_MAX_BYTES"):
-        export._archive(over, paths, blobs, manifest, signing)
+        export._archive(over, tmp_path, paths, manifest, signing, blobs=blobs)
     assert not over.exists()
 
     settings.IKI_BUNDLE_MAX_BYTES = total
     monkeypatch.setattr(reading, "MANIFEST_LIMIT", manifest_size - 1)
     with pytest.raises(export.ExportError, match=r"bundle\.json for Kinases") as failure:
-        export._archive(over, paths, blobs, manifest, signing)
+        export._archive(over, tmp_path, paths, manifest, signing, blobs=blobs)
     assert manifest["id"] in str(failure.value)
     assert not over.exists()
+
+
+def test_bundle_json_stays_the_same_size_however_many_files_go(
+    lab: dict[str, Any], tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each file's bytes are listed in contents.ndjson, not bundle.json (ADR 0397): a bundle
+    of 2,000 files is written and read with bundle.json held to the size it has with one,
+    but for the digits of contents.ndjson's size, which a listing of them in bundle.json
+    would take far past."""
+    signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    paths, blobs, manifest, _, _ = export._collect(
+        lab["kinases"],
+        [lab["structure"]],
+        lab["alice"],
+        "Moving the structures",
+        "Structures",
+        signing,
+        uuid4(),
+        tmp_path,
+        identity.current(),
+    )
+    one = tmp_path / "one.tar.gz"
+    export._archive(one, tmp_path, paths, manifest, signing, blobs=blobs)
+    with tarfile.open(one) as archive:
+        manifest_size = archive.getmember("bundle.json").size
+    many = list(blobs)
+    for n in range(2000):
+        data = PDB + f"REMARK   {n}\n".encode()
+        sha = hashlib.sha256(data).hexdigest()
+        storage.client().put_object(Bucket=storage.bucket(), Key=storage.blob_key(sha), Body=data)
+        many.append(
+            clean_blob(sha256=sha, size=len(data), storage_uri=storage.uri(storage.blob_key(sha)))
+        )
+    listing = [
+        {"path": f"blobs/sha256/{b.sha256}", "sha256": b.sha256, "size": b.size} for b in many
+    ]
+    # contents.ndjson's size is a number in bundle.json: a digit more for ten times as much.
+    limit = manifest_size + 4
+    assert len(json.dumps(listing, indent=2)) > 50 * limit
+
+    monkeypatch.setattr(reading, "MANIFEST_LIMIT", limit)
+    out = tmp_path / "many.tar.gz"
+    export._archive(out, tmp_path, paths, manifest, signing, blobs=many)
+    bundle = reading.read(out, TRUSTED, limit=LIMIT)
+    assert manifest_size < len(bundle.manifest_bytes) <= limit
+    assert [m["path"] for m in bundle.contents()] == sorted(
+        f"blobs/sha256/{b.sha256}" for b in many
+    )
+    read = {sha: b"".join(chunks) for sha, chunks in bundle.blobs({b.sha256 for b in many})}
+    assert read.keys() == {b.sha256 for b in many}
+    assert read[many[-1].sha256].endswith(b"REMARK   1999\n")
+
+    # Tampering with the listing, or with a file it lists, is still found.
+    changed = tmp_path / "changed.tar.gz"
+    last = f"blobs/sha256/{max(b.sha256 for b in many)}"
+    rewrite(out, changed, lambda n, d: [(n, d + b"!" if n == last else d)])
+    assert refused(changed) == f"{last} isn't what contents.ndjson says: it was changed."
+    rewrite(
+        out,
+        changed,
+        lambda n, d: [(n, d.replace(b'"size":', b'"size":1', 1) if n == "contents.ndjson" else d)],
+    )
+    assert refused(changed) == "contents.ndjson isn't what its bundle.json says: it was changed."
+
+
+def test_each_revision_is_a_line_of_its_own(
+    lab: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record's history is a line per revision (ADR 0397): one with more history than a
+    line may hold goes and reads whole, and only a single revision over the limit is
+    refused, naming the record and the revision."""
+    structure = lab["structure"]
+    for number in range(2, 14):
+        services.update(
+            lab["alice"],
+            Entity.objects.get(pk=structure.pk),
+            {"method": "nmr" if number % 2 else "xray"},
+            expected_revision=number,
+            reason=f"Re-refined, pass {number}: " + "x" * 1000,
+        )
+    monkeypatch.setattr(reading, "LINE_LIMIT", 4096)
+    _, out = exported(lab, tmp_path)
+    bundle = reading.read(out, TRUSTED, limit=LIMIT)
+    (s,) = [e for e in bundle.records("entities.ndjson") if e["hrid"] == structure.hrid]
+    assert [r["number"] for r in s["revisions"]] == list(range(1, 15))
+    assert len(export._line(s)) > reading.LINE_LIMIT
+    lines = [h for h in bundle.lines("entity-history.ndjson") if h["record"] == str(structure.pk)]
+    assert [h["revision"]["number"] for h in lines] == list(range(1, 15))
+    methods = [t["values"]["method"] for h in lines for t in h["tables"] if "method" in t["values"]]
+    assert methods[-1] == "nmr"
+
+    services.update(
+        lab["alice"],
+        Entity.objects.get(pk=structure.pk),
+        {"method": "xray"},
+        expected_revision=14,
+        reason="x" * 5000,
+    )
+    with pytest.raises(export.ExportError) as failure:
+        exported(lab, tmp_path)
+    assert re.match(
+        rf"Line \d+ of entity-history\.ndjson for {structure.hrid}, revision 15 would be ",
+        str(failure.value),
+    )
 
 
 @pytest.mark.parametrize(
@@ -218,7 +325,7 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
         "acme/protein.ProteinStructure": {"units": {}},
     }
 
-    entities = {e["hrid"]: e for e in bundle.lines("entities.ndjson")}
+    entities = {e["hrid"]: e for e in bundle.records("entities.ndjson")}
     kinase, structure = lab["kinase"], lab["structure"]
     assert set(entities) == {kinase.hrid, structure.hrid}
     k = entities[kinase.hrid]
@@ -305,7 +412,7 @@ def test_an_edit_while_it_exports_isnt_half_in_the_bundle(
 
     assert Entity.objects.get(pk=structure.pk).revision == 3
     bundle = reading.read(out, TRUSTED, limit=LIMIT)
-    (s,) = [e for e in bundle.lines("entities.ndjson") if e["hrid"] == structure.hrid]
+    (s,) = [e for e in bundle.records("entities.ndjson") if e["hrid"] == structure.hrid]
     assert [r["number"] for r in s["revisions"]] == [1, 2]
     values = [h for h in s["history"] if h["table"] == "acme/protein.ProteinStructure"]
     assert [(h["revision"], h["values"]["method"]) for h in values] == [(1, "xray"), (2, "nmr")]
@@ -370,11 +477,18 @@ def test_a_changed_bundle_is_refused(lab: dict[str, Any], tmp_path: Path) -> Non
     _, out = exported(lab, tmp_path)
     bad = tmp_path / "bad.tar.gz"
 
-    def edit_entities(name: str, data: bytes) -> list[tuple[str, bytes]]:
-        return [(name, data.replace(b"ABL1", b"ABL2") if name == "entities.ndjson" else data)]
+    def edit_history(name: str, data: bytes) -> list[tuple[str, bytes]]:
+        return [(name, data.replace(b"ABL1", b"ABL2") if name == "entity-history.ndjson" else data)]
 
-    rewrite(out, bad, edit_entities)
-    assert refused(bad) == "entities.ndjson isn't what its bundle.json says: it was changed."
+    rewrite(out, bad, edit_history)
+    assert refused(bad) == "entity-history.ndjson isn't what its bundle.json says: it was changed."
+
+    def edit_contents(name: str, data: bytes) -> list[tuple[str, bytes]]:
+        size = str(len(PDB)).encode()
+        return [(name, data.replace(size, size + b"0") if name == "contents.ndjson" else data)]
+
+    rewrite(out, bad, edit_contents)
+    assert refused(bad) == "contents.ndjson isn't what its bundle.json says: it was changed."
 
     def edit_manifest(name: str, data: bytes) -> list[tuple[str, bytes]]:
         return [(name, data.replace(b"Validated", b"Approved") if name == "bundle.json" else data)]
@@ -386,7 +500,28 @@ def test_a_changed_bundle_is_refused(lab: dict[str, Any], tmp_path: Path) -> Non
         return [(name, data), *([("notes.ndjson", b"{}\n")] if name == "people.ndjson" else [])]
 
     rewrite(out, bad, add)
-    assert refused(bad) == "It holds notes.ndjson, which its bundle.json doesn't list."
+    assert refused(bad) == (
+        "It holds notes.ndjson where its bundle.json lists agents.ndjson: its members aren't "
+        "the ones bundle.json lists, in its order."
+    )
+
+    def blob_first(name: str, data: bytes) -> list[tuple[str, bytes]]:
+        return [] if name.startswith("blobs/") else [(name, data)]
+
+    first = tmp_path / "first.tar.gz"
+    blob = next(n for n in bundle_archives.members(out) if n.startswith("blobs/"))
+    rewrite(out, first, blob_first)
+    rewrite(first, bad, lambda n, d: [(blob, PDB), (n, d)] if n == "people.ndjson" else [(n, d)])
+    assert refused(bad) == (
+        f"It holds {blob} where its bundle.json lists people.ndjson: its members aren't the "
+        "ones bundle.json lists, in its order."
+    )
+
+    def signed_last(name: str, data: bytes) -> list[tuple[str, bytes]]:
+        return [] if name == "bundle.json" else [(name, data)]
+
+    rewrite(out, bad, signed_last)
+    assert refused(bad) == "Its first member isn't bundle.json, so it isn't a bundle."
 
     def drop(name: str, data: bytes) -> list[tuple[str, bytes]]:
         return [] if name.startswith("blobs/") else [(name, data)]
@@ -404,6 +539,68 @@ def test_a_changed_bundle_is_refused(lab: dict[str, Any], tmp_path: Path) -> Non
     assert refused(bad).startswith("It isn't a bundle Iki can read")
     with pytest.raises(reading.BundleError, match="more than 10 bytes uncompressed"):
         reading.read(out, TRUSTED, limit=10)
+
+
+def test_what_only_the_signing_key_could_change_is_still_checked(
+    lab: dict[str, Any], tmp_path: Path
+) -> None:
+    """Even signed again by its own key, a bundle whose parts don't agree is refused: its
+    listing must name each file's bytes by their SHA-256, in order, once each, and each
+    revision must be of a record, in the records' order (ADR 0397)."""
+    _, out = exported(lab, tmp_path)
+    original = bundle_archives.members(out)
+    (listed,) = bundle_archives.lines(original, "contents.ndjson")
+
+    found = dict(original)
+    bundle_archives.put_lines(found, "contents.ndjson", [{**listed, "sha256": "0" * 64}])
+    assert refused(bundle_archives.signed(found, tmp_path / "x.tar.gz")) == (
+        f"{listed['path']} holds bytes of another SHA-256."
+    )
+    found = dict(original)
+    bundle_archives.put_lines(found, "contents.ndjson", [listed, listed])
+    assert refused(bundle_archives.signed(found, tmp_path / "x.tar.gz")) == (
+        f"contents.ndjson lists {listed['path']} out of order, after {listed['path']}."
+    )
+    found = dict(original)
+    bundle_archives.put_lines(found, "contents.ndjson", [{**listed, "size": listed["size"] + 1}])
+    assert refused(bundle_archives.signed(found, tmp_path / "x.tar.gz")) == (
+        f"{listed['path']} isn't what contents.ndjson says: it was changed."
+    )
+    found = dict(original)
+    bundle_archives.put_lines(found, "contents.ndjson", [])
+    assert refused(bundle_archives.signed(found, tmp_path / "x.tar.gz")) == (
+        f"It holds {listed['path']}, which its contents.ndjson doesn't list."
+    )
+
+    # A revision taken from one record and given to another, or out of its order.
+    found = dict(original)
+    kinase, structure = (
+        str(lab["kinase"].pk),
+        str(lab["structure"].pk),
+    )
+    history = bundle_archives.lines(found, "entity-history.ndjson")
+    moved = [{**h, "record": structure} if h["record"] == kinase else h for h in history]
+    bundle_archives.put_lines(found, "entity-history.ndjson", moved)
+    path = bundle_archives.signed(found, tmp_path / "moved.tar.gz")
+    with pytest.raises(reading.BundleError, match=r"revisions in entity-history\.ndjson"):
+        list(reading.read(path, TRUSTED, limit=LIMIT).records("entities.ndjson"))
+    found = dict(original)
+    assert history[0]["record"] == history[1]["record"]
+    swapped = [history[1], history[0], *history[2:]]
+    bundle_archives.put_lines(found, "entity-history.ndjson", swapped)
+    path = bundle_archives.signed(found, tmp_path / "reversed.tar.gz")
+    with pytest.raises(reading.BundleError, match="aren't numbered from 1 without a gap"):
+        list(reading.read(path, TRUSTED, limit=LIMIT).records("entities.ndjson"))
+
+    # A bundle of another format, even signed, isn't read as this one.
+    found = dict(original)
+    manifest = json.loads(found["bundle.json"])
+    del manifest["format"]
+    found["bundle.json"] = json.dumps(manifest).encode()
+    assert refused(bundle_archives.signed(found, tmp_path / "v1.tar.gz")) == (
+        "Its bundle.json isn't of the bundle format this Iki reads (bundle/v2): another Iki "
+        "release made it. Export it again from an Iki that writes this one."
+    )
 
 
 def test_a_files_bytes_are_checked_again_as_an_import_reads_them(

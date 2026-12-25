@@ -228,22 +228,21 @@ def test_a_move_reports_the_oversize_record_and_has_no_signed_manifest(
 ) -> None:
     api = Api(world.browser("admin"))
     entry = protein(world, world.project, "MKT", name="First preparation")
-    for revision in range(1, 10):
-        services.update(
-            world.users["admin"],
-            entry,
-            {"name": f"Preparation {revision}"},
-            expected_revision=revision,
-            reason="Reconciled " + "x" * 600,
-        )
-        entry.refresh_from_db()
+    # Each revision is a line of its own (ADR 0397): only one over the limit stops it.
+    services.update(
+        world.users["admin"],
+        entry,
+        {"name": "Second preparation"},
+        expected_revision=1,
+        reason="Reconciled " + "x" * 5000,
+    )
     monkeypatch.setattr(reading, "LINE_LIMIT", 4096)
     started = api.post("/moves", {"reason": "Moving my work to the institute's Iki"})
     assert started.status_code == 202, started.content
     run_tasks()
     move = api.get(f"/moves/{started.json()['id']}").json()
     assert move["state"] == "failed", move
-    assert "entities.ndjson" in move["error"] and entry.hrid in move["error"]
+    assert f"history.ndjson for {entry.hrid}, revision " in move["error"]
     assert not OutgoingMove.objects.get(pk=move["id"]).manifest
     assert not AuditEvent.objects.filter(action="bundle.exported", project=world.project).exists()
 

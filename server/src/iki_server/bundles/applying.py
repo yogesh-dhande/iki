@@ -653,7 +653,7 @@ class _Writer:
         # they refer to (ADR 0320).
         was = standing.before(r.entity_id for r in planned.values() if r.action != EntityPlan.NEW)
         self._entries(planned)
-        for line in self.bundle.lines("entities.ndjson"):
+        for line in self.bundle.records("entities.ndjson"):
             row = planned.get(line["id"])
             if row is None:
                 continue
@@ -864,7 +864,7 @@ class _Writer:
     def _store(self, files: list[dict[str, Any]]) -> None:
         """Store the reviewed new blobs in one archive pass, checking each SHA-256."""
         sizes = {f["sha256"]: f["size"] for f in files}
-        for member in self.bundle.manifest["members"]:
+        for member in self.bundle.contents():
             path = member["path"]
             if (
                 path.startswith("blobs/")
@@ -905,7 +905,7 @@ class _Writer:
     def _entries(self, planned: dict[str, ImportEntity]) -> None:
         """Registers the entries the plan registers, before the records of them; gives those
         registered already the values they lack, as registering them again would."""
-        lines = {e["id"]: e for e in self.bundle.lines("entries.ndjson")}
+        lines = {e["id"]: e for e in self.bundle.records("entries.ndjson")}
         rows = [
             (r, lines[line_entry])
             for line in self.bundle.lines("entities.ndjson")
