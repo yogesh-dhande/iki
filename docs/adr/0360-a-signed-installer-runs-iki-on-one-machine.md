@@ -101,8 +101,10 @@ listeners in human-readable and machine-readable form. It reads
 system state and queries DNS without creating files, binding sockets,
 downloading packages or changing services. It checks the volumes on which
 data will live. Begin qualification
-at 4 CPUs, 8 GiB RAM and 40 GiB of available data space and record the
-tested footprint. A failed check gives the operator a way to correct it.
+at 4 CPUs, 8 GiB of available RAM and 40 GiB of available data space and
+record the tested footprint. The machine's RAM also sizes the bundled
+database, by one rule for every machine (see
+[Implementation of the database's memory](#implementation-of-the-databases-memory)). A failed check gives the operator a way to correct it.
 Reserve one installer-managed cluster, release and data directory on
 a machine. Refuse to adopt resources with a different identity. Lock
 mutating commands and keep a root-readable record of completed steps and
@@ -296,6 +298,126 @@ resumes it, enrolls the owner's passkey, writes and reads a notebook entry,
 and reads it again after k3s restarts. Backup health uses the `installer`
 provider, which says that no backups are configured until the backup slice
 reports them.
+
+## Implementation of the database's memory
+
+The bundled PostgreSQL gets the machine's RAM that everything else leaves
+it. Its pod's memory limit is `MemTotal` less 6.5 GiB, rounded down to
+256 MiB, so that a kernel update that changes `MemTotal` by a few MiB
+rarely changes the database. `MemTotal`, not `MemAvailable`, is the input:
+it is the same at install, at every upgrade and on a resumed run, whatever
+is running. The 6.5 GiB is three parts:
+
+| Part                    | Reserve | What it holds                                                                                         |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| Ubuntu and k3s          | 1.5 GiB | The OS, k3s, CoreDNS, Traefik, metrics-server, the CloudNativePG operator and cert-manager            |
+| Iki's own pods          | 3 GiB   | Web, tasks, ClamAV with its signatures (1,500 MiB requested) and SeaweedFS: their requests, 3,068 MiB |
+| The restore test's pods | 2 GiB   | Its database at the floor (1 GiB requested), its object store and the pod that verifies the copy      |
+
+A reserve is what those pods hold, not their limits. Limits on one machine
+overcommit by design: their sum, 8.75 GiB without the database, is more
+than the smallest machine. The database's limit is its own ceiling, and the
+reserve is what still stands beside it when it fills that ceiling. The
+database gets at least 2 GiB, the size every drill qualified before
+sizing. So the smallest machine has 8.5 GiB of RAM, and preflight and an
+upgrade refuse a smaller one with the numbers: "This machine has 7.7 GiB of
+memory, and Iki needs 8.5 GiB: 6.5 GiB for Ubuntu, k3s, Iki's own pods and
+its restore test, and 2 GiB for its PostgreSQL. Add memory, or use a larger
+machine." Preflight's 8 GiB of `MemAvailable` still applies. A machine
+sold as 8 GiB has about 7.7 GiB once its kernel starts, so the smallest
+practical machine has 9 GiB or more.
+
+The settings follow from the limit, with the guidance PostgreSQL ties to
+each:
+
+- `shared_buffers` is a quarter of the limit, up to 8 GiB. PostgreSQL's
+  [starting point](https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-SHARED-BUFFERS)
+  on a dedicated server is 25% of its memory, and it relies on the kernel's
+  cache for the rest. CloudNativePG gives the same ratio for a container
+  ([resource management](https://cloudnative-pg.io/docs/1.30/resource_management/)).
+  The cap holds the kernel's page tables for shared memory in check: without
+  huge pages, each backend that touches all of shared_buffers maps it in 4 KiB
+  pages, 2 MiB of page tables per GiB, charged to the pod.
+- `effective_cache_size` is three quarters of the limit: shared_buffers and
+  the kernel's cache of the database's files, which the pod's limit bounds
+  ([effective_cache_size](https://www.postgresql.org/docs/18/runtime-config-query.html#GUC-EFFECTIVE-CACHE-SIZE)).
+  It allocates nothing. PostgreSQL's 4 GB default overstated a 2 GiB pod.
+- `work_mem` is what's left beside shared_buffers, divided by four for
+  each of the 100 connections, between PostgreSQL's 4 MB and 64 MB, the
+  test server's value that Iki's performance and scale budgets are
+  measured with. A query can run several sorts and hashes at once, each
+  with work_mem, and a hash twice that (`hash_mem_multiplier` 2), on every
+  connection ([work_mem](https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-WORK-MEM)).
+  `max_connections` stays at CloudNativePG's and PostgreSQL's 100.
+- `maintenance_work_mem` is a sixteenth of the limit, between PostgreSQL's
+  64 MB and 1 GiB. It speeds index builds, as in restoring a dump, and
+  vacuum, and each of the three autovacuum workers may use as much
+  ([maintenance_work_mem](https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-MAINTENANCE-WORK-MEM)).
+  `autovacuum_work_mem` keeps its default, which uses this value.
+- `max_wal_size` is twice shared_buffers, between PostgreSQL's 1 GB and the
+  test server's 4 GB. Larger shared_buffers need a larger max_wal_size, so
+  that checkpoints spread their writes (the shared_buffers guidance above).
+  `wal_buffers` keeps its default, 1/32 of shared_buffers.
+- The pod requests shared_buffers and 512 MiB more, what the database
+  holds for certain. Under memory pressure the kubelet evicts pods using
+  more than they requested first, and a larger request lowers the OOM score
+  Kubernetes gives the database's processes
+  ([node-pressure eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/)).
+
+| Machine  | Database limit | Request   | shared_buffers | effective_cache_size | work_mem | maintenance_work_mem | max_wal_size |
+| -------- | -------------- | --------- | -------------- | -------------------- | -------- | -------------------- | ------------ |
+| 8.5 GiB  | 2 GiB          | 1,024 MiB | 512 MB         | 1,536 MB             | 4 MB     | 128 MB               | 1,024 MB     |
+| 9 GiB    | 2.5 GiB        | 1,152 MiB | 640 MB         | 1,920 MB             | 4 MB     | 160 MB               | 1,280 MB     |
+| 16 GiB   | 9.5 GiB        | 2,944 MiB | 2,432 MB       | 7,296 MB             | 18 MB    | 608 MB               | 4,096 MB     |
+| 32 GiB   | 25.5 GiB       | 7,040 MiB | 6,528 MB       | 19,584 MB            | 48 MB    | 1,024 MB             | 4,096 MB     |
+| 38.5 GiB | 32 GiB (cap)   | 8,704 MiB | 8,192 MB       | 24,576 MB            | 61 MB    | 1,024 MB             | 4,096 MB     |
+| 64 GiB   | 57.5 GiB       | 8,704 MiB | 8,192 MB       | 44,160 MB            | 64 MB    | 1,024 MB             | 4,096 MB     |
+| 256 GiB  | 249.5 GiB      | 8,704 MiB | 8,192 MB       | 191,616 MB           | 64 MB    | 1,024 MB             | 4,096 MB     |
+
+The restore test's database is the floor's, 2 GiB, on every machine: it
+restores one copy and checks it, beside the running database.
+
+The install applies the Cluster with its resources and every parameter Iki
+sets, these and the log settings of
+[ADR 0395](0395-postgresqls-server-log-keeps-record-values-out.md), and
+waits until the primary runs in a pod with that limit, with each parameter
+in effect and none pending a restart. The install's record and receipt keep
+what it applied. Every upgrade computes the settings again: the resources
+from the machine and the parameters from the new release. When they differ
+from the running Cluster's, the upgrade plans them as a component change,
+"PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings →
+9.50 GiB, shared_buffers 2432 MiB, all 11 settings", applied after the
+restore test while Iki is paused, before CloudNativePG's own change. So a
+release that changes a parameter reaches a machine whose memory didn't
+change. The comparison covers the parameters Iki sets: CloudNativePG's webhook
+writes its own defaults, such as `archive_mode` and `wal_level`, into the
+spec beside them, and those stay the operator's. CloudNativePG reloads PostgreSQL for a parameter that needs no
+restart, and restarts the primary once for a new limit or a parameter that
+does, into a pod with the new limit and the settings sized for it
+together, so PostgreSQL never runs with buffers for a larger pod than its
+own. An upgrade that stops before Iki changes puts the previous settings
+back, as it puts back every component. One that rolls back after the
+migration keeps the new ones, as it keeps the other components. The same
+machine and release compute the same settings, and their upgrades restart
+nothing for them. Installations from before sizing have PostgreSQL's
+defaults in a 2 GiB pod, and their next upgrade applies the settings. A
+smaller result never goes below the floor, and a machine below the minimum
+is refused before anything changes.
+The sizing was checked under load at the floor and at the cap: PostgreSQL
+18.6 in a container whose memory cgroup is the pod's limit, with the
+settings above, `fsync` on as in production, and Iki's 10M-record import
+running beside `make check-performance`'s budgets on a second database in
+the same server. At 2 GiB the budgets passed during the import, the
+cgroup's peak reached its limit with the kernel's cache, and nothing was
+killed for memory: shared_buffers and the backends held under 1 GiB of it.
+The import itself was bound by reading its tables back through a 2 GiB
+cache, writing 4,073 entities a second, and was stopped after two hours in
+its one transaction. At 32 GiB, shared_buffers 8 GiB, the import finished,
+writing 17,232 entities a second, and the budgets passed during it. On the
+installer drill's 8.7 GiB guest, sized at the floor, the machine kept at
+least 4.6 GiB available through the install, the restore tests and the
+upgrades, with no out-of-memory kill; ClamAV peaked at 1.8 GiB, web at
+550 MiB, tasks at 520 MiB and PostgreSQL at 290 MiB.
 
 ## Implementation of backups and the restore test
 

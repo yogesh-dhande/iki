@@ -122,6 +122,25 @@ def test_an_upgrade_is_audited_with_the_point_its_migration_started_from(
     assert event.data["steps"][1] == {"name": "Prove the recovery point restores", "seconds": 312}
 
 
+def test_the_installers_own_descriptions_of_a_change_are_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    marker, evidence = point(monkeypatch, tmp_path)
+    migrate(CANDIDATE, evidence)
+    changes = [
+        {"component": "PostgreSQL settings",
+         "before": "2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings",
+         "after": "249.50 GiB, shared_buffers 8192 MiB, all 11 settings"},
+        {"component": "CloudNativePG", "before": "1.30.1", "after": "1.30.2"},
+    ]  # fmt: skip
+    record(tmp_path, report(marker, changes=changes))
+    (event,) = AuditEvent.objects.filter(action=installer_upgrades.UPGRADED)
+    assert event.data["changes"] == changes
+    with pytest.raises(CommandError, match=r"changes\.0\.after"):
+        multiline = [{**changes[0], "after": "9.50 GiB,\nshared_buffers 2432 MiB, all 11 settings"}]
+        record(tmp_path, report(marker, changes=multiline))
+
+
 def test_an_upgrade_is_refused_unless_iki_runs_the_release_from_that_point(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

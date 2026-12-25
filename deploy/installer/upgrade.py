@@ -652,9 +652,39 @@ class Upgrade(install.ClusterTools):
         self.planned = changes(
             self.installed, self.dependencies, self.settings, backups=bool(self.state.backup)
         )
+        if self.settings.database == "bundled":
+            self.plan_database_settings()
         self.check_release()
         self.check_external_database()
         return False
+
+    def plan_database_settings(self) -> None:
+        """Every upgrade computes the database's settings again (ADR 0360): its resources,
+        sized from the machine, and every parameter this release sets. Settings that differ
+        from the running cluster's are a component change, applied once Iki is paused and
+        its recovery point proven, and put back if the upgrade stops before Iki changes.
+        It comes before CloudNativePG's, whose step applies the same settings, so that
+        putting the components back ends with the previous ones."""
+        try:
+            target = install.database_settings(install.machine_database_memory())
+        except InstallError as error:
+            raise RefusedError(f"{error} Nothing was changed.") from None
+        cluster = self.get("cluster.postgresql.cnpg.io", "-n", NAMESPACE, install.DATABASE_CLUSTER)
+        if cluster is None:
+            raise RefusedError(
+                "Iki's PostgreSQL cluster is missing. Investigate. Nothing was changed."
+            )
+        current = install.cluster_settings(cluster["spec"])
+        if install.same_settings(current, target):
+            return
+        change = Change(
+            "database_settings", "PostgreSQL settings",
+            install.describe_settings(current, target), install.describe_settings(target, target),
+        )  # fmt: skip
+        at = next(
+            (i for i, c in enumerate(self.planned) if c.key == "cloudnative_pg"), len(self.planned)
+        )
+        self.planned.insert(at, change)
 
     def check_external_database(self) -> None:
         """An external database's operator gives what the installer can't see or make: the
@@ -877,7 +907,10 @@ class Upgrade(install.ClusterTools):
             spec = cluster["spec"]
             self.apply(
                 install.database_cluster(
-                    spec["imageName"], spec["storage"]["size"], preflight_role=True
+                    spec["imageName"],
+                    spec["storage"]["size"],
+                    install.cluster_settings(spec),
+                    preflight_role=True,
                 )
             )
         installer.read_only_preflight_role()
@@ -1044,6 +1077,14 @@ class Upgrade(install.ClusterTools):
         self.record["previous_pins"] = self.installed
         self.record["phase"] = "components"
         self.save()
+        if any(c.key == "database_settings" for c in self.planned):
+            cluster = self.get(
+                "cluster.postgresql.cnpg.io", "-n", NAMESPACE, install.DATABASE_CLUSTER
+            )
+            if cluster is None:
+                raise InstallError("Iki's PostgreSQL cluster is missing. Investigate.")
+            self.record.setdefault("database_settings", install.cluster_settings(cluster["spec"]))
+            self.save()
         for change in self.planned:
             self.say(f"  {change.component} {change.before} → {change.after} ...")
             self.record.setdefault("started_components", []).append(change.key)
@@ -1055,6 +1096,8 @@ class Upgrade(install.ClusterTools):
         self.preflight()
 
     def pinned(self, key: str, pins: dict[str, Any]) -> None:
+        if key not in pins:
+            return  # The database's settings: the machine's and the release's, not a pin.
         current = dict(self.state.dependencies or self.installed)
         current[key] = pins[key]
         self.state.dependencies = current
@@ -1088,6 +1131,15 @@ class Upgrade(install.ClusterTools):
                 self.put_k3s(installer, pins["k3s"])
         elif change.key == "cert_manager":
             installer.install_cert_manager()
+        elif change.key == "database_settings":
+            settings = (
+                self.record["database_settings"]
+                if back
+                else install.database_settings(install.machine_database_memory())
+            )
+            installer.configure_database(settings)
+            self.state.steps.setdefault("database", {})["settings"] = settings
+            self.save()
         elif change.key == "cloudnative_pg" and self.settings.database != "bundled":
             installer.install_database_operator()
         elif change.key == "cloudnative_pg":

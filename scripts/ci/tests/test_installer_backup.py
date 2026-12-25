@@ -1244,8 +1244,9 @@ def test_the_copy_runs_on_its_own_database_and_store(tmp_path: Path) -> None:
     assert pod["automountServiceAccountToken"] is False
     assert all(m["metadata"]["namespace"] == backup.RESTORE_NAMESPACE for m in manifests)
     cluster = install.database_cluster(
-        "postgresql@sha256:" + "d" * 64, "100Gi", name=backup.RESTORE_DATABASE,
-        namespace=backup.RESTORE_NAMESPACE,
+        "postgresql@sha256:" + "d" * 64, "100Gi",
+        install.database_settings(preflight.RESTORE_DATABASE_MEMORY),
+        name=backup.RESTORE_DATABASE, namespace=backup.RESTORE_NAMESPACE,
     )  # fmt: skip
     role = cluster["spec"]["managed"]["roles"][0]["passwordSecret"]["name"]
     assert role == "iki-restore-db-runtime-role"

@@ -376,13 +376,187 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
+def meminfo(field: str) -> int:
+    with Path("/proc/meminfo").open() as found:
+        for line in found:
+            if line.startswith(f"{field}:"):
+                return int(line.split()[1]) * 1024
+    raise ValueError(f"{field} is missing")
+
+
 def memory_available() -> int:
     # Read MemAvailable, which accounts for memory the kernel can reclaim.
-    with Path("/proc/meminfo").open() as meminfo:
-        for line in meminfo:
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) * 1024
-    raise ValueError("MemAvailable is missing")
+    return meminfo("MemAvailable")
+
+
+def memory_total() -> int:
+    """The machine's memory, which Iki's database is sized from: the same on every run on
+    the same machine, whatever is running."""
+    return meminfo("MemTotal")
+
+
+MIB = 1024**2
+#: What the machine keeps for everything but Iki's database (ADR 0360). Ubuntu, k3s and the
+#: cluster's own pods (CoreDNS, Traefik, metrics-server, the CloudNativePG operator and
+#: cert-manager).
+SYSTEM_HEADROOM = 1536 * MIB
+#: Iki's own pods: web, tasks, ClamAV with its signatures, and SeaweedFS.
+IKI_PODS_HEADROOM = 3072 * MIB
+#: The restore test's pods, which run beside Iki: its database at the floor, its object
+#: store, and the pod that verifies the copy.
+RESTORE_HEADROOM = 2048 * MIB
+#: The least a database gets, and the restore test's database: what the installer's drills
+#: qualified before sizing (ADR 0360).
+DATABASE_FLOOR = 2 * GIB
+#: The most shared_buffers grows to: past it, the rest of the database's memory is the
+#: kernel's cache of its files, which PostgreSQL also relies on.
+SHARED_BUFFERS_CAP = 8 * GIB
+#: CloudNativePG's and PostgreSQL's default, which Iki keeps: every connection may use
+#: work_mem for each sort or hash at once.
+MAX_CONNECTIONS = 100
+#: PostgreSQL's defaults, the least each setting gets.
+WORK_MEM_FLOOR = 4 * MIB
+MAINTENANCE_WORK_MEM_FLOOR = 64 * MIB
+MAX_WAL_SIZE_FLOOR = GIB
+#: The test server's work_mem and max_wal_size, which Iki's performance and scale budgets
+#: are measured with (server/tests/conftest.py): the most each setting gets.
+WORK_MEM_CAP = 64 * MIB
+MAX_WAL_SIZE_CAP = 4 * GIB
+#: The most maintenance_work_mem gets: the three autovacuum workers and an index build at
+#: once hold 4 GiB, an eighth of a database whose shared_buffers is at its cap.
+MAINTENANCE_WORK_MEM_CAP = GIB
+#: Limits are whole steps of this, so that a kernel update moving MemTotal by a few MiB
+#: rarely changes the database's size.
+STEP = 256 * MIB
+
+
+def mib(size: int) -> str:
+    """A size as PostgreSQL reads it, in whole MiB."""
+    return f"{size // MIB}MB"
+
+
+UNITS = {"kB": 1024, "MB": MIB, "GB": GIB, "TB": 1024 * GIB}
+
+
+def size_bytes(value: str) -> int:
+    """A PostgreSQL size, such as 640MB, in bytes."""
+    match = re.fullmatch(r"(\d+)\s*(kB|MB|GB|TB)", value.strip())
+    if match is None:
+        raise ValueError(f"{value!r} isn't a PostgreSQL size")
+    return int(match.group(1)) * UNITS[match.group(2)]
+
+
+@dataclass(frozen=True)
+class DatabaseMemory:
+    """Iki's PostgreSQL on one machine (ADR 0360): its pod's memory, and the settings
+    PostgreSQL's documentation ties to it. One rule for every machine size."""
+
+    limit: int
+
+    @property
+    def shared_buffers(self) -> int:
+        # 25% of the database's memory, PostgreSQL's starting point on a dedicated server
+        # (runtime-config-resource.html#GUC-SHARED-BUFFERS), and CloudNativePG's for a
+        # container (resource_management): 512 MiB at the 2 GiB floor.
+        return min(self.limit // 4 // MIB * MIB, SHARED_BUFFERS_CAP)
+
+    @property
+    def request(self) -> int:
+        """What Kubernetes keeps for the database: its buffers, and room for its processes."""
+        return self.shared_buffers + 512 * MIB
+
+    @property
+    def effective_cache_size(self) -> int:
+        # The planner's estimate of shared buffers plus the kernel's cache of PostgreSQL's
+        # files (runtime-config-query.html#GUC-EFFECTIVE-CACHE-SIZE). The pod's limit bounds
+        # both: three quarters of it leaves the rest for the database's own processes.
+        # PostgreSQL's 4 GB default would overstate a small database's cache.
+        return self.limit * 3 // 4 // MIB * MIB
+
+    @property
+    def work_mem(self) -> int:
+        # Each sort or hash of each connection may use it, hashes twice
+        # (hash_mem_multiplier): bounded so that every connection doing two of each at once
+        # still fits beside shared_buffers (#GUC-WORK-MEM).
+        share = (self.limit - self.shared_buffers) // (4 * MAX_CONNECTIONS) // MIB * MIB
+        return max(WORK_MEM_FLOOR, min(share, WORK_MEM_CAP))
+
+    @property
+    def maintenance_work_mem(self) -> int:
+        # Index builds, as in restoring a dump, and vacuum; each of the three autovacuum
+        # workers may use as much (#GUC-MAINTENANCE-WORK-MEM): a sixteenth of the limit.
+        share = self.limit // 16 // MIB * MIB
+        return max(MAINTENANCE_WORK_MEM_FLOOR, min(share, MAINTENANCE_WORK_MEM_CAP))
+
+    @property
+    def max_wal_size(self) -> int:
+        # Larger shared_buffers need a larger max_wal_size, so that checkpoints spread their
+        # writes (#GUC-SHARED-BUFFERS): twice shared_buffers.
+        return max(MAX_WAL_SIZE_FLOOR, min(2 * self.shared_buffers, MAX_WAL_SIZE_CAP))
+
+    def resources(self) -> dict[str, Any]:
+        return {
+            "requests": {"cpu": "250m", "memory": f"{self.request // MIB}Mi"},
+            "limits": {"memory": f"{self.limit // MIB}Mi"},
+        }
+
+    def parameters(self) -> dict[str, str]:
+        return {
+            "shared_buffers": mib(self.shared_buffers),
+            "effective_cache_size": mib(self.effective_cache_size),
+            "work_mem": mib(self.work_mem),
+            "maintenance_work_mem": mib(self.maintenance_work_mem),
+            "max_wal_size": mib(self.max_wal_size),
+        }
+
+    def describe(self) -> str:
+        return (
+            f"PostgreSQL gets {self.limit / GIB:.2f} GiB of memory, with shared_buffers "
+            f"{self.shared_buffers // MIB} MiB"
+        )
+
+
+#: The restore test's database, whatever the machine: a copy restored and checked once.
+RESTORE_DATABASE_MEMORY = DatabaseMemory(DATABASE_FLOOR)
+#: Everything but Iki's database.
+HEADROOM = SYSTEM_HEADROOM + IKI_PODS_HEADROOM + RESTORE_HEADROOM
+#: The smallest machine Iki installs on: its headroom and the database's floor.
+MIN_MEMORY_TOTAL = HEADROOM + DATABASE_FLOOR
+
+
+class MachineTooSmallError(ValueError):
+    pass
+
+
+def database_memory(total: int) -> DatabaseMemory:
+    """Iki's database on a machine with ``total`` bytes of memory: what's left after the
+    system, Iki's own pods and the restore test, in whole steps."""
+    if total < MIN_MEMORY_TOTAL:
+        raise MachineTooSmallError(
+            f"This machine has {total / GIB:.1f} GiB of memory, and Iki needs "
+            f"{MIN_MEMORY_TOTAL / GIB:.1f} GiB: {HEADROOM / GIB:.1f} GiB for Ubuntu, k3s, "
+            f"Iki's own pods and its restore test, and {DATABASE_FLOOR / GIB:.0f} GiB for "
+            "its PostgreSQL. Add memory, or use a larger machine."
+        )
+    return DatabaseMemory((total - HEADROOM) // STEP * STEP)
+
+
+def memory_check(total: int, available: int) -> Check:
+    """The machine's memory sizes Iki's database (ADR 0360); what's available now must
+    hold what Iki needs, beside whatever else the machine runs."""
+    try:
+        sized = database_memory(total)
+    except MachineTooSmallError as error:
+        return Check("memory", False, str(error))
+    detail = f"{total / GIB:.1f} GiB of RAM, {available / GIB:.1f} GiB available."
+    if available < MIN_MEMORY_GIB * GIB:
+        return Check(
+            "memory",
+            False,
+            f"{detail} Need {MIN_MEMORY_GIB} GiB available: stop what else is running, "
+            "or add memory.",
+        )
+    return Check("memory", True, f"{detail} {sized.describe()}.")
 
 
 def disk_available(path: Path) -> int:
@@ -568,14 +742,7 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     except OSError:
         checks.append(Check("cpu", False, "Could not check usable CPUs."))
     try:
-        memory = memory_available()
-        checks.append(
-            Check(
-                "memory",
-                memory >= MIN_MEMORY_GIB * GIB,
-                f"{memory / GIB:.1f} GiB available RAM. Need {MIN_MEMORY_GIB} GiB.",
-            )
-        )
+        checks.append(memory_check(memory_total(), memory_available()))
     except (OSError, ValueError):
         checks.append(Check("memory", False, "Could not read available memory."))
     try:

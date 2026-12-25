@@ -1879,6 +1879,7 @@ class Backups(install.ClusterTools):
         )  # fmt: skip
         cluster = install.database_cluster(
             install.postgresql_image(pins["cloudnative_pg"], major), capacity,
+            install.database_settings(preflight.RESTORE_DATABASE_MEMORY),
             name=RESTORE_DATABASE, namespace=RESTORE_NAMESPACE, owner=roles["owner"],
             app_role=app,
         )  # fmt: skip
