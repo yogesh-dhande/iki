@@ -30,7 +30,17 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Case, Q, QuerySet, Value, When, prefetch_related_objects
+from django.db.models import (
+    Case,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+    prefetch_related_objects,
+)
+from django.db.models.functions import JSONObject
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
 from pydantic import BaseModel, ValidationError, field_serializer
@@ -127,7 +137,7 @@ from iki_server.entities.values import (
 from iki_server.notifications import declared
 from iki_server.org import lab_roles, permissions
 from iki_server.org.calendar import Evaluation
-from iki_server.org.models import Project
+from iki_server.org.models import Project, Registry
 from iki_server.org.permissions import Action
 from iki_server.runs.models import (
     EntityMaking,
@@ -3126,12 +3136,21 @@ def _entry_of(
     }
 
 
+def _registry_ref() -> Subquery:
+    # A registry join can walk the registry_id index for two entry IDs
+    # during publication. Read the registry only for entries found by key.
+    registry = Registry.objects.filter(pk=OuterRef("registry_id")).values(
+        ref=JSONObject(id="id", name="name", slug="slug")
+    )
+    return Subquery(registry.order_by())
+
+
 def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]:
     """The registry entries these records are of (ADR 0115), as ``EntryRefOut``."""
     ids = {e.entry_id for e in entities if e.entry_id is not None}
     if not ids:
         return {}
-    rows = list(Entity.objects.filter(pk__in=ids).select_related("registry"))
+    rows = list(Entity.objects.filter(access.by_ids(ids)).annotate(registry_ref=_registry_ref()))
     replacements = {r.superseded_by_id for r in rows if r.superseded_by_id is not None}
     refs, _ = (
         resolve.lookup(user, {"ref": replacements, "file": set()}) if replacements else ({}, {})
@@ -3164,7 +3183,7 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
         out[row.pk] = {
             "id": row.pk,
             "hrid": row.hrid,
-            "registry": row.registry,
+            "registry": row.registry_ref,
             "revision": row.revision,
             "superseded": superseded,
         }
