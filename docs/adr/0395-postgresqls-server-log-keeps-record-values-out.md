@@ -174,6 +174,6 @@ may keep a constant when it drops entries
 A server test reads `current_query()` back, the same text, and finds the
 placeholder in place of a marker value, through the ORM, a cursor and a
 connection of Iki's own, and a list of 70,000 values in one parameter.
-OpenTofu tests pin each tool's settings on the database and the AWS
-recovery standby. Database Insights' Advanced mode, which needs 15 months'
+OpenTofu tests pin each tool's settings on each cloud's database and its
+recovery standby, which keeps the same settings for when it serves. Database Insights' Advanced mode, which needs 15 months'
 retention and lists slow statements from the server log, stays off.
