@@ -95,6 +95,58 @@ run "connections_need_tls_and_are_logged" {
   }
 }
 
+# ADR 0395: the server log gives each error's message, never the DETAIL, CONTEXT, statement
+# or parameters that quote what was submitted; and no statement is logged for its duration.
+run "record_values_stay_out_of_the_server_log" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name, value in {
+        log_error_verbosity               = "terse"
+        log_min_error_statement           = "panic"
+        log_min_duration_statement        = "-1"
+        log_parameter_max_length          = "0"
+        log_parameter_max_length_on_error = "0"
+        } : one([
+          for p in aws_db_parameter_group.this.parameter : p.value
+          if p.name == name && p.apply_method == "immediate"
+      ]) == value
+    ])
+    error_message = "Errors should be logged by their message alone, with no statement, parameters, DETAIL or CONTEXT, and no statement logged for its duration."
+  }
+  assert {
+    condition = alltrue([
+      for p in aws_db_parameter_group.this.parameter :
+      !startswith(p.name, "auto_explain") && p.name != "log_duration" && (p.name != "shared_preload_libraries" || !strcontains(p.value, "auto_explain"))
+    ])
+    error_message = "auto_explain and log_duration log statements' text; neither is set."
+  }
+}
+
+run "a_standby_publisher_keeps_record_values_out_of_the_server_log_too" {
+  command = plan
+
+  variables {
+    standby_wal_keep_mib = 102400
+  }
+
+  assert {
+    condition = alltrue([
+      for name, value in {
+        log_error_verbosity               = "terse"
+        log_min_error_statement           = "panic"
+        log_min_duration_statement        = "-1"
+        log_parameter_max_length          = "0"
+        log_parameter_max_length_on_error = "0"
+        } : one([
+          for p in aws_db_parameter_group.this.parameter : p.value if p.name == name
+      ]) == value
+    ])
+    error_message = "A standby publisher's server log should keep record values out as well."
+  }
+}
+
 run "no_master_password_is_kept_anywhere" {
   # A random one is written once (write-only), and RDS manages none in Secrets Manager:
   # the administrator uses IAM tokens after bootstrap (ADR 0371).

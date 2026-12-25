@@ -53,7 +53,7 @@ spec:
       containers:
         - name: postgres
           image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
-          args: ["-c", "wal_level=logical", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key", "-c", "log_statement=ddl"]
+          args: ["-c", "wal_level=logical", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/tls.crt", "-c", "ssl_key_file=/tls/tls.key", "-c", "log_statement=ddl", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic", "-c", "log_min_duration_statement=-1", "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0"]
           env: [{name: POSTGRES_PASSWORD, value: "$publisher_password"}]
           volumeMounts: [{name: tls, mountPath: /tls, readOnly: true}]
           readinessProbe:

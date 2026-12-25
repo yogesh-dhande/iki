@@ -134,3 +134,25 @@ def test_database_exceptions_report_only_safe_details(json_lines: JsonLines) -> 
     assert len(lines) == 2
     assert "LAB-PRIVATE-ROW" not in str(lines)
     assert all("database" in str(line["exception"]) for line in lines)
+
+
+def test_a_database_error_is_logged_by_its_sqlstate_alone(json_lines: JsonLines) -> None:
+    # PostgreSQL's server log keeps the error's message, not its DETAIL (ADR 0395); Iki's log
+    # keeps the code that says what kind of error it was, never the value that caused it.
+    from django.db import IntegrityError, connection, transaction
+
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TEMP TABLE iki_test_kept (id text PRIMARY KEY)")
+        cursor.execute("INSERT INTO iki_test_kept VALUES (%s)", ["LAB-PRIVATE-ROW"])
+        with pytest.raises(IntegrityError) as caught, transaction.atomic():
+            cursor.execute("INSERT INTO iki_test_kept VALUES (%s)", ["LAB-PRIVATE-ROW"])
+    assert "LAB-PRIVATE-ROW" in str(caught.value)  # the client gets the DETAIL
+    try:
+        raise RuntimeError(f"Batch failed: {caught.value}") from caught.value
+    except RuntimeError:
+        structlog.get_logger("iki.test").exception("task_error")
+    [line] = json_lines.read()
+    assert "LAB-PRIVATE-ROW" not in str(line)
+    assert "The database could not complete the operation (SQLSTATE 23505)." in str(
+        line["exception"]
+    )

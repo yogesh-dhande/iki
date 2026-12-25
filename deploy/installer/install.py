@@ -1560,6 +1560,23 @@ def postgresql_image(pins: dict[str, Any], major: str) -> str:
     return str(images[major])
 
 
+#: PostgreSQL's server log keeps record values out (ADR 0395): no failing statement or its
+#: parameters, and no statement logged for its duration. CloudNativePG writes PostgreSQL's
+#: CSV log, which keeps an error's DETAIL and CONTEXT (quoting keys, rows and COPY lines)
+#: whatever log_error_verbosity says, so this PostgreSQL logs no ERROR or WARNING: from
+#: LOG up, which keeps connections, checkpoints, lock waits, FATAL and PANIC. Iki's own log
+#: keeps each database error's SQLSTATE. The dev cluster's PostgreSQL has the same
+#: settings (deploy/dev/manifests/postgres.yaml).
+DATABASE_PARAMETERS = {
+    "log_error_verbosity": "terse",
+    "log_min_error_statement": "panic",
+    "log_min_duration_statement": "-1",
+    "log_parameter_max_length": "0",
+    "log_parameter_max_length_on_error": "0",
+    "log_min_messages": "log",
+}
+
+
 def database_cluster(
     image: str,
     capacity: str,
@@ -1602,6 +1619,7 @@ def database_cluster(
             "imageName": image,
             "bootstrap": {"initdb": {"database": "iki", "owner": owner, "dataChecksums": True}},
             "managed": {"roles": roles},
+            "postgresql": {"parameters": dict(DATABASE_PARAMETERS)},
             "storage": {"storageClass": STORAGE_CLASS, "size": capacity},
             "resources": {
                 "requests": {"cpu": "250m", "memory": "512Mi"},

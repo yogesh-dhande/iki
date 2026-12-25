@@ -1,6 +1,6 @@
 # RDS PostgreSQL (ADR 0097): Multi-AZ, encrypted with a key of its own, reachable only
-# from the cluster, logging connections and DDL, with 35 days of point-in-time recovery
-# in this Region.
+# from the cluster, logging connections and DDL but no record values, with 35 days of
+# point-in-time recovery in this Region.
 
 data "aws_region" "here" {}
 
@@ -175,13 +175,19 @@ locals {
     { name = "pgaudit.log", value = "ddl,role", apply_method = "immediate" },
     { name = "pgaudit.log_parameter", value = "0", apply_method = "immediate" },
     { name = "log_statement", value = "ddl", apply_method = "immediate" },
+    # Record values stay out of the server log (ADR 0395): each error is logged by its
+    # message alone, without DETAIL or CONTEXT (which quote keys, rows and COPY lines), the
+    # failing statement or its parameters; and no statement is logged for its duration.
+    { name = "log_error_verbosity", value = "terse", apply_method = "immediate" },
+    { name = "log_min_error_statement", value = "panic", apply_method = "immediate" },
+    { name = "log_min_duration_statement", value = "-1", apply_method = "immediate" },
+    { name = "log_parameter_max_length", value = "0", apply_method = "immediate" },
+    { name = "log_parameter_max_length_on_error", value = "0", apply_method = "immediate" },
     ], var.standby_wal_keep_mib == null ? [] : [
     { name = "rds.logical_replication", value = "1", apply_method = "pending-reboot" },
     { name = "max_slot_wal_keep_size", value = tostring(var.standby_wal_keep_mib), apply_method = "immediate" },
     { name = "password_encryption", value = "scram-sha-256", apply_method = "immediate" },
     { name = "rds.accepted_password_auth_method", value = "scram", apply_method = "immediate" },
-    { name = "log_parameter_max_length", value = "0", apply_method = "immediate" },
-    { name = "log_parameter_max_length_on_error", value = "0", apply_method = "immediate" },
   ])
 }
 

@@ -63,11 +63,64 @@ run "connections_and_ddl_are_logged_through_pgaudit" {
     condition = alltrue(flatten([for i in [google_sql_database_instance.this] : [
       for f in [
         "log_connections=on", "log_disconnections=on", "log_checkpoints=on", "log_lock_waits=on",
-        "log_min_error_statement=error", "log_statement=ddl", "cloudsql.enable_pgaudit=on",
+        "log_statement=ddl", "cloudsql.enable_pgaudit=on",
         "pgaudit.log=ddl,role", "cloudsql.iam_authentication=on",
       ] : contains([for d in one(i.settings).database_flags : "${d.name}=${d.value}"], f)
     ]]))
     error_message = "Connections, locks, errors, DDL and role changes should be logged, on the database and its standby, and IAM sign-in on."
+  }
+}
+
+# ADR 0395: the server log gives each error's message, never the DETAIL, CONTEXT, statement
+# or parameters that quote what was submitted; and no statement is logged for its duration.
+run "record_values_stay_out_of_the_server_log" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name, value in {
+        log_error_verbosity               = "terse"
+        log_min_error_statement           = "panic"
+        log_min_duration_statement        = "-1"
+        log_parameter_max_length          = "0"
+        log_parameter_max_length_on_error = "0"
+        } : one([
+          for flag in one(google_sql_database_instance.this.settings).database_flags :
+          flag.value if flag.name == name
+      ]) == value
+    ])
+    error_message = "Errors should be logged by their message alone, with no statement, parameters, DETAIL or CONTEXT, and no statement logged for its duration."
+  }
+  assert {
+    condition = alltrue([
+      for flag in one(google_sql_database_instance.this.settings).database_flags :
+      !startswith(flag.name, "auto_explain") && !contains(["cloudsql.enable_auto_explain", "log_duration"], flag.name)
+    ])
+    error_message = "auto_explain and log_duration log statements' text; neither is set."
+  }
+}
+
+run "a_standby_publisher_keeps_record_values_out_of_the_server_log_too" {
+  command = plan
+
+  variables {
+    standby = { project_id = "example-recovery", wal_keep_mib = 102400 }
+  }
+
+  assert {
+    condition = alltrue([
+      for name, value in {
+        log_error_verbosity               = "terse"
+        log_min_error_statement           = "panic"
+        log_min_duration_statement        = "-1"
+        log_parameter_max_length          = "0"
+        log_parameter_max_length_on_error = "0"
+        } : one([
+          for flag in one(google_sql_database_instance.this.settings).database_flags :
+          flag.value if flag.name == name
+      ]) == value
+    ])
+    error_message = "A standby publisher's server log should keep record values out as well."
   }
 }
 

@@ -1,6 +1,7 @@
 # Cloud SQL for PostgreSQL (ADR 0107): highly available across two zones, private IP only,
 # TLS only with a certificate that names its host, encrypted with a key of its own,
-# logging connections and DDL through pgaudit, 35 days of point-in-time recovery, and local PITR.
+# logging connections and DDL through pgaudit but no record values, 35 days of point-in-time
+# recovery, and local PITR.
 
 locals {
   labels  = merge(var.labels, { iki-deployment = var.name })
@@ -15,10 +16,17 @@ locals {
     "log_connections"    = "on"
     "log_disconnections" = "on"
     "log_statement"      = "ddl"
-    # Checkpoints, waits for locks, and the statement behind each error.
-    "log_checkpoints"         = "on"
-    "log_lock_waits"          = "on"
-    "log_min_error_statement" = "error"
+    # Checkpoints and waits for locks.
+    "log_checkpoints" = "on"
+    "log_lock_waits"  = "on"
+    # Record values stay out of the server log (ADR 0395): each error is logged by its
+    # message alone, without DETAIL or CONTEXT (which quote keys, rows and COPY lines), the
+    # failing statement or its parameters; and no statement is logged for its duration.
+    "log_error_verbosity"               = "terse"
+    "log_min_error_statement"           = "panic"
+    "log_min_duration_statement"        = "-1"
+    "log_parameter_max_length"          = "0"
+    "log_parameter_max_length_on_error" = "0"
     # Every change to the schema or to roles, through pgaudit: the database's own audit
     # trail, beside Iki's (ADR 0025).
     "cloudsql.enable_pgaudit" = "on"
@@ -29,8 +37,6 @@ locals {
     "max_slot_wal_keep_size"                        = tostring(var.standby.wal_keep_mib)
     "password_encryption"                           = "scram-sha-256"
     "cloudsql.allow_passwordless_local_connections" = "off"
-    "log_parameter_max_length"                      = "0"
-    "log_parameter_max_length_on_error"             = "0"
     "cloudsql.pgaudit_mask_literals"                = "on"
   })
 }
@@ -40,7 +46,7 @@ resource "google_sql_database_instance" "this" {
   #checkov:skip=CKV_GCP_52:As above.
   #checkov:skip=CKV_GCP_53:As above.
   #checkov:skip=CKV_GCP_54:As above.
-  #checkov:skip=CKV_GCP_109:As above.
+  #checkov:skip=CKV_GCP_109:log_min_error_statement is panic so failing statements, which hold record values, stay out of the server log (ADR 0395); every error is still logged by its message.
   #checkov:skip=CKV_GCP_110:As above.
   #checkov:skip=CKV_GCP_111:As above.
   #checkov:skip=CKV2_GCP_13:log_duration logs every statement's duration, a line per query; pgaudit and log_statement = ddl log what changes, and Query Insights times queries.
